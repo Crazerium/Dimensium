@@ -53,7 +53,8 @@ public final class ImGuiManager {
         ConfigurationManager.save(DimensiumConfig.class);
     }
 
-    private final Queue<Character> pendingChars = new ArrayDeque<>();
+    // Keep characters interleaved with key presses. A later Tab or Enter must not overtake typed text.
+    // ImGuiKey.None marks a character event, with its code point in the second slot.
     private final Queue<int[]> pendingKeyEvents = new ArrayDeque<>();
     private float pendingWheel = 0f;
     private boolean suppressEscapeOnce = false;
@@ -70,6 +71,12 @@ public final class ImGuiManager {
 
     private static final float FONT_SIZE_BASE_PX = 24f;
     private File fontTempFile = null;
+    private final CjkFont cjkFont = new CjkFont();
+
+    /** Queue glyphs for the next frame. The atlas is locked while a window is being drawn. */
+    public void requestGlyphs(String text) {
+        cjkFont.request(text);
+    }
 
     private void ensureFontFile() {
         if (fontTempFile != null && fontTempFile.exists()) return;
@@ -133,6 +140,7 @@ public final class ImGuiManager {
         } else {
             atlas.addFontDefault();
         }
+        cjkFont.merge(atlas, sizePx);
     }
 
     private void rebuildFont() {
@@ -153,9 +161,9 @@ public final class ImGuiManager {
      */
     public void newFrame(int fbW, int fbH, int guiScale, float cursorX, float cursorY) {
         ensureInit();
-        if (uiScale != lastAppliedScale) {
+        if (uiScale != lastAppliedScale || cjkFont.needsRebuild()) {
             rebuildFont();
-            applyStyle();
+            if (uiScale != lastAppliedScale) applyStyle();
             lastAppliedScale = uiScale;
         }
         ImGuiIO io = ImGui.getIO();
@@ -181,11 +189,8 @@ public final class ImGuiManager {
         }
         while (!pendingKeyEvents.isEmpty()) {
             int[] ev = pendingKeyEvents.poll();
-            io.addKeyEvent(ev[0], ev[1] == 1);
-        }
-
-        while (!pendingChars.isEmpty()) {
-            io.addInputCharacter(pendingChars.poll());
+            if (ev[0] == ImGuiKey.None) io.addInputCharacter(ev[1]);
+            else io.addKeyEvent(ev[0], ev[1] == 1);
         }
 
         // Re-emit tracked modifier state every frame so Dear ImGui never sees a stale release.
@@ -236,7 +241,7 @@ public final class ImGuiManager {
     }
 
     public void addChar(char c) {
-        pendingChars.offer(c);
+        pendingKeyEvents.add(new int[] {ImGuiKey.None, c});
     }
 
     public void addKeyEvent(int lwjglKey, boolean down) {
@@ -322,7 +327,6 @@ public final class ImGuiManager {
     /** Drop queued events and modifiers whose releases may have gone to the pause menu. */
     public void clearPendingInput() {
         pendingKeyEvents.clear();
-        pendingChars.clear();
         pendingWheel = 0f;
         suppressEscapeOnce = false;
         trackedLCtrl = trackedRCtrl = false;

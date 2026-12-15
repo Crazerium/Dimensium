@@ -10,13 +10,11 @@ Blueprints are saved block structures. They are stored as files in your Minecraf
 1. Select the blocks you want to save.
 2. Copy the selection (**Ctrl+C**) to put it on the clipboard.
 3. Open the **Clipboard** window (or press your save-blueprint keybind).
-4. Click **Save Blueprint** — the Create Blueprint dialog opens.
-
-In the dialog:
-- Enter a **Name** for the blueprint. Cyrillic names are supported. If the filename is already in use, choose a different name to keep both blueprints.
-- Optionally add **Tags** (comma-separated) to make it easier to find later. Tags from your existing blueprints are suggested as toggle buttons below the field.
-- Drag on the preview thumbnail to adjust the camera angle; scroll to zoom.
-- Click **Save** to write the file.
+4. Click **Save Blueprint** to open the dialog.
+5. Type a unique **Name** in the focused field. A name is required. The editor includes Cyrillic characters and uses a supported system font for Chinese characters when available.
+6. Press **Tab** to add optional **Tags**, separated by commas. You can also click suggested tags below the field.
+7. Drag the preview to adjust the camera angle and scroll to zoom.
+8. Press **Enter** or **Numpad Enter**, or click **Save**. Press **Esc** to cancel.
 
 The registry reloads automatically — the new blueprint appears immediately in the browser.
 
@@ -24,7 +22,9 @@ The registry reloads automatically — the new blueprint appears immediately in 
 
 Open the **Blueprint Browser** from the Clipboard window or via your blueprint-browser keybind. The browser lists all blueprints from the blueprints folder. Use the search box to filter by name or tag.
 
-Click a blueprint to select it, then click **Load** (or double-click) to copy it to the clipboard. From there you can paste it, or use it with the **Stamp** tool.
+Hover over a shortened name to see it in full. Click a blueprint once to load it into the clipboard. You can then paste it or use it with the **Stamp** tool.
+
+Right-click a blueprint and choose **Rename** to edit its name. Press **Enter** to confirm or **Esc** to return to the browser. Renaming preserves the blocks, tags and thumbnail. Choose a different name if the destination file or thumbnail already exists.
 
 ## Using Blueprints with the Stamp Tool
 

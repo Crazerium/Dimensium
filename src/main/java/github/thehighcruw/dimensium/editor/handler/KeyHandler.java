@@ -66,7 +66,8 @@ public class KeyHandler {
         // the keyboard after focus loss or disconnect, blocking the key that reopens it.
         if (editor.isActive()) {
             ImGuiManager.INSTANCE.addKeyEvent(key, down);
-            if (down && ch >= 32 && ch != 127) {
+            // Some input methods commit a character without a physical key press.
+            if ((down || key == Keyboard.KEY_NONE) && ch >= 32 && ch != 127) {
                 ImGuiManager.INSTANCE.addChar(ch);
             }
             if (down && SettingsModal.INSTANCE.captureKeybind(key)) {

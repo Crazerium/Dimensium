@@ -9,8 +9,10 @@ import static org.junit.Assert.*;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardBlock;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import java.io.File;
+import java.nio.ByteBuffer;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
+import java.util.Arrays;
 import java.util.Collections;
 import org.junit.Rule;
 import org.junit.Test;
@@ -66,5 +68,64 @@ public class BlueprintIOTest {
         assertThrows(FileAlreadyExistsException.class, () -> BlueprintIO.save(blueprint("Дом", 3), dir));
         assertArrayEquals(new byte[] {11}, Files.readAllBytes(file.toPath()));
         assertFalse(BlueprintIO.sidecarFor(file).exists());
+    }
+
+    @Test
+    public void renamePreservesTagsPayloadThumbnailAndFolder() throws Exception {
+        File dir = folder.newFolder("structures");
+        BlueprintIO.save(blueprint("Дом", 6), dir);
+        File original = new File(dir, "Дом.dblueprint");
+        byte[] body = compressedBody(original);
+
+        File renamed = BlueprintIO.rename(original, "  大房子  ");
+        assertEquals(new File(dir, "大房子.dblueprint"), renamed);
+        assertFalse(original.exists());
+        assertFalse(BlueprintIO.sidecarFor(original).exists());
+        Blueprint bp = BlueprintIO.load(renamed);
+        assertEquals("大房子", bp.name());
+        assertEquals("тег", bp.tags().get(0));
+        assertEquals(6, bp.offsets().get(0).meta());
+        assertArrayEquals(body, compressedBody(renamed));
+        assertArrayEquals(
+                new byte[] {6},
+                Files.readAllBytes(BlueprintIO.sidecarFor(renamed).toPath()));
+    }
+
+    @Test
+    public void renameRejectsEmptyNamesAndExistingFilesOrThumbnails() throws Exception {
+        File dir = folder.getRoot();
+        BlueprintIO.save(blueprint("Дом", 1), dir);
+        BlueprintIO.save(blueprint("Мой лес", 2), dir);
+        File original = new File(dir, "Дом.dblueprint");
+        File occupied = new File(dir, "Мой_лес.dblueprint");
+        File orphan = folder.newFile("Test.dblueprint.png");
+        byte[] before = Files.readAllBytes(original.toPath());
+        assertThrows(IllegalArgumentException.class, () -> BlueprintIO.rename(original, "  "));
+        assertThrows(FileAlreadyExistsException.class, () -> BlueprintIO.rename(original, "Мой/лес"));
+        assertThrows(FileAlreadyExistsException.class, () -> BlueprintIO.rename(original, "Test"));
+        assertArrayEquals(before, Files.readAllBytes(original.toPath()));
+        assertEquals(2, BlueprintIO.load(occupied).offsets().get(0).meta());
+        assertEquals(0, Files.size(orphan.toPath()));
+        assertFalse(new File(dir, "Test.dblueprint").exists());
+    }
+
+    @Test
+    public void renameCanChangeOnlyTheDisplayNameAndWorksWithoutThumbnail() throws Exception {
+        File dir = folder.getRoot();
+        Blueprint bp = blueprint("A B", 8);
+        BlueprintIO.save(new Blueprint(bp.name(), bp.tags(), bp.clipDim(), bp.offsets(), null), dir);
+        File original = new File(dir, "A_B.dblueprint");
+        File renamed = BlueprintIO.rename(original, "A_B");
+        assertEquals(original, renamed);
+        assertEquals("A_B", BlueprintIO.loadHeader(original).name());
+        File moved = BlueprintIO.rename(renamed, "Лес");
+        assertEquals("Лес", BlueprintIO.loadHeader(moved).name());
+        assertFalse(BlueprintIO.sidecarFor(moved).exists());
+    }
+
+    private static byte[] compressedBody(File file) throws Exception {
+        byte[] bytes = Files.readAllBytes(file.toPath());
+        int headerLength = ByteBuffer.wrap(bytes).getInt(4);
+        return Arrays.copyOfRange(bytes, 8 + headerLength, bytes.length);
     }
 }

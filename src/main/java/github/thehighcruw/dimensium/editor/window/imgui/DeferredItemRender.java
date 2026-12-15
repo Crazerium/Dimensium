@@ -89,7 +89,7 @@ public final class DeferredItemRender {
     }
 
     /** Like placeButton but for a raw GL texture (PNG icon). UV is 0,0→1,1, no FBO flip needed. */
-    public static boolean placeIconButton(String id, int texId, float size, boolean selected, String tooltip) {
+    public static boolean placeIconButton(String id, int texId, float size, boolean selected) {
         float btnSize = size + ITEM_PAD * 2f;
         ImVec2 pos = new ImVec2();
         ImGui.getCursorScreenPos(pos);
@@ -109,13 +109,6 @@ public final class DeferredItemRender {
             float ix = pos.x + ITEM_PAD;
             float iy = pos.y + ITEM_PAD;
             ImGui.getWindowDrawList().addImage(texId, ix, iy, ix + size, iy + size, 0f, 0f, 1f, 1f);
-        }
-
-        if (hovered && tooltip != null && !tooltip.isEmpty()) {
-            ImGui.setNextWindowPos(pos.x + btnSize * 0.5f, pos.y - 4f, 0, 0.5f, 1.0f);
-            ImGui.beginTooltip();
-            ImGui.text(tooltip);
-            ImGui.endTooltip();
         }
 
         return clicked;

@@ -12,15 +12,19 @@ import github.thehighcruw.dimensium.editor.blueprint.BlueprintRegistry;
 import github.thehighcruw.dimensium.editor.blueprint.BlueprintThumbnailCache;
 import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
+import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import imgui.ImGui;
 import imgui.ImVec2;
 import imgui.flag.ImGuiCol;
 import imgui.flag.ImGuiCond;
+import imgui.flag.ImGuiInputTextFlags;
 import imgui.flag.ImGuiKey;
 import imgui.flag.ImGuiWindowFlags;
 import imgui.type.ImString;
 import java.io.File;
+import java.io.IOException;
+import java.nio.file.FileAlreadyExistsException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -39,18 +43,21 @@ public class BlueprintBrowserPopup {
 
     private static final String POPUP_ID = "bp_browser_modal";
     private static final String DELETE_CONFIRM_POPUP_ID = "bp_delete_confirm";
+    private static final String RENAME_POPUP_ID = "bp_rename";
 
     private boolean open = false;
     private boolean pendingOpen = false;
     private final ImString nameSearchBuf = new ImString(256);
     private final ImString tagSearchBuf = new ImString(256);
 
-    /** Blueprint pending deletion — set when user right-clicks Delete. */
-    private File pendingDeleteFile = null;
-
-    private String pendingDeleteName = null;
+    private File actionFile;
+    private String actionName;
+    private final ImString renameField = new ImString(256);
+    private String renameError;
+    private boolean focusRename;
 
     private final BlueprintThumbnailCache thumbCache = new BlueprintThumbnailCache();
+    private final List<File> staleThumbnails = new ArrayList<>();
 
     /** Tag counts computed on open, sorted by count desc. */
     private final List<String> tagCloud = new ArrayList<>();
@@ -61,13 +68,9 @@ public class BlueprintBrowserPopup {
     private static final float POPUP_H = 540f;
     private static final float PAD = 8f;
     private static final float CELL = 120f;
-    private static final float LABEL_H = 18f;
     private static final int COLS = (int) ((POPUP_W - PAD * 2) / CELL);
     private static final float SEARCH_AND_SEPARATOR_H = 86f;
     private static final float TAG_CLOUD_H = 26f;
-    private static final float CELL_TOTAL = CELL + LABEL_H;
-    private static final int MAX_LABEL_CHARS = 14;
-    private static final int TRUNCATED_LABEL_CHARS = 12;
 
     private static final char[] SPINNER_CHARS = {'|', '/', '-', '\\'};
 
@@ -88,6 +91,7 @@ public class BlueprintBrowserPopup {
         open = true;
         pendingOpen = true;
         selectionCallback = callback;
+        actionFile = null;
         nameSearchBuf.set("");
         tagSearchBuf.set("");
         BlueprintRegistry.INSTANCE.refresh();
@@ -102,11 +106,15 @@ public class BlueprintBrowserPopup {
         open = false;
         pendingOpen = false;
         selectionCallback = null;
+        actionFile = null;
     }
 
     // ── Render ────────────────────────────────────────────────────────────────
 
     public void renderImGui() {
+        // The previous frame's draw list may still reference a texture when its file is renamed or deleted.
+        for (File file : staleThumbnails) thumbCache.invalidate(file);
+        staleThumbnails.clear();
         if (pendingOpen) {
             ImGui.openPopup(POPUP_ID);
             pendingOpen = false;
@@ -126,8 +134,8 @@ public class BlueprintBrowserPopup {
             return;
         }
 
-        if (ImGui.isKeyPressed(ImGuiKey.Escape)) {
-            open = false;
+        if (actionFile == null && ImGui.isKeyPressed(ImGuiKey.Escape, false)) {
+            close();
             ImGui.closeCurrentPopup();
             ImGui.endPopup();
             return;
@@ -139,6 +147,7 @@ public class BlueprintBrowserPopup {
 
         List<Map.Entry<File, Blueprint>> filtered = getFiltered();
         boolean registryLoading = BlueprintRegistry.INSTANCE.isLoading();
+        String dialogToOpen = null;
 
         float usedH = SEARCH_AND_SEPARATOR_H + (tagCloud.isEmpty() ? 0f : TAG_CLOUD_H);
         float gridH = POPUP_H - usedH;
@@ -155,6 +164,7 @@ public class BlueprintBrowserPopup {
                 ImGui.textDisabled(msg);
             }
         } else {
+            float cellHeight = CELL + ImGui.getTextLineHeight();
             for (int i = 0; i < filtered.size(); i++) {
                 Map.Entry<File, Blueprint> entry = filtered.get(i);
                 File file = entry.getKey();
@@ -166,7 +176,7 @@ public class BlueprintBrowserPopup {
                 ImVec2 pos = new ImVec2();
                 ImGui.getCursorScreenPos(pos);
 
-                ImGui.invisibleButton("##bb_cell_" + i, CELL, CELL_TOTAL);
+                ImGui.invisibleButton("##bb_cell_" + i, CELL, cellHeight);
                 boolean clicked = ImGui.isItemClicked();
                 boolean hovered = ImGui.isItemHovered();
 
@@ -184,14 +194,11 @@ public class BlueprintBrowserPopup {
                 }
 
                 String label = meta.name();
+                ImGuiManager.INSTANCE.requestGlyphs(label);
                 ImGui.getWindowDrawList()
-                        .addText(
-                                pos.x + 2,
-                                pos.y + CELL,
-                                hovered ? 0xFFFFEEDD : 0xFFAA9988,
-                                label.length() > MAX_LABEL_CHARS
-                                        ? label.substring(0, TRUNCATED_LABEL_CHARS) + ".."
-                                        : label);
+                        .pushClipRect(pos.x + 2, pos.y + CELL, pos.x + CELL - 2, pos.y + cellHeight, true);
+                ImGui.getWindowDrawList().addText(pos.x + 2, pos.y + CELL, hovered ? 0xFFFFEEDD : 0xFFAA9988, label);
+                ImGui.getWindowDrawList().popClipRect();
 
                 if (clicked) {
                     try {
@@ -205,19 +212,36 @@ public class BlueprintBrowserPopup {
                     return;
                 }
 
-                if (ImGui.beginPopupContextItem("##bb_ctx_" + i)) {
+                if (ImGui.beginPopupContextItem("##bb_ctx_" + file.getAbsolutePath())) {
+                    if (ImGui.menuItem(I18n.format("dimensium.blueprint.browser.rename"))) {
+                        actionFile = file;
+                        renameField.set(meta.name());
+                        renameError = null;
+                        focusRename = true;
+                        dialogToOpen = RENAME_POPUP_ID;
+                    }
                     if (ImGui.menuItem(I18n.format("dimensium.blueprint.browser.delete"))) {
-                        pendingDeleteFile = file;
-                        pendingDeleteName = meta.name();
-                        ImGui.openPopup(DELETE_CONFIRM_POPUP_ID);
+                        actionFile = file;
+                        actionName = meta.name();
+                        dialogToOpen = DELETE_CONFIRM_POPUP_ID;
                     }
                     ImGui.endPopup();
+                }
+                if (hovered && ImGui.calcTextSizeX(label) > CELL - 4) {
+                    ImGui.beginTooltip();
+                    ImGui.pushTextWrapPos(ImGui.getFontSize() * 22f);
+                    ImGui.textUnformatted(label);
+                    ImGui.popTextWrapPos();
+                    ImGui.endTooltip();
                 }
             }
         }
 
         ImGui.endChild();
 
+        // Modal IDs are scoped to the current ImGui window. Open them on the browser, outside the grid/context menu.
+        if (dialogToOpen != null) ImGui.openPopup(dialogToOpen);
+        renderRenameModal();
         renderDeleteConfirmModal();
 
         ImGui.endPopup();
@@ -228,11 +252,11 @@ public class BlueprintBrowserPopup {
     private void renderSearchBar() {
         float halfW = (POPUP_W - PAD * 4 - 8f) * 0.5f;
         ImGui.setNextItemWidth(halfW);
-        ImGui.inputText("##bb_name", nameSearchBuf);
+        if (ImGui.inputText("##bb_name", nameSearchBuf)) ImGuiManager.INSTANCE.requestGlyphs(nameSearchBuf.get());
         if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.blueprint.browser.search.name.tip"));
         ImGui.sameLine(0, 8f);
         ImGui.setNextItemWidth(halfW);
-        ImGui.inputText("##bb_tag", tagSearchBuf);
+        if (ImGui.inputText("##bb_tag", tagSearchBuf)) ImGuiManager.INSTANCE.requestGlyphs(tagSearchBuf.get());
         if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.blueprint.browser.search.tag.tip"));
         ImGui.separator();
     }
@@ -293,11 +317,63 @@ public class BlueprintBrowserPopup {
         List<Map.Entry<File, Blueprint>> all = BlueprintRegistry.INSTANCE.getAll();
         for (Map.Entry<File, Blueprint> e : all) {
             for (String tag : e.getValue().tags()) {
+                ImGuiManager.INSTANCE.requestGlyphs(tag);
                 tagCounts.put(tag, tagCounts.getOrDefault(tag, 0) + 1);
             }
         }
         tagCloud.addAll(tagCounts.keySet());
         tagCloud.sort((a, b) -> tagCounts.get(b) - tagCounts.get(a));
+    }
+
+    private void renderRenameModal() {
+        if (!ImGui.beginPopupModal(
+                I18n.format("dimensium.blueprint.browser.rename.title") + "###" + RENAME_POPUP_ID,
+                ImGuiWindowFlags.AlwaysAutoResize)) return;
+
+        ImGui.text(I18n.format("dimensium.blueprint.create.name"));
+        if (focusRename) {
+            ImGui.setKeyboardFocusHere();
+            focusRename = false;
+        }
+        ImGui.setNextItemWidth(340f);
+        if (ImGui.inputText("##bp_rename_name", renameField, ImGuiInputTextFlags.AutoSelectAll)) {
+            ImGuiManager.INSTANCE.requestGlyphs(renameField.get());
+            renameError = null;
+        }
+        if (renameError != null) ImGui.textColored(1f, 0.4f, 0.26f, 1f, renameError);
+        if (ImGui.button(I18n.format("dimensium.blueprint.browser.rename")) || CreateBlueprintPopup.submitPressed()) {
+            tryRename();
+        }
+        ImGui.sameLine();
+        if (ImGui.button(I18n.format("dimensium.blueprint.create.cancel"))
+                || ImGui.isKeyPressed(ImGuiKey.Escape, false)) {
+            actionFile = null;
+            ImGui.closeCurrentPopup();
+        }
+        ImGui.endPopup();
+    }
+
+    private void tryRename() {
+        String name = renameField.get().trim();
+        if (name.isEmpty()) {
+            renameError = I18n.format("dimensium.blueprint.create.error.noname");
+            focusRename = true;
+            return;
+        }
+        try {
+            File renamed = BlueprintIO.rename(actionFile, name);
+            staleThumbnails.add(actionFile);
+            staleThumbnails.add(renamed);
+            BlueprintRegistry.INSTANCE.forceReload();
+            actionFile = null;
+            ImGui.closeCurrentPopup();
+        } catch (FileAlreadyExistsException e) {
+            renameError = I18n.format("dimensium.blueprint.create.error.exists");
+            focusRename = true;
+        } catch (IOException e) {
+            LOGGER.warn("Could not rename blueprint {}", actionFile, e);
+            renameError = I18n.format("dimensium.blueprint.browser.rename.error");
+        }
     }
 
     // ── Delete confirm modal ──────────────────────────────────────────────────
@@ -309,21 +385,18 @@ public class BlueprintBrowserPopup {
             return;
         }
 
-        ImGui.text(String.format(I18n.format("dimensium.blueprint.browser.delete.confirm.msg"), pendingDeleteName));
+        ImGui.textUnformatted(I18n.format("dimensium.blueprint.browser.delete.confirm.msg", actionName));
         ImGui.spacing();
 
         if (ImGui.button(I18n.format("dimensium.blueprint.browser.delete.confirm.yes"))) {
-            if (pendingDeleteFile != null) {
-                deleteBlueprint(pendingDeleteFile);
-            }
-            pendingDeleteFile = null;
-            pendingDeleteName = null;
+            if (actionFile != null) deleteBlueprint(actionFile);
+            actionFile = null;
             ImGui.closeCurrentPopup();
         }
         ImGui.sameLine(0, 8f);
-        if (ImGui.button(I18n.format("dimensium.blueprint.browser.delete.confirm.no"))) {
-            pendingDeleteFile = null;
-            pendingDeleteName = null;
+        if (ImGui.button(I18n.format("dimensium.blueprint.browser.delete.confirm.no"))
+                || ImGui.isKeyPressed(ImGuiKey.Escape, false)) {
+            actionFile = null;
             ImGui.closeCurrentPopup();
         }
 
@@ -334,11 +407,12 @@ public class BlueprintBrowserPopup {
         File sidecar = BlueprintIO.sidecarFor(file);
         if (!file.delete()) {
             LOGGER.warn("Failed to delete blueprint file: {}", file);
+            return;
         }
         if (sidecar.exists() && !sidecar.delete()) {
             LOGGER.warn("Failed to delete blueprint sidecar: {}", sidecar);
         }
-        thumbCache.invalidate(file);
+        staleThumbnails.add(file);
         BlueprintRegistry.INSTANCE.forceReload();
         buildTagCloud();
     }

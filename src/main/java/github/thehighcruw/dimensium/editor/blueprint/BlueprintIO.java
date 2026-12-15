@@ -4,6 +4,7 @@
  */
 package github.thehighcruw.dimensium.editor.blueprint;
 
+import com.google.common.io.ByteStreams;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardBlock;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import java.io.ByteArrayInputStream;
@@ -14,9 +15,11 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -56,8 +59,7 @@ public class BlueprintIO {
     }
 
     public static void save(Blueprint bp, File dir) throws IOException {
-        String filename = sanitize(bp.name().isEmpty() ? "blueprint" : bp.name()) + ".dblueprint";
-        File file = new File(dir, filename);
+        File file = blueprintFile(dir, bp.name().isEmpty() ? "blueprint" : bp.name());
         Path thumbnail = sidecarFor(file).toPath();
         if (Files.exists(thumbnail)) throw new FileAlreadyExistsException(thumbnail.toString());
 
@@ -115,15 +117,71 @@ public class BlueprintIO {
         }
         bodyTag.setIntArray("offsets", flat);
 
+        DataOutputStream out = new DataOutputStream(stream);
+        writeHeader(headerTag, out);
+        CompressedStreamTools.writeCompressed(bodyTag, out);
+    }
+
+    private static void writeHeader(NBTTagCompound headerTag, DataOutputStream out) throws IOException {
         ByteArrayOutputStream headerBuf = new ByteArrayOutputStream();
         CompressedStreamTools.write(headerTag, new DataOutputStream(headerBuf));
         byte[] headerBytes = headerBuf.toByteArray();
 
-        DataOutputStream out = new DataOutputStream(stream);
         out.writeInt(MAGIC);
         out.writeInt(headerBytes.length);
         out.write(headerBytes);
-        CompressedStreamTools.writeCompressed(bodyTag, out);
+    }
+
+    /** Change only the name in the header. Preserve legacy formats, unknown tags and the compressed body verbatim. */
+    public static File rename(File source, String newName) throws IOException {
+        String name = newName.trim();
+        if (name.isEmpty()) throw new IllegalArgumentException("Blueprint name is empty");
+        File dir = source.getAbsoluteFile().getParentFile();
+        File target = blueprintFile(dir, name);
+        Path original = source.toPath().toAbsolutePath();
+        Path destination = target.toPath();
+        Path thumbnail = sidecarFor(source).toPath();
+        Path newThumbnail = sidecarFor(target).toPath();
+        boolean sameFile = original.equals(destination);
+        if (!sameFile && (Files.exists(destination) || Files.exists(newThumbnail))) {
+            throw new FileAlreadyExistsException(destination.toString());
+        }
+
+        Path temp = Files.createTempFile(dir.toPath(), "rename-", ".tmp");
+        try {
+            try (DataInputStream in = new DataInputStream(Files.newInputStream(original));
+                    DataOutputStream out = new DataOutputStream(Files.newOutputStream(temp))) {
+                NBTTagCompound header = readHeaderTag(in);
+                header.setString("name", name);
+                writeHeader(header, out);
+                ByteStreams.copy(in, out);
+            }
+            if (sameFile) {
+                // Changing spaces to underscores, or case on Windows, can leave the file path unchanged.
+                try {
+                    Files.move(temp, destination, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                } catch (AtomicMoveNotSupportedException e) {
+                    Files.move(temp, destination, StandardCopyOption.REPLACE_EXISTING);
+                }
+            } else {
+                Files.move(temp, destination);
+                boolean movedThumbnail = false;
+                try {
+                    if (Files.exists(thumbnail)) {
+                        Files.move(thumbnail, newThumbnail);
+                        movedThumbnail = true;
+                    }
+                    Files.delete(original);
+                } catch (IOException e) {
+                    if (movedThumbnail) Files.move(newThumbnail, thumbnail);
+                    Files.delete(destination);
+                    throw e;
+                }
+            }
+            return target;
+        } finally {
+            Files.deleteIfExists(temp);
+        }
     }
 
     /** Reads only name/tags/dims. O(header size), not O(block count). */
@@ -247,7 +305,8 @@ public class BlueprintIO {
         }
     }
 
-    private static String sanitize(String name) {
-        return name.replaceAll("[^\\p{L}\\p{M}\\p{N}_.\\- ]", "_").trim().replace(' ', '_');
+    private static File blueprintFile(File dir, String name) {
+        String stem = name.replaceAll("[^\\p{L}\\p{M}\\p{N}_.\\- ]", "_").trim().replace(' ', '_');
+        return new File(dir, stem + ".dblueprint");
     }
 }

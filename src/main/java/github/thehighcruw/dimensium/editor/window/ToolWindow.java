@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.window;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.DimensiumEditorMode;
 import github.thehighcruw.dimensium.editor.overlay.MenuBar;
@@ -17,6 +18,7 @@ import github.thehighcruw.dimensium.editor.window.imgui.DeferredItemRender;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.imgui.ToggleableWindow;
 import github.thehighcruw.dimensium.editor.window.imgui.ToolIconCache;
+import github.thehighcruw.dimensium.shared.util.UIUtils;
 import imgui.ImGui;
 import imgui.flag.ImGuiCond;
 import imgui.flag.ImGuiStyleVar;
@@ -24,17 +26,23 @@ import imgui.type.ImBoolean;
 import java.util.EnumMap;
 import java.util.Map;
 import net.minecraft.client.resources.I18n;
+import net.minecraft.client.settings.KeyBinding;
+import org.lwjgl.input.Keyboard;
 
 @SideOnly(Side.CLIENT)
 public class ToolWindow extends ToggleableWindow {
 
     static final int INITIAL_WIDTH = 400;
+    private static final long DESCRIPTION_DELAY_NS = 1_000_000_000L;
+    private Tool hoveredTool;
+    private long hoverStart;
 
     public ToolWindow() {
         super(true);
     }
 
     public void setOpen(boolean value) {
+        hoveredTool = null;
         open = value;
         DimensiumConfig.setWindowToolPanelOpen(value);
     }
@@ -123,16 +131,43 @@ public class ToolWindow extends ToggleableWindow {
         float gap = 2f;
         float iconSize = (available - gap * (cols - 1)) / cols - DeferredItemRender.ITEM_PAD * 2f;
         Tool selectedTool = DimensiumEditorMode.INSTANCE.getSelectedTool();
+        Tool hovered = null;
 
         for (int i = 0; i < GRID_TOOLS.length; i++) {
             int col = i % cols;
             if (col != 0) ImGui.sameLine(0f, gap);
             Tool tool = GRID_TOOLS[i];
             int texId = ToolIconCache.INSTANCE.getTexture(tool);
-            String tooltip = I18n.format(tool.label);
-            if (DeferredItemRender.placeIconButton("##tool" + i, texId, iconSize, tool == selectedTool, tooltip)) {
+            if (DeferredItemRender.placeIconButton("##tool" + i, texId, iconSize, tool == selectedTool)) {
                 DimensiumEditorMode.INSTANCE.selectTool(tool);
             }
+            if (ImGui.isItemHovered()) hovered = tool;
         }
+        renderToolTooltip(DimensiumEditorMode.INSTANCE.isInputSuspended() ? null : hovered);
+    }
+
+    private void renderToolTooltip(Tool tool) {
+        long now = System.nanoTime();
+        if (hoveredTool != tool) {
+            hoveredTool = tool;
+            hoverStart = now;
+        }
+        if (tool == null) return;
+
+        ImGui.beginTooltip();
+        ImGui.textUnformatted(I18n.format(tool.label));
+        KeyBinding binding = Dimensium.toolKeybinds.get(tool);
+        if (binding != null && binding.getKeyCode() != Keyboard.KEY_NONE) {
+            ImGui.sameLine();
+            ImGui.textDisabled(
+                    UIUtils.getKeyShortcutName(binding.getKeyCode(), Dimensium.toolKeybindMods.getOrDefault(tool, 0)));
+        }
+        if (now - hoverStart >= DESCRIPTION_DELAY_NS) {
+            ImGui.separator();
+            ImGui.pushTextWrapPos(ImGui.getFontSize() * 18f);
+            ImGui.textUnformatted(I18n.format(tool.label + ".description"));
+            ImGui.popTextWrapPos();
+        }
+        ImGui.endTooltip();
     }
 }

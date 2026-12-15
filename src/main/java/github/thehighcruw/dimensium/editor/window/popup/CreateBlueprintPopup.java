@@ -6,9 +6,11 @@ package github.thehighcruw.dimensium.editor.window.popup;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.editor.blueprint.Blueprint;
 import github.thehighcruw.dimensium.editor.blueprint.BlueprintIO;
 import github.thehighcruw.dimensium.editor.blueprint.BlueprintRegistry;
+import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.viewport.world.ClipboardRenderer;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import imgui.ImGui;
@@ -30,6 +32,7 @@ public class CreateBlueprintPopup {
     public static final CreateBlueprintPopup INSTANCE = new CreateBlueprintPopup();
 
     private boolean pendingOpen = false;
+    private boolean focusName;
     private boolean open = false;
     private final ImString nameField = new ImString(256);
     private final ImString tagsField = new ImString(512);
@@ -48,6 +51,7 @@ public class CreateBlueprintPopup {
     public void open(ClipboardRenderer renderer) {
         open = true;
         pendingOpen = true;
+        focusName = true;
         nameField.set("");
         tagsField.set("");
         statusMsg = null;
@@ -56,6 +60,7 @@ public class CreateBlueprintPopup {
         previewElev = 28f;
         previewZoom = 1.0f;
         suggestedTags = loadSuggestedTags();
+        for (String tag : suggestedTags) ImGuiManager.INSTANCE.requestGlyphs(tag);
     }
 
     public boolean isOpen() {
@@ -126,7 +131,7 @@ public class CreateBlueprintPopup {
             ImGui.getWindowDrawList()
                     .addText(
                             thumbPos.x + 4f,
-                            thumbPos.y + THUMB_SIZE - 14f,
+                            thumbPos.y + THUMB_SIZE - ImGui.getTextLineHeight(),
                             0xAAFFFFFF,
                             I18n.format("dimensium.blueprint.create.thumb.hint"));
 
@@ -163,13 +168,20 @@ public class CreateBlueprintPopup {
 
             ImGui.text(I18n.format("dimensium.blueprint.create.name"));
             ImGui.setNextItemWidth(FORM_W);
-            ImGui.inputText("##bp_name", nameField);
+            if (focusName) {
+                ImGui.setKeyboardFocusHere();
+                focusName = false;
+            }
+            if (ImGui.inputText("##bp_name", nameField)) {
+                ImGuiManager.INSTANCE.requestGlyphs(nameField.get());
+                statusMsg = null;
+            }
 
             ImGui.spacing();
 
             ImGui.text(I18n.format("dimensium.blueprint.create.tags"));
             ImGui.setNextItemWidth(FORM_W);
-            ImGui.inputText("##bp_tags", tagsField);
+            if (ImGui.inputText("##bp_tags", tagsField)) ImGuiManager.INSTANCE.requestGlyphs(tagsField.get());
             ImGui.textDisabled(I18n.format("dimensium.blueprint.create.tags.hint"));
 
             if (statusMsg != null) {
@@ -201,7 +213,7 @@ public class CreateBlueprintPopup {
 
             ImGui.separator();
 
-            if (ImGui.button(I18n.format("dimensium.blueprint.create.save") + "##bp_save")) {
+            if (ImGui.button(I18n.format("dimensium.blueprint.create.save") + "##bp_save") || submitPressed()) {
                 trySave();
             }
             ImGui.sameLine();
@@ -220,10 +232,18 @@ public class CreateBlueprintPopup {
 
     // ── Save logic ────────────────────────────────────────────────────────────
 
+    // EnterReturnsTrue only syncs ImString on Enter in imgui-java. Keep text live for Tab and mouse submission.
+    static boolean submitPressed() {
+        return ImGui.isWindowFocused()
+                && !ImGui.isWindowAppearing()
+                && (ImGui.isKeyPressed(ImGuiKey.Enter, false) || ImGui.isKeyPressed(ImGuiKey.KeypadEnter, false));
+    }
+
     private void trySave() {
         String name = nameField.get().trim();
         if (name.isEmpty()) {
             statusMsg = I18n.format("dimensium.blueprint.create.error.noname");
+            focusName = true;
             return;
         }
         SelectionState sel = SelectionState.INSTANCE;
@@ -249,8 +269,10 @@ public class CreateBlueprintPopup {
             ImGui.closeCurrentPopup();
         } catch (FileAlreadyExistsException ex) {
             statusMsg = I18n.format("dimensium.blueprint.create.error.exists");
+            focusName = true;
         } catch (Exception ex) {
-            statusMsg = "Save failed: " + ex.getMessage();
+            Dimensium.logger.warn("Could not save blueprint {}", name, ex);
+            statusMsg = I18n.format("dimensium.blueprint.create.error.save");
         }
     }
 

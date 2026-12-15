@@ -25,8 +25,9 @@ public class BlueprintRegistry {
     public static final BlueprintRegistry INSTANCE = new BlueprintRegistry();
 
     private final Map<File, Blueprint> headers = Collections.synchronizedMap(new LinkedHashMap<>());
-    private long lastDirMtime = -1;
+    private volatile long lastDirMtime = -1;
     private volatile boolean loading = false;
+    private boolean reloadRequested;
 
     private BlueprintRegistry() {}
 
@@ -67,8 +68,11 @@ public class BlueprintRegistry {
 
     // ── Internals ─────────────────────────────────────────────────────────────
 
-    private void scheduleReload() {
-        if (loading) return;
+    private synchronized void scheduleReload() {
+        if (loading) {
+            reloadRequested = true;
+            return;
+        }
         loading = true;
         Thread t = new Thread(this::reload, "bp-registry-reload");
         t.setDaemon(true);
@@ -93,7 +97,13 @@ public class BlueprintRegistry {
             }
             lastDirMtime = dirMtime(dir);
         } finally {
-            loading = false;
+            synchronized (this) {
+                loading = false;
+                if (reloadRequested) {
+                    reloadRequested = false;
+                    scheduleReload();
+                }
+            }
         }
     }
 
