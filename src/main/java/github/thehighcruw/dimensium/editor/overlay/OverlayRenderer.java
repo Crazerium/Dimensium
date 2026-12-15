@@ -70,6 +70,7 @@ import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
 import github.thehighcruw.dimensium.tool.BuilderTool;
 import github.thehighcruw.dimensium.tool.BuilderToolState;
 import github.thehighcruw.dimensium.tool.BuilderToolState.Phase;
+import imgui.ImDrawList;
 import imgui.ImGui;
 import imgui.flag.ImGuiCol;
 import imgui.flag.ImGuiCond;
@@ -207,7 +208,8 @@ public class OverlayRenderer {
                 EntityLivingBase cEye = mc.renderViewEntity;
                 Vec3DDouble cpsCenter = cps.center();
                 cps.viewPlaneGizmo.updateHover(mx, my, cEye, cpsCenter);
-                handleGizmoHoverWithScale(cps, mx, my, cEye, cpsCenter, cps.rot, cps.translationRotation());
+                handleGizmoHoverWithScale(
+                        cps, mx, my, cEye, cpsCenter, cps.rot, cps.translationRotation(), cps.rotationAxes());
             }
 
             MoveToolState ms = MoveToolState.INSTANCE;
@@ -215,7 +217,8 @@ public class OverlayRenderer {
                 EntityLivingBase eye = mc.renderViewEntity;
                 Vec3DDouble gizmoPos = ms.gizmoPos();
                 ms.viewPlaneGizmo.updateHover(mx, my, eye, gizmoPos);
-                handleGizmoHoverWithScale(ms, mx, my, eye, gizmoPos, ms.rot, ms.translationRotation());
+                handleGizmoHoverWithScale(
+                        ms, mx, my, eye, gizmoPos, ms.rot, ms.translationRotation(), ms.rotationAxes());
             }
 
             MoveSelectionState mss = MoveSelectionState.INSTANCE;
@@ -337,6 +340,7 @@ public class OverlayRenderer {
             MenuBar.INSTANCE.renderPopups();
             StatusBar.INSTANCE.render(mc.displayWidth, mc.displayHeight);
             renderKeyPressLog(mc.displayWidth, mc.displayHeight);
+            renderCursor(fs.cursorX * sf, fs.cursorY * sf, sf);
             ImGuiManager.INSTANCE.endFrame();
 
             // Rebake clipboard FBO after ImGui has rendered — result used next frame.
@@ -349,8 +353,6 @@ public class OverlayRenderer {
             Tool activeTool = DimensiumEditorMode.INSTANCE.getSelectedTool();
             ToolRenderer toolRenderer = ToolRegistry.toolRenderer(activeTool);
             toolRenderer.renderOverlay(mc, mx, my, mx, my);
-
-            renderCursor(mx, my);
         }
 
         // 10th slot is hidden while the editor overlay is active (viewport owns the screen).
@@ -398,7 +400,8 @@ public class OverlayRenderer {
                     EntityLivingBase eye,
                     Vec3DDouble pos,
                     Vec3DFloat rot,
-                    Vec3DFloat translationRot) {
+                    Vec3DFloat translationRot,
+                    Vec3DFloat rotationAxes) {
         ms.getPlaneTranslationGizmo().updateHover(mx, my, eye, pos, translationRot);
         if (ms.getPlaneTranslationGizmo().hoveredPlane != PlaneTranslationGizmo.Plane.NONE) {
             ms.getAxisTranslationGizmo().hoveredAxis = TranslationGizmo.Axis.NONE;
@@ -417,7 +420,7 @@ public class OverlayRenderer {
             ms.getRotationGizmo().hoveredAxis = RotationGizmo.Axis.NONE;
             return;
         }
-        ms.getRotationGizmo().updateHover(mx, my, eye, pos, rot);
+        ms.getRotationGizmo().updateHover(mx, my, eye, pos, rotationAxes);
     }
 
     /**
@@ -530,44 +533,16 @@ public class OverlayRenderer {
         };
     }
 
-    private void renderCursor(int cx, int cy) {
-        GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
-        GL11.glDisable(GL11.GL_DEPTH_TEST);
-        GL11.glDisable(GL11.GL_TEXTURE_2D);
-        GL11.glEnable(GL11.GL_BLEND);
-        GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
-        GL11.glLineWidth(1.0f);
-
-        Tessellator t = Tessellator.instance;
-
-        // Drop shadow for visibility on any background.
-        GL11.glColor4f(0f, 0f, 0f, 0.6f);
-        t.startDrawing(GL11.GL_LINES);
-        t.addVertex(cx - 7, cy + 1, 0);
-        t.addVertex(cx + 7, cy + 1, 0);
-        t.addVertex(cx + 1, cy - 7, 0);
-        t.addVertex(cx + 1, cy + 7, 0);
-        t.draw();
-
-        // White crosshair.
-        GL11.glColor4f(1f, 1f, 1f, 0.95f);
-        t.startDrawing(GL11.GL_LINES);
-        t.addVertex(cx - 7, cy, 0);
-        t.addVertex(cx + 7, cy, 0);
-        t.addVertex(cx, cy - 7, 0);
-        t.addVertex(cx, cy + 7, 0);
-        t.draw();
-
-        // Centre dot — 3×3, symmetric around (cx, cy).
-        GL11.glColor4f(1f, 1f, 1f, 1f);
-        t.startDrawingQuads();
-        t.addVertex(cx - 1, cy - 1, 0);
-        t.addVertex(cx + 2, cy - 1, 0);
-        t.addVertex(cx + 2, cy + 2, 0);
-        t.addVertex(cx - 1, cy + 2, 0);
-        t.draw();
-
-        GL11.glPopAttrib();
+    // Draw with ImGui's foreground layer, above popup dimming and independent of the last GL viewport or scissor.
+    private void renderCursor(float cx, float cy, int scale) {
+        ImDrawList draw = ImGui.getForegroundDrawList();
+        float radius = 7f * scale;
+        int shadow = ImGui.colorConvertFloat4ToU32(0, 0, 0, 0.75f);
+        draw.addLine(cx - radius, cy, cx + radius, cy, shadow, 3f);
+        draw.addLine(cx, cy - radius, cx, cy + radius, shadow, 3f);
+        draw.addLine(cx - radius, cy, cx + radius, cy, -1, 1.4f);
+        draw.addLine(cx, cy - radius, cx, cy + radius, -1, 1.4f);
+        draw.addCircleFilled(cx, cy, 1.4f * scale, -1);
     }
 
     private static boolean defaultLayoutApplied = false;

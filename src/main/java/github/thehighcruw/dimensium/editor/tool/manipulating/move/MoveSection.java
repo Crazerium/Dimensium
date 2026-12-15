@@ -29,6 +29,9 @@ public class MoveSection implements ToolSection {
             MoveToolState move = MoveToolState.INSTANCE;
             ImBoolean axes = new ImBoolean(move.worldAxes);
             if (ImGui.checkbox(I18n.format("dimensium.preview.world_axes"), axes)) move.worldAxes = axes.get();
+            ImBoolean rotate = new ImBoolean(move.worldRotation);
+            if (ImGui.checkbox(I18n.format("dimensium.preview.world_rotation"), rotate))
+                move.worldRotation = rotate.get();
             ImBoolean snap = new ImBoolean(move.snapToGround);
             if (ImGui.checkbox(I18n.format("dimensium.preview.snap_ground"), snap)) {
                 move.snapToGround = snap.get();

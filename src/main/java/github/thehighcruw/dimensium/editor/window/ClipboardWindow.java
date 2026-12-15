@@ -107,6 +107,9 @@ public class ClipboardWindow extends ToggleableWindow {
                 ImBoolean worldAxes = new ImBoolean(preview.worldAxes);
                 if (ImGui.checkbox(I18n.format("dimensium.preview.world_axes"), worldAxes))
                     preview.worldAxes = worldAxes.get();
+                ImBoolean rotate = new ImBoolean(preview.worldRotation);
+                if (ImGui.checkbox(I18n.format("dimensium.preview.world_rotation"), rotate))
+                    preview.worldRotation = rotate.get();
                 ImBoolean snap = new ImBoolean(preview.snapToGround);
                 if (ImGui.checkbox(I18n.format("dimensium.preview.snap_ground"), snap)) {
                     preview.snapToGround = snap.get();

@@ -7,12 +7,21 @@ package github.thehighcruw.dimensium.editor.handler;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.Dimensium;
+import github.thehighcruw.dimensium.DimensiumConfig;
+import net.minecraft.client.Minecraft;
 import org.lwjgl.input.Keyboard;
 
 @SideOnly(Side.CLIENT)
 public class InputState {
 
     private InputState() {}
+
+    public static int descendKey(boolean blender) {
+        int sneak = Minecraft.getMinecraft().gameSettings.keyBindSneak.getKeyCode();
+        if (blender && (sneak == Keyboard.KEY_LSHIFT || sneak == Keyboard.KEY_RSHIFT))
+            return DimensiumConfig.keyBlenderDescend;
+        return sneak;
+    }
 
     public static int currentMods() {
         int m = 0;

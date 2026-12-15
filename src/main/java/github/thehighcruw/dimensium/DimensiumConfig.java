@@ -66,7 +66,13 @@ public class DimensiumConfig {
 
     @Config.Comment(
             "Middle drag orbits, Shift+middle pans, wheel zooms towards the cursor. Middle click frames the target.")
-    public static boolean blenderNavigation = false;
+    public static boolean blenderNavigation = true;
+
+    @Config.Comment("In Blender navigation, use this key to descend when Sneak is bound to Shift.")
+    public static int keyBlenderDescend = Keyboard.KEY_C;
+
+    @Config.Comment("Allow Escape to close an idle editor. Popups and active previews take priority.")
+    public static boolean escapeClosesEditor = true;
 
     @Config.Comment("Hide living entities only while the editor is open.")
     public static boolean hideEditorEntities = false;

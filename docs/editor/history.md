@@ -10,7 +10,7 @@ Every block edit sent to the server is recorded as a history entry. You can step
 | Action | Default |
 |---|---|
 | Undo | **Ctrl+Z** |
-| Redo | **Ctrl+Y** |
+| Redo | **Ctrl+Y** or **Ctrl+Shift+Z** |
 
 These keybinds are remappable in [Settings](/editor/settings).
 
@@ -22,7 +22,7 @@ Open the **History** window from the editor overlay. It lists the newest action 
 - The current entry is shown in white.
 - Entries below the current position have already been applied.
 
-During a paste preview, **Ctrl+Z** and **Ctrl+Y** only change the transforms in the amber list. The temporary list closes with the preview.
+During a paste preview, **Ctrl+Z**, **Ctrl+Y** and **Ctrl+Shift+Z** only change the transforms in the amber list. The temporary list closes with the preview.
 
 ## Cancelling work
 

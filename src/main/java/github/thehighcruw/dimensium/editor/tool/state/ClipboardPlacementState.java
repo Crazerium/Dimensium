@@ -55,6 +55,12 @@ public class ClipboardPlacementState
     private boolean outsideWorld;
     private int bottomOffset;
     public boolean worldAxes;
+    public boolean worldRotation;
+
+    public Vec3DFloat rotationAxes() {
+        return worldRotation ? Vec3DFloat.ZERO : rot;
+    }
+
     public boolean snapToGround;
 
     private final PasteHistory history = new PasteHistory();

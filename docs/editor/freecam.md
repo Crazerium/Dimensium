@@ -10,6 +10,7 @@ Press **RShift** in Creative mode to open the editor. The freecam starts at your
 | Action | Keybind |
 |---|---|
 | Toggle editor (enters/exits freecam) | **RShift** (configurable) |
+| Exit when idle | **Esc** (optional) |
 
 Closing the editor returns the render view to your player. The camera's last position and orientation are remembered for the next session.
 
@@ -25,7 +26,9 @@ The **camera modifier key** is platform-specific: **Ctrl** on Windows and Linux,
 | CameraMod + LMB drag | Orbit around the block under the cursor |
 | CameraMod + RMB drag | Pan camera |
 | Scroll | Zoom (move along look direction) |
-| W / A / S / D / Space / Shift | Move (always active while editor is open) |
+| W / A / S / D | Move horizontally while the viewport accepts keyboard input |
+| Space / C | Move up / down with default Blender controls. Classic mode uses Shift for down. |
+| Middle drag / Shift + middle drag | Orbit / pan in Blender mode |
 
 ## Interaction Limits
 

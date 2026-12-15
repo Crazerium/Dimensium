@@ -31,18 +31,26 @@ public class AnchorSnap {
      * rotZ).
      */
     public static Vec3DFloat applyRotGizmo(RotationGizmo gizmo, Vec3DFloat base, int mx, int my) {
-        return applyRotGizmo(gizmo, base.x(), base.y(), base.z(), mx, my);
+        return applyRotGizmo(gizmo, base, mx, my, false);
     }
 
     public static Vec3DFloat applyRotGizmo(RotationGizmo gizmo, float baseX, float baseY, float baseZ, int mx, int my) {
-        float delta = gizmo.updateDrag(mx, my);
-        RotationGizmo.Axis axis = gizmo.getDragAxis();
-        Mat3DFloat rBase = ShapeMath.buildRotationMatrix(baseX, baseY, baseZ);
+        return applyRotGizmo(gizmo, Vec3DFloat.from(baseX, baseY, baseZ), mx, my, false);
+    }
+
+    public static Vec3DFloat applyRotGizmo(RotationGizmo gizmo, Vec3DFloat base, int mx, int my, boolean world) {
+        return rotate(base, gizmo.getDragAxis(), gizmo.updateDrag(mx, my), world);
+    }
+
+    static Vec3DFloat rotate(Vec3DFloat base, RotationGizmo.Axis axis, float delta, boolean world) {
+        if (delta == 0 || axis == RotationGizmo.Axis.NONE) return base;
+        Mat3DFloat rBase = ShapeMath.buildRotationMatrix(base.x(), base.y(), base.z());
         Mat3DFloat dR = axis == RotationGizmo.Axis.X
                 ? Mat3DFloat.fromEulerDeg(delta, 0, 0)
                 : axis == RotationGizmo.Axis.Y
                         ? Mat3DFloat.fromEulerDeg(0, delta, 0)
                         : Mat3DFloat.fromEulerDeg(0, 0, delta);
-        return rBase.mul(dR).toEulerDeg();
+        // A fixed world axis rotates the already transformed object.
+        return (world ? dR.mul(rBase) : rBase.mul(dR)).toEulerDeg();
     }
 }

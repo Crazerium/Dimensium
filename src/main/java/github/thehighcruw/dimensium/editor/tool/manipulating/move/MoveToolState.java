@@ -42,6 +42,12 @@ public class MoveToolState
 
     public boolean active = false;
     public boolean worldAxes;
+    public boolean worldRotation;
+
+    public Vec3DFloat rotationAxes() {
+        return worldRotation ? Vec3DFloat.ZERO : rot;
+    }
+
     public boolean snapToGround;
 
     public Vec3DFloat translationRotation() {

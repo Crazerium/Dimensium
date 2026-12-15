@@ -137,6 +137,7 @@ public final class ViewportPanel {
                                 u1 = tmp;
                             }
                             ImGui.image(texId, imgW, imgH, u0, v0, u1, v1);
+                            AxisCompass.draw(vp);
                         }
 
                         ImGui.endChild();

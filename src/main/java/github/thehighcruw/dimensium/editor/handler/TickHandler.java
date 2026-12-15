@@ -44,6 +44,7 @@ import github.thehighcruw.dimensium.network.PacketHandler;
 import github.thehighcruw.dimensium.network.PacketHistoryEntry;
 import github.thehighcruw.dimensium.network.PacketReplaceBlock;
 import github.thehighcruw.dimensium.shared.BlockSender;
+import github.thehighcruw.dimensium.shared.InputHandler;
 import github.thehighcruw.dimensium.shared.KeyConstants;
 import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
 import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
@@ -149,7 +150,9 @@ public class TickHandler {
         if (fs.active) mc.gameSettings.hideGUI = true;
 
         if (!fs.active || fs.cameraEntity == null) return;
-        if (DimensiumEditorMode.INSTANCE.isInputSuspended() || !Display.isActive() || !Mouse.isInsideWindow()) return;
+        if (DimensiumEditorMode.INSTANCE.isInputSuspended() || !Display.isActive()) return;
+        // A grabbed LWJGL mouse may still report "outside" after an Alt+Tab.
+        if (!Mouse.isGrabbed() && !Mouse.isInsideWindow()) return;
 
         ScaledResolution sr = RenderUtils.scaledResolution();
         int sw = sr.getScaledWidth();
@@ -305,8 +308,9 @@ public class TickHandler {
             mc.thePlayer.rotationPitch = cam.rotationPitch;
         }
 
-        if (fs.orbiting) return;
-        if (mc.thePlayer == null) return;
+        if (fs.orbiting || fs.middleHeld || fs.cameraRmbDragActive || mc.thePlayer == null) return;
+        // Movement polls LWJGL directly, independently of KeyHandler's event handling.
+        if (KeyHandler.isKeyboardCaptured()) return;
 
         float speed = BASE_MOVEMENT_SPEED * DimensiumConfig.movementSpeedMultiplier;
         if (isSprinting(mc)) speed *= 5.0f;
@@ -337,7 +341,11 @@ public class TickHandler {
             dz += rgtZ;
         }
         if (Keyboard.isKeyDown(mc.gameSettings.keyBindJump.getKeyCode())) dy += 1.0;
-        if (Keyboard.isKeyDown(mc.gameSettings.keyBindSneak.getKeyCode())) dy -= 1.0;
+        int descend = InputState.descendKey(DimensiumConfig.blenderNavigation);
+        if (!InputHandler.isCtrlDown()
+                && descend > Keyboard.KEY_NONE
+                && descend < Keyboard.KEYBOARD_SIZE
+                && Keyboard.isKeyDown(descend)) dy -= 1.0;
 
         Vec3DDouble move = Vec3DDouble.from(dx, dy, dz);
         double len = move.length();
@@ -463,7 +471,8 @@ public class TickHandler {
                     AnchorSnap.toFloat(anchor.z(), snap));
             cps.translate(pos, Minecraft.getMinecraft().theWorld, cps.snapToGround);
         } else if (cps.getRotationGizmo().isDragging()) {
-            Vec3DFloat next = AnchorSnap.applyRotGizmo(cps.getRotationGizmo(), cps.rotDragBase, mx, my);
+            Vec3DFloat next =
+                    AnchorSnap.applyRotGizmo(cps.getRotationGizmo(), cps.rotDragBase, mx, my, cps.worldRotation);
             if (!next.equals(cps.rot)) {
                 cps.rot = next;
                 cps.rebuildPreview();
@@ -551,7 +560,8 @@ public class TickHandler {
                     if (ms.snapToGround) ms.dropToGround(Minecraft.getMinecraft().theWorld);
                 }
             } else if (ms.getRotationGizmo().isDragging()) {
-                Vec3DFloat angles = AnchorSnap.applyRotGizmo(ms.getRotationGizmo(), ms.rotDragBase, mx, my);
+                Vec3DFloat angles =
+                        AnchorSnap.applyRotGizmo(ms.getRotationGizmo(), ms.rotDragBase, mx, my, ms.worldRotation);
                 if (angles.minus(ms.rot).abs().max() >= 0.5f) {
                     ms.rot = angles;
                     ms.invalidateGhost();

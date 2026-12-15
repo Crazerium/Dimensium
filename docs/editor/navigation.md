@@ -7,7 +7,7 @@ The editor uses a freecam viewport that detaches from the player body.
 
 ## Opening the Editor
 
-In Creative mode, press **RShift** or your configured toggle key. The editor opens and the camera detaches from the player. Press the same key again to close.
+In Creative mode, press **RShift** or your configured toggle key. The editor opens and the camera detaches from the player. Press the same key again to close. **Esc** also exits when idle unless you disable **Help → Settings → General → Esc closes the editor when idle**.
 
 ## Camera Controls
 
@@ -27,32 +27,31 @@ The **camera modifier key** is platform-specific: **Ctrl** on Windows and Linux,
 
 Press **Numpad .** to frame the selection or the box you are adjusting. With no selection, the camera focuses on the block under the cursor. Orbit and zoom use this pivot until you pan, turn or fly away. You can rebind **Frame selection or block** in **Settings → Keybinds**.
 
-Enable **Settings → Navigation → Blender-style navigation** to use the middle mouse button in the viewport. Click to frame, drag to orbit and hold **Shift** while dragging to pan. Scroll to zoom toward the pivot or the block under the cursor. With this mode off, middle-click keeps its usual block picking behavior.
+**Settings → Navigation → Blender-style navigation** is enabled for new configurations. Click to frame, drag to orbit and hold **Shift** while dragging to pan. Scroll to zoom toward the pivot or the block under the cursor. With this mode off, middle-click keeps its usual block picking behavior.
 
 ## Freecam Movement
 
-WASD movement is always available while the editor is open.
+Camera movement pauses while typing or using a popup. The compass in tools such as Shatter shows world directions. Filled circles mark positive X, Y and Z. Hollow circles mark the opposite directions.
 
 | Input | Action |
 |---|---|
 | W / A / S / D | Move forward / left / backward / right |
 | Space | Move up |
-| Shift | Move down |
+| C in Blender mode, Shift in classic mode | Move down. A custom Sneak binding takes priority. Holding Ctrl suppresses descent. |
 | Ctrl (hold) | Sprint (5× speed) |
-| Shift (hold) | Sneak (0.2× speed) |
 
 ## Editor Shortcuts
 
 | Shortcut | Action |
 |---|---|
 | Ctrl+Z | Undo |
-| Ctrl+Y | Redo |
+| Ctrl+Y or Ctrl+Shift+Z | Redo |
 | Ctrl+C | Copy selection |
 | Ctrl+X | Cut selection |
 | Ctrl+V | Paste clipboard |
 | Delete / Backspace | Erase selection |
 | Enter / Numpad Enter | Confirm placement (shape, clipboard, path, modelling) |
-| Escape | Cancel active drag or placement; deselect tool |
+| Escape | Close a popup, cancel a drag or placement, or exit the idle editor |
 | RShift | Toggle editor on / off |
 | Ctrl+F | Fill selection with active block |
 | Ctrl+P | Save blueprint |

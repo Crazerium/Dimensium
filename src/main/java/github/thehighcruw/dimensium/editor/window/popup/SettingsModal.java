@@ -38,7 +38,7 @@ public class SettingsModal {
     private int selectedCategory = 0;
     private final float[] pendingScale = {1.0f};
     private final ImBoolean pendingKeepEditorOpen = new ImBoolean();
-    private final ImBoolean pendingLogEditorFocus = new ImBoolean();
+    private final ImBoolean pendingEscapeClose = new ImBoolean();
     private final float[] pendingWorldScrollSpeed = {1.0f};
     private final float[] pendingUiScrollSpeed = {1.0f};
     private final float[] pendingRotationSnap = {1.0f};
@@ -268,7 +268,7 @@ public class SettingsModal {
         ImGuiManager.INSTANCE.suppressEscapeOnce();
         pendingScale[0] = ImGuiManager.INSTANCE.getUIScale();
         pendingKeepEditorOpen.set(DimensiumConfig.keepEditorOpenOnFocusLoss);
-        pendingLogEditorFocus.set(DimensiumConfig.logEditorFocus);
+        pendingEscapeClose.set(DimensiumConfig.escapeClosesEditor);
         pendingWorldScrollSpeed[0] = DimensiumConfig.worldScrollSpeedModifier;
         pendingUiScrollSpeed[0] = DimensiumConfig.uiScrollSpeedModifier;
         pendingRotationSnap[0] = DimensiumConfig.rotationSnapDegrees;
@@ -299,6 +299,10 @@ public class SettingsModal {
         pendingOpen = false;
         capturingTool = null;
         capturingActionIndex = -1;
+    }
+
+    public boolean isOpen() {
+        return open;
     }
 
     public void toggle() {
@@ -558,6 +562,7 @@ public class SettingsModal {
                     || pendingMovementSpeed[0] != DimensiumConfig.movementSpeedMultiplier
                     || pendingTooltipDelay[0] != DimensiumConfig.toolDescriptionDelayMs
                     || pendingSearchDelay[0] != DimensiumConfig.blockSearchDelayMs
+                    || pendingEscapeClose.get() != DimensiumConfig.escapeClosesEditor
                     || pendingBlender.get() != DimensiumConfig.blenderNavigation
                     || pendingHideEntities.get() != DimensiumConfig.hideEditorEntities
                     || pendingOrbitUseCursor.get() != DimensiumConfig.orbitUseCursor
@@ -578,6 +583,7 @@ public class SettingsModal {
                 DimensiumConfig.toolDescriptionDelayMs = Math.max(0, Math.min(2000, pendingTooltipDelay[0]));
                 DimensiumConfig.blockSearchDelayMs = Math.max(0, Math.min(1000, pendingSearchDelay[0]));
                 DimensiumConfig.blenderNavigation = pendingBlender.get();
+                DimensiumConfig.escapeClosesEditor = pendingEscapeClose.get();
                 DimensiumConfig.hideEditorEntities = pendingHideEntities.get();
                 DimensiumConfig.setOrbitUseCursor(pendingOrbitUseCursor.get());
                 DimensiumConfig.setShapeThreshold(pendingShapeThreshold[0]);
@@ -632,10 +638,7 @@ public class SettingsModal {
             DimensiumConfig.keepEditorOpenOnFocusLoss = pendingKeepEditorOpen.get();
             saveConfig();
         }
-        if (ImGui.checkbox(I18n.format("dimensium.settings.general.log_editor_focus"), pendingLogEditorFocus)) {
-            DimensiumConfig.logEditorFocus = pendingLogEditorFocus.get();
-            saveConfig();
-        }
+        ImGui.checkbox(I18n.format("dimensium.settings.general.escape_close"), pendingEscapeClose);
         ImGui.checkbox(I18n.format("dimensium.settings.general.hide_entities"), pendingHideEntities);
         ImGui.spacing();
         ImGui.text(I18n.format("dimensium.settings.general.tooltip_delay"));
@@ -661,7 +664,9 @@ public class SettingsModal {
         ImGui.textDisabled(I18n.format("dimensium.settings.navigation.orbit_use_cursor.hint"));
         ImGui.spacing();
         ImGui.checkbox(I18n.format("dimensium.settings.navigation.blender"), pendingBlender);
-        ImGui.textWrapped(I18n.format("dimensium.settings.navigation.blender.hint"));
+        ImGui.textWrapped(I18n.format(
+                "dimensium.settings.navigation.blender.hint",
+                UIUtils.getKeyShortcutName(InputState.descendKey(true), 0)));
     }
 
     private void renderKeybindSettings(float width) {

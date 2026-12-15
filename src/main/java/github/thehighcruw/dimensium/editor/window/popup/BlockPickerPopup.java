@@ -4,6 +4,8 @@
  */
 package github.thehighcruw.dimensium.editor.window.popup;
 
+import cpw.mods.fml.common.Loader;
+import cpw.mods.fml.common.ModContainer;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.DimensiumConfig;
@@ -21,8 +23,10 @@ import imgui.flag.ImGuiWindowFlags;
 import imgui.type.ImString;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -69,7 +73,12 @@ public class BlockPickerPopup {
     }
 
     // ── Search / block cache ──────────────────────────────────────────────────
-    private List<ItemStack> cachedResults = new ArrayList<>();
+    private static final int PAGE_SIZE = COLS * VIS_ROWS;
+    private int page;
+    private int selectedIndex;
+    private List<ItemStack> blocks;
+    private final Map<String, String> modNames = new HashMap<>();
+    private List<ItemStack> cachedResults = Collections.emptyList();
     private String cachedQuery = null;
     private long searchChanged;
     private static final Pattern ID_QUERY = Pattern.compile("([0-9]+|[a-z0-9_.-]+:[^:]+)(?::([0-9]+))?");
@@ -88,6 +97,10 @@ public class BlockPickerPopup {
         initialIsAir = false;
         searchBuf.set("");
         searchChanged = 0;
+        page = 0;
+        blocks = null;
+        cachedQuery = null;
+        cachedResults = Collections.emptyList();
     }
 
     /** Open the picker with Air pre-selected. */
@@ -99,6 +112,12 @@ public class BlockPickerPopup {
     public void close() {
         open = false;
         pendingOpen = false;
+        callback = null;
+        initialSelection = null;
+        initialIsAir = false;
+        blocks = null;
+        cachedQuery = null;
+        cachedResults = Collections.emptyList();
     }
 
     public boolean isOpen() {
@@ -155,10 +174,7 @@ public class BlockPickerPopup {
 
         if (!ImGui.beginPopupModal(POPUP_ID, flags)) {
             // ImGui closed it (e.g. ESC)
-            open = false;
-            callback = null;
-            initialSelection = null;
-            initialIsAir = false;
+            close();
             return;
         }
 
@@ -171,7 +187,10 @@ public class BlockPickerPopup {
 
         // Search field
         ImGui.setNextItemWidth(_popupW - _padX * 2f);
-        if (ImGui.inputText("##bp_search", searchBuf)) searchChanged = System.nanoTime();
+        if (ImGui.inputText("##bp_search", searchBuf)) {
+            searchChanged = System.nanoTime();
+            page = 0;
+        }
         if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.ui.block_picker.search_hint"));
         List<ItemStack> results = getPickerResults();
         if (ImGui.isWindowAppearing()) {
@@ -187,36 +206,40 @@ public class BlockPickerPopup {
         if (ImGui.button(I18n.format("dimensium.ui.block_picker.air") + "##air_btn", btnSz, btnSz)) {
             if (callback != null) callback.accept(null); // null = air
             ImGui.closeCurrentPopup();
-            open = false;
-            callback = null;
-            initialSelection = null;
-            initialIsAir = false;
+            close();
             if (airSelected) ImGui.popStyleColor();
             ImGui.endPopup();
             return;
         }
         if (airSelected) ImGui.popStyleColor();
 
+        int pages = Math.max(1, (results.size() + PAGE_SIZE - 1) / PAGE_SIZE);
+        page = Math.min(page, pages - 1);
+        ImGui.sameLine();
+        ImGui.beginDisabled(page == 0);
+        if (ImGui.button("<##bp_prev", btnSz, btnSz)) page--;
+        ImGui.endDisabled();
+        ImGui.sameLine();
+        ImGui.beginDisabled(page + 1 >= pages);
+        if (ImGui.button(">##bp_next", btnSz, btnSz)) page++;
+        ImGui.endDisabled();
+        ImGui.sameLine();
+        ImGui.textDisabled(I18n.format("dimensium.ui.block_picker.page", page + 1, pages, results.size()));
         ImGui.separator();
 
-        // Compute which result index matches the initial selection (for highlight)
-        int selectedIndex = -1;
-        if (initialSelection != null) {
-            for (int i = 0; i < results.size(); i++) {
-                if (stacksSameBlock(results.get(i), initialSelection)) {
-                    selectedIndex = i;
-                    break;
-                }
-            }
+        // Only submit the visible page to the item renderer. Selection uses the index in the full result.
+        int first = page * PAGE_SIZE;
+        List<ItemStack> visible = results.subList(first, Math.min(results.size(), first + PAGE_SIZE));
+        ImGui.beginChild("##bp_grid", _popupW - _padX * 2f, gridChildH, false);
+        int clicked = ItemGrid.render(
+                "##bpg_" + page + "_", visible, visible.size(), COLS, _cell, ITEM_GAP, selectedIndex - first);
+        if (ImGui.isWindowHovered() && ImGui.getIO().getMouseWheel() != 0) {
+            page = Math.max(0, Math.min(pages - 1, page + (ImGui.getIO().getMouseWheel() < 0 ? 1 : -1)));
         }
-
-        // Scrollable block grid
-        ImGui.beginChild("##bp_grid", _popupW - _padX * 2f, gridChildH, false, ImGuiWindowFlags.HorizontalScrollbar);
-        int clicked = ItemGrid.render("##bpg_", results, results.size(), COLS, _cell, ITEM_GAP, selectedIndex);
         ImGui.endChild();
 
-        if (clicked >= 0 && clicked < results.size()) {
-            confirmSelection(results, clicked);
+        if (clicked >= 0 && clicked < visible.size()) {
+            confirmSelection(results, first + clicked);
             ImGui.endPopup();
             return;
         }
@@ -231,7 +254,6 @@ public class BlockPickerPopup {
 
         if (recentClicked >= 0 && recentClicked < recent.size()) {
             confirmSelection(recent, recentClicked);
-            initialIsAir = false;
             ImGui.endPopup();
             return;
         }
@@ -244,9 +266,7 @@ public class BlockPickerPopup {
         RecentBlockHistory.add(picked);
         if (callback != null) callback.accept(picked);
         ImGui.closeCurrentPopup();
-        open = false;
-        callback = null;
-        initialSelection = null;
+        close();
     }
 
     // ── Search ────────────────────────────────────────────────────────────────
@@ -262,10 +282,35 @@ public class BlockPickerPopup {
         cachedQuery = query;
         cachedResults = new ArrayList<>();
         String q = query.toLowerCase(Locale.ROOT).trim();
+        String mod = "";
+        if (q.startsWith("@")) {
+            int space = q.indexOf(' ');
+            mod = q.substring(1, space < 0 ? q.length() : space);
+            q = space < 0 ? "" : q.substring(space + 1).trim();
+            if (modNames.isEmpty()) {
+                for (ModContainer container : Loader.instance().getActiveModList()) {
+                    modNames.put(
+                            container.getModId().toLowerCase(Locale.ROOT),
+                            container.getName() == null
+                                    ? ""
+                                    : container.getName().toLowerCase(Locale.ROOT));
+                }
+            }
+        }
         Matcher matcher = ID_QUERY.matcher(q);
         String id = matcher.matches() ? matcher.group(1) : null;
         String meta = id == null ? null : matcher.group(2);
-        for (ItemStack stack : BlockUtils.collectPlaceableBlocks()) {
+        if (blocks == null) blocks = BlockUtils.collectPlaceableBlocks();
+        selectedIndex = -1;
+        for (ItemStack stack : blocks) {
+            if (!mod.isEmpty()) {
+                String name = Block.blockRegistry.getNameForObject(Block.getBlockFromItem(stack.getItem()));
+                if (name == null) continue;
+                int colon = name.indexOf(':');
+                String domain =
+                        colon < 0 ? "minecraft" : name.substring(0, colon).toLowerCase(Locale.ROOT);
+                if (!domain.contains(mod) && !modNames.getOrDefault(domain, "").contains(mod)) continue;
+            }
             if (id != null) {
                 if (meta != null && !meta.equals(Integer.toString(stack.getItemDamage()))) continue;
                 Block block = Block.getBlockFromItem(stack.getItem());
@@ -278,8 +323,11 @@ public class BlockPickerPopup {
                 }
             }
             if (id != null || q.isEmpty() || matchesStack(stack, q)) {
+                if (selectedIndex < 0 && initialSelection != null && stacksSameBlock(stack, initialSelection)) {
+                    selectedIndex = cachedResults.size();
+                    if (q.isEmpty() && mod.isEmpty()) page = selectedIndex / PAGE_SIZE;
+                }
                 cachedResults.add(stack);
-                if (cachedResults.size() >= 500) break;
             }
         }
         return cachedResults;

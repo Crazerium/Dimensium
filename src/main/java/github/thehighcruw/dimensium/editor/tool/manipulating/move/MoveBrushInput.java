@@ -47,7 +47,7 @@ public class MoveBrushInput implements BrushInput {
                 ms.getPlaneTranslationGizmo().startDrag(mouseX, mouseY, gizmoPos, gizmoPos, ms.translationRotation());
             } else if (ms.getRotationGizmo().hoveredAxis != RotationGizmo.Axis.NONE) {
                 ms.rotDragBase = rot;
-                ms.getRotationGizmo().startDrag(mouseX, mouseY, gizmoPos, rot);
+                ms.getRotationGizmo().startDrag(mouseX, mouseY, gizmoPos, ms.rotationAxes());
             } else if (ms.getScalingGizmo().hoveredAxis != ScalingGizmo.Axis.NONE) {
                 ScalingGizmo.Axis axis = ms.getScalingGizmo().hoveredAxis;
                 float currentScale = axis == ScalingGizmo.Axis.X

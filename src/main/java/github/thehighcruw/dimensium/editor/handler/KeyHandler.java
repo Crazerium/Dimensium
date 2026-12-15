@@ -9,6 +9,7 @@ import cpw.mods.fml.common.gameevent.InputEvent;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.Dimensium;
+import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.DimensiumEditorMode;
 import github.thehighcruw.dimensium.editor.freecam.CameraTarget;
 import github.thehighcruw.dimensium.editor.freecam.FreecamState;
@@ -54,12 +55,24 @@ import org.lwjgl.input.Keyboard;
 @SideOnly(Side.CLIENT)
 public class KeyHandler {
 
+    // The popup flags also cover the tick between open() and the next ImGui frame.
+    static boolean isKeyboardCaptured() {
+        return ImGuiManager.INSTANCE.wantCaptureKeyboard()
+                || ImGuiManager.INSTANCE.anyModalOpen()
+                || SettingsModal.INSTANCE.isOpen()
+                || BlueprintBrowserPopup.INSTANCE.isOpen()
+                || CreateBlueprintPopup.INSTANCE.isOpen()
+                || OverlayRenderer.picker.isOpen();
+    }
+
     @SubscribeEvent
     public void onKeyInput(InputEvent.KeyInputEvent event) {
         int key = Keyboard.getEventKey();
         boolean down = Keyboard.getEventKeyState();
         char ch = Keyboard.getEventCharacter();
-        boolean toggleKey = down && key == Dimensium.toggleDimensium.getKeyCode();
+        boolean toggleKey = down
+                && key == Dimensium.toggleDimensium.getKeyCode()
+                && !(key == Keyboard.KEY_RSHIFT && (currentMods() & Dimensium.MOD_CTRL) != 0);
         DimensiumEditorMode editor = DimensiumEditorMode.INSTANCE;
 
         // ImGui only advances while the editor is open. Its last frame may still claim
@@ -74,7 +87,7 @@ public class KeyHandler {
                 if (toggleKey) editor.logFocus("Toggle consumed by keybind capture");
                 return;
             }
-            if (ImGuiManager.INSTANCE.wantCaptureKeyboard()) {
+            if (isKeyboardCaptured()) {
                 if (toggleKey && !Keyboard.isRepeatEvent()) editor.logFocus("Toggle consumed by ImGui");
                 return;
             }
@@ -100,13 +113,6 @@ public class KeyHandler {
         // ── Toggle overlay (RShift) — requires creative mode ─────────────────
         // Block toggle-off while editor-owned popups are open; never block re-entry.
         if (toggleKey) {
-            if (editor.isActive()
-                    && (OverlayRenderer.picker.isOpen()
-                            || CreateBlueprintPopup.INSTANCE.isOpen()
-                            || BlueprintBrowserPopup.INSTANCE.isOpen())) {
-                editor.logFocus("Toggle blocked by an open popup");
-                return;
-            }
             if (OverlayRenderer.isNotCreative()) {
                 editor.logFocus("Toggle requires a creative player");
                 return;
@@ -186,6 +192,8 @@ public class KeyHandler {
                 }
             }
 
+            // An auto-repeating Escape must not close the editor after cancelling a preview.
+            if (key == Keyboard.KEY_ESCAPE && Keyboard.isRepeatEvent()) return;
             // Escape — close conflict popup first if open.
             if (key == Keyboard.KEY_ESCAPE && ConflictPopup.INSTANCE.isOpen()) {
                 ConflictPopup.INSTANCE.close();
@@ -218,7 +226,21 @@ public class KeyHandler {
                     MoveSelectionState.INSTANCE.cancel();
                     return;
                 }
-                DimensiumEditorMode.INSTANCE.selectTool(Tool.POINTER);
+                SelectionState selection = SelectionState.INSTANCE;
+                if (selection.pendingPos1 || selection.boxConfirmed) {
+                    selection.pendingPos1 = false;
+                    selection.boxConfirmed = false;
+                    return;
+                }
+                if (MoveToolState.INSTANCE.active) {
+                    MoveToolState.INSTANCE.cancel();
+                    editor.selectTool(Tool.POINTER);
+                    return;
+                }
+                if (DimensiumConfig.escapeClosesEditor) {
+                    editor.deactivate();
+                    mc.displayGuiScreen(null);
+                } else editor.selectTool(Tool.POINTER);
                 return;
             }
 
@@ -229,7 +251,8 @@ public class KeyHandler {
             }
 
             // Redo.
-            if (matches(key, mods, Dimensium.actionRedo, Dimensium.actionRedoMods)) {
+            if (matches(key, mods, Dimensium.actionRedo, Dimensium.actionRedoMods)
+                    || (key == Keyboard.KEY_Z && mods == (Dimensium.MOD_CTRL | Dimensium.MOD_SHIFT))) {
                 EditorActions.redo();
                 return;
             }

@@ -540,7 +540,7 @@ public class SelectionRenderer {
                 cps.getPlaneTranslationGizmo().render(cpsCenter, camPos, cps.translationRotation());
                 cps.getAxisTranslationGizmo().render(cpsCenter, camPos, cps.translationRotation());
                 cps.getScalingGizmo().render(cpsCenter, camPos, cps.rot);
-                cps.getRotationGizmo().render(cpsCenter, camPos, cps.rot);
+                cps.getRotationGizmo().render(cpsCenter, camPos, cps.rotationAxes());
             }
         }
 
@@ -575,7 +575,7 @@ public class SelectionRenderer {
                     ms.getPlaneTranslationGizmo().render(gizmoPos, camPos, ms.translationRotation());
                     ms.getAxisTranslationGizmo().render(gizmoPos, camPos, ms.translationRotation());
                     ms.getScalingGizmo().render(gizmoPos, camPos, ms.rot);
-                    ms.getRotationGizmo().render(gizmoPos, camPos, ms.rot);
+                    ms.getRotationGizmo().render(gizmoPos, camPos, ms.rotationAxes());
                 }
             } else if (ms.active) {
                 ms.cancel();

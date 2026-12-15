@@ -38,9 +38,9 @@ Use the gizmos on the preview to adjust placement.
 | Rotation rings | Rotate around X, Y, or Z |
 | Scale handles | Scale along each axis |
 
-Drag the center cube to move freely. Enable **Move along world axes** to keep translation handles aligned with the world after rotating the object. **Snap to ground** rests the lowest block on the surface beneath the center. Both options are also available in the **Move** tool.
+Drag the center cube to move freely. Enable **Move along world axes** to keep translation handles aligned with the world after rotating the object. Enable **Rotate around world axes** to align the rotation rings with the world independently of the movement handles. **Snap to ground** rests the lowest block on the surface beneath the center. All three options are also available in the **Move** tool.
 
-Right-clicking leaves the preview open. **Ctrl+Z** and **Ctrl+Y** step through preview moves, rotations and scale changes. The amber list in **History** shows up to 128 steps. Confirming or cancelling ends this temporary history and restores world undo and redo.
+Right-clicking leaves the preview open. **Ctrl+Z** undoes a preview move, rotation or scale change. **Ctrl+Y** or **Ctrl+Shift+Z** redoes it. The amber list in **History** shows up to 128 steps. Confirming or cancelling ends this temporary history and restores world undo and redo.
 
 Press **Enter**, **Ctrl+V** or **Confirm paste** to place the blocks. Press **Escape** to cancel. A large paste travels in several packets and takes one **Ctrl+Z** to undo.
 

@@ -123,7 +123,7 @@ public final class GuiDimensiumOverlay {
                             .startDrag(mouseX, mouseY, cpsCenter, anchor, cps.translationRotation());
                 } else if (eye != null && cps.getRotationGizmo().hoveredAxis != RotationGizmo.Axis.NONE) {
                     cps.rotDragBase = rot;
-                    cps.getRotationGizmo().startDrag(mouseX, mouseY, cpsCenter, rot);
+                    cps.getRotationGizmo().startDrag(mouseX, mouseY, cpsCenter, cps.rotationAxes());
                 } else if (eye != null && cps.getScalingGizmo().hoveredAxis != ScalingGizmo.Axis.NONE) {
                     ScalingGizmo.Axis axis = cps.getScalingGizmo().hoveredAxis;
                     float currentScale = axis == ScalingGizmo.Axis.X

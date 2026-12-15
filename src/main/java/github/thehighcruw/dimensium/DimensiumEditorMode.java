@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium;
 
 import github.thehighcruw.dimensium.editor.freecam.FreecamState;
 import github.thehighcruw.dimensium.editor.handler.EditorWork;
+import github.thehighcruw.dimensium.editor.overlay.EditingModeScreen;
 import github.thehighcruw.dimensium.editor.overlay.GuiDimensiumOverlay;
 import github.thehighcruw.dimensium.editor.overlay.OverlayRenderer;
 import github.thehighcruw.dimensium.editor.tool.Tool;
@@ -70,6 +71,9 @@ public class DimensiumEditorMode {
             GuiDimensiumOverlay.handleRelease(KeyConstants.LMB);
             ImGuiManager.INSTANCE.releaseInput();
         } else {
+            // Restore relative mouse input without disturbing the focused ImGui text field.
+            Minecraft mc = Minecraft.getMinecraft();
+            if (mc.currentScreen instanceof EditingModeScreen && !Mouse.isGrabbed()) mc.mouseHelper.grabMouseCursor();
             // Discard cursor movement accumulated in another window.
             Mouse.getDX();
             Mouse.getDY();
