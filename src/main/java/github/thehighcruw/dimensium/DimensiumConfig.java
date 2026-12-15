@@ -56,6 +56,21 @@ public class DimensiumConfig {
     @Config.Comment("Log editor focus changes, toggle attempts and disconnects to the client log.")
     public static boolean logEditorFocus = false;
 
+    @Config.Comment("Delay before showing tool descriptions in milliseconds.")
+    @Config.RangeInt(min = 0, max = 2000)
+    public static int toolDescriptionDelayMs = 500;
+
+    @Config.Comment("Wait for a pause in typing before searching the block picker. Zero enables instant search.")
+    @Config.RangeInt(min = 0, max = 1000)
+    public static int blockSearchDelayMs = 0;
+
+    @Config.Comment(
+            "Middle drag orbits, Shift+middle pans, wheel zooms towards the cursor. Middle click frames the target.")
+    public static boolean blenderNavigation = false;
+
+    @Config.Comment("Hide living entities only while the editor is open.")
+    public static boolean hideEditorEntities = false;
+
     @Config.Comment("Number of columns in the tool icon grid.")
     @Config.RangeInt(min = 3, max = 20)
     public static int toolGridColumns = 9;
@@ -286,6 +301,12 @@ public class DimensiumConfig {
 
     @Config.Comment("Editor: Paste — modifier mask")
     public static int modsActionPaste = 1; // MOD_CTRL
+
+    @Config.Comment("Editor: Frame selection or target block — key code")
+    public static int keyActionFocus = Keyboard.KEY_DECIMAL;
+
+    @Config.Comment("Editor: Frame selection or target block — modifier mask")
+    public static int modsActionFocus = 0;
 
     @Config.Comment("Editor: Fill — key code")
     public static int keyActionFill = Keyboard.KEY_F;

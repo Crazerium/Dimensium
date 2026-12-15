@@ -9,6 +9,8 @@ import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.editor.tool.ToolSection;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import imgui.ImGui;
+import imgui.type.ImBoolean;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.I18n;
 
 @SideOnly(Side.CLIENT)
@@ -24,6 +26,14 @@ public class MoveSection implements ToolSection {
             ImGui.textDisabled(I18n.format("dimensium.ui.hint.no_selection"));
         } else {
             ImGui.textDisabled(I18n.format("dimensium.ui.move.hint"));
+            MoveToolState move = MoveToolState.INSTANCE;
+            ImBoolean axes = new ImBoolean(move.worldAxes);
+            if (ImGui.checkbox(I18n.format("dimensium.preview.world_axes"), axes)) move.worldAxes = axes.get();
+            ImBoolean snap = new ImBoolean(move.snapToGround);
+            if (ImGui.checkbox(I18n.format("dimensium.preview.snap_ground"), snap)) {
+                move.snapToGround = snap.get();
+                if (move.snapToGround) move.dropToGround(Minecraft.getMinecraft().theWorld);
+            }
         }
     }
 }

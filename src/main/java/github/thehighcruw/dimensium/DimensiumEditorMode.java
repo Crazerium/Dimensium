@@ -5,6 +5,7 @@
 package github.thehighcruw.dimensium;
 
 import github.thehighcruw.dimensium.editor.freecam.FreecamState;
+import github.thehighcruw.dimensium.editor.handler.EditorWork;
 import github.thehighcruw.dimensium.editor.overlay.GuiDimensiumOverlay;
 import github.thehighcruw.dimensium.editor.overlay.OverlayRenderer;
 import github.thehighcruw.dimensium.editor.tool.Tool;
@@ -122,6 +123,7 @@ public class DimensiumEditorMode {
         }
         FreecamState.INSTANCE.deactivate();
         ShapePlacementState.INSTANCE.cancel();
+        EditorWork.cancel();
         ClipboardPlacementState.INSTANCE.cancel();
         closeEditorPopups();
         toggle();
@@ -163,6 +165,7 @@ public class DimensiumEditorMode {
         sel.clearSelection();
         sel.clipboard = null;
         sel.clipboardVersion++;
+        EditorWork.cancel();
         ClipboardPlacementState.INSTANCE.cancel();
         ShapePlacementState.INSTANCE.cancel();
         closeEditorPopups();

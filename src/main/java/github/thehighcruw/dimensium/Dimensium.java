@@ -69,6 +69,8 @@ public class Dimensium {
     public static final KeyBinding actionCopy = new KeyBinding("key.dimensium.copy", Keyboard.KEY_C, "Dimensium");
     public static final KeyBinding actionCut = new KeyBinding("key.dimensium.cut", Keyboard.KEY_X, "Dimensium");
     public static final KeyBinding actionPaste = new KeyBinding("key.dimensium.paste", Keyboard.KEY_V, "Dimensium");
+    public static final KeyBinding actionFocus =
+            new KeyBinding("key.dimensium.focus", Keyboard.KEY_DECIMAL, "Dimensium");
     public static final KeyBinding actionFill = new KeyBinding("key.dimensium.fill", Keyboard.KEY_F, "Dimensium");
     public static final KeyBinding actionErase =
             new KeyBinding("key.dimensium.erase", Keyboard.KEY_DELETE, "Dimensium");
@@ -99,6 +101,7 @@ public class Dimensium {
     public static int actionCopyMods = MOD_CTRL;
     public static int actionCutMods = MOD_CTRL;
     public static int actionPasteMods = MOD_CTRL;
+    public static int actionFocusMods = 0;
     public static int actionFillMods = MOD_CTRL;
     public static int actionEraseMods = 0;
     public static int actionConfirmMods = 0;
@@ -157,6 +160,8 @@ public class Dimensium {
         actionCutMods = DimensiumConfig.modsActionCut;
         actionPaste.setKeyCode(DimensiumConfig.keyActionPaste);
         actionPasteMods = DimensiumConfig.modsActionPaste;
+        actionFocus.setKeyCode(DimensiumConfig.keyActionFocus);
+        actionFocusMods = DimensiumConfig.modsActionFocus;
         actionFill.setKeyCode(DimensiumConfig.keyActionFill);
         actionFillMods = DimensiumConfig.modsActionFill;
         actionErase.setKeyCode(DimensiumConfig.keyActionErase);

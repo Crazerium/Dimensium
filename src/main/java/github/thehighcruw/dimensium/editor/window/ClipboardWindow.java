@@ -87,18 +87,37 @@ public class ClipboardWindow extends ToggleableWindow {
 
             ImGui.separator();
 
+            ImGui.beginDisabled(!ClientEditHistory.INSTANCE.hasLastCut());
             if (ImGui.button(I18n.format("dimensium.clipboard.load_cut"), w, 0)) {
                 ClientEditHistory.INSTANCE.loadLastCut();
             }
+            ImGui.endDisabled();
             boolean hasClipboard = sel.clipboard != null && !sel.clipboard.isEmpty();
             boolean placing = ClipboardPlacementState.INSTANCE.active;
             ImGui.beginDisabled(!hasClipboard && !placing);
             if (ImGui.button(I18n.format(placing ? "dimensium.clipboard.confirm" : "dimensium.ui.op.paste"), w, 0)) {
-                EditorActions.paste(Minecraft.getMinecraft().objectMouseOver);
+                EditorActions.paste();
             }
             ImGui.endDisabled();
 
             ImGui.separator();
+
+            ClipboardPlacementState preview = ClipboardPlacementState.INSTANCE;
+            if (preview.active) {
+                ImBoolean worldAxes = new ImBoolean(preview.worldAxes);
+                if (ImGui.checkbox(I18n.format("dimensium.preview.world_axes"), worldAxes))
+                    preview.worldAxes = worldAxes.get();
+                ImBoolean snap = new ImBoolean(preview.snapToGround);
+                if (ImGui.checkbox(I18n.format("dimensium.preview.snap_ground"), snap)) {
+                    preview.snapToGround = snap.get();
+                    if (preview.snapToGround) {
+                        preview.dropToGround(Minecraft.getMinecraft().theWorld);
+                        preview.recordPose();
+                    }
+                }
+                if (ImGui.button(I18n.format("dimensium.preview.cancel"), w, 0)) preview.cancel();
+                ImGui.separator();
+            }
 
             if (hasClipboard) {
                 ImGui.text(String.format("%d × %d × %d blocks", sel.clipDim.x(), sel.clipDim.y(), sel.clipDim.z()));

@@ -7,9 +7,11 @@ package github.thehighcruw.dimensium.editor.overlay;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.DimensiumEditorMode;
+import github.thehighcruw.dimensium.editor.handler.EditorWork;
 import github.thehighcruw.dimensium.editor.history.ClientEditHistory;
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMask;
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMaskRegistry;
+import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
@@ -72,7 +74,13 @@ public final class StatusBar {
 
         renderedHeight = ImGui.getWindowHeight();
 
-        if (message != null && System.nanoTime() < messageUntil) {
+        if (EditorWork.active() || ClientEditHistory.INSTANCE.busy()) {
+            String progress = EditorWork.active()
+                    ? I18n.format("dimensium.tool.distort") + "  " + EditorWork.progress()
+                    : ClientEditHistory.INSTANCE.progressText();
+            ImGui.setCursorPosX(Math.max(padW, sw - padW - ImGui.calcTextSizeX(progress)));
+            ImGui.textColored(1f, 0.8f, 0.3f, 1f, progress);
+        } else if (message != null && System.nanoTime() < messageUntil) {
             ImGui.textColored(1f, 0.8f, 0.4f, 1f, message);
         } else {
             renderContents(scale);
@@ -148,7 +156,8 @@ public final class StatusBar {
 
         // ── Undo history ──────────────────────────────────────────────────────
         ClientEditHistory hist = ClientEditHistory.INSTANCE;
-        String undoAction = hist.peekUndoName();
+        ClipboardPlacementState preview = ClipboardPlacementState.INSTANCE;
+        String undoAction = preview.active ? preview.stepName(preview.currentStep()) : hist.peekUndoName();
         if (undoAction != null) {
             ImGui.pushStyleColor(ImGuiCol.Text, dimColor + 0.1f, dimColor + 0.1f, dimColor + 0.1f, 1f);
             ImGui.text(I18n.format("dimensium.status.undo") + " " + undoAction);

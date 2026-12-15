@@ -15,13 +15,13 @@ The clipboard holds a block snapshot that you can paste back into the world. Cop
 
 With **Box Select**, release the mouse button and adjust the corners if needed. **Copy** and **Cut** commit the box with the current selection mode, so you can use either command without pressing Enter first.
 
-**Paste** and **Ctrl+V** start a preview. The editor places it at the targeted block or near the player if there is no target. Only non-air blocks in the clipboard replace blocks in the world.
+**Paste** and **Ctrl+V** start a preview. The preview sits against the block face under the viewport cursor. When you use the sidebar, the editor aims through the middle of the viewport. If the ray misses, the preview appears ahead of the camera. Only non-air blocks in the clipboard replace blocks in the world.
 
 ## Clipboard Window
 
 The Clipboard window includes the following controls and information.
 
-- **Load last cut** — restores the most recent cut for this player, world and dimension to the clipboard. You can preview it before placing it.
+- **Load last cut** — restores the most recent cut for this player, world and dimension to the clipboard. The button is disabled if the recovery file is missing.
 - The bounding box dimensions of the copied region.
 - A 3D preview rendered from the clipboard contents.
 - **Save Blueprint** — opens the [Create Blueprint](/editor/blueprints) dialog to persist the clipboard as a reusable file.
@@ -34,9 +34,13 @@ Use the gizmos on the preview to adjust placement.
 | Gizmo | Action |
 |---|---|
 | Axis arrows | Translate along X, Y, or Z |
-| Plane disc | Translate on the camera-facing plane |
+| Center cube | Translate on the camera-facing plane |
 | Rotation rings | Rotate around X, Y, or Z |
 | Scale handles | Scale along each axis |
+
+Drag the center cube to move freely. Enable **Move along world axes** to keep translation handles aligned with the world after rotating the object. **Snap to ground** rests the lowest block on the surface beneath the center. Both options are also available in the **Move** tool.
+
+Right-clicking leaves the preview open. **Ctrl+Z** and **Ctrl+Y** step through preview moves, rotations and scale changes. The amber list in **History** shows up to 128 steps. Confirming or cancelling ends this temporary history and restores world undo and redo.
 
 Press **Enter**, **Ctrl+V** or **Confirm paste** to place the blocks. Press **Escape** to cancel. A large paste travels in several packets and takes one **Ctrl+Z** to undo.
 

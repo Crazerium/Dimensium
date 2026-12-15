@@ -27,6 +27,7 @@ public class PacketBlockList implements IPacket {
     public int transactionId = 0;
     public boolean isFinalChunk = true;
     public boolean skipHistory = false;
+    private boolean supportsProgress = true;
 
     // ── Server-side transaction accumulator ───────────────────────────────────
     // Keyed by player UUID → (transactionId → accumulated ops/action/skipHistory).
@@ -69,6 +70,8 @@ public class PacketBlockList implements IPacket {
         buf.writeBoolean(isFinalChunk);
         buf.writeBoolean(skipHistory);
         encodeBlocks(buf, blocks);
+        // Only report progress to clients advertising support on the final chunk.
+        if (isFinalChunk && !skipHistory) buf.writeBoolean(supportsProgress);
     }
 
     @Override
@@ -78,6 +81,7 @@ public class PacketBlockList implements IPacket {
         isFinalChunk = buf.readBoolean();
         skipHistory = buf.readBoolean();
         blocks = decodeBlocks(buf);
+        supportsProgress = buf.isReadable() && buf.readBoolean();
     }
 
     static void encodeBlocks(PacketBuffer buf, List<int[]> blocks) throws IOException {
@@ -152,7 +156,13 @@ public class PacketBlockList implements IPacket {
             PerfTrace.begin("[SERVER] PacketBlockList enqueue ops=" + accumulated.size());
             PerfTrace.push("enqueue");
             ServerEditQueue.enqueue(
-                    pid, handler.playerEntity.worldObj, handler.playerEntity, transactionId, fullAction, accumulated);
+                    pid,
+                    handler.playerEntity.worldObj,
+                    handler.playerEntity,
+                    transactionId,
+                    fullAction,
+                    accumulated,
+                    supportsProgress);
         }
         PerfTrace.pop();
         PerfTrace.end(0);

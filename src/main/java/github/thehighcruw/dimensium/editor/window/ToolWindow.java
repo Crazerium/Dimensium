@@ -33,7 +33,6 @@ import org.lwjgl.input.Keyboard;
 public class ToolWindow extends ToggleableWindow {
 
     static final int INITIAL_WIDTH = 400;
-    private static final long DESCRIPTION_DELAY_NS = 1_000_000_000L;
     private Tool hoveredTool;
     private long hoverStart;
 
@@ -162,7 +161,7 @@ public class ToolWindow extends ToggleableWindow {
             ImGui.textDisabled(
                     UIUtils.getKeyShortcutName(binding.getKeyCode(), Dimensium.toolKeybindMods.getOrDefault(tool, 0)));
         }
-        if (now - hoverStart >= DESCRIPTION_DELAY_NS) {
+        if (now - hoverStart >= DimensiumConfig.toolDescriptionDelayMs * 1_000_000L) {
             ImGui.separator();
             ImGui.pushTextWrapPos(ImGui.getFontSize() * 18f);
             ImGui.textUnformatted(I18n.format(tool.label + ".description"));

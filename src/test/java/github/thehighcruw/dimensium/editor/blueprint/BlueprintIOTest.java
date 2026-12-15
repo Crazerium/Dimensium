@@ -33,6 +33,24 @@ public class BlueprintIOTest {
     }
 
     @Test
+    public void editingAndClearingTagsOnlyChangesTheHeader() throws Exception {
+        File dir = folder.getRoot();
+        BlueprintIO.save(blueprint("Дом", 6), dir);
+        File file = new File(dir, "Дом.dblueprint");
+        byte[] body = compressedBody(file);
+        BlueprintIO.updateTags(file, Arrays.asList("Дом", "房子"));
+        assertEquals(Arrays.asList("Дом", "房子"), BlueprintIO.load(file).tags());
+        BlueprintIO.updateTags(file, Collections.emptyList());
+        Blueprint saved = BlueprintIO.load(file);
+        assertTrue(saved.tags().isEmpty());
+        assertEquals("Дом", saved.name());
+        assertEquals(6, saved.offsets().get(0).meta());
+        assertArrayEquals(body, compressedBody(file));
+        assertArrayEquals(
+                new byte[] {6}, Files.readAllBytes(BlueprintIO.sidecarFor(file).toPath()));
+    }
+
+    @Test
     public void unicodeNamesDoNotCollide() throws Exception {
         File dir = folder.getRoot();
         for (String name : new String[] {"Дом", "Лес", "房子"}) {

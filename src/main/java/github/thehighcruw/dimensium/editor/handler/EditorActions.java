@@ -8,6 +8,7 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.DimensiumConfig;
+import github.thehighcruw.dimensium.editor.freecam.CameraTarget;
 import github.thehighcruw.dimensium.editor.history.ClientEditHistory;
 import github.thehighcruw.dimensium.editor.overlay.GuiDimensiumOverlay;
 import github.thehighcruw.dimensium.editor.overlay.StatusBar;
@@ -19,16 +20,13 @@ import github.thehighcruw.dimensium.editor.window.ClipboardWindow;
 import github.thehighcruw.dimensium.editor.window.popup.ConflictPopup;
 import github.thehighcruw.dimensium.shared.BlockSender;
 import github.thehighcruw.dimensium.shared.SelectionState;
-import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
-import github.thehighcruw.dimensium.shared.util.WorldUtils;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.I18n;
-import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.world.World;
 
 @SideOnly(Side.CLIENT)
@@ -37,7 +35,12 @@ public final class EditorActions {
     private EditorActions() {}
 
     public static void undo() {
+        if (ClipboardPlacementState.INSTANCE.active) {
+            ClipboardPlacementState.INSTANCE.changeStep(-1);
+            return;
+        }
         ClientEditHistory history = ClientEditHistory.INSTANCE;
+        if (history.cancelling()) return;
         List<int[]> before = history.peekUndo();
         if (before == null) return;
         int[][] expected = history.peekUndoExpected();
@@ -57,7 +60,12 @@ public final class EditorActions {
     }
 
     public static void redo() {
+        if (ClipboardPlacementState.INSTANCE.active) {
+            ClipboardPlacementState.INSTANCE.changeStep(1);
+            return;
+        }
         ClientEditHistory history = ClientEditHistory.INSTANCE;
+        if (history.cancelling()) return;
         List<int[]> after = history.peekRedo();
         if (after == null) return;
         int[][] expected = history.peekRedoExpected();
@@ -142,7 +150,7 @@ public final class EditorActions {
         sel.clearSelection();
     }
 
-    public static void paste(MovingObjectPosition hit) {
+    public static void paste() {
         ClipboardPlacementState placement = ClipboardPlacementState.INSTANCE;
         if (placement.active) {
             GuiDimensiumOverlay.confirmClipboardPlacement();
@@ -150,11 +158,7 @@ public final class EditorActions {
         }
         SelectionState sel = SelectionState.INSTANCE;
         if (sel.clipboard == null || sel.clipboard.isEmpty()) return;
-        Vec3DInt anchor = hit != null && hit.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK
-                ? WorldUtils.mopToCoord(hit)
-                : Vec3DInt.floor(
-                        Vec3DDouble.fromVec3(Minecraft.getMinecraft().thePlayer.getPosition(1f)));
-        placement.start(sel, anchor);
+        placement.start(sel, CameraTarget.pastePosition(sel.clipDim), Minecraft.getMinecraft().theWorld);
         StatusBar.INSTANCE.showMessage("dimensium.clipboard.place");
     }
 

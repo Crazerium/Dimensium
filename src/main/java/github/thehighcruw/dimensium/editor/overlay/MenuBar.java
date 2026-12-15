@@ -16,6 +16,7 @@ import github.thehighcruw.dimensium.editor.tool.mask.MaskFolder;
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMask;
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMaskRegistry;
 import github.thehighcruw.dimensium.editor.tool.selecting.BooleanOp;
+import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.window.AnalyzeWindow;
 import github.thehighcruw.dimensium.editor.window.AutoshadeWindow;
 import github.thehighcruw.dimensium.editor.window.BlockInfoWindow;
@@ -364,7 +365,8 @@ public final class MenuBar {
     private void renderEditMenu() {
         ClientEditHistory history = ClientEditHistory.INSTANCE;
 
-        String undoName = history.peekUndoName();
+        ClipboardPlacementState preview = ClipboardPlacementState.INSTANCE;
+        String undoName = preview.active ? preview.stepName(preview.currentStep()) : history.peekUndoName();
         String undoLabel = undoName != null
                 ? I18n.format("dimensium.settings.keybind.undo") + " " + undoName
                 : I18n.format("dimensium.settings.keybind.undo");
@@ -376,7 +378,7 @@ public final class MenuBar {
             EditorActions.undo();
         }
 
-        String redoName = history.peekRedoName();
+        String redoName = preview.active ? preview.stepName(preview.currentStep() + 1) : history.peekRedoName();
         String redoLabel = redoName != null
                 ? I18n.format("dimensium.settings.keybind.redo") + " " + redoName
                 : I18n.format("dimensium.settings.keybind.redo");

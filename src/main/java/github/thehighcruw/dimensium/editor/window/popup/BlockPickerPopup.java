@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.window.popup;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.window.RecentBlockHistory;
 import github.thehighcruw.dimensium.editor.window.imgui.DeferredItemRender;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
@@ -19,8 +20,12 @@ import imgui.flag.ImGuiKey;
 import imgui.flag.ImGuiWindowFlags;
 import imgui.type.ImString;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.Consumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import net.minecraft.block.Block;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.item.ItemStack;
@@ -66,6 +71,8 @@ public class BlockPickerPopup {
     // ── Search / block cache ──────────────────────────────────────────────────
     private List<ItemStack> cachedResults = new ArrayList<>();
     private String cachedQuery = null;
+    private long searchChanged;
+    private static final Pattern ID_QUERY = Pattern.compile("([0-9]+|[a-z0-9_.-]+:[^:]+)(?::([0-9]+))?");
 
     // ── Public API ────────────────────────────────────────────────────────────
 
@@ -80,6 +87,7 @@ public class BlockPickerPopup {
         initialSelection = initial;
         initialIsAir = false;
         searchBuf.set("");
+        searchChanged = 0;
     }
 
     /** Open the picker with Air pre-selected. */
@@ -108,7 +116,6 @@ public class BlockPickerPopup {
 
         if (!open) return;
 
-        List<ItemStack> results = getPickerResults();
         List<ItemStack> recent = RecentBlockHistory.get();
 
         float padY = 8f; // windowPadding.y
@@ -164,7 +171,9 @@ public class BlockPickerPopup {
 
         // Search field
         ImGui.setNextItemWidth(_popupW - _padX * 2f);
-        ImGui.inputText("##bp_search", searchBuf);
+        if (ImGui.inputText("##bp_search", searchBuf)) searchChanged = System.nanoTime();
+        if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.ui.block_picker.search_hint"));
+        List<ItemStack> results = getPickerResults();
         if (ImGui.isWindowAppearing()) {
             ImGui.setKeyboardFocusHere(-1);
         }
@@ -245,11 +254,30 @@ public class BlockPickerPopup {
     List<ItemStack> getPickerResults() {
         String query = searchBuf.get();
         if (query.equals(cachedQuery)) return cachedResults;
+        if (!query.isEmpty()
+                && searchChanged != 0
+                && System.nanoTime() - searchChanged < DimensiumConfig.blockSearchDelayMs * 1_000_000L) {
+            return Collections.emptyList();
+        }
         cachedQuery = query;
         cachedResults = new ArrayList<>();
-        String q = query.toLowerCase().trim();
+        String q = query.toLowerCase(Locale.ROOT).trim();
+        Matcher matcher = ID_QUERY.matcher(q);
+        String id = matcher.matches() ? matcher.group(1) : null;
+        String meta = id == null ? null : matcher.group(2);
         for (ItemStack stack : BlockUtils.collectPlaceableBlocks()) {
-            if (q.isEmpty() || matchesStack(stack, q)) {
+            if (id != null) {
+                if (meta != null && !meta.equals(Integer.toString(stack.getItemDamage()))) continue;
+                Block block = Block.getBlockFromItem(stack.getItem());
+                if (block == null) continue;
+                if (id.indexOf(':') < 0) {
+                    if (!id.equals(Integer.toString(Block.getIdFromBlock(block)))) continue;
+                } else {
+                    String name = Block.blockRegistry.getNameForObject(block);
+                    if (name == null || !name.toLowerCase(Locale.ROOT).contains(id)) continue;
+                }
+            }
+            if (id != null || q.isEmpty() || matchesStack(stack, q)) {
                 cachedResults.add(stack);
                 if (cachedResults.size() >= 500) break;
             }
@@ -264,11 +292,11 @@ public class BlockPickerPopup {
     }
 
     private static boolean matchesStack(ItemStack stack, String q) {
-        if (stack.getDisplayName().toLowerCase().contains(q)) return true;
+        if (stack.getDisplayName().toLowerCase(Locale.ROOT).contains(q)) return true;
         Block b = Block.getBlockFromItem(stack.getItem());
-        if (b != null && b.getUnlocalizedName().toLowerCase().contains(q)) return true;
+        if (b != null && b.getUnlocalizedName().toLowerCase(Locale.ROOT).contains(q)) return true;
         for (int oreId : OreDictionary.getOreIDs(stack)) {
-            if (OreDictionary.getOreName(oreId).toLowerCase().contains(q)) return true;
+            if (OreDictionary.getOreName(oreId).toLowerCase(Locale.ROOT).contains(q)) return true;
         }
         return false;
     }

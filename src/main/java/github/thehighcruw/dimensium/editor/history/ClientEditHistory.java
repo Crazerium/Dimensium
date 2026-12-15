@@ -13,6 +13,9 @@ import github.thehighcruw.dimensium.editor.blueprint.Blueprint;
 import github.thehighcruw.dimensium.editor.blueprint.BlueprintIO;
 import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
+import github.thehighcruw.dimensium.network.PacketCancelEdit;
+import github.thehighcruw.dimensium.network.PacketEditProgress;
+import github.thehighcruw.dimensium.network.PacketHandler;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
@@ -35,6 +38,7 @@ import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.client.resources.I18n;
 
 @SideOnly(Side.CLIENT)
 public class ClientEditHistory {
@@ -46,11 +50,73 @@ public class ClientEditHistory {
      * @param after  {x,y,z,id,meta}
      */
     @Desugar
-    public record Entry(String action, int[][] before, int[][] after) {}
+    public record Entry(String action, int[][] before, int[][] after, int transaction) {
+
+        // Only edits in this session can receive a cancellation acknowledgement.
+        public Entry(String action, int[][] before, int[][] after) {
+            this(action, before, after, 0);
+        }
+    }
 
     private final List<Entry> entries = new ArrayList<>();
     public int pointer = -1;
     private boolean loaded = false;
+
+    private int progressTx;
+    private int phase = PacketEditProgress.DONE;
+    private int completed, total;
+    private boolean cancelling;
+
+    public boolean busy() {
+        return phase != PacketEditProgress.DONE;
+    }
+
+    public boolean canCancel() {
+        return phase == PacketEditProgress.WRITING && !cancelling;
+    }
+
+    public boolean cancelling() {
+        return cancelling;
+    }
+
+    public void requestCancel() {
+        if (!canCancel()) return;
+        cancelling = true;
+        PacketHandler.CHANNEL.sendToServer(new PacketCancelEdit(progressTx));
+    }
+
+    public String progressText() {
+        String key = phase == PacketEditProgress.UPDATING ? "dimensium.work.updating" : "dimensium.work.writing";
+        return I18n.format(key) + "  " + completed + " / " + total;
+    }
+
+    public void updateProgress(int txId, int state, int count, int size) {
+        if (state == PacketEditProgress.CANCELLED) {
+            boolean kept = trimCancelledEntry(entries, txId, count, size);
+            if (kept) save();
+            StatusBar.INSTANCE.showMessage(
+                    kept ? "dimensium.work.stopped" : "dimensium.work.stopped_no_history", count, size);
+        }
+        if (state != PacketEditProgress.WRITING || txId != progressTx) cancelling = false;
+        progressTx = txId;
+        phase = state;
+        completed = count;
+        total = size;
+    }
+
+    static boolean trimCancelledEntry(List<Entry> history, int txId, int count, int size) {
+        if (txId == 0 || count <= 0 || count >= size) return false;
+        // A server-side tool can add another entry before the cancellation arrives.
+        for (int i = history.size() - 1; i >= 0; i--) {
+            Entry entry = history.get(i);
+            if (entry.transaction != txId) continue;
+            if (entry.before.length != size || entry.after.length != size) return false;
+            history.set(
+                    i, new Entry(entry.action, Arrays.copyOf(entry.before, count), Arrays.copyOf(entry.after, count)));
+            return true;
+        }
+        return false;
+    }
 
     // ── Read API (used by RightPanelSections) ─────────────────────────────────
 
@@ -63,10 +129,10 @@ public class ClientEditHistory {
 
     // ── Called by PacketHistoryEntry.executeClient ────────────────────────────
 
-    public void addEntry(String action, int[][] before, int[][] after) {
+    public void addEntry(int txId, String action, int[][] before, int[][] after) {
         ensureLoaded();
         while (entries.size() > pointer + 1) entries.remove(entries.size() - 1);
-        entries.add(new Entry(action, before, after));
+        entries.add(new Entry(action, before, after, txId));
         pointer = entries.size() - 1;
 
         long maxBytes = (long) DimensiumConfig.editHistoryMaxMb * 1024L * 1024L;
@@ -170,9 +236,12 @@ public class ClientEditHistory {
     }
 
     public void reset() {
+        phase = PacketEditProgress.DONE;
+        cancelling = false;
         entries.clear();
         pointer = -1;
         loaded = false;
+        checkedCut = null;
     }
 
     private String worldId() {
@@ -201,6 +270,22 @@ public class ClientEditHistory {
     public void backupCut(SelectionState sel) throws IOException {
         Blueprint cut = Blueprint.fromClipboard("Cut", Collections.emptyList(), sel.clipboard, sel.clipDim, null);
         replaceFile(cutFile().toPath(), out -> BlueprintIO.write(cut, out));
+        checkedCut = null;
+    }
+
+    private File checkedCut;
+    private long checkedAt;
+    private boolean cutAvailable;
+
+    public boolean hasLastCut() {
+        File file = cutFile();
+        long now = System.nanoTime();
+        if (!file.equals(checkedCut) || now - checkedAt >= 500_000_000L) {
+            checkedCut = file;
+            checkedAt = now;
+            cutAvailable = file.isFile() && file.length() > 0;
+        }
+        return cutAvailable;
     }
 
     public void loadLastCut() {

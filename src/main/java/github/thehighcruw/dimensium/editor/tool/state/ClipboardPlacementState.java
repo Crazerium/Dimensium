@@ -24,10 +24,13 @@ import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import github.thehighcruw.dimensium.shared.util.BlockMetaRotator;
 import github.thehighcruw.dimensium.tool.ChangeProposal;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.block.Block;
+import net.minecraft.client.resources.I18n;
+import net.minecraft.world.World;
 
 public class ClipboardPlacementState
         implements WithAxisTranslationGizmo, WithPlaneTranslationGizmo, WithRotationGizmo, WithScalingGizmo {
@@ -50,6 +53,65 @@ public class ClipboardPlacementState
     public ChangeProposal preview = null;
 
     private boolean outsideWorld;
+    private int bottomOffset;
+    public boolean worldAxes;
+    public boolean snapToGround;
+
+    private final PasteHistory history = new PasteHistory();
+
+    public Vec3DFloat translationRotation() {
+        return worldAxes ? Vec3DFloat.ZERO : rot;
+    }
+
+    public int currentStep() {
+        return history.current();
+    }
+
+    public int steps() {
+        return history.steps();
+    }
+
+    public String stepName(int i) {
+        String action = history.action(i);
+        return action == null ? null : I18n.format("dimensium.preview." + action);
+    }
+
+    public void recordPose() {
+        if (active) history.recordPose(new PasteHistory.Pose(anchorF, rot, scale));
+    }
+
+    public void changeStep(int delta) {
+        if (!active || isAnyGizmoDragging()) return;
+        PasteHistory.Pose pose = history.changeStep(delta);
+        if (pose == null) return;
+        anchorF = pose.position();
+        anchor = Vec3DInt.floor(anchorF);
+        rot = pose.rotation();
+        scale = pose.scale();
+        rebuildPreview();
+    }
+
+    /** Translation keeps the same bottom offset even for a rotated or scaled preview. */
+    public void translate(Vec3DFloat position, World world, boolean snap) {
+        Vec3DInt previous = anchor;
+        anchorF = position;
+        anchor = Vec3DInt.floor(position);
+        if (snap && bottomOffset != Integer.MAX_VALUE) {
+            int shift = GroundSnap.offset(world, center(), anchor.y() + bottomOffset, Collections.emptySet());
+            anchor = anchor.plus(Vec3DInt.from(0, shift, 0));
+            anchorF = Vec3DFloat.from(position.x(), anchor.y(), position.z());
+        }
+        if (!previous.equals(anchor)) rebuildPreview();
+    }
+
+    public void dropToGround(World world) {
+        translate(anchorF, world, true);
+    }
+
+    public void move(Vec3DInt delta, World world) {
+        translate(anchor.plus(delta).toFloat(), world, snapToGround && delta.y() == 0);
+        recordPose();
+    }
 
     public final ViewPlaneGizmo viewPlaneGizmo = new ViewPlaneGizmo();
     private final TranslationGizmo gizmo = new TranslationGizmo();
@@ -60,7 +122,12 @@ public class ClipboardPlacementState
     public Vec3DInt clipDim = Vec3DInt.ZERO;
 
     public Vec3DDouble center() {
-        return anchorF.toDouble().plus(clipDim.toDouble().times(0.5));
+        return anchorF.toDouble()
+                .plus(Vec3DDouble.from(
+                                Math.max(1, Math.round(clipDim.x() * scale.x())),
+                                Math.max(1, Math.round(clipDim.y() * scale.y())),
+                                Math.max(1, Math.round(clipDim.z() * scale.z())))
+                        .times(0.5));
     }
 
     @Override
@@ -84,7 +151,12 @@ public class ClipboardPlacementState
     }
 
     public void start(SelectionState sel, Vec3DInt pos) {
+        start(sel, pos, null);
+    }
+
+    public void start(SelectionState sel, Vec3DInt pos, World world) {
         if (sel.clipboard == null) return;
+        history.clear();
         active = true;
         anchor = pos;
         anchorF = pos.toFloat();
@@ -98,10 +170,13 @@ public class ClipboardPlacementState
         rotGizmo.reset();
         scalingGizmo.reset();
         rebuildPreview();
+        if (snapToGround) dropToGround(world);
+        recordPose();
     }
 
     public void cancel() {
         active = false;
+        history.clear();
         offsets = null;
         preview = null;
         scale = Vec3DFloat.ONE;
@@ -115,6 +190,7 @@ public class ClipboardPlacementState
     /** Rebuild the discrete-position ChangeProposal from current anchor + rotation + scale. */
     public void rebuildPreview() {
         outsideWorld = false;
+        bottomOffset = Integer.MAX_VALUE;
         if (offsets == null) {
             preview = null;
             return;
@@ -232,6 +308,7 @@ public class ClipboardPlacementState
     }
 
     private void addBlock(ChangeProposal proposal, Vec3DInt pos, int[] data) {
+        bottomOffset = Math.min(bottomOffset, pos.y() - anchor.y());
         // ChangeProposal packs Y into eight bits. Reject overflow before it can wrap to the other end of the world.
         if (pos.y() < 0 || pos.y() > 255) {
             outsideWorld = true;
@@ -261,7 +338,8 @@ public class ClipboardPlacementState
     }
 
     public boolean isAnyGizmoDragging() {
-        return getAxisTranslationGizmo().isDragging()
+        return viewPlaneGizmo.isDragging()
+                || getAxisTranslationGizmo().isDragging()
                 || getPlaneTranslationGizmo().isDragging()
                 || getRotationGizmo().isDragging()
                 || getScalingGizmo().isDragging();

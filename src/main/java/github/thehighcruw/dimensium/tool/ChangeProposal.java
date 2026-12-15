@@ -123,13 +123,16 @@ public class ChangeProposal {
         if (coord.y() < 0 || coord.y() >= world.getHeight()) return;
         ChangeProposal drag = ActiveDragState.INSTANCE.activeDrag;
         if (drag != null) {
-            if (drag.dragMask != null
-                    && drag.dragMask.getRole().appliesToDestination()
-                    && !drag.dragMask.test(world, coord)) return;
-            drag.proposed.put(packKey(coord), new int[] {Block.getIdFromBlock(blk), meta});
+            drag.stage(world, coord, blk, meta);
         } else {
             WorldUtils.setBlock(world, coord, blk, meta, 3);
         }
+    }
+
+    /** Always stage on this proposal, even if a drag was cancelled between work slices. */
+    public void stage(World world, Vec3DInt coord, Block block, int meta) {
+        if (dragMask != null && dragMask.getRole().appliesToDestination() && !dragMask.test(world, coord)) return;
+        proposed.put(packKey(coord), new int[] {Block.getIdFromBlock(block), meta});
     }
 
     // ── Position packing (same layout as ExtrudeHelper.extrudeKey) ───────────

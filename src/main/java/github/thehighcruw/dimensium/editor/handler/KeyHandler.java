@@ -10,6 +10,7 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.DimensiumEditorMode;
+import github.thehighcruw.dimensium.editor.freecam.CameraTarget;
 import github.thehighcruw.dimensium.editor.freecam.FreecamState;
 import github.thehighcruw.dimensium.editor.overlay.EditingModeScreen;
 import github.thehighcruw.dimensium.editor.overlay.GuiDimensiumOverlay;
@@ -33,7 +34,6 @@ import github.thehighcruw.dimensium.editor.window.popup.SettingsModal;
 import github.thehighcruw.dimensium.shared.BlockSender;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
-import github.thehighcruw.dimensium.shared.util.RenderUtils;
 import github.thehighcruw.dimensium.tool.BuilderTool;
 import github.thehighcruw.dimensium.tool.BuilderToolState;
 import github.thehighcruw.dimensium.tool.BuilderToolState.Phase;
@@ -143,15 +143,20 @@ public class KeyHandler {
         if (DimensiumEditorMode.INSTANCE.isActive()) {
             int mods = currentMods();
 
+            if (key != Keyboard.KEY_NONE && matches(key, mods, Dimensium.actionFocus, Dimensium.actionFocusMods)) {
+                CameraTarget.focus();
+                return;
+            }
+
             // Confirm — box selection gizmo phase, shape placement, clipboard paste, path, or modelling.
             if (matches(key, mods, Dimensium.actionConfirm, Dimensium.actionConfirmMods)
                     || key == Keyboard.KEY_NUMPADENTER) {
-                if (MoveSelectionState.INSTANCE.active) {
-                    GuiDimensiumOverlay.confirmMoveSelection();
-                    return;
-                }
                 if (ClipboardPlacementState.INSTANCE.active) {
                     GuiDimensiumOverlay.confirmClipboardPlacement();
+                    return;
+                }
+                if (MoveSelectionState.INSTANCE.active) {
+                    GuiDimensiumOverlay.confirmMoveSelection();
                     return;
                 }
                 SelectionState bxConfSel = SelectionState.INSTANCE;
@@ -187,8 +192,16 @@ public class KeyHandler {
                 return;
             }
 
+            if (key == Keyboard.KEY_ESCAPE && EditorWork.active()) {
+                EditorWork.cancel();
+                return;
+            }
             // Escape — cancel any active proposal, then placement (keep overlay open).
             if (key == Keyboard.KEY_ESCAPE) {
+                if (ClipboardPlacementState.INSTANCE.active) {
+                    ClipboardPlacementState.INSTANCE.cancel();
+                    return;
+                }
                 if (ActiveDragState.INSTANCE.activeDrag != null) {
                     ChangeProposal.cancel();
                     return;
@@ -199,10 +212,6 @@ public class KeyHandler {
                 }
                 if (ShapePlacementState.INSTANCE.active) {
                     ShapePlacementState.INSTANCE.cancel();
-                    return;
-                }
-                if (ClipboardPlacementState.INSTANCE.active) {
-                    ClipboardPlacementState.INSTANCE.cancel();
                     return;
                 }
                 if (MoveSelectionState.INSTANCE.active) {
@@ -270,7 +279,7 @@ public class KeyHandler {
 
             // Paste.
             if (matches(key, mods, Dimensium.actionPaste, Dimensium.actionPasteMods)) {
-                EditorActions.paste(RenderUtils.raycastAtCursor());
+                EditorActions.paste();
                 return;
             }
 
@@ -379,6 +388,11 @@ public class KeyHandler {
 
         Tool tool = DimensiumEditorMode.INSTANCE.getSelectedTool();
 
+        if (ClipboardPlacementState.INSTANCE.active) {
+            ClipboardPlacementState.INSTANCE.move(delta, Minecraft.getMinecraft().theWorld);
+            return true;
+        }
+
         if (tool == Tool.SHAPE && ShapePlacementState.INSTANCE.active) {
             ShapePlacementState sps = ShapePlacementState.INSTANCE;
             sps.anchor = sps.anchor.plus(delta);
@@ -388,19 +402,12 @@ public class KeyHandler {
             return true;
         }
 
-        if (ClipboardPlacementState.INSTANCE.active) {
-            ClipboardPlacementState cps = ClipboardPlacementState.INSTANCE;
-            cps.anchor = cps.anchor.plus(delta);
-            cps.anchorF = cps.anchor.toFloat();
-            cps.rebuildPreview();
-            return true;
-        }
-
         if (tool == Tool.MOVE && MoveToolState.INSTANCE.active) {
             MoveToolState mts = MoveToolState.INSTANCE;
             mts.delta = mts.delta.plus(delta.toFloat());
             mts.invalidateGhost();
             mts.rebuildIfNeeded();
+            if (mts.snapToGround && delta.y() == 0) mts.dropToGround(Minecraft.getMinecraft().theWorld);
             return true;
         }
 

@@ -4,11 +4,13 @@
  */
 package github.thehighcruw.dimensium.editor.freecam;
 
+import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportRegistry;
 import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.util.MovingObjectPosition;
 
 public class FreecamState {
 
@@ -44,6 +46,9 @@ public class FreecamState {
 
     // Orbit state — CameraMod+LMB or orbit-crosshair keybinding.
     public boolean orbiting = false;
+    public boolean focusedPivot;
+    public boolean middleHeld, middlePan, middleDragged;
+    public float middleX, middleY;
     public Vec3DDouble pivot = Vec3DDouble.ZERO;
     // Distance from camera to pivot along the cursor ray at orbit start.
     public double orbitDist;
@@ -60,6 +65,9 @@ public class FreecamState {
         rmbDragging = false;
         cameraLmbDragActive = false;
         cameraRmbDragActive = false;
+        middleHeld = middleDragged = middlePan = false;
+        orbiting = false;
+        focusedPivot = false;
     }
 
     public void activate() {
@@ -132,10 +140,27 @@ public class FreecamState {
         active = false;
     }
 
-    /** Zoom: move along look vector. Used by scroll in CAD mode. */
+    /** Zoom along the view direction, or towards the focused pivot or cursor in orbit mode. */
     public void zoom(float amount) {
         if (cameraEntity == null) return;
         FreecamEntity cam = cameraEntity;
+        if (focusedPivot || DimensiumConfig.blenderNavigation) {
+            Vec3DDouble origin = Vec3DDouble.from(cam.posX, cam.posY, cam.posZ);
+            Vec3DDouble ray = focusedPivot ? pivot.minus(origin).normalize() : CameraTarget.direction(cam);
+            double distance = focusedPivot ? pivot.minus(origin).length() : 0;
+            if (!focusedPivot) {
+                MovingObjectPosition hit = CameraTarget.raycast(cam, ray);
+                if (hit != null)
+                    distance = Vec3DDouble.fromVec3(hit.hitVec).minus(origin).length();
+            }
+            double step = amount * Math.max(0.25, distance > 0 ? distance / 10.0 : 1);
+            if (distance > 0 && step > 0) step = Math.min(step, Math.max(0, distance - 0.35));
+            Vec3DDouble pos = origin.plus(ray.times(step));
+            cam.setPosition(pos.x(), pos.y(), pos.z());
+            if (focusedPivot) orbitDist = distance - step;
+            copyPosition(cam, cam);
+            return;
+        }
         double yaw = Math.toRadians(cam.rotationYaw);
         double pitch = Math.toRadians(cam.rotationPitch);
         cam.posX += -Math.sin(yaw) * Math.cos(pitch) * amount;
@@ -144,6 +169,6 @@ public class FreecamState {
     }
 
     public boolean isMoving() {
-        return orbiting || lmbDragging || rmbDragging || cameraLmbDragActive || cameraRmbDragActive;
+        return middleHeld || orbiting || lmbDragging || rmbDragging || cameraLmbDragActive || cameraRmbDragActive;
     }
 }

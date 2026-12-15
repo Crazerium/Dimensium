@@ -1,0 +1,102 @@
+/*
+ * Copyright (c) 2026 TheHighcruw
+ * SPDX-License-Identifier: MIT
+ */
+package github.thehighcruw.dimensium.editor.handler;
+
+import github.thehighcruw.dimensium.editor.tool.selecting.BooleanOp;
+import github.thehighcruw.dimensium.shared.SelectionState;
+import github.thehighcruw.dimensium.shared.SelectionTransforms;
+import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
+import github.thehighcruw.dimensium.shared.math.Vec3DInt;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.Set;
+import java.util.function.BooleanSupplier;
+import java.util.function.IntConsumer;
+
+/** Cooperative client-side work. Only the client thread touches the world and live selection. */
+public final class EditorWork {
+
+    private static volatile EditorWork current;
+    private static final long SLICE_NS = 3_000_000L;
+    private final BooleanSupplier valid;
+    private final IntConsumer visit;
+    private final Runnable finish;
+    private final Runnable abort;
+    private final int total;
+    private int processed;
+
+    private EditorWork(int total, BooleanSupplier valid, IntConsumer visit, Runnable finish, Runnable abort) {
+        this.total = total;
+        this.valid = valid;
+        this.visit = visit;
+        this.finish = finish;
+        this.abort = abort;
+    }
+
+    public static boolean active() {
+        return current != null;
+    }
+
+    public static void start(int total, BooleanSupplier valid, IntConsumer visit, Runnable finish, Runnable abort) {
+        if (active() || total <= 0) return;
+        current = new EditorWork(total, valid, visit, finish, abort);
+        advance();
+    }
+
+    public static String progress() {
+        EditorWork task = current;
+        return task == null ? "" : task.processed + " / " + task.total;
+    }
+
+    public static void cancel() {
+        EditorWork task = current;
+        current = null;
+        if (task != null) task.abort.run();
+    }
+
+    public static void advance() {
+        EditorWork task = current;
+        if (task == null) return;
+        if (!task.valid.getAsBoolean()) {
+            cancel();
+            return;
+        }
+        long start = System.nanoTime();
+        do {
+            int end = Math.min(task.total, task.processed + 256);
+            while (task.processed < end && current == task) task.visit.accept(task.processed++);
+            if (task.processed == task.total) {
+                if (current != task) return;
+                if (task.valid.getAsBoolean()) {
+                    current = null;
+                    task.finish.run();
+                } else cancel();
+                return;
+            }
+        } while (current == task && System.nanoTime() - start < SLICE_NS);
+    }
+
+    public static void distort(SelectionState sel, float scale, long seed, Vec3DFloat distance) {
+        long version = sel.renderVersion;
+        Iterator<Long> source = sel.getSelectedBlocks().iterator();
+        Set<Long> result = new HashSet<>();
+        float inverse = scale > 0 ? 1f / scale : 1f;
+        start(
+                sel.size(),
+                () -> version == sel.renderVersion,
+                ignored -> {
+                    Vec3DInt warped = SelectionTransforms.warpPosition(
+                            SelectionState.unpack(source.next()),
+                            inverse,
+                            seed,
+                            distance.x(),
+                            distance.y(),
+                            distance.z());
+                    if (warped.y() >= 0 && warped.y() < 256) result.add(SelectionState.pack(warped));
+                },
+                () -> sel.applyOp(result, BooleanOp.REPLACE),
+                () -> {});
+    }
+}

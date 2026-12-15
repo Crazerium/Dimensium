@@ -7,6 +7,7 @@ package github.thehighcruw.dimensium.editor.handler;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.DimensiumConfig;
+import github.thehighcruw.dimensium.editor.freecam.CameraTarget;
 import github.thehighcruw.dimensium.editor.freecam.FreecamState;
 import github.thehighcruw.dimensium.editor.overlay.GuiDimensiumOverlay;
 import github.thehighcruw.dimensium.editor.overlay.MenuBar;
@@ -66,6 +67,22 @@ public class EditorMouseHandler {
                 return true;
             }
             fs.zoom((event.dwheel > 0 ? 1 : -1) * fs.speed * 3f * DimensiumConfig.worldScrollSpeedModifier);
+            event.setCanceled(true);
+            return true;
+        }
+
+        if (event.button == 2 && (fs.middleHeld || (DimensiumConfig.blenderNavigation && !onPanel))) {
+            if (event.buttonstate) {
+                fs.middleHeld = true;
+                fs.middlePan = Keyboard.isKeyDown(Keyboard.KEY_LSHIFT) || Keyboard.isKeyDown(Keyboard.KEY_RSHIFT);
+                fs.middleDragged = false;
+                fs.middleX = fs.cursorX;
+                fs.middleY = fs.cursorY;
+            } else if (fs.middleHeld) {
+                if (!fs.middleDragged && !fs.middlePan && !onPanel) CameraTarget.focus();
+                fs.middleHeld = false;
+                fs.orbiting = false;
+            }
             event.setCanceled(true);
             return true;
         }

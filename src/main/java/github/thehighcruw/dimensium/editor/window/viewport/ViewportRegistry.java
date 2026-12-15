@@ -92,6 +92,7 @@ public final class ViewportRegistry {
         // Clear drag state — don't carry over an in-progress drag from the old viewport.
         fs.resetMouseDragState();
 
+        fs.focusedPivot = false;
         fs.cameraEntity = next.cameraEntity;
         Minecraft.getMinecraft().renderViewEntity = next.cameraEntity;
     }
@@ -148,6 +149,7 @@ public final class ViewportRegistry {
         fs.pivot = vp.pivot;
         fs.orbitDist = vp.orbitDist;
         fs.resetMouseDragState();
+        fs.focusedPivot = false;
         fs.cameraEntity = vp.cameraEntity;
         Minecraft.getMinecraft().renderViewEntity = vp.cameraEntity;
     }

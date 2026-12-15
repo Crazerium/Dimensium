@@ -164,6 +164,13 @@ public class TickHandler {
         fs.cursorX = Math.max(0, Math.min(sw - 1, fs.cursorX + rawDX / sf));
         fs.cursorY = Math.max(0, Math.min(sh - 1, fs.cursorY - rawDY / sf));
 
+        if (EditorWork.active()) {
+            if (ChangeProposal.getActiveDrag() != null
+                    && DimensiumEditorMode.INSTANCE.getSelectedTool() != Tool.DISTORT) {
+                EditorWork.cancel();
+            } else EditorWork.advance();
+        }
+
         // Paint here — cursor is freshest and render ticks match frame rate, giving
         // smooth continuous strokes. Block-position dedup prevents packet spam.
         applyPaintIfHeld(mc, sw, sh);
@@ -210,6 +217,23 @@ public class TickHandler {
         }
         if (fs.cameraRmbDragActive && !rmb) {
             fs.cameraRmbDragActive = false;
+        }
+
+        if (fs.middleHeld) {
+            if (!Mouse.isButtonDown(2)) {
+                fs.middleHeld = false;
+                fs.orbiting = false;
+                return;
+            }
+            float dx = fs.cursorX - fs.middleX, dy = fs.cursorY - fs.middleY;
+            if (!fs.middleDragged && dx * dx + dy * dy <= DRAG_THRESHOLD_SQ) return;
+            fs.middleDragged = true;
+            if (fs.middlePan) applyPan(cam, rawDX, rawDY);
+            else {
+                if (!fs.orbiting) startOrbit(fs, cam, mc, false);
+                applyOrbit(fs, cam, rawDX, rawDY, scale);
+            }
+            return;
         }
 
         // CameraMod+LMB orbit: persists until LMB is released (cameraLmbDragActive cleared on release).
@@ -317,6 +341,7 @@ public class TickHandler {
 
         Vec3DDouble move = Vec3DDouble.from(dx, dy, dz);
         double len = move.length();
+        if (len > 0) fs.focusedPivot = false;
         if (len > 1.0) move = move.divide(len);
 
         cam.posX += move.x() * speed;
@@ -331,8 +356,19 @@ public class TickHandler {
     // Block-position dedup ensures each block gets one packet per drag pass even at 60+ fps.
     private void applyPaintIfHeld(Minecraft mc, int sw, int sh) {
         if (!DimensiumEditorMode.INSTANCE.isActive()) return;
+        if (EditorWork.active()) return;
+        if (lastDragBlock != null && ChangeProposal.getActiveDrag() == null) {
+            // A cancelled stroke must not restart while its original button is still down.
+            if (Mouse.isButtonDown(KeyConstants.RMB)) return;
+            lastDragBlock = null;
+        }
         if (ImGuiManager.INSTANCE.anyModalOpen()) return;
-        if (!ViewportPanel.INSTANCE.isHovered()) return;
+        ClipboardPlacementState placement = ClipboardPlacementState.INSTANCE;
+        boolean releasingStroke = lastDragBlock != null && !Mouse.isButtonDown(KeyConstants.RMB);
+        if (!ViewportPanel.INSTANCE.isHovered()
+                && !placement.isAnyGizmoDragging()
+                && !MoveToolState.INSTANCE.isAnyGizmoDragging()
+                && !releasingStroke) return;
 
         FreecamState fs = FreecamState.INSTANCE;
         int mx = (int) fs.cursorX, my = (int) fs.cursorY;
@@ -341,6 +377,11 @@ public class TickHandler {
         BrushInput input = BrushInputRegistry.get(tool);
 
         // Gizmo drag state update — runs before paint loop so world renderers see fresh state.
+        if (placement.active) {
+            if (lastDragBlock != null) cancelDrag();
+            updateClipboardGizmos(placement, mx, my, snap);
+            return;
+        }
         if (input != null) input.onGizmoDrag(mx, my, snap);
         updatePlacementGizmos(mx, my, snap);
 
@@ -406,6 +447,43 @@ public class TickHandler {
 
     // ── Gizmo drag state ─────────────────────────────────────────────────────
 
+    private void updateClipboardGizmos(ClipboardPlacementState cps, int mx, int my, boolean snap) {
+        if (cps.getAxisTranslationGizmo().isDragging()
+                || cps.getPlaneTranslationGizmo().isDragging()
+                || cps.viewPlaneGizmo.isDragging()) {
+            Vec3DDouble anchor = cps.getAxisTranslationGizmo().isDragging()
+                    ? cps.getAxisTranslationGizmo().updateDrag(mx, my)
+                    : cps.getPlaneTranslationGizmo().isDragging()
+                            ? cps.getPlaneTranslationGizmo().updateDrag(mx, my)
+                            : cps.viewPlaneGizmo.updateDrag(mx, my);
+            if (anchor == null) return;
+            Vec3DFloat pos = Vec3DFloat.from(
+                    AnchorSnap.toFloat(anchor.x(), snap),
+                    AnchorSnap.toFloat(anchor.y(), snap),
+                    AnchorSnap.toFloat(anchor.z(), snap));
+            cps.translate(pos, Minecraft.getMinecraft().theWorld, cps.snapToGround);
+        } else if (cps.getRotationGizmo().isDragging()) {
+            Vec3DFloat next = AnchorSnap.applyRotGizmo(cps.getRotationGizmo(), cps.rotDragBase, mx, my);
+            if (!next.equals(cps.rot)) {
+                cps.rot = next;
+                cps.rebuildPreview();
+            }
+        } else if (cps.getScalingGizmo().isDragging()) {
+            float[] result = cps.getScalingGizmo().updateDrag(mx, my);
+            if (result == null) return;
+            ScalingGizmo.Axis axis = cps.getScalingGizmo().getDragAxis();
+            float size = Math.max(0.1f, result[0]);
+            Vec3DFloat next = Vec3DFloat.from(
+                    axis == ScalingGizmo.Axis.X ? size : cps.scale.x(),
+                    axis == ScalingGizmo.Axis.Y ? size : cps.scale.y(),
+                    axis == ScalingGizmo.Axis.Z ? size : cps.scale.z());
+            if (!next.equals(cps.scale)) {
+                cps.scale = next;
+                cps.rebuildPreview();
+            }
+        }
+    }
+
     private void updatePlacementGizmos(int mx, int my, boolean snap) {
         ShapePlacementState ps = ShapePlacementState.INSTANCE;
         if (ps.active) {
@@ -454,56 +532,23 @@ public class TickHandler {
             }
         }
 
-        ClipboardPlacementState cps = ClipboardPlacementState.INSTANCE;
-        if (cps.active) {
-            if (cps.getAxisTranslationGizmo().isDragging()
-                    || cps.getPlaneTranslationGizmo().isDragging()) {
-                Vec3DDouble anchor = cps.getAxisTranslationGizmo().isDragging()
-                        ? cps.getAxisTranslationGizmo().updateDrag(mx, my)
-                        : cps.getPlaneTranslationGizmo().updateDrag(mx, my);
-                if (anchor != null) {
-                    Vec3DFloat newAnchorF = Vec3DFloat.from(
-                            AnchorSnap.toFloat(anchor.x(), snap),
-                            AnchorSnap.toFloat(anchor.y(), snap),
-                            AnchorSnap.toFloat(anchor.z(), snap));
-                    Vec3DInt newAnchor = Vec3DInt.floor(newAnchorF);
-                    cps.anchorF = newAnchorF;
-                    if (!newAnchor.equals(cps.anchor)) {
-                        cps.anchor = newAnchor;
-                        cps.rebuildPreview();
-                    }
-                }
-            } else if (cps.getRotationGizmo().isDragging()) {
-                cps.rot = AnchorSnap.applyRotGizmo(cps.getRotationGizmo(), cps.rotDragBase, mx, my);
-                cps.rebuildPreview();
-            } else if (cps.getScalingGizmo().isDragging()) {
-                float[] result = cps.getScalingGizmo().updateDrag(mx, my);
-                if (result != null) {
-                    ScalingGizmo.Axis axis = cps.getScalingGizmo().getDragAxis();
-                    if (axis == ScalingGizmo.Axis.X)
-                        cps.scale = Vec3DFloat.from(Math.max(0.1f, result[0]), cps.scale.y(), cps.scale.z());
-                    else if (axis == ScalingGizmo.Axis.Y)
-                        cps.scale = Vec3DFloat.from(cps.scale.x(), Math.max(0.1f, result[0]), cps.scale.z());
-                    else cps.scale = Vec3DFloat.from(cps.scale.x(), cps.scale.y(), Math.max(0.1f, result[0]));
-                    cps.rebuildPreview();
-                }
-            }
-        }
-
         MoveToolState ms = MoveToolState.INSTANCE;
         if (ms.active) {
             if (ms.getAxisTranslationGizmo().isDragging()
-                    || ms.getPlaneTranslationGizmo().isDragging()) {
+                    || ms.getPlaneTranslationGizmo().isDragging()
+                    || ms.viewPlaneGizmo.isDragging()) {
                 Vec3DDouble anchor = ms.getAxisTranslationGizmo().isDragging()
                         ? ms.getAxisTranslationGizmo().updateDrag(mx, my)
-                        : ms.getPlaneTranslationGizmo().updateDrag(mx, my);
+                        : ms.getPlaneTranslationGizmo().isDragging()
+                                ? ms.getPlaneTranslationGizmo().updateDrag(mx, my)
+                                : ms.viewPlaneGizmo.updateDrag(mx, my);
                 if (anchor != null) {
                     Vec3DFloat snapped = Vec3DFloat.from(
                             AnchorSnap.toFloat(anchor.x(), snap),
                             AnchorSnap.toFloat(anchor.y(), snap),
                             AnchorSnap.toFloat(anchor.z(), snap));
                     ms.delta = snapped.minus(ms.cm);
-                    ms.invalidateGhost();
+                    if (ms.snapToGround) ms.dropToGround(Minecraft.getMinecraft().theWorld);
                 }
             } else if (ms.getRotationGizmo().isDragging()) {
                 Vec3DFloat angles = AnchorSnap.applyRotGizmo(ms.getRotationGizmo(), ms.rotDragBase, mx, my);
@@ -554,6 +599,7 @@ public class TickHandler {
     // ── Camera operations ─────────────────────────────────────────────────────
 
     private void applyRotate(FreecamEntity cam, float rawDX, float rawDY, float scale) {
+        FreecamState.INSTANCE.focusedPivot = false;
         cam.rotationYaw += rawDX * scale * 0.15f; // match vanilla: yaw += getDX()
         cam.rotationPitch -= rawDY * scale * 0.15f; // match vanilla: pitch -= getDY()
         cam.rotationPitch = Math.max(-90.0f, Math.min(90.0f, cam.rotationPitch));
@@ -562,6 +608,7 @@ public class TickHandler {
     private void applyPan(FreecamEntity cam, float rawDX, float rawDY) {
         Vec3DDouble[] basis = FreecamUtils.cameraBasis(cam.rotationYaw, cam.rotationPitch);
         Vec3DDouble rgt = basis[1], up = basis[2];
+        FreecamState.INSTANCE.focusedPivot = false;
         float panScale = 0.05f;
         cam.posX += rgt.x() * rawDX * panScale - up.x() * rawDY * panScale;
         cam.posY += -up.y() * rawDY * panScale;
@@ -590,6 +637,11 @@ public class TickHandler {
                 .plus(basis[2].times(ndcY * fs.projTanHY))
                 .normalize();
 
+        if (fs.focusedPivot) {
+            fs.orbitNdcX = fs.orbitNdcY = 0;
+            fs.orbiting = true;
+            return;
+        }
         setPivotFromRay(fs, cam, mc, cursorRay);
 
         fs.orbitNdcX = ndcX;
@@ -646,6 +698,7 @@ public class TickHandler {
             Dimensium.logger.info(
                     "[Editor focus] Disconnect, resetting editor (active={})", DimensiumEditorMode.INSTANCE.isActive());
         }
+        lastDragBlock = null;
         DimensiumEditorMode.INSTANCE.fullReset();
         ReplaceModeState.INSTANCE.active = false;
         ImGuiManager.INSTANCE.clearPendingInput();

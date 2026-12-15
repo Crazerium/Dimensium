@@ -4,6 +4,8 @@
  */
 package github.thehighcruw.dimensium.editor.tool.manipulating.distort;
 
+import github.thehighcruw.dimensium.editor.handler.EditorWork;
+import github.thehighcruw.dimensium.editor.tool.brushes.BrushShape;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushState;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushStrategy;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushUtil;
@@ -12,6 +14,9 @@ import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import github.thehighcruw.dimensium.shared.util.WorldUtils;
 import github.thehighcruw.dimensium.tool.ChangeProposal;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.IntConsumer;
 import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
 import net.minecraft.util.MovingObjectPosition;
@@ -29,26 +34,33 @@ public class DistortBrush implements BrushStrategy {
         float invScale = 1f / s.distortScale;
         long seed = s.distortSeed;
 
-        int maxPos = Vec3DInt.from(sx, sy, sx).times(2).plus(1).product();
-        Vec3DInt[] offsets = new Vec3DInt[maxPos];
-        int[] srcId = new int[maxPos], srcMeta = new int[maxPos];
-
+        ChangeProposal stroke = world.isRemote ? ChangeProposal.getActiveDrag() : null;
+        if (world.isRemote && stroke == null) return;
+        // A live drag buffers writes. Server-side direct use must sample everything before applying changes.
+        List<int[]> changes = new ArrayList<>();
+        Vec3DFloat distance = s.distortDistance;
+        boolean smooth = s.distortSmoothEdges;
+        BrushShape shape = bs.brushShape;
         Vec3DInt brushSize = Vec3DInt.from(sx, sy, sx);
         Vec3DFloat brushSizeF = brushSize.toFloat();
         Vec3DFloat invBrushSize = Vec3DFloat.from(
                 brushSizeF.x() > 0 ? 1f / brushSizeF.x() : 0f,
                 brushSizeF.y() > 0 ? 1f / brushSizeF.y() : 0f,
                 brushSizeF.z() > 0 ? 1f / brushSizeF.z() : 0f);
-        int[] pc = {0};
-        Vec3DInt.forEachInclusive(brushSize.negate(), brushSize, offset -> {
-            if (!BrushUtil.inShape(bs.brushShape, offset, brushSize)) return;
+        Vec3DInt dims = brushSize.times(2).plus(1);
+        IntConsumer sample = index -> {
+            Vec3DInt offset = Vec3DInt.fromIndex(index, dims).minus(brushSize);
+            if (!BrushUtil.inShape(shape, offset, brushSize)) return;
             Vec3DInt worldPos = origin.plus(offset);
+            if (worldPos.y() < 0
+                    || worldPos.y() >= world.getHeight()
+                    || WorldUtils.getBlock(world, worldPos) == Blocks.air) return;
 
             Vec3DFloat noisePos = worldPos.toFloat().times(invScale);
             float[] w0 = NoiseSampler.warpVec3(noisePos.x(), noisePos.y(), noisePos.z(), seed);
 
             float edgeFade = 1f;
-            if (s.distortSmoothEdges) {
+            if (smooth) {
                 float r = offset.toFloat().abs().times(invBrushSize).max();
                 if (r > 0.75f) {
                     float ef = (r - 0.75f) * 4f;
@@ -56,25 +68,23 @@ public class DistortBrush implements BrushStrategy {
                 }
             }
 
-            offsets[pc[0]] = offset;
-            Vec3DFloat warp = Vec3DFloat.from(w0[0], w0[1], w0[2])
-                    .times(s.distortDistance)
-                    .times(edgeFade);
+            Vec3DFloat warp =
+                    Vec3DFloat.from(w0[0], w0[1], w0[2]).times(distance).times(edgeFade);
             Vec3DInt srcPos = Vec3DInt.round(worldPos.toFloat().plus(warp));
-            srcId[pc[0]] = Block.getIdFromBlock(WorldUtils.getBlock(world, srcPos));
-            srcMeta[pc[0]] = WorldUtils.getBlockMetadata(world, srcPos);
-            pc[0]++;
-        });
-        int posCount = pc[0];
-
-        for (int i = 0; i < posCount; i++) {
-            int bid = srcId[i];
-            if (bid == 0) continue;
-            Block blk = Block.getBlockById(bid);
-            if (blk == null) continue;
-            Vec3DInt wp = origin.plus(offsets[i]);
-            if (WorldUtils.getBlock(world, wp) == Blocks.air) continue;
-            ChangeProposal.write(world, wp, blk, srcMeta[i]);
+            Block block = WorldUtils.getBlock(world, srcPos);
+            if (block == null || block == Blocks.air) return;
+            int meta = WorldUtils.getBlockMetadata(world, srcPos);
+            if (stroke != null) stroke.stage(world, worldPos, block, meta);
+            else changes.add(worldPos.toBlockOp(Block.getIdFromBlock(block), meta));
+        };
+        if (stroke != null) {
+            EditorWork.start(dims.product(), () -> ChangeProposal.getActiveDrag() == stroke, sample, () -> {}, () -> {
+                if (ChangeProposal.getActiveDrag() == stroke) ChangeProposal.cancel();
+            });
+        } else {
+            for (int i = 0; i < dims.product(); i++) sample.accept(i);
+            for (int[] op : changes)
+                WorldUtils.setBlock(world, Vec3DInt.from(op[0], op[1], op[2]), Block.getBlockById(op[3]), op[4], 3);
         }
     }
 }

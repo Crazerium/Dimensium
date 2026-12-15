@@ -191,25 +191,7 @@ public class CreateBlueprintPopup {
             ImGui.endGroup();
 
             // ── Suggested tag toggles ─────────────────────────────────────────
-            if (!suggestedTags.isEmpty()) {
-                ImGui.separator();
-                ImGui.textDisabled(I18n.format("dimensium.blueprint.create.tags.suggest"));
-                List<String> activeTags = parseTags(tagsField.get());
-                for (String tag : suggestedTags) {
-                    boolean active = activeTags.contains(tag);
-                    if (active) {
-                        ImGui.pushStyleColor(ImGuiCol.Button, 0.24f, 0.50f, 1.00f, 0.85f);
-                    }
-                    if (ImGui.smallButton(tag + "##suggest_" + tag)) {
-                        toggleTag(tag);
-                    }
-                    if (active) {
-                        ImGui.popStyleColor();
-                    }
-                    ImGui.sameLine(0, 4f);
-                }
-                ImGui.newLine();
-            }
+            renderSuggestedTags(tagsField, suggestedTags);
 
             ImGui.separator();
 
@@ -278,7 +260,36 @@ public class CreateBlueprintPopup {
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
-    private void toggleTag(String tag) {
+    static void renderSuggestedTags(ImString tagsField, List<String> suggestedTags) {
+        if (!suggestedTags.isEmpty()) {
+            ImGui.separator();
+            ImGui.textDisabled(I18n.format("dimensium.blueprint.create.tags.suggest"));
+            List<String> activeTags = parseTags(tagsField.get());
+            float lineStart = ImGui.getCursorPosX();
+            float rightEdge = lineStart + 440f;
+            boolean first = true;
+            for (String tag : suggestedTags) {
+                if (!first
+                        && ImGui.getItemRectMaxX() - ImGui.getWindowPosX() + ImGui.calcTextSizeX(tag) + 22f
+                                < rightEdge) {
+                    ImGui.sameLine(0, 4f);
+                }
+                first = false;
+                boolean active = activeTags.contains(tag);
+                if (active) {
+                    ImGui.pushStyleColor(ImGuiCol.Button, 0.24f, 0.50f, 1.00f, 0.85f);
+                }
+                if (ImGui.smallButton(tag + "##suggest_" + tag)) {
+                    toggleTag(tagsField, tag);
+                }
+                if (active) {
+                    ImGui.popStyleColor();
+                }
+            }
+        }
+    }
+
+    private static void toggleTag(ImString tagsField, String tag) {
         List<String> current = parseTags(tagsField.get());
         if (current.contains(tag)) {
             current.remove(tag);
@@ -288,12 +299,12 @@ public class CreateBlueprintPopup {
         tagsField.set(String.join(", ", current));
     }
 
-    private static List<String> parseTags(String raw) {
+    static List<String> parseTags(String raw) {
         List<String> result = new ArrayList<>();
         if (raw == null || raw.trim().isEmpty()) return result;
         for (String t : raw.split(",")) {
             String trimmed = t.trim();
-            if (!trimmed.isEmpty()) result.add(trimmed);
+            if (!trimmed.isEmpty() && !result.contains(trimmed)) result.add(trimmed);
         }
         return result;
     }

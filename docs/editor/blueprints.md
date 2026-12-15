@@ -24,6 +24,8 @@ Open the **Blueprint Browser** from the Clipboard window or via your blueprint-b
 
 Hover over a shortened name to see it in full. Click a blueprint once to load it into the clipboard. You can then paste it or use it with the **Stamp** tool.
 
+Right-click a blueprint and choose **Edit tags**. Type comma-separated tags or use the suggested tags. Clear the field to remove all tags. **Enter** saves the changes and **Esc** discards them. The file name, block data and thumbnail stay the same.
+
 Right-click a blueprint and choose **Rename** to edit its name. Press **Enter** to confirm or **Esc** to return to the browser. Renaming preserves the blocks, tags and thumbnail. Choose a different name if the destination file or thumbnail already exists.
 
 ## Using Blueprints with the Stamp Tool

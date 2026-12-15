@@ -27,6 +27,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
 import net.minecraft.nbt.CompressedStreamTools;
@@ -84,9 +85,7 @@ public class BlueprintIO {
         NBTTagCompound headerTag = new NBTTagCompound();
         headerTag.setString("name", bp.name());
         headerTag.setInteger("version", FORMAT_VERSION);
-        NBTTagList tagList = new NBTTagList();
-        for (String tg : bp.tags()) tagList.appendTag(new NBTTagString(tg));
-        headerTag.setTag("tags", tagList);
+        writeTags(headerTag, bp.tags());
         headerTag.setInteger("clipW", bp.clipDim().x());
         headerTag.setInteger("clipH", bp.clipDim().y());
         headerTag.setInteger("clipD", bp.clipDim().z());
@@ -132,12 +131,28 @@ public class BlueprintIO {
         out.write(headerBytes);
     }
 
+    private static void writeTags(NBTTagCompound header, List<String> tags) {
+        NBTTagList list = new NBTTagList();
+        for (String tag : tags) list.appendTag(new NBTTagString(tag));
+        header.setTag("tags", list);
+    }
+
+    /** Edit metadata without decoding blocks or changing the filename or thumbnail. */
+    public static void updateTags(File source, List<String> tags) throws IOException {
+        updateHeader(source, source.getAbsoluteFile(), header -> writeTags(header, tags));
+    }
+
     /** Change only the name in the header. Preserve legacy formats, unknown tags and the compressed body verbatim. */
     public static File rename(File source, String newName) throws IOException {
         String name = newName.trim();
         if (name.isEmpty()) throw new IllegalArgumentException("Blueprint name is empty");
         File dir = source.getAbsoluteFile().getParentFile();
         File target = blueprintFile(dir, name);
+        updateHeader(source, target, header -> header.setString("name", name));
+        return target;
+    }
+
+    private static void updateHeader(File source, File target, Consumer<NBTTagCompound> update) throws IOException {
         Path original = source.toPath().toAbsolutePath();
         Path destination = target.toPath();
         Path thumbnail = sidecarFor(source).toPath();
@@ -147,12 +162,12 @@ public class BlueprintIO {
             throw new FileAlreadyExistsException(destination.toString());
         }
 
-        Path temp = Files.createTempFile(dir.toPath(), "rename-", ".tmp");
+        Path temp = Files.createTempFile(original.getParent(), "metadata-", ".tmp");
         try {
             try (DataInputStream in = new DataInputStream(Files.newInputStream(original));
                     DataOutputStream out = new DataOutputStream(Files.newOutputStream(temp))) {
                 NBTTagCompound header = readHeaderTag(in);
-                header.setString("name", name);
+                update.accept(header);
                 writeHeader(header, out);
                 ByteStreams.copy(in, out);
             }
@@ -178,7 +193,6 @@ public class BlueprintIO {
                     throw e;
                 }
             }
-            return target;
         } finally {
             Files.deleteIfExists(temp);
         }

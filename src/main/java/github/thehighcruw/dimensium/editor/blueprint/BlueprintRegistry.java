@@ -28,6 +28,11 @@ public class BlueprintRegistry {
     private volatile long lastDirMtime = -1;
     private volatile boolean loading = false;
     private boolean reloadRequested;
+    private volatile long revision;
+
+    public long revision() {
+        return revision;
+    }
 
     private BlueprintRegistry() {}
 
@@ -94,6 +99,7 @@ public class BlueprintRegistry {
             synchronized (headers) {
                 headers.clear();
                 headers.putAll(next);
+                revision++;
             }
             lastDirMtime = dirMtime(dir);
         } finally {

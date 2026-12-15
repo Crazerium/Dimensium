@@ -9,6 +9,8 @@ import static org.junit.Assert.*;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.List;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -17,6 +19,24 @@ public class ClientEditHistoryTest {
 
     @Rule
     public TemporaryFolder folder = new TemporaryFolder();
+
+    @Test
+    public void cancellingBulkEditKeepsOnlyAppliedBlocksInBothDirections() {
+        int[][] before = {{3, 10, 5, 0, 0}, {3, 11, 5, 35, 7}, {3, 12, 5, 1, 0}};
+        int[][] after = {{3, 10, 5, 1, 0}, {3, 11, 5, 35, 14}, {3, 12, 5, 0, 0}};
+        ClientEditHistory.Entry unrelated = new ClientEditHistory.Entry("Shape", before, after);
+        List<ClientEditHistory.Entry> history =
+                Arrays.asList(new ClientEditHistory.Entry("Paste", before, after, 42), unrelated);
+        assertFalse(ClientEditHistory.trimCancelledEntry(history, 41, 2, 3));
+        assertFalse(ClientEditHistory.trimCancelledEntry(history, 42, 2, 4));
+        assertTrue(ClientEditHistory.trimCancelledEntry(history, 42, 2, 3));
+        assertSame(unrelated, history.get(1));
+        assertFalse(ClientEditHistory.trimCancelledEntry(history, 42, 1, 3));
+        ClientEditHistory.Entry kept = history.get(0);
+        assertEquals("Paste", kept.action());
+        assertArrayEquals(new int[][] {before[0], before[1]}, kept.before());
+        assertArrayEquals(new int[][] {after[0], after[1]}, kept.after());
+    }
 
     @Test
     public void failedSaveDoesNotTruncateThePreviousRecoveryCopy() throws Exception {

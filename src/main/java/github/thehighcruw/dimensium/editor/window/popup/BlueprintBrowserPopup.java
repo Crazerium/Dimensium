@@ -24,6 +24,7 @@ import imgui.flag.ImGuiWindowFlags;
 import imgui.type.ImString;
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -43,6 +44,11 @@ public class BlueprintBrowserPopup {
 
     private static final String POPUP_ID = "bp_browser_modal";
     private static final String DELETE_CONFIRM_POPUP_ID = "bp_delete_confirm";
+    private static final String TAGS_POPUP_ID = "bp_tags";
+    private long tagRevision;
+    private ImString editTags;
+    private boolean focusTags;
+    private boolean tagsFailed;
     private static final String RENAME_POPUP_ID = "bp_rename";
 
     private boolean open = false;
@@ -141,6 +147,7 @@ public class BlueprintBrowserPopup {
             return;
         }
 
+        if (tagRevision != BlueprintRegistry.INSTANCE.revision()) buildTagCloud();
         renderSearchBar();
         renderTagCloud();
         ImGui.separator();
@@ -220,6 +227,14 @@ public class BlueprintBrowserPopup {
                         focusRename = true;
                         dialogToOpen = RENAME_POPUP_ID;
                     }
+                    if (ImGui.menuItem(I18n.format("dimensium.blueprint.browser.tags"))) {
+                        actionFile = file;
+                        String value = String.join(", ", meta.tags());
+                        editTags = new ImString(value, value.getBytes(StandardCharsets.UTF_8).length + 512);
+                        focusTags = true;
+                        tagsFailed = false;
+                        dialogToOpen = TAGS_POPUP_ID;
+                    }
                     if (ImGui.menuItem(I18n.format("dimensium.blueprint.browser.delete"))) {
                         actionFile = file;
                         actionName = meta.name();
@@ -242,6 +257,7 @@ public class BlueprintBrowserPopup {
         // Modal IDs are scoped to the current ImGui window. Open them on the browser, outside the grid/context menu.
         if (dialogToOpen != null) ImGui.openPopup(dialogToOpen);
         renderRenameModal();
+        renderTagsModal();
         renderDeleteConfirmModal();
 
         ImGui.endPopup();
@@ -312,6 +328,7 @@ public class BlueprintBrowserPopup {
     // ── Tag cloud builder ─────────────────────────────────────────────────────
 
     private void buildTagCloud() {
+        tagRevision = BlueprintRegistry.INSTANCE.revision();
         tagCloud.clear();
         tagCounts.clear();
         List<Map.Entry<File, Blueprint>> all = BlueprintRegistry.INSTANCE.getAll();
@@ -323,6 +340,39 @@ public class BlueprintBrowserPopup {
         }
         tagCloud.addAll(tagCounts.keySet());
         tagCloud.sort((a, b) -> tagCounts.get(b) - tagCounts.get(a));
+    }
+
+    private void renderTagsModal() {
+        if (!ImGui.beginPopupModal(
+                I18n.format("dimensium.blueprint.browser.tags") + "###" + TAGS_POPUP_ID,
+                ImGuiWindowFlags.AlwaysAutoResize)) return;
+        ImGui.textDisabled(I18n.format("dimensium.blueprint.create.tags.hint"));
+        if (focusTags) {
+            ImGui.setKeyboardFocusHere();
+            focusTags = false;
+        }
+        ImGui.setNextItemWidth(420f);
+        if (ImGui.inputText("##edit_tags", editTags)) ImGuiManager.INSTANCE.requestGlyphs(editTags.get());
+        CreateBlueprintPopup.renderSuggestedTags(editTags, tagCloud);
+        if (tagsFailed) ImGui.textColored(1f, 0.4f, 0.26f, 1f, I18n.format("dimensium.blueprint.create.error.save"));
+        if (ImGui.button(I18n.format("dimensium.blueprint.create.save")) || CreateBlueprintPopup.submitPressed()) {
+            try {
+                BlueprintIO.updateTags(actionFile, CreateBlueprintPopup.parseTags(editTags.get()));
+                BlueprintRegistry.INSTANCE.forceReload();
+                actionFile = null;
+                ImGui.closeCurrentPopup();
+            } catch (IOException ex) {
+                LOGGER.warn("Could not save tags for {}", actionFile, ex);
+                tagsFailed = true;
+            }
+        }
+        ImGui.sameLine();
+        if (ImGui.button(I18n.format("dimensium.blueprint.create.cancel"))
+                || ImGui.isKeyPressed(ImGuiKey.Escape, false)) {
+            actionFile = null;
+            ImGui.closeCurrentPopup();
+        }
+        ImGui.endPopup();
     }
 
     private void renderRenameModal() {

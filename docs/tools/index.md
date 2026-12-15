@@ -3,7 +3,7 @@ layout: docs
 title: Tools
 ---
 
-Open the tool panel in the editor and hover over an icon to see its name and assigned shortcut. Keep the pointer over the icon for one second to see what the tool does and how to use it.
+Open the tool panel in the editor and hover over an icon to see its name and assigned shortcut. Keep the pointer over the icon for half a second to see what the tool does and how to use it. Adjust **Tool description delay** under **Settings → General**.
 
 | Category | Purpose |
 |---|---|

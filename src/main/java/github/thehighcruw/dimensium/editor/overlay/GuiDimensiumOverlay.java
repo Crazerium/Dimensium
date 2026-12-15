@@ -6,8 +6,8 @@ package github.thehighcruw.dimensium.editor.overlay;
 
 import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.DimensiumEditorMode;
+import github.thehighcruw.dimensium.editor.freecam.CameraTarget;
 import github.thehighcruw.dimensium.editor.freecam.FreecamState;
-import github.thehighcruw.dimensium.editor.freecam.FreecamUtils;
 import github.thehighcruw.dimensium.editor.handler.SelectionOps;
 import github.thehighcruw.dimensium.editor.tool.BrushInput;
 import github.thehighcruw.dimensium.editor.tool.BrushInputRegistry;
@@ -29,8 +29,6 @@ import github.thehighcruw.dimensium.editor.window.RecentBlockHistory;
 import github.thehighcruw.dimensium.editor.window.popup.BlueprintBrowserPopup;
 import github.thehighcruw.dimensium.editor.window.popup.ConflictPopup;
 import github.thehighcruw.dimensium.editor.window.popup.CreateBlueprintPopup;
-import github.thehighcruw.dimensium.editor.window.viewport.ViewportRegistry;
-import github.thehighcruw.dimensium.editor.window.viewport.ViewportState;
 import github.thehighcruw.dimensium.editor.window.viewport.world.GizmoProjection;
 import github.thehighcruw.dimensium.editor.window.viewport.world.PlaneTranslationGizmo;
 import github.thehighcruw.dimensium.editor.window.viewport.world.RotationGizmo;
@@ -61,7 +59,6 @@ import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.MovingObjectPosition;
-import net.minecraft.util.Vec3;
 import net.minecraft.world.World;
 
 /**
@@ -84,31 +81,7 @@ public final class GuiDimensiumOverlay {
         EntityLivingBase eye = mc.renderViewEntity;
         if (eye == null || mc.theWorld == null) return null;
 
-        ViewportState vp = ViewportRegistry.INSTANCE.active();
-        double ndcX = vp != null ? vp.cursorToNdcX(mouseX, scaledW) : 1.0 - (2.0 * mouseX / scaledW);
-        double ndcY = vp != null ? vp.cursorToNdcY(mouseY, scaledH) : 1.0 - (2.0 * mouseY / scaledH);
-
-        double tanHX = FreecamState.INSTANCE.projTanHX;
-        double tanHY = FreecamState.INSTANCE.projTanHY;
-
-        Vec3DDouble[] basis = FreecamUtils.cameraBasis(eye.rotationYaw, eye.rotationPitch);
-        Vec3DDouble fwd = basis[0], rgt = basis[1], up = basis[2];
-
-        Vec3DDouble rd = Vec3DDouble.from(
-                        fwd.x() + rgt.x() * ndcX * tanHX + up.x() * ndcY * tanHY,
-                        fwd.y() + up.y() * ndcY * tanHY,
-                        fwd.z() + rgt.z() * ndcX * tanHX + up.z() * ndcY * tanHY)
-                .normalize();
-        Vec3DDouble eyePos = Vec3DDouble.from(eye.posX, eye.posY + eye.getEyeHeight(), eye.posZ);
-
-        // Offset start slightly forward so the ray doesn't immediately hit the block the camera is inside.
-        double near = DimensiumConfig.raycastNearClip;
-        double far = DimensiumConfig.raycastDistance;
-        Vec3 start = Vec3.createVectorHelper(
-                eyePos.x() + rd.x() * near, eyePos.y() + rd.y() * near, eyePos.z() + rd.z() * near);
-        Vec3 end = Vec3.createVectorHelper(
-                eyePos.x() + rd.x() * far, eyePos.y() + rd.y() * far, eyePos.z() + rd.z() * far);
-        return mc.theWorld.rayTraceBlocks(start, end);
+        return CameraTarget.raycast(eye, CameraTarget.cursorDirection(eye, mouseX, mouseY, scaledW, scaledH));
     }
 
     // ── Click dispatch ────────────────────────────────────────────────────────
@@ -132,6 +105,36 @@ public final class GuiDimensiumOverlay {
             }
             return;
         }
+        ClipboardPlacementState cps = ClipboardPlacementState.INSTANCE;
+        if (cps.active) {
+            if (button == KeyConstants.LMB) {
+                EntityLivingBase eye = mc.renderViewEntity;
+                Vec3DDouble cpsCenter = cps.center();
+                Vec3DDouble anchor = cps.anchorF.toDouble();
+                Vec3DFloat rot = cps.rot;
+                if (eye != null && cps.viewPlaneGizmo.hovered) {
+                    cps.viewPlaneGizmo.startDrag(mouseX, mouseY, eye, cpsCenter, anchor);
+                } else if (eye != null && cps.getAxisTranslationGizmo().hoveredAxis != TranslationGizmo.Axis.NONE) {
+                    cps.getAxisTranslationGizmo()
+                            .startDrag(mouseX, mouseY, cpsCenter, anchor, cps.translationRotation());
+                } else if (eye != null
+                        && cps.getPlaneTranslationGizmo().hoveredPlane != PlaneTranslationGizmo.Plane.NONE) {
+                    cps.getPlaneTranslationGizmo()
+                            .startDrag(mouseX, mouseY, cpsCenter, anchor, cps.translationRotation());
+                } else if (eye != null && cps.getRotationGizmo().hoveredAxis != RotationGizmo.Axis.NONE) {
+                    cps.rotDragBase = rot;
+                    cps.getRotationGizmo().startDrag(mouseX, mouseY, cpsCenter, rot);
+                } else if (eye != null && cps.getScalingGizmo().hoveredAxis != ScalingGizmo.Axis.NONE) {
+                    ScalingGizmo.Axis axis = cps.getScalingGizmo().hoveredAxis;
+                    float currentScale = axis == ScalingGizmo.Axis.X
+                            ? cps.scale.x()
+                            : axis == ScalingGizmo.Axis.Y ? cps.scale.y() : cps.scale.z();
+                    cps.getScalingGizmo().startDrag(mouseX, mouseY, cpsCenter, currentScale, rot);
+                }
+            }
+            return;
+        }
+
         MoveSelectionState mss = MoveSelectionState.INSTANCE;
         if (mss.active) {
             if (button == KeyConstants.LMB) {
@@ -181,34 +184,6 @@ public final class GuiDimensiumOverlay {
             }
         }
 
-        ClipboardPlacementState cps = ClipboardPlacementState.INSTANCE;
-        if (cps.active) {
-            if (button == KeyConstants.LMB) {
-                EntityLivingBase eye = mc.renderViewEntity;
-                Vec3DDouble cpsCenter = cps.center();
-                Vec3DDouble anchor = cps.anchorF.toDouble();
-                Vec3DFloat rot = cps.rot;
-                if (eye != null && cps.getAxisTranslationGizmo().hoveredAxis != TranslationGizmo.Axis.NONE) {
-                    cps.getAxisTranslationGizmo().startDrag(mouseX, mouseY, cpsCenter, anchor, rot);
-                } else if (eye != null
-                        && cps.getPlaneTranslationGizmo().hoveredPlane != PlaneTranslationGizmo.Plane.NONE) {
-                    cps.getPlaneTranslationGizmo().startDrag(mouseX, mouseY, cpsCenter, anchor, rot);
-                } else if (eye != null && cps.getRotationGizmo().hoveredAxis != RotationGizmo.Axis.NONE) {
-                    cps.rotDragBase = rot;
-                    cps.getRotationGizmo().startDrag(mouseX, mouseY, cpsCenter, rot);
-                } else if (eye != null && cps.getScalingGizmo().hoveredAxis != ScalingGizmo.Axis.NONE) {
-                    ScalingGizmo.Axis axis = cps.getScalingGizmo().hoveredAxis;
-                    float currentScale = axis == ScalingGizmo.Axis.X
-                            ? cps.scale.x()
-                            : axis == ScalingGizmo.Axis.Y ? cps.scale.y() : cps.scale.z();
-                    cps.getScalingGizmo().startDrag(mouseX, mouseY, cpsCenter, currentScale, rot);
-                }
-            } else if (button == KeyConstants.RMB) {
-                cps.cancel();
-            }
-            return;
-        }
-
         Tool tool = DimensiumEditorMode.INSTANCE.getSelectedTool();
         BrushInput brushInput = BrushInputRegistry.get(tool);
         if (brushInput != null) {
@@ -220,6 +195,7 @@ public final class GuiDimensiumOverlay {
     }
 
     public static void handleRelease(int button) {
+        if (button == KeyConstants.RMB && ClipboardPlacementState.INSTANCE.active) return;
         if (button == KeyConstants.LMB) {
             ShapePlacementState ps = ShapePlacementState.INSTANCE;
             if (ps.active) {
@@ -236,6 +212,10 @@ public final class GuiDimensiumOverlay {
             }
             ClipboardPlacementState cps = ClipboardPlacementState.INSTANCE;
             if (cps.active) {
+                if (cps.isAnyGizmoDragging()) {
+                    if (cps.snapToGround) cps.dropToGround(Minecraft.getMinecraft().theWorld);
+                    cps.recordPose();
+                }
                 if (cps.viewPlaneGizmo.isDragging()) cps.viewPlaneGizmo.endDrag();
                 if (cps.getAxisTranslationGizmo().isDragging())
                     cps.getAxisTranslationGizmo().endDrag();
@@ -245,7 +225,9 @@ public final class GuiDimensiumOverlay {
                 if (cps.getScalingGizmo().isDragging()) cps.getScalingGizmo().endDrag();
             }
             MoveToolState ms = MoveToolState.INSTANCE;
-            if (ms.active) {
+            if (!cps.active && ms.active) {
+                if (ms.snapToGround && ms.isAnyGizmoDragging()) ms.dropToGround(Minecraft.getMinecraft().theWorld);
+                if (ms.viewPlaneGizmo.isDragging()) ms.viewPlaneGizmo.endDrag();
                 if (ms.getAxisTranslationGizmo().isDragging())
                     ms.getAxisTranslationGizmo().endDrag();
                 if (ms.getPlaneTranslationGizmo().isDragging())

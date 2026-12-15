@@ -7,6 +7,7 @@ package github.thehighcruw.dimensium.editor.overlay;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.DimensiumEditorMode;
 import github.thehighcruw.dimensium.editor.freecam.FreecamState;
 import github.thehighcruw.dimensium.editor.tool.Tool;
@@ -87,6 +88,7 @@ import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.client.event.RenderGameOverlayEvent;
+import net.minecraftforge.client.event.RenderLivingEvent;
 import net.minecraftforge.client.event.RenderPlayerEvent;
 import org.lwjgl.opengl.GL11;
 
@@ -163,6 +165,15 @@ public class OverlayRenderer {
     }
 
     @SubscribeEvent
+    public void onLivingRender(RenderLivingEvent.Pre event) {
+        if (!DimensiumConfig.hideEditorEntities || !DimensiumEditorMode.INSTANCE.isActive()) return;
+        Minecraft mc = Minecraft.getMinecraft();
+        if (event.entity.worldObj == mc.theWorld && mc.renderViewEntity == FreecamState.INSTANCE.cameraEntity) {
+            event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent
     public void onRenderOverlay(RenderGameOverlayEvent event) {
         if (event.isCancelable() || event.type != RenderGameOverlayEvent.ElementType.ALL) return;
 
@@ -195,14 +206,16 @@ public class OverlayRenderer {
             if (cps.active && !cps.isAnyGizmoDragging() && mc.renderViewEntity != null) {
                 EntityLivingBase cEye = mc.renderViewEntity;
                 Vec3DDouble cpsCenter = cps.center();
-                handleGizmoHoverWithScale(cps, mx, my, cEye, cpsCenter, cps.rot);
+                cps.viewPlaneGizmo.updateHover(mx, my, cEye, cpsCenter);
+                handleGizmoHoverWithScale(cps, mx, my, cEye, cpsCenter, cps.rot, cps.translationRotation());
             }
 
             MoveToolState ms = MoveToolState.INSTANCE;
-            if (ms.active && !ms.isAnyGizmoDragging() && mc.renderViewEntity != null) {
+            if (!cps.active && ms.active && !ms.isAnyGizmoDragging() && mc.renderViewEntity != null) {
                 EntityLivingBase eye = mc.renderViewEntity;
                 Vec3DDouble gizmoPos = ms.gizmoPos();
-                handleGizmoHoverWithScale(ms, mx, my, eye, gizmoPos, ms.rot);
+                ms.viewPlaneGizmo.updateHover(mx, my, eye, gizmoPos);
+                handleGizmoHoverWithScale(ms, mx, my, eye, gizmoPos, ms.rot, ms.translationRotation());
             }
 
             MoveSelectionState mss = MoveSelectionState.INSTANCE;
@@ -379,15 +392,21 @@ public class OverlayRenderer {
                     T extends
                             WithAxisTranslationGizmo & WithPlaneTranslationGizmo & WithRotationGizmo & WithScalingGizmo>
             void handleGizmoHoverWithScale(
-                    T ms, int mx, int my, EntityLivingBase eye, Vec3DDouble pos, Vec3DFloat rot) {
-        ms.getPlaneTranslationGizmo().updateHover(mx, my, eye, pos, rot);
+                    T ms,
+                    int mx,
+                    int my,
+                    EntityLivingBase eye,
+                    Vec3DDouble pos,
+                    Vec3DFloat rot,
+                    Vec3DFloat translationRot) {
+        ms.getPlaneTranslationGizmo().updateHover(mx, my, eye, pos, translationRot);
         if (ms.getPlaneTranslationGizmo().hoveredPlane != PlaneTranslationGizmo.Plane.NONE) {
             ms.getAxisTranslationGizmo().hoveredAxis = TranslationGizmo.Axis.NONE;
             ms.getScalingGizmo().hoveredAxis = ScalingGizmo.Axis.NONE;
             ms.getRotationGizmo().hoveredAxis = RotationGizmo.Axis.NONE;
             return;
         }
-        ms.getAxisTranslationGizmo().updateHover(mx, my, eye, pos, rot);
+        ms.getAxisTranslationGizmo().updateHover(mx, my, eye, pos, translationRot);
         if (ms.getAxisTranslationGizmo().hoveredAxis != TranslationGizmo.Axis.NONE) {
             ms.getScalingGizmo().hoveredAxis = ScalingGizmo.Axis.NONE;
             ms.getRotationGizmo().hoveredAxis = RotationGizmo.Axis.NONE;

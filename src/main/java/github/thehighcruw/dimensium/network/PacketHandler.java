@@ -20,5 +20,7 @@ public class PacketHandler {
         CHANNEL.toServer(new PacketOpenGradientGui());
         CHANNEL.toClient(new PacketHistoryEntry());
         CHANNEL.toClient(new PacketCaptureResponse());
+        CHANNEL.toServer(new PacketCancelEdit());
+        CHANNEL.toClient(new PacketEditProgress());
     }
 }

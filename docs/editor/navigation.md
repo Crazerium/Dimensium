@@ -23,6 +23,12 @@ The **camera modifier key** is platform-specific: **Ctrl** on Windows and Linux,
 | Scroll wheel | Zoom (move along look direction) |
 | Shift + Scroll | Change brush size |
 
+## Focus and orbit
+
+Press **Numpad .** to frame the selection or the box you are adjusting. With no selection, the camera focuses on the block under the cursor. Orbit and zoom use this pivot until you pan, turn or fly away. You can rebind **Frame selection or block** in **Settings → Keybinds**.
+
+Enable **Settings → Navigation → Blender-style navigation** to use the middle mouse button in the viewport. Click to frame, drag to orbit and hold **Shift** while dragging to pan. Scroll to zoom toward the pivot or the block under the cursor. With this mode off, middle-click keeps its usual block picking behavior.
+
 ## Freecam Movement
 
 WASD movement is always available while the editor is open.
@@ -34,7 +40,6 @@ WASD movement is always available while the editor is open.
 | Shift | Move down |
 | Ctrl (hold) | Sprint (5× speed) |
 | Shift (hold) | Sneak (0.2× speed) |
-| Scroll wheel | Increase / decrease movement speed |
 
 ## Editor Shortcuts
 
@@ -69,6 +74,6 @@ Tool shortcuts are remappable in **Settings** (opened via the settings keybind o
 
 ## Tips
 
-- Orbit (CameraMod + LMB) always pivots around the first block hit by a ray from the camera — useful for inspecting a specific structure.
+- Frame the selection before orbiting to keep it centered.
 - In Editor mode, brush size can be changed without switching tools: hold Shift and scroll.
-- Freecam movement speed persists between sessions; scroll to adjust it for precise navigation.
+- Tune the camera movement and zoom speeds in **Settings → Navigation**.

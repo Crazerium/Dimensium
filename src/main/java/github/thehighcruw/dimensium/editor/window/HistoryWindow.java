@@ -7,7 +7,9 @@ package github.thehighcruw.dimensium.editor.window;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.DimensiumConfig;
+import github.thehighcruw.dimensium.editor.handler.EditorWork;
 import github.thehighcruw.dimensium.editor.history.ClientEditHistory;
+import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.imgui.ToggleableWindow;
 import imgui.ImGui;
@@ -60,20 +62,63 @@ public class HistoryWindow extends ToggleableWindow {
             return;
         }
 
+        ClipboardPlacementState preview = ClipboardPlacementState.INSTANCE;
+        if (preview.active) {
+            ImGui.textColored(
+                    0.94f,
+                    0.70f,
+                    0.17f,
+                    1f,
+                    I18n.format("dimensium.preview.history", preview.currentStep(), preview.steps()));
+            if (preview.steps() > 0) {
+                ImGui.beginChild(
+                        "##paste_history",
+                        0,
+                        Math.min(4, preview.steps()) * ImGui.getTextLineHeightWithSpacing(),
+                        false);
+                for (int i = preview.steps(); i > 0; i--) {
+                    boolean redo = i > preview.currentStep();
+                    ImGui.textColored(
+                            0.85f,
+                            0.62f,
+                            0.14f,
+                            redo ? 0.5f : 1f,
+                            (i == preview.currentStep() ? "> " : "  ") + i + "  " + preview.stepName(i));
+                }
+                ImGui.endChild();
+            }
+            ImGui.separator();
+        }
         int pointer = history.pointer;
         int size = names.size();
 
         // ── Header: total size + Clear button ────────────────────────────────
         long totalBytes = history.totalBytes();
         String totalStr = I18n.format("dimensium.ui.history.total", formatBytes(totalBytes));
-        float clearW = 80f * scale;
-        float contentW = ImGui.getContentRegionAvailX();
         ImGui.text(totalStr);
-        ImGui.sameLine(contentW - clearW);
+        if (EditorWork.active() || history.busy()) {
+            ImGui.textColored(
+                    1f,
+                    0.8f,
+                    0.3f,
+                    1f,
+                    EditorWork.active()
+                            ? I18n.format("dimensium.tool.distort") + "  " + EditorWork.progress()
+                            : history.progressText());
+        }
+        ImGui.beginDisabled(!EditorWork.active() && !history.canCancel());
+        if (ImGui.button(I18n.format("dimensium.work.cancel") + "##hist_cancel")) {
+            if (EditorWork.active()) EditorWork.cancel();
+            else history.requestCancel();
+        }
+        ImGui.endDisabled();
+        ImGui.sameLine();
         String clearLabel = I18n.format("dimensium.ui.history.clear") + "##hist_clear";
         ImGui.pushStyleColor(ImGuiCol.Button, C_DANGER[0] * 0.4f, C_DANGER[1] * 0.4f, C_DANGER[2] * 0.4f, 0.9f);
         ImGui.pushStyleColor(ImGuiCol.ButtonHovered, C_DANGER[0] * 0.6f, C_DANGER[1] * 0.6f, C_DANGER[2] * 0.6f, 0.9f);
-        boolean doClear = size > 0 && ImGui.button(clearLabel, clearW, 0);
+        ImGui.beginDisabled(size == 0 || history.busy());
+        boolean doClear = ImGui.button(clearLabel);
+        ImGui.endDisabled();
         ImGui.popStyleColor(2);
         if (doClear) {
             history.clear();

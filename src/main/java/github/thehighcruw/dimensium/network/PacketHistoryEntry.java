@@ -135,7 +135,8 @@ public class PacketHistoryEntry implements IPacket {
         if (allAfter == null) allAfter = BlockSender.takeAfterOps(txId);
         if (allAfter == null) return null;
 
-        ClientEditHistory.INSTANCE.addEntry(act, allBefore.toArray(new int[0][]), allAfter.toArray(new int[0][]));
+        ClientEditHistory.INSTANCE.addEntry(
+                includesAfter ? 0 : txId, act, allBefore.toArray(new int[0][]), allAfter.toArray(new int[0][]));
         return null;
     }
 }

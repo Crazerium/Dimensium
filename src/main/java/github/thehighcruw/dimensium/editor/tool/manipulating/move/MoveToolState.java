@@ -9,6 +9,7 @@ import github.thehighcruw.dimensium.editor.tool.gizmo.WithAxisTranslationGizmo;
 import github.thehighcruw.dimensium.editor.tool.gizmo.WithPlaneTranslationGizmo;
 import github.thehighcruw.dimensium.editor.tool.gizmo.WithRotationGizmo;
 import github.thehighcruw.dimensium.editor.tool.gizmo.WithScalingGizmo;
+import github.thehighcruw.dimensium.editor.tool.state.GroundSnap;
 import github.thehighcruw.dimensium.editor.window.viewport.world.PlaneTranslationGizmo;
 import github.thehighcruw.dimensium.editor.window.viewport.world.RotationGizmo;
 import github.thehighcruw.dimensium.editor.window.viewport.world.ScalingGizmo;
@@ -40,6 +41,25 @@ public class MoveToolState
     public static final MoveToolState INSTANCE = new MoveToolState();
 
     public boolean active = false;
+    public boolean worldAxes;
+    public boolean snapToGround;
+
+    public Vec3DFloat translationRotation() {
+        return worldAxes ? Vec3DFloat.ZERO : rot;
+    }
+
+    public void dropToGround(World world) {
+        if (!active) return;
+        rebuildIfNeeded();
+        if (ghostBlocks == null || ghostBlocks.isEmpty()) return;
+        int bottom = Integer.MAX_VALUE;
+        for (int[] block : ghostBlocks) bottom = Math.min(bottom, block[1]);
+        int shift = GroundSnap.offset(world, gizmoPos(), bottom, snapshot.keySet());
+        if (shift != 0) {
+            delta = delta.plus(Vec3DFloat.from(0, shift, 0));
+            rebuildIfNeeded();
+        }
+    }
 
     /** SelectionState.renderVersion at the time of last activation — used to detect selection changes. */
     public long capturedSelVersion = -2;
@@ -303,7 +323,8 @@ public class MoveToolState
     }
 
     public boolean isAnyGizmoDragging() {
-        return getAxisTranslationGizmo().isDragging()
+        return viewPlaneGizmo.isDragging()
+                || getAxisTranslationGizmo().isDragging()
                 || getPlaneTranslationGizmo().isDragging()
                 || getRotationGizmo().isDragging()
                 || getScalingGizmo().isDragging();

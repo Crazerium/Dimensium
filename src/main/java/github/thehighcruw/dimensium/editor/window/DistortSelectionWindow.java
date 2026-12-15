@@ -6,10 +6,9 @@ package github.thehighcruw.dimensium.editor.window;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.editor.handler.EditorWork;
 import github.thehighcruw.dimensium.editor.tool.manipulating.distort.DistortToolState;
-import github.thehighcruw.dimensium.editor.tool.selecting.BooleanOp;
 import github.thehighcruw.dimensium.shared.SelectionState;
-import github.thehighcruw.dimensium.shared.SelectionTransforms;
 import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
 import imgui.ImGui;
 import java.util.concurrent.ThreadLocalRandom;
@@ -84,9 +83,6 @@ public class DistortSelectionWindow extends AbstractSelectionOpWindow {
 
     @Override
     protected void applyOp(SelectionState sel) {
-        sel.applyOp(
-                SelectionTransforms.distort(
-                        sel.getSelectedBlocks(), scale[0], seed, Vec3DFloat.from(distX[0], distY[0], distZ[0])),
-                BooleanOp.REPLACE);
+        EditorWork.distort(sel, scale[0], seed, Vec3DFloat.from(distX[0], distY[0], distZ[0]));
     }
 }

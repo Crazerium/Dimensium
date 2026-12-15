@@ -6,6 +6,8 @@ package github.thehighcruw.dimensium.editor.history;
 
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
+import github.thehighcruw.dimensium.network.PacketEditProgress;
+import github.thehighcruw.dimensium.network.PacketHandler;
 import github.thehighcruw.dimensium.network.PacketHistoryEntry;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import github.thehighcruw.dimensium.shared.util.PerfTrace;
@@ -60,7 +62,15 @@ public class ServerEditQueue {
         final String action;
         // null for client-originated ops (client holds after-state via pendingAfterOps)
         final int[][] after;
-        final List<int[]> ops;
+        List<int[]> ops;
+        final boolean report;
+        boolean cancelRequested;
+        int notified, notifyTicks;
+
+        void report(int phase, int completed) {
+            if (report)
+                PacketHandler.CHANNEL.sendTo(new PacketEditProgress(txId, phase, completed, ops.size()), player);
+        }
 
         boolean capturedBefore = false;
         int cursor = 0;
@@ -70,13 +80,20 @@ public class ServerEditQueue {
         // null = notify phase not started yet.
         Map<Long, Deque<int[]>> pendingNotify = null;
 
-        PendingEdit(World world, EntityPlayerMP player, int txId, String action, List<int[]> ops) {
+        PendingEdit(
+                World world,
+                EntityPlayerMP player,
+                int txId,
+                String action,
+                List<int[]> ops,
+                boolean supportsProgress) {
             this.world = world;
             this.player = player;
             this.txId = txId;
             this.action = action;
             this.after = null;
             this.ops = ops;
+            this.report = supportsProgress && ops.size() > BLOCKS_PER_TICK;
         }
     }
 
@@ -85,10 +102,38 @@ public class ServerEditQueue {
      * No world access happens here — executeServer() returns immediately.
      */
     public static void enqueue(
-            UUID playerId, World world, EntityPlayerMP player, int txId, String action, List<int[]> ops) {
+            UUID playerId,
+            World world,
+            EntityPlayerMP player,
+            int txId,
+            String action,
+            List<int[]> ops,
+            boolean supportsProgress) {
         if (ops.isEmpty()) return;
         queues.computeIfAbsent(playerId, k -> new LinkedList<>())
-                .add(new PendingEdit(world, player, txId, action, ops));
+                .add(new PendingEdit(world, player, txId, action, ops, supportsProgress));
+    }
+
+    /** Stop only the sender's active transaction and only while there are still blocks left to write. */
+    public static void requestCancel(EntityPlayerMP player, int txId) {
+        Queue<PendingEdit> queue = queues.get(player.getUniqueID());
+        PendingEdit edit = queue == null ? null : queue.peek();
+        if (edit != null
+                && edit.player == player
+                && edit.world == player.worldObj
+                && edit.report
+                && edit.txId == txId
+                && edit.cursor > 0
+                && edit.cursor < edit.ops.size()) {
+            edit.cancelRequested = true;
+        }
+    }
+
+    private static void stopAtCursor(PendingEdit edit) {
+        if (!edit.cancelRequested) return;
+        edit.cancelRequested = false;
+        edit.report(PacketEditProgress.CANCELLED, edit.cursor);
+        edit.ops = edit.ops.subList(0, edit.cursor);
     }
 
     /**
@@ -101,12 +146,14 @@ public class ServerEditQueue {
         if (q == null) return;
         for (PendingEdit edit : q) {
             if (!edit.capturedBefore) captureAndSend(edit);
+            stopAtCursor(edit);
             while (edit.cursor < edit.ops.size()) {
                 applyOpFast(edit.world, edit.ops.get(edit.cursor), edit.affectedChunks);
                 edit.cursor++;
             }
             // Synchronous finalize: sky light + notifications all at once (undo/redo path, player-triggered).
             EditHistory.finalizeChunks(edit.world, edit.affectedChunks, edit.ops);
+            edit.report(PacketEditProgress.DONE, edit.cursor);
         }
     }
 
@@ -135,6 +182,7 @@ public class ServerEditQueue {
             // Phase 1: apply blocks at BLOCKS_PER_TICK rate.
             if (edit.cursor < edit.ops.size()) {
                 PerfTrace.begin("[SERVER] drainEdit cursor=" + edit.cursor + "/" + edit.ops.size());
+                stopAtCursor(edit);
                 int applied = 0;
                 PerfTrace.push("applyBlocks");
                 while (edit.cursor < edit.ops.size() && applied < BLOCKS_PER_TICK) {
@@ -143,6 +191,10 @@ public class ServerEditQueue {
                     applied++;
                 }
                 PerfTrace.pop();
+                if (edit.cursor < edit.ops.size()
+                        && (edit.cursor == BLOCKS_PER_TICK || edit.cursor % (5 * BLOCKS_PER_TICK) == 0)) {
+                    edit.report(PacketEditProgress.WRITING, edit.cursor);
+                }
                 // When drain completes, do skylight + light recalc in the same tick
                 // (cheap), then build pendingNotify for the throttled notify phase.
                 if (edit.cursor >= edit.ops.size()) {
@@ -150,6 +202,7 @@ public class ServerEditQueue {
                     EditHistory.skylightAndLightRecalc(edit.world, edit.affectedChunks, edit.ops);
                     PerfTrace.pop();
                     PerfTrace.push("buildPendingNotify ops=" + edit.ops.size());
+                    edit.report(PacketEditProgress.UPDATING, 0);
                     edit.pendingNotify = new HashMap<>();
                     for (int[] op : edit.ops) {
                         long ck = WorldUtils.packChunkKey(op[0] >> 4, op[2] >> 4);
@@ -180,13 +233,17 @@ public class ServerEditQueue {
                         int[] op = ops.poll();
                         edit.world.markBlockForUpdate(op[0], op[1], op[2]);
                         sent++;
+                        edit.notified++;
                     }
                     if (ops.isEmpty()) it.remove();
                 }
                 PerfTrace.pop();
                 PerfTrace.end(10);
                 if (edit.pendingNotify.isEmpty()) {
+                    edit.report(PacketEditProgress.DONE, edit.notified);
                     q.poll();
+                } else if (++edit.notifyTicks % 5 == 0) {
+                    edit.report(PacketEditProgress.UPDATING, edit.notified);
                 }
             }
         }

@@ -45,6 +45,10 @@ public class SettingsModal {
     private final float[] pendingMovementSpeed = {1.0f};
     private final ImBoolean pendingOrbitUseCursor = new ImBoolean(true);
     private final float[] pendingShapeThreshold = {0.75f};
+    private final int[] pendingTooltipDelay = {500};
+    private final int[] pendingSearchDelay = {0};
+    private final ImBoolean pendingBlender = new ImBoolean();
+    private final ImBoolean pendingHideEntities = new ImBoolean();
     private final int[] pendingToolGridColumns = {9};
 
     // Tool keybind capture: which Tool is being re-bound, null = not capturing a tool bind.
@@ -125,6 +129,16 @@ public class SettingsModal {
                         Dimensium.actionPasteMods = m;
                         DimensiumConfig.keyActionPaste = k;
                         DimensiumConfig.modsActionPaste = m;
+                    }),
+            new ActionBind(
+                    "dimensium.settings.keybind.focus",
+                    Dimensium.actionFocus::getKeyCode,
+                    () -> Dimensium.actionFocusMods,
+                    (k, m) -> {
+                        Dimensium.actionFocus.setKeyCode(k);
+                        Dimensium.actionFocusMods = m;
+                        DimensiumConfig.keyActionFocus = k;
+                        DimensiumConfig.modsActionFocus = m;
                     }),
             new ActionBind(
                     "dimensium.settings.keybind.fill",
@@ -260,6 +274,10 @@ public class SettingsModal {
         pendingRotationSnap[0] = DimensiumConfig.rotationSnapDegrees;
         pendingMovementSpeed[0] = DimensiumConfig.movementSpeedMultiplier;
         pendingOrbitUseCursor.set(DimensiumConfig.orbitUseCursor);
+        pendingTooltipDelay[0] = DimensiumConfig.toolDescriptionDelayMs;
+        pendingSearchDelay[0] = DimensiumConfig.blockSearchDelayMs;
+        pendingBlender.set(DimensiumConfig.blenderNavigation);
+        pendingHideEntities.set(DimensiumConfig.hideEditorEntities);
         pendingShapeThreshold[0] = DimensiumConfig.shapeThreshold;
         pendingToolGridColumns[0] = DimensiumConfig.toolGridColumns;
         capturingTool = null;
@@ -528,14 +546,20 @@ public class SettingsModal {
             ImGui.setCursorPosY(
                     ImGui.getWindowHeight() - bottomBarH - ImGui.getStyle().getWindowPaddingY());
             ImGui.separator();
-            float applyW = 80f * scale;
-            float closeW = 70f * scale;
+            float applyW =
+                    Math.max(80f * scale, ImGui.calcTextSizeX(I18n.format("dimensium.settings.apply")) + 16f * scale);
+            float closeW =
+                    Math.max(70f * scale, ImGui.calcTextSizeX(I18n.format("dimensium.settings.close")) + 16f * scale);
             float gap = 6f * scale;
             boolean hasChanges = pendingScale[0] != ImGuiManager.INSTANCE.getUIScale()
                     || pendingWorldScrollSpeed[0] != DimensiumConfig.worldScrollSpeedModifier
                     || pendingUiScrollSpeed[0] != DimensiumConfig.uiScrollSpeedModifier
                     || pendingRotationSnap[0] != DimensiumConfig.rotationSnapDegrees
                     || pendingMovementSpeed[0] != DimensiumConfig.movementSpeedMultiplier
+                    || pendingTooltipDelay[0] != DimensiumConfig.toolDescriptionDelayMs
+                    || pendingSearchDelay[0] != DimensiumConfig.blockSearchDelayMs
+                    || pendingBlender.get() != DimensiumConfig.blenderNavigation
+                    || pendingHideEntities.get() != DimensiumConfig.hideEditorEntities
                     || pendingOrbitUseCursor.get() != DimensiumConfig.orbitUseCursor
                     || pendingShapeThreshold[0] != DimensiumConfig.shapeThreshold
                     || pendingToolGridColumns[0] != DimensiumConfig.toolGridColumns;
@@ -551,6 +575,10 @@ public class SettingsModal {
                 DimensiumConfig.setUiScrollSpeedModifier(pendingUiScrollSpeed[0]);
                 DimensiumConfig.setRotationSnapDegrees(pendingRotationSnap[0]);
                 DimensiumConfig.setMovementSpeedMultiplier(pendingMovementSpeed[0]);
+                DimensiumConfig.toolDescriptionDelayMs = Math.max(0, Math.min(2000, pendingTooltipDelay[0]));
+                DimensiumConfig.blockSearchDelayMs = Math.max(0, Math.min(1000, pendingSearchDelay[0]));
+                DimensiumConfig.blenderNavigation = pendingBlender.get();
+                DimensiumConfig.hideEditorEntities = pendingHideEntities.get();
                 DimensiumConfig.setOrbitUseCursor(pendingOrbitUseCursor.get());
                 DimensiumConfig.setShapeThreshold(pendingShapeThreshold[0]);
                 DimensiumConfig.setToolGridColumns(pendingToolGridColumns[0]);
@@ -608,6 +636,12 @@ public class SettingsModal {
             DimensiumConfig.logEditorFocus = pendingLogEditorFocus.get();
             saveConfig();
         }
+        ImGui.checkbox(I18n.format("dimensium.settings.general.hide_entities"), pendingHideEntities);
+        ImGui.spacing();
+        ImGui.text(I18n.format("dimensium.settings.general.tooltip_delay"));
+        ImGui.sliderInt("##tooltip_delay", pendingTooltipDelay, 0, 2000, "%d ms");
+        ImGui.textWrapped(I18n.format("dimensium.settings.general.search_delay"));
+        ImGui.sliderInt("##search_delay", pendingSearchDelay, 0, 1000, "%d ms");
     }
 
     private void renderNavigationSettings(float width) {
@@ -625,6 +659,9 @@ public class SettingsModal {
                 I18n.format("dimensium.settings.navigation.orbit_use_cursor") + "##orbit_use_cursor",
                 pendingOrbitUseCursor);
         ImGui.textDisabled(I18n.format("dimensium.settings.navigation.orbit_use_cursor.hint"));
+        ImGui.spacing();
+        ImGui.checkbox(I18n.format("dimensium.settings.navigation.blender"), pendingBlender);
+        ImGui.textWrapped(I18n.format("dimensium.settings.navigation.blender.hint"));
     }
 
     private void renderKeybindSettings(float width) {

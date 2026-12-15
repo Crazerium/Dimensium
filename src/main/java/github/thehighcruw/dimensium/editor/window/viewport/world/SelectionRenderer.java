@@ -13,6 +13,7 @@ import github.thehighcruw.dimensium.editor.clipboard.ClipboardBlock;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardUtils;
 import github.thehighcruw.dimensium.editor.freecam.FreecamState;
 import github.thehighcruw.dimensium.editor.freecam.FreecamUtils;
+import github.thehighcruw.dimensium.editor.handler.EditorWork;
 import github.thehighcruw.dimensium.editor.handler.ExtrudeHelper;
 import github.thehighcruw.dimensium.editor.handler.TickHandler;
 import github.thehighcruw.dimensium.editor.overlay.GuiDimensiumOverlay;
@@ -274,7 +275,8 @@ public class SelectionRenderer {
             if (bts0.extrudePreview != null) renderProposalPreview(mc, camPos, bts0.extrudePreview);
             if (bts0.magicPreview != null) renderMagicPreview(mc, camPos, bts0.magicPreview);
             if (ps0.preview != null) renderProposalPreview(mc, camPos, ps0.preview);
-            if (ActiveDragState.INSTANCE.activeDrag != null)
+            // Building the wire mesh on every partial Distort result would defeat the frame budget.
+            if (ActiveDragState.INSTANCE.activeDrag != null && !EditorWork.active())
                 renderProposalPreview(mc, camPos, ActiveDragState.INSTANCE.activeDrag);
             if (tool == Tool.PATH && PathToolState.INSTANCE.preview != null)
                 renderProposalPreview(mc, camPos, PathToolState.INSTANCE.preview);
@@ -535,8 +537,8 @@ public class SelectionRenderer {
             if (!cameraMoving || gizmoDragging) {
                 Vec3DDouble cpsCenter = cps.center();
                 cps.viewPlaneGizmo.render(cpsCenter, camPos);
-                cps.getPlaneTranslationGizmo().render(cpsCenter, camPos, cps.rot);
-                cps.getAxisTranslationGizmo().render(cpsCenter, camPos, cps.rot);
+                cps.getPlaneTranslationGizmo().render(cpsCenter, camPos, cps.translationRotation());
+                cps.getAxisTranslationGizmo().render(cpsCenter, camPos, cps.translationRotation());
                 cps.getScalingGizmo().render(cpsCenter, camPos, cps.rot);
                 cps.getRotationGizmo().render(cpsCenter, camPos, cps.rot);
             }
@@ -544,7 +546,9 @@ public class SelectionRenderer {
 
         // ── Move tool ghost + gizmos ──────────────────────────────────────────
         MoveToolState ms = MoveToolState.INSTANCE;
-        if (DimensiumEditorMode.INSTANCE.isActive() && DimensiumEditorMode.INSTANCE.getSelectedTool() == Tool.MOVE) {
+        if (!cps.active
+                && DimensiumEditorMode.INSTANCE.isActive()
+                && DimensiumEditorMode.INSTANCE.getSelectedTool() == Tool.MOVE) {
             if (sel.hasSelection()) {
                 if (!ms.active || ms.capturedSelVersion != sel.renderVersion) {
                     ms.activate(sel, mc.theWorld);
@@ -568,8 +572,8 @@ public class SelectionRenderer {
                 if (!cameraMoving || gizmoDragging) {
                     Vec3DDouble gizmoPos = ms.gizmoPos();
                     ms.viewPlaneGizmo.render(gizmoPos, camPos);
-                    ms.getPlaneTranslationGizmo().render(gizmoPos, camPos, ms.rot);
-                    ms.getAxisTranslationGizmo().render(gizmoPos, camPos, ms.rot);
+                    ms.getPlaneTranslationGizmo().render(gizmoPos, camPos, ms.translationRotation());
+                    ms.getAxisTranslationGizmo().render(gizmoPos, camPos, ms.translationRotation());
                     ms.getScalingGizmo().render(gizmoPos, camPos, ms.rot);
                     ms.getRotationGizmo().render(gizmoPos, camPos, ms.rot);
                 }
