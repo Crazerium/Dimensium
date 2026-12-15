@@ -30,9 +30,33 @@ public class BlockSender {
     private static final int CHUNK_SIZE = 1500;
     private static final AtomicInteger TRANSACTION_ID_GEN = new AtomicInteger(1);
 
-    // Stores after-state per txId so PacketHistoryEntry can retrieve it client-side.
-    // ConcurrentHashMap: put happens on the send thread, remove on the main thread.
-    public static final Map<Integer, List<int[]>> pendingAfterOps = new ConcurrentHashMap<>();
+    // Background jobs retain the connection they were submitted for. Swapping the entire
+    // queue on disconnect prevents a late chunk from a previous world reaching a new server.
+    private static volatile Session session = new Session();
+
+    static final class Session {
+
+        final Map<Integer, List<int[]>> pendingAfterOps = new ConcurrentHashMap<>();
+        final ConcurrentLinkedQueue<PacketBlockList> packets = new ConcurrentLinkedQueue<>();
+
+        void stageChunks(List<int[]> ops, String action, int txId, boolean skipHistory) {
+            if (ops.isEmpty()) return;
+            if (!skipHistory) pendingAfterOps.put(txId, ops);
+            for (int start = 0; start < ops.size(); start += CHUNK_SIZE) {
+                int end = Math.min(start + CHUNK_SIZE, ops.size());
+                packets.add(new PacketBlockList(
+                        new ArrayList<>(ops.subList(start, end)), action, txId, end == ops.size(), skipHistory));
+            }
+        }
+    }
+
+    public static void reset() {
+        session = new Session();
+    }
+
+    public static List<int[]> takeAfterOps(int txId) {
+        return session.pendingAfterOps.remove(txId);
+    }
 
     // Background thread builds and stages PacketBlockList objects.
     // Main thread drains and sends them each client tick (see flushSendQueue()).
@@ -43,14 +67,13 @@ public class BlockSender {
         t.setDaemon(true);
         return t;
     });
-    private static final ConcurrentLinkedQueue<PacketBlockList> SEND_QUEUE = new ConcurrentLinkedQueue<>();
 
     /**
      * Called from TickHandler.onClientTick — drains staged packets on the game thread.
      */
     public static void flushSendQueue() {
         PacketBlockList packet;
-        while ((packet = SEND_QUEUE.poll()) != null) {
+        while ((packet = session.packets.poll()) != null) {
             PacketHandler.CHANNEL.sendToServer(packet);
         }
     }
@@ -67,22 +90,15 @@ public class BlockSender {
         if (filteredCoords.isEmpty()) return;
         // Rebuild filtered ops list preserving block data
         if (filteredCoords.size() == ops.size()) {
-            sendChunkedFiltered(ops, action);
+            sendChunkedUnmasked(ops, action);
         } else {
             Set<Long> keep = new HashSet<>(filteredCoords.size());
             for (Vec3DInt c : filteredCoords) keep.add(ChangeProposal.packKey(c));
             List<int[]> filtered = new ArrayList<>(filteredCoords.size());
             for (int[] op : ops)
                 if (keep.contains(ChangeProposal.packKey(Vec3DInt.from(op[0], op[1], op[2])))) filtered.add(op);
-            sendChunkedFiltered(filtered, action);
+            sendChunkedUnmasked(filtered, action);
         }
-    }
-
-    private static void sendChunkedFiltered(final List<int[]> ops, final String action) {
-        if (ops.isEmpty()) return;
-        final int txId = TRANSACTION_ID_GEN.incrementAndGet();
-        pendingAfterOps.put(txId, ops);
-        SEND_EXECUTOR.submit(() -> stageChunks(ops, action, txId, false));
     }
 
     /**
@@ -92,11 +108,9 @@ public class BlockSender {
      */
     public static void sendChunkedLazy(final Supplier<List<int[]>> opsBuilder, final String action) {
         final int txId = TRANSACTION_ID_GEN.incrementAndGet();
+        Session target = session;
         SEND_EXECUTOR.submit(() -> {
-            List<int[]> ops = opsBuilder.get();
-            if (ops.isEmpty()) return;
-            pendingAfterOps.put(txId, ops);
-            stageChunks(ops, action, txId, false);
+            if (target == session) target.stageChunks(opsBuilder.get(), action, txId, false);
         });
     }
 
@@ -106,7 +120,7 @@ public class BlockSender {
      */
     public static void sendChunkedUnmasked(final List<int[]> ops, final String action) {
         if (ops.isEmpty()) return;
-        sendChunkedFiltered(ops, action);
+        sendChunkedLazy(() -> ops, action);
     }
 
     /**
@@ -115,15 +129,7 @@ public class BlockSender {
     public static void sendChunkedSkipHistory(final List<int[]> ops) {
         if (ops.isEmpty()) return;
         final int txId = TRANSACTION_ID_GEN.incrementAndGet();
-        SEND_EXECUTOR.submit(() -> stageChunks(ops, "", txId, true));
-    }
-
-    private static void stageChunks(List<int[]> ops, String action, int txId, boolean skipHistory) {
-        for (int start = 0; start < ops.size(); start += CHUNK_SIZE) {
-            int end = Math.min(start + CHUNK_SIZE, ops.size());
-            boolean isFinal = (end == ops.size());
-            SEND_QUEUE.add(
-                    new PacketBlockList(new ArrayList<>(ops.subList(start, end)), action, txId, isFinal, skipHistory));
-        }
+        Session target = session;
+        SEND_EXECUTOR.submit(() -> target.stageChunks(ops, "", txId, true));
     }
 }

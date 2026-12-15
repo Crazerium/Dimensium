@@ -1,0 +1,61 @@
+/*
+ * Copyright (c) 2026 TheHighcruw
+ * SPDX-License-Identifier: MIT
+ */
+package github.thehighcruw.dimensium.shared;
+
+import static org.junit.Assert.*;
+
+import github.thehighcruw.dimensium.network.PacketBlockList;
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
+import java.util.ArrayList;
+import java.util.List;
+import net.minecraft.network.play.client.C17PacketCustomPayload;
+import org.junit.Test;
+
+public class BlockSenderTest {
+
+    @Test
+    public void largePasteFitsMinecraftPayloadsAndKeepsOneTransaction() {
+        BlockSender.Session session = new BlockSender.Session();
+        List<int[]> ops = new ArrayList<>();
+        for (int i = 0; i < 27000; i++) ops.add(new int[] {i / 900, i / 30 % 30, i % 30, 1, 0});
+        session.stageChunks(ops, "Paste", 42, false);
+
+        assertSame(ops, session.pendingAfterOps.get(42));
+        int count = 0;
+        for (PacketBlockList packet : session.packets) {
+            assertEquals(42, packet.transactionId);
+            assertFalse(packet.skipHistory);
+            ByteBuf buffer = Unpooled.buffer();
+            try {
+                buffer.writeByte(0); // FML message discriminator
+                packet.toBytes(buffer);
+                byte[] payload = new byte[buffer.readableBytes()];
+                buffer.readBytes(payload);
+                new C17PacketCustomPayload("dimensium", payload);
+            } finally {
+                buffer.release();
+            }
+            for (int[] op : packet.blocks) assertArrayEquals(ops.get(count++), op);
+            assertEquals(count == ops.size(), packet.isFinalChunk);
+        }
+        assertEquals(ops.size(), count);
+    }
+
+    @Test
+    public void undoWithPartialLastPacketDoesNotCreateAnotherHistoryEntry() {
+        BlockSender.Session session = new BlockSender.Session();
+        List<int[]> ops = new ArrayList<>();
+        for (int i = 0; i < 1501; i++) ops.add(new int[] {i, 1, 1, 0, 0});
+        session.stageChunks(ops, "", 3, true);
+        assertTrue(session.pendingAfterOps.isEmpty());
+        assertEquals(2, session.packets.size());
+        assertFalse(session.packets.remove().isFinalChunk);
+        PacketBlockList last = session.packets.remove();
+        assertTrue(last.skipHistory);
+        assertTrue(last.isFinalChunk);
+        assertEquals(1, last.blocks.size());
+    }
+}

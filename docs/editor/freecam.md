@@ -3,7 +3,7 @@ layout: docs
 title: Freecam
 ---
 
-The freecam is the detached camera entity that the editor uses. When you open the editor (press **RShift** while holding the Builder Tool), a freecam entity spawns at your player position and becomes the render view. All editor interactions happen through this camera — your player body remains stationary.
+Press **RShift** in Creative mode to open the editor. The freecam starts at your player's position. You can move the camera and edit blocks while your player stays in place.
 
 ## Entering and Exiting
 

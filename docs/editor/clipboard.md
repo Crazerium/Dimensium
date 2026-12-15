@@ -13,11 +13,15 @@ The clipboard holds a block snapshot that you can paste back into the world. Cop
 | Cut selection (copy + erase) | **Ctrl+X** |
 | Paste | **Ctrl+V** |
 
-Paste places the clipboard at the block you are pointing at (or at your feet if you are not aiming at a block).
+With **Box Select**, release the mouse button and adjust the corners if needed. **Copy** and **Cut** commit the box with the current selection mode, so you can use either command without pressing Enter first.
+
+**Paste** and **Ctrl+V** start a preview. The editor places it at the targeted block or near the player if there is no target. Only non-air blocks in the clipboard replace blocks in the world.
 
 ## Clipboard Window
 
-The window shows:
+The Clipboard window includes the following controls and information.
+
+- **Load last cut** — restores the most recent cut for this player, world and dimension to the clipboard. You can preview it before placing it.
 - The bounding box dimensions of the copied region.
 - A 3D preview rendered from the clipboard contents.
 - **Save Blueprint** — opens the [Create Blueprint](/editor/blueprints) dialog to persist the clipboard as a reusable file.
@@ -25,7 +29,7 @@ The window shows:
 
 ## Placement State
 
-After pasting, an interactive placement mode activates. Gizmos appear on the pasted structure:
+Use the gizmos on the preview to adjust placement.
 
 | Gizmo | Action |
 |---|---|
@@ -34,7 +38,15 @@ After pasting, an interactive placement mode activates. Gizmos appear on the pas
 | Rotation rings | Rotate around X, Y, or Z |
 | Scale handles | Scale along each axis |
 
-Confirm placement with **Enter** to write the blocks to the world, or press **Escape** to cancel.
+Press **Enter**, **Ctrl+V** or **Confirm paste** to place the blocks. Press **Escape** to cancel. A large paste travels in several packets and takes one **Ctrl+Z** to undo.
+
+## Recovering a cut
+
+The editor writes a recovery copy before removing blocks. If the selection exceeds the copy limit, contains unloaded chunks or cannot be saved, the cut stops. The next cut replaces the recovery copy.
+
+After a restart, use **Ctrl+Z** to undo the cut at its original location if it is the latest history entry. Otherwise, open **Clipboard → Load last cut**, then use **Paste** to choose a location. The recovery file lives under `dimensium_history/<player UUID>/` and ends in `.cut.dblueprint`.
+
+The clipboard and history store block types and metadata. Containers, machines and other blocks with extra data can lose their contents or configuration. Back up the world before moving these builds.
 
 ## See also
 

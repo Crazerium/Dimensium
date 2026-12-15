@@ -6,16 +6,29 @@ package github.thehighcruw.dimensium.editor.handler;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.Dimensium;
+import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.history.ClientEditHistory;
+import github.thehighcruw.dimensium.editor.overlay.GuiDimensiumOverlay;
+import github.thehighcruw.dimensium.editor.overlay.StatusBar;
+import github.thehighcruw.dimensium.editor.tool.selecting.BooleanOp;
 import github.thehighcruw.dimensium.editor.tool.selecting.SelectedBlockState;
+import github.thehighcruw.dimensium.editor.tool.selecting.box.BoxSelectToolState;
+import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.window.ClipboardWindow;
 import github.thehighcruw.dimensium.editor.window.popup.ConflictPopup;
 import github.thehighcruw.dimensium.shared.BlockSender;
 import github.thehighcruw.dimensium.shared.SelectionState;
+import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
+import github.thehighcruw.dimensium.shared.math.Vec3DInt;
+import github.thehighcruw.dimensium.shared.util.WorldUtils;
+import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.I18n;
+import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.world.World;
 
 @SideOnly(Side.CLIENT)
@@ -63,17 +76,86 @@ public final class EditorActions {
         }
     }
 
-    public static void copy() {
+    public static boolean canCopy() {
         SelectionState sel = SelectionState.INSTANCE;
-        if (sel.hasSelection()) sel.captureFromWorld(Minecraft.getMinecraft().theWorld);
+        return !sel.pendingPos1 && (sel.boxConfirmed || sel.hasSelection());
+    }
+
+    public static boolean copy() {
+        SelectionState sel = SelectionState.INSTANCE;
+        if (!canCopy()) return false;
+        if (sel.boxConfirmed) {
+            BoxSelectToolState box = BoxSelectToolState.INSTANCE;
+            if (sel.pendingPos.y() < 0
+                    || sel.pendingPos.y() > 255
+                    || sel.pendingPos2.y() < 0
+                    || sel.pendingPos2.y() > 255) {
+                StatusBar.INSTANCE.showMessage("dimensium.clipboard.box_height");
+                return false;
+            }
+            // Avoid materializing an oversized box just to reject it. Subtract and intersect
+            // can still produce a small result from a large box.
+            if ((box.booleanOp == BooleanOp.ADD || box.booleanOp == BooleanOp.REPLACE)
+                    && !SelectionState.fitsCopyLimit(
+                            sel.pendingPos.minus(sel.pendingPos2).abs().plus(1))) {
+                StatusBar.INSTANCE.showMessage("dimensium.clipboard.too_large", DimensiumConfig.maxCopyVolume);
+                return false;
+            }
+            GuiDimensiumOverlay.commitBoxSelection(sel, box);
+        }
+        switch (sel.captureFromWorld(Minecraft.getMinecraft().theWorld)) {
+            case SUCCESS:
+                ClipboardPlacementState.INSTANCE.cancel();
+                StatusBar.INSTANCE.showMessage("dimensium.clipboard.copied", sel.clipboard.size());
+                return true;
+            case TOO_LARGE:
+                StatusBar.INSTANCE.showMessage("dimensium.clipboard.too_large", DimensiumConfig.maxCopyVolume);
+                break;
+            case UNLOADED:
+                StatusBar.INSTANCE.showMessage("dimensium.clipboard.unloaded");
+                break;
+            case EMPTY:
+                StatusBar.INSTANCE.showMessage("dimensium.clipboard.empty");
+                break;
+        }
+        return false;
     }
 
     public static void cut() {
+        if (!copy()) return;
         SelectionState sel = SelectionState.INSTANCE;
-        if (!sel.hasSelection()) return;
-        sel.captureFromWorld(Minecraft.getMinecraft().theWorld);
-        BlockSender.sendChunked(SelectionOps.selectionToAirOps(sel), I18n.format("dimensium.action.cut"));
+        try {
+            ClientEditHistory.INSTANCE.backupCut(sel);
+        } catch (IOException e) {
+            Dimensium.logger.warn("Cut cancelled because the recovery file could not be saved", e);
+            StatusBar.INSTANCE.showMessage("dimensium.clipboard.backup_failed");
+            return;
+        }
+        // Never erase positions that weren't captured (including air on the client).
+        Vec3DInt origin = sel.min();
+        List<int[]> removals = new ArrayList<>(sel.clipboard.size());
+        for (long key : sel.clipboard.keySet()) {
+            removals.add(origin.plus(SelectionState.decodeClipboardKey(key)).toBlockOp(0, 0));
+        }
+        BlockSender.sendChunked(removals, I18n.format("dimensium.action.cut"));
+        StatusBar.INSTANCE.showMessage("dimensium.clipboard.cut_saved");
         sel.clearSelection();
+    }
+
+    public static void paste(MovingObjectPosition hit) {
+        ClipboardPlacementState placement = ClipboardPlacementState.INSTANCE;
+        if (placement.active) {
+            GuiDimensiumOverlay.confirmClipboardPlacement();
+            return;
+        }
+        SelectionState sel = SelectionState.INSTANCE;
+        if (sel.clipboard == null || sel.clipboard.isEmpty()) return;
+        Vec3DInt anchor = hit != null && hit.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK
+                ? WorldUtils.mopToCoord(hit)
+                : Vec3DInt.floor(
+                        Vec3DDouble.fromVec3(Minecraft.getMinecraft().thePlayer.getPosition(1f)));
+        placement.start(sel, anchor);
+        StatusBar.INSTANCE.showMessage("dimensium.clipboard.place");
     }
 
     public static void drain() {

@@ -42,6 +42,14 @@ public final class StatusBar {
     /** Actual rendered height in physical pixels, captured each frame. Zero before first frame. */
     private float renderedHeight = 0f;
 
+    private String message;
+    private long messageUntil;
+
+    public void showMessage(String key, Object... args) {
+        message = I18n.format(key, args);
+        messageUntil = System.nanoTime() + 5_000_000_000L;
+    }
+
     /** Height in physical pixels — used by callers to shrink the dock area. */
     public float height() {
         return renderedHeight;
@@ -64,7 +72,11 @@ public final class StatusBar {
 
         renderedHeight = ImGui.getWindowHeight();
 
-        renderContents(scale);
+        if (message != null && System.nanoTime() < messageUntil) {
+            ImGui.textColored(1f, 0.8f, 0.4f, 1f, message);
+        } else {
+            renderContents(scale);
+        }
 
         ImGui.end();
         ImGui.popStyleVar(2);

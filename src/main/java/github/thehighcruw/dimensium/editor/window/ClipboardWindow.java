@@ -8,20 +8,18 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.handler.EditorActions;
+import github.thehighcruw.dimensium.editor.history.ClientEditHistory;
+import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.window.imgui.ToggleableWindow;
 import github.thehighcruw.dimensium.editor.window.popup.BlueprintBrowserPopup;
 import github.thehighcruw.dimensium.editor.window.popup.CreateBlueprintPopup;
 import github.thehighcruw.dimensium.editor.window.viewport.world.ClipboardRenderer;
-import github.thehighcruw.dimensium.network.PacketHandler;
-import github.thehighcruw.dimensium.network.PacketPaste;
 import github.thehighcruw.dimensium.shared.SelectionState;
-import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import imgui.ImGui;
 import imgui.flag.ImGuiWindowFlags;
 import imgui.type.ImBoolean;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.I18n;
-import net.minecraft.util.MovingObjectPosition;
 
 @SideOnly(Side.CLIENT)
 public class ClipboardWindow extends ToggleableWindow {
@@ -69,8 +67,7 @@ public class ClipboardWindow extends ToggleableWindow {
 
         if (visible && pOpen.get()) {
             SelectionState sel = SelectionState.INSTANCE;
-            boolean hasSel = sel.hasSelection();
-            boolean hasClipboard = sel.clipboard != null && !sel.clipboard.isEmpty();
+            boolean hasSel = EditorActions.canCopy();
             float w = ImGui.getContentRegionAvailX();
             float halfW = (w - 2) / 2;
 
@@ -90,9 +87,14 @@ public class ClipboardWindow extends ToggleableWindow {
 
             ImGui.separator();
 
-            ImGui.beginDisabled(!hasClipboard);
-            if (ImGui.button(I18n.format("dimensium.ui.op.paste"), w, 0)) {
-                executePaste(sel);
+            if (ImGui.button(I18n.format("dimensium.clipboard.load_cut"), w, 0)) {
+                ClientEditHistory.INSTANCE.loadLastCut();
+            }
+            boolean hasClipboard = sel.clipboard != null && !sel.clipboard.isEmpty();
+            boolean placing = ClipboardPlacementState.INSTANCE.active;
+            ImGui.beginDisabled(!hasClipboard && !placing);
+            if (ImGui.button(I18n.format(placing ? "dimensium.clipboard.confirm" : "dimensium.ui.op.paste"), w, 0)) {
+                EditorActions.paste(Minecraft.getMinecraft().objectMouseOver);
             }
             ImGui.endDisabled();
 
@@ -123,15 +125,5 @@ public class ClipboardWindow extends ToggleableWindow {
 
         ImGui.end();
         if (!pOpen.get()) setOpen(false);
-    }
-
-    private static void executePaste(SelectionState sel) {
-        Minecraft mc = Minecraft.getMinecraft();
-        MovingObjectPosition mop = mc.objectMouseOver;
-        Vec3DInt origin = Vec3DInt.from((int) mc.thePlayer.posX, (int) mc.thePlayer.posY, (int) mc.thePlayer.posZ);
-        if (mop != null && mop.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK) {
-            origin = Vec3DInt.from(mop.blockX, mop.blockY, mop.blockZ);
-        }
-        PacketHandler.CHANNEL.sendToServer(new PacketPaste(origin, sel.clipboard, sel.clipDim));
     }
 }

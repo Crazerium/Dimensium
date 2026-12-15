@@ -28,6 +28,11 @@ import org.lwjgl.input.Keyboard;
 @SideOnly(Side.CLIENT)
 public class EditorMouseHandler {
 
+    static float uiWheelSteps(int delta) {
+        // LWJGL 2 reports 120 units per notch. Some backends already send single steps.
+        return delta == 1 || delta == -1 ? delta : delta / 120f;
+    }
+
     public boolean handle(MouseEvent event, Minecraft mc) {
         FreecamState fs = FreecamState.INSTANCE;
         int sw = RenderUtils.scaledWidth();
@@ -45,7 +50,7 @@ public class EditorMouseHandler {
 
         if (event.dwheel != 0) {
             if (onPanel) {
-                ImGuiManager.INSTANCE.addMouseWheel(event.dwheel / 240f * DimensiumConfig.uiScrollSpeedModifier);
+                ImGuiManager.INSTANCE.addMouseWheel(uiWheelSteps(event.dwheel) * DimensiumConfig.uiScrollSpeedModifier);
                 event.setCanceled(true);
                 return true;
             }

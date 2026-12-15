@@ -177,7 +177,10 @@ public class ModifyToolState implements WithAxisTranslationGizmo, WithPlaneTrans
 
         boolean selChanged = sel.renderVersion != lastSelVersion;
         if (selChanged) {
-            sel.captureFromWorld(world);
+            if (sel.captureFromWorld(world) != SelectionState.CaptureResult.SUCCESS) {
+                cancel();
+                return;
+            }
             lastSelVersion = sel.renderVersion;
             lastClipboardVersion = sel.clipboardVersion;
             invalidate();

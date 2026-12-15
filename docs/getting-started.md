@@ -11,7 +11,9 @@ title: Getting Started
 
 ## Opening the Editor
 
-Obtain the **Builder Tool** item and right-click to open the editor overlay.
+In Creative mode, press **Right Shift** to open the editor. Press it again to close the editor. You can keep any item in your hand.
+
+To use builder tools with the editor closed, scroll down past hotbar slot 9 or up past slot 1. This selects the virtual tenth slot. Hold **Alt** and scroll to switch tools.
 
 ## Basic Workflow
 

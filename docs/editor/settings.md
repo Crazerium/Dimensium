@@ -52,7 +52,7 @@ To rebind: click the button next to the action, then press the desired key (with
 
 ## Applying Changes
 
-Changes in the General and Navigation tabs take effect only after clicking **Apply**. Keybind changes apply immediately when a key is captured.
+**Keep editor open on Alt+Tab** and **Log editor focus changes** save as soon as you toggle them. Click **Apply** to save the other General and Navigation settings. Keybinds save when you press the new key.
 
 ## See also
 

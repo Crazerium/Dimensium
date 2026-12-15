@@ -23,7 +23,7 @@ import net.minecraft.network.PacketBuffer;
  * Large entries are chunked; the client reassembles via txId.
  *
  * For ops that originated from the client (sendChunked), the after-state is
- * already buffered in BlockSender.pendingAfterOps and is not sent over the wire.
+ * already buffered in BlockSender and is not sent over the wire.
  * For server-originated ops (e.g. PacketShapePlacement), after-state is included.
  */
 public class PacketHistoryEntry implements IPacket {
@@ -108,6 +108,13 @@ public class PacketHistoryEntry implements IPacket {
     private static final Map<Integer, List<int[]>> pendingAfter = new HashMap<>();
     private static final Map<Integer, String> pendingAction = new HashMap<>();
 
+    @SideOnly(Side.CLIENT)
+    public static void clearPending() {
+        pendingBefore.clear();
+        pendingAfter.clear();
+        pendingAction.clear();
+    }
+
     @Override
     @SideOnly(Side.CLIENT)
     public IPacket executeClient(NetHandlerPlayClient handler) {
@@ -125,8 +132,8 @@ public class PacketHistoryEntry implements IPacket {
 
         // After-state: prefer explicitly sent (server-originated); fall back to client buffer.
         List<int[]> allAfter = pendingAfter.remove(txId);
-        if (allAfter == null) allAfter = BlockSender.pendingAfterOps.remove(txId);
-        if (allAfter == null) allAfter = new ArrayList<>();
+        if (allAfter == null) allAfter = BlockSender.takeAfterOps(txId);
+        if (allAfter == null) return null;
 
         ClientEditHistory.INSTANCE.addEntry(act, allBefore.toArray(new int[0][]), allAfter.toArray(new int[0][]));
         return null;

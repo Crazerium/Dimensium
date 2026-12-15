@@ -49,7 +49,6 @@ import net.minecraft.client.resources.I18n;
 import net.minecraft.client.settings.KeyBinding;
 import net.minecraft.entity.Entity;
 import net.minecraft.util.ChatComponentText;
-import net.minecraft.util.MovingObjectPosition;
 import org.lwjgl.input.Keyboard;
 
 @SideOnly(Side.CLIENT)
@@ -150,6 +149,10 @@ public class KeyHandler {
                     GuiDimensiumOverlay.confirmMoveSelection();
                     return;
                 }
+                if (ClipboardPlacementState.INSTANCE.active) {
+                    GuiDimensiumOverlay.confirmClipboardPlacement();
+                    return;
+                }
                 SelectionState bxConfSel = SelectionState.INSTANCE;
                 if (bxConfSel.boxConfirmed && DimensiumEditorMode.INSTANCE.getSelectedTool() == Tool.SELECT) {
                     GuiDimensiumOverlay.commitBoxSelection(bxConfSel, BoxSelectToolState.INSTANCE);
@@ -157,10 +160,6 @@ public class KeyHandler {
                 }
                 if (ShapePlacementState.INSTANCE.active) {
                     GuiDimensiumOverlay.confirmPlacement();
-                    return;
-                }
-                if (ClipboardPlacementState.INSTANCE.active) {
-                    GuiDimensiumOverlay.confirmClipboardPlacement();
                     return;
                 }
                 if (DimensiumEditorMode.INSTANCE.getSelectedTool() == Tool.PATH) {
@@ -270,15 +269,7 @@ public class KeyHandler {
 
             // Paste.
             if (matches(key, mods, Dimensium.actionPaste, Dimensium.actionPasteMods)) {
-                ClipboardPlacementState cps = ClipboardPlacementState.INSTANCE;
-                if (cps.active) {
-                    GuiDimensiumOverlay.confirmClipboardPlacement();
-                } else if (sel.clipboard != null) {
-                    MovingObjectPosition mop = RenderUtils.raycastAtCursor();
-                    if (mop != null && mop.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK) {
-                        cps.start(sel, Vec3DInt.from(mop.blockX, mop.blockY, mop.blockZ));
-                    }
-                }
+                EditorActions.paste(RenderUtils.raycastAtCursor());
                 return;
             }
 

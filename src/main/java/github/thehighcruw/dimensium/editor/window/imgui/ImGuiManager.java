@@ -129,7 +129,7 @@ public final class ImGuiManager {
         ImFontAtlas atlas = io.getFonts();
         atlas.setFreeTypeRenderer(true);
         if (fontTempFile != null) {
-            atlas.addFontFromFileTTF(fontTempFile.getAbsolutePath(), sizePx);
+            atlas.addFontFromFileTTF(fontTempFile.getAbsolutePath(), sizePx, atlas.getGlyphRangesCyrillic());
         } else {
             atlas.addFontDefault();
         }

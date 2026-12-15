@@ -10,7 +10,8 @@ import github.thehighcruw.dimensium.editor.blueprint.Blueprint;
 import github.thehighcruw.dimensium.editor.blueprint.BlueprintIO;
 import github.thehighcruw.dimensium.editor.blueprint.BlueprintRegistry;
 import github.thehighcruw.dimensium.editor.blueprint.BlueprintThumbnailCache;
-import github.thehighcruw.dimensium.editor.clipboard.ClipboardBlock;
+import github.thehighcruw.dimensium.editor.overlay.StatusBar;
+import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import imgui.ImGui;
 import imgui.ImVec2;
@@ -25,9 +26,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
-import net.minecraft.block.Block;
 import net.minecraft.client.resources.I18n;
-import net.minecraft.init.Blocks;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
@@ -358,16 +357,10 @@ public class BlueprintBrowserPopup {
             cb.accept(bp);
             return;
         }
-        SelectionState sel = SelectionState.INSTANCE;
-        Map<Long, SelectionState.BlockData> clipboard =
-                new HashMap<>(bp.offsets().size());
-        for (ClipboardBlock o : bp.offsets()) {
-            Block block = Block.getBlockFromName(o.registryName());
-            if (block == null || block == Blocks.air) continue;
-            clipboard.put(SelectionState.clipboardKey(o.offset()), new SelectionState.BlockData(block, o.meta()));
+        if (bp.copyToClipboard(SelectionState.INSTANCE)) {
+            ClipboardPlacementState.INSTANCE.cancel();
+        } else {
+            StatusBar.INSTANCE.showMessage("dimensium.clipboard.empty");
         }
-        sel.clipboard = clipboard;
-        sel.clipDim = bp.clipDim();
-        sel.clipboardVersion++;
     }
 }

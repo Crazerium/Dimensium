@@ -41,6 +41,7 @@ import github.thehighcruw.dimensium.editor.window.viewport.ViewportRegistry;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportState;
 import github.thehighcruw.dimensium.editor.window.viewport.world.ScalingGizmo;
 import github.thehighcruw.dimensium.network.PacketHandler;
+import github.thehighcruw.dimensium.network.PacketHistoryEntry;
 import github.thehighcruw.dimensium.network.PacketReplaceBlock;
 import github.thehighcruw.dimensium.shared.BlockSender;
 import github.thehighcruw.dimensium.shared.KeyConstants;
@@ -240,7 +241,7 @@ public class TickHandler {
         if (!ImGuiManager.INSTANCE.isInitialized() && Minecraft.getMinecraft().theWorld != null) {
             ImGuiManager.INSTANCE.ensureInit();
         }
-        BlockSender.flushSendQueue();
+        if (Minecraft.getMinecraft().theWorld != null) BlockSender.flushSendQueue();
 
         DimensiumEditorMode editor = DimensiumEditorMode.INSTANCE;
         if (editor.isActive()) {
@@ -648,6 +649,8 @@ public class TickHandler {
         DimensiumEditorMode.INSTANCE.fullReset();
         ReplaceModeState.INSTANCE.active = false;
         ImGuiManager.INSTANCE.clearPendingInput();
+        BlockSender.reset();
+        PacketHistoryEntry.clearPending();
         ClientEditHistory.INSTANCE.reset();
     }
 

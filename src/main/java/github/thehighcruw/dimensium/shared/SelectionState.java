@@ -24,6 +24,7 @@ import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.Item;
 import net.minecraft.world.World;
+import net.minecraft.world.chunk.EmptyChunk;
 
 public class SelectionState {
 
@@ -333,29 +334,43 @@ public class SelectionState {
         return bd != null ? bd : BlockData.AIR;
     }
 
-    /**
-     * Snapshot block data from the client world into a sparse clipboard.
-     */
-    public void captureFromWorld(World world) {
-        if (!hasSelection()) return;
+    public enum CaptureResult {
+        SUCCESS,
+        EMPTY,
+        TOO_LARGE,
+        UNLOADED
+    }
+
+    public static boolean fitsCopyLimit(Vec3DInt size) {
         int limit = DimensiumConfig.maxCopyVolume;
-        int w = width(), h = height(), d = depth();
-        if (w <= 0 || h <= 0 || d <= 0 || w > limit || h > limit || d > limit) return;
-        clipDim = Vec3DInt.from(w, h, d);
+        return size.min() > 0 && size.x() <= limit && size.y() <= limit && size.z() <= limit;
+    }
+
+    /** Publish the new clipboard only after all selected blocks have been read successfully. */
+    public CaptureResult captureFromWorld(World world) {
+        if (!hasSelection()) return CaptureResult.EMPTY;
+        Vec3DInt size = Vec3DInt.from(width(), height(), depth());
+        if (!fitsCopyLimit(size)) return CaptureResult.TOO_LARGE;
+        if (world == null) return CaptureResult.UNLOADED;
         Map<Long, BlockData> map = new HashMap<>();
-        clipboardVersion++;
-        Vec3DInt clipOrigin = Vec3DInt.from(minX(), minY(), minZ());
-        Vec3DInt.forEachInclusive(Vec3DInt.ZERO, clipDim.minus(1), offset -> {
-            Vec3DInt wc = clipOrigin.plus(offset);
-            if (contains(wc)) {
-                Block block = WorldUtils.getBlock(world, wc);
-                if (block != Blocks.air) {
-                    int meta = WorldUtils.getBlockMetadata(world, wc);
-                    map.put(clipboardKey(offset), new BlockData(block, meta));
-                }
+        Vec3DInt origin = min();
+        for (long key : selectedBlocks) {
+            Vec3DInt pos = unpack(key);
+            // ChunkProviderClient.chunkExists always returns true, even for its blank placeholder.
+            if (world.getChunkFromBlockCoords(pos.x(), pos.z()) instanceof EmptyChunk) {
+                return CaptureResult.UNLOADED;
             }
-        });
+            Block block = WorldUtils.getBlock(world, pos);
+            if (block == null) return CaptureResult.UNLOADED;
+            if (block != Blocks.air) {
+                map.put(clipboardKey(pos.minus(origin)), new BlockData(block, WorldUtils.getBlockMetadata(world, pos)));
+            }
+        }
+        if (map.isEmpty()) return CaptureResult.EMPTY;
+        clipDim = size;
         clipboard = map;
+        clipboardVersion++;
+        return CaptureResult.SUCCESS;
     }
 
     // ── Bounds utility ────────────────────────────────────────────────────────

@@ -7,18 +7,29 @@ package github.thehighcruw.dimensium.editor.history;
 import com.github.bsideup.jabel.Desugar;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.DimensiumConfig;
+import github.thehighcruw.dimensium.editor.blueprint.Blueprint;
+import github.thehighcruw.dimensium.editor.blueprint.BlueprintIO;
+import github.thehighcruw.dimensium.editor.overlay.StatusBar;
+import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
+import github.thehighcruw.dimensium.shared.SelectionState;
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
@@ -176,20 +187,76 @@ public class ClientEditHistory {
         return raw.replaceAll("[^A-Za-z0-9._\\-]", "_");
     }
 
-    private File saveFile() {
+    private File playerFile(String suffix) {
         Minecraft mc = Minecraft.getMinecraft();
         String uuid = mc.thePlayer.getUniqueID().toString();
-        return new File(mc.mcDataDir, "dimensium_history/" + uuid + "/" + worldId() + ".dat");
+        return new File(mc.mcDataDir, "dimensium_history/" + uuid + "/" + worldId() + suffix);
+    }
+
+    private File cutFile() {
+        return playerFile(".dim" + Minecraft.getMinecraft().thePlayer.dimension + ".cut.dblueprint");
+    }
+
+    /** Independent of undo history, which only arrives after the server receives the entire cut. */
+    public void backupCut(SelectionState sel) throws IOException {
+        Blueprint cut = Blueprint.fromClipboard("Cut", Collections.emptyList(), sel.clipboard, sel.clipDim, null);
+        replaceFile(cutFile().toPath(), out -> BlueprintIO.write(cut, out));
+    }
+
+    public void loadLastCut() {
+        File file = cutFile();
+        if (!file.isFile()) {
+            StatusBar.INSTANCE.showMessage("dimensium.clipboard.no_cut");
+            return;
+        }
+        try {
+            Blueprint cut = BlueprintIO.load(file);
+            if (cut.copyToClipboard(SelectionState.INSTANCE)) {
+                ClipboardPlacementState.INSTANCE.cancel();
+                StatusBar.INSTANCE.showMessage("dimensium.clipboard.loaded");
+                return;
+            }
+        } catch (IOException e) {
+            Dimensium.logger.warn("Could not read the last cut from {}", file, e);
+        }
+        StatusBar.INSTANCE.showMessage("dimensium.clipboard.load_failed");
+    }
+
+    @FunctionalInterface
+    interface Writer {
+
+        void write(OutputStream stream) throws IOException;
+    }
+
+    static void replaceFile(Path target, Writer writer) throws IOException {
+        Path parent = Files.createDirectories(target.getParent());
+        Path temp = Files.createTempFile(parent, "dimensium-", ".tmp");
+        try {
+            try (OutputStream out = Files.newOutputStream(temp)) {
+                writer.write(out);
+            }
+            try {
+                Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            Files.deleteIfExists(temp);
+        }
     }
 
     public void save() {
-        File file = saveFile();
-        File parent = file.getParentFile();
-        if (!parent.exists() && !parent.mkdirs()) {
-            return;
+        File file = playerFile(".dat");
+        try {
+            replaceFile(file.toPath(), this::writeHistory);
+        } catch (IOException e) {
+            Dimensium.logger.warn("Could not save edit history to {}", file, e);
+            StatusBar.INSTANCE.showMessage("dimensium.history.save_failed");
         }
-        try (DataOutputStream out =
-                new DataOutputStream(new BufferedOutputStream(new GZIPOutputStream(new FileOutputStream(file))))) {
+    }
+
+    private void writeHistory(OutputStream stream) throws IOException {
+        try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new GZIPOutputStream(stream)))) {
             out.writeInt(pointer);
             out.writeInt(entries.size());
             for (Entry e : entries) {
@@ -199,7 +266,6 @@ public class ClientEditHistory {
                 writeBlockArray(out, e.before);
                 writeBlockArray(out, e.after);
             }
-        } catch (IOException ignored) {
         }
     }
 
@@ -208,7 +274,7 @@ public class ClientEditHistory {
         pointer = -1;
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.thePlayer == null) return;
-        File file = saveFile();
+        File file = playerFile(".dat");
         if (!file.exists()) return;
         try (DataInputStream in =
                 new DataInputStream(new BufferedInputStream(new GZIPInputStream(new FileInputStream(file))))) {
@@ -223,7 +289,8 @@ public class ClientEditHistory {
                 int[][] after = readBlockArray(in);
                 entries.add(new Entry(action, before, after));
             }
-        } catch (IOException ignored) {
+        } catch (IOException e) {
+            Dimensium.logger.warn("Could not load edit history from {}", file, e);
             entries.clear();
             pointer = -1;
         }

@@ -10,6 +10,7 @@ import github.thehighcruw.dimensium.editor.handler.SelectionOps;
 import github.thehighcruw.dimensium.editor.tool.selecting.BooleanOp;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -37,6 +38,18 @@ public class SelectionOpsTest {
 
     private void add5x5x5Cube() {
         sel.applyOp(SelectionTestData.solidCube5x5x5(), BooleanOp.REPLACE);
+    }
+
+    @Test
+    public void oversizedCaptureLeavesSelectionAndPreviousClipboardIntact() {
+        addBlocks(new int[][] {{0, 64, 0}, {DimensiumConfig.maxCopyVolume, 64, 0}});
+        sel.clipDim = Vec3DInt.ONE;
+        sel.clipboard = new HashMap<>();
+        assertEquals(SelectionState.CaptureResult.TOO_LARGE, sel.captureFromWorld(null));
+        assertEquals(2, sel.size());
+        assertEquals(Vec3DInt.ONE, sel.clipDim);
+        assertEquals(0, sel.clipboardVersion);
+        assertNotNull(sel.clipboard);
     }
 
     // ── selectionToAirOps ────────────────────────────────────────────────────

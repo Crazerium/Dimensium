@@ -19,6 +19,7 @@ import imgui.flag.ImGuiMouseButton;
 import imgui.flag.ImGuiWindowFlags;
 import imgui.type.ImBoolean;
 import imgui.type.ImString;
+import java.nio.file.FileAlreadyExistsException;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.resources.I18n;
@@ -243,9 +244,11 @@ public class CreateBlueprintPopup {
 
         try {
             BlueprintIO.save(bp, BlueprintIO.getBlueprintsDir());
-            BlueprintRegistry.INSTANCE.refresh();
+            BlueprintRegistry.INSTANCE.forceReload();
             close();
             ImGui.closeCurrentPopup();
+        } catch (FileAlreadyExistsException ex) {
+            statusMsg = I18n.format("dimensium.blueprint.create.error.exists");
         } catch (Exception ex) {
             statusMsg = "Save failed: " + ex.getMessage();
         }

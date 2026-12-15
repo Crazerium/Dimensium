@@ -71,6 +71,7 @@ public class ClipboardRenderer {
 
     private void ensureFbo() {
         if (fboId != -1) return;
+        int previous = GL11.glGetInteger(EXTFramebufferObject.GL_FRAMEBUFFER_BINDING_EXT);
         try {
             // 1x1 all-white texture used as a stand-in lightmap (texture unit 1).
             // Without it, tessellator brightness coords sample black → blocks render black.
@@ -125,8 +126,6 @@ public class ClipboardRenderer {
                     depthId);
 
             int status = EXTFramebufferObject.glCheckFramebufferStatusEXT(EXTFramebufferObject.GL_FRAMEBUFFER_EXT);
-            EXTFramebufferObject.glBindFramebufferEXT(EXTFramebufferObject.GL_FRAMEBUFFER_EXT, 0);
-
             if (status != EXTFramebufferObject.GL_FRAMEBUFFER_COMPLETE_EXT) {
                 fboFailed = true;
                 failReason = "FBO incomplete: 0x" + Integer.toHexString(status);
@@ -136,16 +135,16 @@ public class ClipboardRenderer {
             fboFailed = true;
             failReason = e.getClass().getSimpleName() + ": " + e.getMessage();
             System.err.println("[ClipboardRenderer] FBO creation failed: " + failReason);
+        } finally {
+            EXTFramebufferObject.glBindFramebufferEXT(EXTFramebufferObject.GL_FRAMEBUFFER_EXT, previous);
         }
     }
 
     private void rebake(SelectionState sel) {
         ensureFbo();
         if (fboFailed || fboId == -1) return;
-        System.out.println("[ClipboardRenderer] rebaking " + sel.clipDim.x() + "x" + sel.clipDim.y() + "x"
-                + sel.clipDim.z() + " into fbo=" + fboId + " tex=" + texId);
-
-        // Save full GL state before touching anything
+        // glPushAttrib saves the draw/read buffers, but not the framebuffer they belong to.
+        int previous = GL11.glGetInteger(EXTFramebufferObject.GL_FRAMEBUFFER_BINDING_EXT);
         GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
         GL11.glMatrixMode(GL11.GL_PROJECTION);
         GL11.glPushMatrix();
@@ -233,7 +232,7 @@ public class ClipboardRenderer {
         } catch (Exception e) {
             System.err.println("[ClipboardRenderer] rebake failed: " + e);
         } finally {
-            // Always clean up — FBO must be unbound and state restored even if a block renderer throws.
+            // Restore Minecraft's framebuffer before glPopAttrib restores its draw/read buffers.
             if (tessStarted) {
                 try {
                     tess.draw();
@@ -241,7 +240,7 @@ public class ClipboardRenderer {
                 }
             }
             mc.gameSettings.ambientOcclusion = savedAO;
-            EXTFramebufferObject.glBindFramebufferEXT(EXTFramebufferObject.GL_FRAMEBUFFER_EXT, 0);
+            EXTFramebufferObject.glBindFramebufferEXT(EXTFramebufferObject.GL_FRAMEBUFFER_EXT, previous);
             GL11.glMatrixMode(GL11.GL_PROJECTION);
             GL11.glPopMatrix();
             GL11.glMatrixMode(GL11.GL_MODELVIEW);
@@ -264,9 +263,13 @@ public class ClipboardRenderer {
      */
     public void capturePng() {
         if (fboId == -1 || fboFailed) return;
-        EXTFramebufferObject.glBindFramebufferEXT(EXTFramebufferObject.GL_FRAMEBUFFER_EXT, fboId);
-        latestPng = readPixelsAsPng();
-        EXTFramebufferObject.glBindFramebufferEXT(EXTFramebufferObject.GL_FRAMEBUFFER_EXT, 0);
+        int previous = GL11.glGetInteger(EXTFramebufferObject.GL_FRAMEBUFFER_BINDING_EXT);
+        try {
+            EXTFramebufferObject.glBindFramebufferEXT(EXTFramebufferObject.GL_FRAMEBUFFER_EXT, fboId);
+            latestPng = readPixelsAsPng();
+        } finally {
+            EXTFramebufferObject.glBindFramebufferEXT(EXTFramebufferObject.GL_FRAMEBUFFER_EXT, previous);
+        }
     }
 
     private byte[] readPixelsAsPng() {

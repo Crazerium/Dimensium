@@ -49,6 +49,8 @@ public class ClipboardPlacementState
     /** Discrete block preview rebuilt whenever anchor or rotation changes. */
     public ChangeProposal preview = null;
 
+    private boolean outsideWorld;
+
     public final ViewPlaneGizmo viewPlaneGizmo = new ViewPlaneGizmo();
     private final TranslationGizmo gizmo = new TranslationGizmo();
     private final PlaneTranslationGizmo planeGizmo = new PlaneTranslationGizmo();
@@ -112,8 +114,21 @@ public class ClipboardPlacementState
 
     /** Rebuild the discrete-position ChangeProposal from current anchor + rotation + scale. */
     public void rebuildPreview() {
+        outsideWorld = false;
         if (offsets == null) {
             preview = null;
+            return;
+        }
+
+        // Plain pastes only need the stored non-air blocks, even for a very large bounding box.
+        ChangeProposal p = ChangeProposal.forPreview();
+        if (rot.equals(Vec3DFloat.ZERO) && scale.equals(Vec3DFloat.ONE)) {
+            for (ClipboardBlock o : offsets) {
+                Block block = Block.getBlockFromName(o.registryName());
+                if (block == null) continue;
+                addBlock(p, anchor.plus(o.offset()), new int[] {Block.getIdFromBlock(block), o.meta()});
+            }
+            preview = p;
             return;
         }
 
@@ -131,7 +146,6 @@ public class ClipboardPlacementState
         int scaledD = Math.max(1, Math.round(clipDim.z() * scale.z()));
         Vec3DFloat scaledCenter = Vec3DFloat.from(scaledW, scaledH, scaledD).divide(2f);
 
-        ChangeProposal p = ChangeProposal.forPreview();
         if (R == null) {
             // No rotation: direct source iteration is gap-free.
             for (int sx = 0; sx < scaledW; sx++) {
@@ -142,7 +156,7 @@ public class ClipboardPlacementState
                         int cz = Math.min((int) (sz / scale.z()), clipDim.z() - 1);
                         int[] blockData = clipLookup.get(ChangeProposal.packKey(cx, cy, cz));
                         if (blockData == null) continue;
-                        p.proposed.put(ChangeProposal.packKey(anchor.plus(Vec3DInt.from(sx, sy, sz))), blockData);
+                        addBlock(p, anchor.plus(Vec3DInt.from(sx, sy, sz)), blockData);
                     }
                 }
             }
@@ -209,12 +223,25 @@ public class ClipboardPlacementState
                         int rotatedMeta = BlockMetaRotator.rotateOrKeep(blk, blockData[1], R);
                         int[] placedData =
                                 rotatedMeta == blockData[1] ? blockData : new int[] {blockData[0], rotatedMeta};
-                        p.proposed.put(ChangeProposal.packKey(Vec3DInt.from(wx, wy, wz)), placedData);
+                        addBlock(p, Vec3DInt.from(wx, wy, wz), placedData);
                     }
                 }
             }
         }
         preview = p;
+    }
+
+    private void addBlock(ChangeProposal proposal, Vec3DInt pos, int[] data) {
+        // ChangeProposal packs Y into eight bits. Reject overflow before it can wrap to the other end of the world.
+        if (pos.y() < 0 || pos.y() > 255) {
+            outsideWorld = true;
+            return;
+        }
+        proposal.proposed.put(ChangeProposal.packKey(pos), data);
+    }
+
+    public boolean isOutsideWorld() {
+        return outsideWorld;
     }
 
     /** Returns ops ready for BlockSender.sendChunked, with rotation and scale applied. */

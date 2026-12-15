@@ -12,9 +12,12 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -55,7 +58,27 @@ public class BlueprintIO {
     public static void save(Blueprint bp, File dir) throws IOException {
         String filename = sanitize(bp.name().isEmpty() ? "blueprint" : bp.name()) + ".dblueprint";
         File file = new File(dir, filename);
+        Path thumbnail = sidecarFor(file).toPath();
+        if (Files.exists(thumbnail)) throw new FileAlreadyExistsException(thumbnail.toString());
 
+        // Publish only a complete file. Neither a duplicate name nor a sanitization collision
+        // may replace an existing blueprint or its thumbnail.
+        Path temp = Files.createTempFile(dir.toPath(), "blueprint-", ".tmp");
+        try {
+            try (OutputStream out = Files.newOutputStream(temp)) {
+                write(bp, out);
+            }
+            Files.move(temp, file.toPath());
+        } finally {
+            Files.deleteIfExists(temp);
+        }
+        if (bp.thumbnailPng() != null) {
+            Files.write(thumbnail, bp.thumbnailPng(), StandardOpenOption.CREATE_NEW);
+        }
+    }
+
+    /** Writes the blueprint itself, without the optional thumbnail. */
+    public static void write(Blueprint bp, OutputStream stream) throws IOException {
         NBTTagCompound headerTag = new NBTTagCompound();
         headerTag.setString("name", bp.name());
         headerTag.setInteger("version", FORMAT_VERSION);
@@ -96,14 +119,11 @@ public class BlueprintIO {
         CompressedStreamTools.write(headerTag, new DataOutputStream(headerBuf));
         byte[] headerBytes = headerBuf.toByteArray();
 
-        try (DataOutputStream out = new DataOutputStream(new FileOutputStream(file))) {
-            out.writeInt(MAGIC);
-            out.writeInt(headerBytes.length);
-            out.write(headerBytes);
-            CompressedStreamTools.writeCompressed(bodyTag, out);
-        }
-
-        if (bp.thumbnailPng() != null) Files.write(sidecarFor(file).toPath(), bp.thumbnailPng());
+        DataOutputStream out = new DataOutputStream(stream);
+        out.writeInt(MAGIC);
+        out.writeInt(headerBytes.length);
+        out.write(headerBytes);
+        CompressedStreamTools.writeCompressed(bodyTag, out);
     }
 
     /** Reads only name/tags/dims. O(header size), not O(block count). */
@@ -228,6 +248,6 @@ public class BlueprintIO {
     }
 
     private static String sanitize(String name) {
-        return name.replaceAll("[^a-zA-Z0-9_.\\- ]", "_").trim().replace(' ', '_');
+        return name.replaceAll("[^\\p{L}\\p{M}\\p{N}_.\\- ]", "_").trim().replace(' ', '_');
     }
 }

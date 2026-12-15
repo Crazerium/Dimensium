@@ -13,7 +13,7 @@ Blueprints are saved block structures. They are stored as files in your Minecraf
 4. Click **Save Blueprint** — the Create Blueprint dialog opens.
 
 In the dialog:
-- Enter a **Name** for the blueprint.
+- Enter a **Name** for the blueprint. Cyrillic names are supported. If the filename is already in use, choose a different name to keep both blueprints.
 - Optionally add **Tags** (comma-separated) to make it easier to find later. Tags from your existing blueprints are suggested as toggle buttons below the field.
 - Drag on the preview thumbnail to adjust the camera angle; scroll to zoom.
 - Click **Save** to write the file.
@@ -32,7 +32,7 @@ The Stamp tool scatters blueprint instances with a brush. After loading a bluepr
 
 ## Storage
 
-Blueprints are stored in `.minecraft/dimensium/blueprints/`. Each file is a self-contained blueprint including a thumbnail PNG. You can share files from this directory with other players.
+Blueprints are stored in `.minecraft/dimensium/blueprints/`. Share the `.dblueprint` file with other players. The optional thumbnail is stored alongside it as `.dblueprint.png`.
 
 The registry watches the directory and reloads headers on a background thread when the directory changes, so adding or removing files on disk is reflected without restarting the game.
 

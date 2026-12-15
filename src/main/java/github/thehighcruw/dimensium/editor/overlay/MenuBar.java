@@ -390,7 +390,7 @@ public final class MenuBar {
 
         ImGui.separator();
 
-        boolean hasSel = SelectionState.INSTANCE.hasSelection();
+        boolean hasSel = EditorActions.canCopy();
 
         if (ImGui.menuItem(
                 I18n.format("dimensium.settings.keybind.cut"),

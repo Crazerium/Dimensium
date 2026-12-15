@@ -7,7 +7,7 @@ The editor uses a freecam viewport that detaches from the player body.
 
 ## Opening the Editor
 
-Press **RShift** (or your configured toggle key) while holding the Builder Tool in creative mode. The editor overlay opens and the camera detaches from the player. Press the same key again to close.
+In Creative mode, press **RShift** or your configured toggle key. The editor opens and the camera detaches from the player. Press the same key again to close.
 
 ## Camera Controls
 

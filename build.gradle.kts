@@ -135,7 +135,7 @@ val pmdRunTask = tasks.register<JavaExec>("pmdRun") {
         "-R", "config/pmd-rules.xml",
         "-f", "xml",
         "-r", reportFile.get().asFile.absolutePath,
-        "--use-version", "java-14",
+        "--use-version", "java-17",
         "--no-cache",
         "--failOnViolation", "true"
     )
@@ -221,7 +221,9 @@ dependencies {
     imguiEmbed("io.github.spair:imgui-java-natives-linux:$imguiVersion")
 
     // GTNHLib: compile against the dev jar (deobf), present at runtime in both dev and modpack.
-    compileOnly("com.github.GTNewHorizons:GTNHLib:0.11.35:dev") { isTransitive = false }
+    val gtnhLibDev = "com.github.GTNewHorizons:GTNHLib:0.11.35:dev"
+    compileOnly(gtnhLibDev) { isTransitive = false }
+    testCompileOnly(gtnhLibDev) { isTransitive = false }
     runtimeOnly(rfg.deobf("com.github.GTNewHorizons:GTNHLib:0.11.35"))
     compileOnly("com.github.GTNewHorizons:NotEnoughItems:2.8.118-GTNH:dev") { isTransitive = false }
     runtimeOnly(rfg.deobf("com.github.GTNewHorizons:NotEnoughItems:2.8.118-GTNH"))

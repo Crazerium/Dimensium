@@ -163,6 +163,7 @@ public class DimensiumEditorMode {
         sel.clearSelection();
         sel.clipboard = null;
         sel.clipboardVersion++;
+        ClipboardPlacementState.INSTANCE.cancel();
         ShapePlacementState.INSTANCE.cancel();
         closeEditorPopups();
     }

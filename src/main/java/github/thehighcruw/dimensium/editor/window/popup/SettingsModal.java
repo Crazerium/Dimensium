@@ -451,7 +451,7 @@ public class SettingsModal {
         try {
             ConfigurationManager.save(DimensiumConfig.class);
         } catch (Exception e) {
-            Dimensium.logger.warn("Failed to save keybind config", e);
+            Dimensium.logger.warn("Failed to save editor config", e);
         }
     }
 
@@ -532,8 +532,6 @@ public class SettingsModal {
             float closeW = 70f * scale;
             float gap = 6f * scale;
             boolean hasChanges = pendingScale[0] != ImGuiManager.INSTANCE.getUIScale()
-                    || pendingKeepEditorOpen.get() != DimensiumConfig.keepEditorOpenOnFocusLoss
-                    || pendingLogEditorFocus.get() != DimensiumConfig.logEditorFocus
                     || pendingWorldScrollSpeed[0] != DimensiumConfig.worldScrollSpeedModifier
                     || pendingUiScrollSpeed[0] != DimensiumConfig.uiScrollSpeedModifier
                     || pendingRotationSnap[0] != DimensiumConfig.rotationSnapDegrees
@@ -556,13 +554,7 @@ public class SettingsModal {
                 DimensiumConfig.setOrbitUseCursor(pendingOrbitUseCursor.get());
                 DimensiumConfig.setShapeThreshold(pendingShapeThreshold[0]);
                 DimensiumConfig.setToolGridColumns(pendingToolGridColumns[0]);
-                DimensiumConfig.keepEditorOpenOnFocusLoss = pendingKeepEditorOpen.get();
-                DimensiumConfig.logEditorFocus = pendingLogEditorFocus.get();
-                try {
-                    ConfigurationManager.save(DimensiumConfig.class);
-                } catch (Exception e) {
-                    Dimensium.logger.warn("Failed to save config", e);
-                }
+                saveConfig();
                 doClose();
                 ImGui.closeCurrentPopup();
             }
@@ -607,8 +599,15 @@ public class SettingsModal {
         ImGui.sliderInt("##tool_grid_columns_slider", pendingToolGridColumns, 3, 20, "%d");
 
         ImGui.spacing();
-        ImGui.checkbox(I18n.format("dimensium.settings.general.keep_editor_open"), pendingKeepEditorOpen);
-        ImGui.checkbox(I18n.format("dimensium.settings.general.log_editor_focus"), pendingLogEditorFocus);
+        // A focus change can close this dialog before Apply is clicked.
+        if (ImGui.checkbox(I18n.format("dimensium.settings.general.keep_editor_open"), pendingKeepEditorOpen)) {
+            DimensiumConfig.keepEditorOpenOnFocusLoss = pendingKeepEditorOpen.get();
+            saveConfig();
+        }
+        if (ImGui.checkbox(I18n.format("dimensium.settings.general.log_editor_focus"), pendingLogEditorFocus)) {
+            DimensiumConfig.logEditorFocus = pendingLogEditorFocus.get();
+            saveConfig();
+        }
     }
 
     private void renderNavigationSettings(float width) {

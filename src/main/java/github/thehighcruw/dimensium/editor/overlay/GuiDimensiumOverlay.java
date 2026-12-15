@@ -435,7 +435,12 @@ public final class GuiDimensiumOverlay {
     public static void confirmClipboardPlacement() {
         ClipboardPlacementState cps = ClipboardPlacementState.INSTANCE;
         if (!cps.active) return;
+        if (cps.isOutsideWorld()) {
+            StatusBar.INSTANCE.showMessage("dimensium.clipboard.height");
+            return;
+        }
         BlockSender.sendChunkedUnmasked(cps.toOps(), I18n.format("dimensium.action.paste"));
+        StatusBar.INSTANCE.showMessage("dimensium.clipboard.queued");
         cps.cancel();
     }
 
