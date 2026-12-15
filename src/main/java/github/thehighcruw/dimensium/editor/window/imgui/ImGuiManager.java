@@ -10,6 +10,7 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.DimensiumConfig;
+import github.thehighcruw.dimensium.DimensiumEditorMode;
 import imgui.ImFontAtlas;
 import imgui.ImGui;
 import imgui.ImGuiIO;
@@ -164,11 +165,13 @@ public final class ImGuiManager {
         // On macOS, Ctrl+LMB is remapped to RMB by the OS before LWJGL sees it.
         // Detect this case (tracked Ctrl held + RMB down but not LMB) and remap back to LMB+Ctrl.
         boolean trackedCtrl = trackedLCtrl || trackedRCtrl;
-        boolean rmb = Mouse.isButtonDown(1);
-        boolean macosCtrlClick = trackedCtrl && rmb && !Mouse.isButtonDown(0);
-        io.setMouseDown(0, Mouse.isButtonDown(0) || macosCtrlClick);
+        boolean acceptInput = !DimensiumEditorMode.INSTANCE.isInputSuspended();
+        boolean lmb = acceptInput && Mouse.isButtonDown(0);
+        boolean rmb = acceptInput && Mouse.isButtonDown(1);
+        boolean macosCtrlClick = trackedCtrl && rmb && !lmb;
+        io.setMouseDown(0, lmb || macosCtrlClick);
         io.setMouseDown(1, rmb && !macosCtrlClick);
-        io.setMouseDown(2, Mouse.isButtonDown(2));
+        io.setMouseDown(2, acceptInput && Mouse.isButtonDown(2));
         io.setMouseWheel(pendingWheel);
         pendingWheel = 0f;
 
@@ -300,7 +303,7 @@ public final class ImGuiManager {
     }
 
     /** Reset native input on the client thread. Disconnect can run on a network thread. */
-    public void beginEditorSession() {
+    public void releaseInput() {
         clearPendingInput();
         if (!initialized) return;
 
@@ -308,8 +311,12 @@ public final class ImGuiManager {
         io.clearEventsQueue();
         io.clearInputKeys();
         io.clearInputMouse();
+    }
+
+    public void beginEditorSession() {
+        releaseInput();
         // A text field can stay active across frames even after all keys have been released.
-        imgui.internal.ImGui.clearActiveID();
+        if (initialized) imgui.internal.ImGui.clearActiveID();
     }
 
     /** Drop queued events and modifiers whose releases may have gone to the pause menu. */

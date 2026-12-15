@@ -14,6 +14,8 @@ The Settings modal is opened from the menu bar or by pressing your settings keyb
 | **Rotation Snap** | Snap increment for rotation gizmos in degrees (0 = free, up to 45°). |
 | **Shape Threshold** | Voxel fill threshold for the Shape tool (0.0–1.0). Higher = denser fills. |
 | **Tool Grid Columns** | Number of columns in the tool picker grid (3–20). |
+| **Keep editor open on Alt+Tab** | Keeps the editor and camera in place when Minecraft loses focus. The game continues running and the editor ignores input until you return. Off by default. |
+| **Log editor focus changes** | Records focus changes, editor shortcut attempts and disconnects in the client log under `[Editor focus]`. Off by default. |
 
 ## Navigation
 

@@ -572,6 +572,8 @@ dimensium.settings.general.ui_scroll_speed=UI Scroll Speed
 dimensium.settings.general.rotation_snap=Rotation Snap (degrees, 0 = off)
 dimensium.settings.general.shape_threshold=Shape Surface Threshold (1.0 = exact, lower crops surface voxels)
 dimensium.settings.general.tool_grid_columns=Tool Grid Columns
+dimensium.settings.general.keep_editor_open=Keep editor open on Alt+Tab
+dimensium.settings.general.log_editor_focus=Log editor focus changes
 dimensium.settings.category.navigation=Navigation
 dimensium.settings.navigation.world_scroll_speed=World Scroll Speed
 dimensium.settings.navigation.movement_speed=Movement Speed (1.0x = normal walk speed)

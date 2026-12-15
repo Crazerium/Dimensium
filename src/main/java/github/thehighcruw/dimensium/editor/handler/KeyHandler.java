@@ -60,22 +60,30 @@ public class KeyHandler {
         int key = Keyboard.getEventKey();
         boolean down = Keyboard.getEventKeyState();
         char ch = Keyboard.getEventCharacter();
+        boolean toggleKey = down && key == Dimensium.toggleDimensium.getKeyCode();
+        DimensiumEditorMode editor = DimensiumEditorMode.INSTANCE;
 
         // ImGui only advances while the editor is open. Its last frame may still claim
         // the keyboard after focus loss or disconnect, blocking the key that reopens it.
-        if (DimensiumEditorMode.INSTANCE.isActive()) {
+        if (editor.isActive()) {
             ImGuiManager.INSTANCE.addKeyEvent(key, down);
             if (down && ch >= 32 && ch != 127) {
                 ImGuiManager.INSTANCE.addChar(ch);
             }
-            if (down && SettingsModal.INSTANCE.captureKeybind(key)) return;
-            if (ImGuiManager.INSTANCE.wantCaptureKeyboard()) return;
+            if (down && SettingsModal.INSTANCE.captureKeybind(key)) {
+                if (toggleKey) editor.logFocus("Toggle consumed by keybind capture");
+                return;
+            }
+            if (ImGuiManager.INSTANCE.wantCaptureKeyboard()) {
+                if (toggleKey && !Keyboard.isRepeatEvent()) editor.logFocus("Toggle consumed by ImGui");
+                return;
+            }
         }
 
         if (!down) return;
 
         // Log key presses for the "Show Key Presses" overlay.
-        if (DimensiumEditorMode.INSTANCE.isActive() && ViewState.INSTANCE.showKeyPresses) {
+        if (editor.isActive() && ViewState.INSTANCE.showKeyPresses) {
             StringBuilder keyLabel = new StringBuilder();
             if (Keyboard.isKeyDown(Keyboard.KEY_LCONTROL) || Keyboard.isKeyDown(Keyboard.KEY_RCONTROL))
                 keyLabel.append("Ctrl+");
@@ -91,22 +99,30 @@ public class KeyHandler {
 
         // ── Toggle overlay (RShift) — requires creative mode ─────────────────
         // Block toggle-off while editor-owned popups are open; never block re-entry.
-        boolean editorPopupsOpen = OverlayRenderer.picker.isOpen()
-                || CreateBlueprintPopup.INSTANCE.isOpen()
-                || BlueprintBrowserPopup.INSTANCE.isOpen();
-        if (key == Dimensium.toggleDimensium.getKeyCode()
-                && !(DimensiumEditorMode.INSTANCE.isActive() && editorPopupsOpen)) {
-            if (OverlayRenderer.isNotCreative()) return;
+        if (toggleKey) {
+            if (editor.isActive()
+                    && (OverlayRenderer.picker.isOpen()
+                            || CreateBlueprintPopup.INSTANCE.isOpen()
+                            || BlueprintBrowserPopup.INSTANCE.isOpen())) {
+                editor.logFocus("Toggle blocked by an open popup");
+                return;
+            }
+            if (OverlayRenderer.isNotCreative()) {
+                editor.logFocus("Toggle requires a creative player");
+                return;
+            }
             OverlayRenderer.picker.close();
-            if (DimensiumEditorMode.INSTANCE.isActive()) {
-                DimensiumEditorMode.INSTANCE.deactivate();
+            if (editor.isActive()) {
+                editor.deactivate();
                 mc.displayGuiScreen(null);
+                editor.logFocus("Closed via shortcut");
             } else {
-                DimensiumEditorMode.INSTANCE.toggle();
+                editor.toggle();
                 FreecamState.INSTANCE.activate();
                 if (mc.thePlayer != null) mc.thePlayer.setInvisible(true);
                 mc.displayGuiScreen(new EditingModeScreen());
                 ImGuiManager.INSTANCE.beginEditorSession();
+                editor.logFocus("Opened via shortcut");
             }
             return;
         }

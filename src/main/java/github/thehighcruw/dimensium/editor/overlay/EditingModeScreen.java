@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.overlay;
 
 import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.gameevent.InputEvent;
+import github.thehighcruw.dimensium.DimensiumEditorMode;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraftforge.client.event.MouseEvent;
 import net.minecraftforge.common.MinecraftForge;
@@ -52,6 +53,7 @@ public class EditingModeScreen extends GuiScreen {
 
     @Override
     public void handleKeyboardInput() {
+        if (DimensiumEditorMode.INSTANCE.isInputSuspended()) return;
         // Re-fire FML's KeyInputEvent so KeyHandler.onKeyInput still runs.
         // Keyboard.getEventKey() / getEventKeyState() are valid here — we're
         // inside the keyboard event loop, just routed through the screen path.
@@ -63,6 +65,7 @@ public class EditingModeScreen extends GuiScreen {
 
     @Override
     public void handleMouseInput() {
+        if (DimensiumEditorMode.INSTANCE.isInputSuspended()) return;
         // Re-fire Forge's MouseEvent so InputHandler.onMouseInput still runs.
         // MouseEvent() reads Mouse.getEvent*() internally — valid here since
         // we're called from within the LWJGL mouse event loop.

@@ -9,6 +9,7 @@ import cpw.mods.fml.common.gameevent.TickEvent;
 import cpw.mods.fml.common.network.FMLNetworkEvent;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.DimensiumEditorMode;
 import github.thehighcruw.dimensium.editor.freecam.FreecamEntity;
@@ -147,7 +148,7 @@ public class TickHandler {
         if (fs.active) mc.gameSettings.hideGUI = true;
 
         if (!fs.active || fs.cameraEntity == null) return;
-        if (!Mouse.isInsideWindow()) return;
+        if (DimensiumEditorMode.INSTANCE.isInputSuspended() || !Display.isActive() || !Mouse.isInsideWindow()) return;
 
         ScaledResolution sr = RenderUtils.scaledResolution();
         int sw = sr.getScaledWidth();
@@ -241,10 +242,17 @@ public class TickHandler {
         }
         BlockSender.flushSendQueue();
 
-        if (DimensiumEditorMode.INSTANCE.isActive() && !Display.isActive()) {
-            Minecraft mc = Minecraft.getMinecraft();
-            DimensiumEditorMode.INSTANCE.deactivate();
-            mc.displayGuiScreen(new GuiIngameMenu());
+        DimensiumEditorMode editor = DimensiumEditorMode.INSTANCE;
+        if (editor.isActive()) {
+            boolean focused = Display.isActive();
+            if (!focused && !DimensiumConfig.keepEditorOpenOnFocusLoss) {
+                editor.logFocus("Focus lost, closing editor and opening pause menu");
+                editor.deactivate();
+                Minecraft.getMinecraft().displayGuiScreen(new GuiIngameMenu());
+                return;
+            }
+            editor.setInputSuspended(!focused);
+            if (!focused) return;
         }
 
         tickReplaceModeHold();
@@ -633,6 +641,10 @@ public class TickHandler {
 
     @SubscribeEvent
     public void onClientDisconnect(FMLNetworkEvent.ClientDisconnectionFromServerEvent event) {
+        if (DimensiumConfig.logEditorFocus) {
+            Dimensium.logger.info(
+                    "[Editor focus] Disconnect, resetting editor (active={})", DimensiumEditorMode.INSTANCE.isActive());
+        }
         DimensiumEditorMode.INSTANCE.fullReset();
         ReplaceModeState.INSTANCE.active = false;
         ImGuiManager.INSTANCE.clearPendingInput();

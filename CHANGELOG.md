@@ -5,6 +5,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com). Run `scripts/rele
 
 ## [Unreleased]
 ### Added
+- Added options under Settings → General to keep the editor open on Alt+Tab and log editor focus changes.
 
 ### Changed
 

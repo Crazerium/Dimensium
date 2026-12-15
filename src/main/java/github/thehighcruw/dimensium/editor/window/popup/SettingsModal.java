@@ -37,6 +37,8 @@ public class SettingsModal {
 
     private int selectedCategory = 0;
     private final float[] pendingScale = {1.0f};
+    private final ImBoolean pendingKeepEditorOpen = new ImBoolean();
+    private final ImBoolean pendingLogEditorFocus = new ImBoolean();
     private final float[] pendingWorldScrollSpeed = {1.0f};
     private final float[] pendingUiScrollSpeed = {1.0f};
     private final float[] pendingRotationSnap = {1.0f};
@@ -251,6 +253,8 @@ public class SettingsModal {
         pendingOpen = true;
         ImGuiManager.INSTANCE.suppressEscapeOnce();
         pendingScale[0] = ImGuiManager.INSTANCE.getUIScale();
+        pendingKeepEditorOpen.set(DimensiumConfig.keepEditorOpenOnFocusLoss);
+        pendingLogEditorFocus.set(DimensiumConfig.logEditorFocus);
         pendingWorldScrollSpeed[0] = DimensiumConfig.worldScrollSpeedModifier;
         pendingUiScrollSpeed[0] = DimensiumConfig.uiScrollSpeedModifier;
         pendingRotationSnap[0] = DimensiumConfig.rotationSnapDegrees;
@@ -528,6 +532,8 @@ public class SettingsModal {
             float closeW = 70f * scale;
             float gap = 6f * scale;
             boolean hasChanges = pendingScale[0] != ImGuiManager.INSTANCE.getUIScale()
+                    || pendingKeepEditorOpen.get() != DimensiumConfig.keepEditorOpenOnFocusLoss
+                    || pendingLogEditorFocus.get() != DimensiumConfig.logEditorFocus
                     || pendingWorldScrollSpeed[0] != DimensiumConfig.worldScrollSpeedModifier
                     || pendingUiScrollSpeed[0] != DimensiumConfig.uiScrollSpeedModifier
                     || pendingRotationSnap[0] != DimensiumConfig.rotationSnapDegrees
@@ -550,6 +556,8 @@ public class SettingsModal {
                 DimensiumConfig.setOrbitUseCursor(pendingOrbitUseCursor.get());
                 DimensiumConfig.setShapeThreshold(pendingShapeThreshold[0]);
                 DimensiumConfig.setToolGridColumns(pendingToolGridColumns[0]);
+                DimensiumConfig.keepEditorOpenOnFocusLoss = pendingKeepEditorOpen.get();
+                DimensiumConfig.logEditorFocus = pendingLogEditorFocus.get();
                 try {
                     ConfigurationManager.save(DimensiumConfig.class);
                 } catch (Exception e) {
@@ -597,6 +605,10 @@ public class SettingsModal {
         ImGui.text(I18n.format("dimensium.settings.general.tool_grid_columns"));
         ImGui.setNextItemWidth(width - 4f);
         ImGui.sliderInt("##tool_grid_columns_slider", pendingToolGridColumns, 3, 20, "%d");
+
+        ImGui.spacing();
+        ImGui.checkbox(I18n.format("dimensium.settings.general.keep_editor_open"), pendingKeepEditorOpen);
+        ImGui.checkbox(I18n.format("dimensium.settings.general.log_editor_focus"), pendingLogEditorFocus);
     }
 
     private void renderNavigationSettings(float width) {

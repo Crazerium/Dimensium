@@ -50,6 +50,12 @@ public class DimensiumConfig {
     @Config.RangeFloat(min = 0.5f, max = 3.0f)
     public static float uiScale = 1.0f;
 
+    @Config.Comment("Keep the editor open without opening the pause menu when Minecraft loses focus (Alt+Tab).")
+    public static boolean keepEditorOpenOnFocusLoss = false;
+
+    @Config.Comment("Log editor focus changes, toggle attempts and disconnects to the client log.")
+    public static boolean logEditorFocus = false;
+
     @Config.Comment("Number of columns in the tool icon grid.")
     @Config.RangeInt(min = 3, max = 20)
     public static int toolGridColumns = 9;

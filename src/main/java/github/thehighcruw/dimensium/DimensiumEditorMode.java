@@ -5,20 +5,24 @@
 package github.thehighcruw.dimensium;
 
 import github.thehighcruw.dimensium.editor.freecam.FreecamState;
+import github.thehighcruw.dimensium.editor.overlay.GuiDimensiumOverlay;
 import github.thehighcruw.dimensium.editor.overlay.OverlayRenderer;
 import github.thehighcruw.dimensium.editor.tool.Tool;
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapePlacementState;
 import github.thehighcruw.dimensium.editor.tool.painting.gradient.GradientToolState;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.tool.utility.ruler.RulerToolState;
+import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.popup.BlueprintBrowserPopup;
 import github.thehighcruw.dimensium.editor.window.popup.CreateBlueprintPopup;
 import github.thehighcruw.dimensium.editor.window.popup.SettingsModal;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportRegistry;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportState;
+import github.thehighcruw.dimensium.shared.KeyConstants;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.tool.BuilderToolState;
 import net.minecraft.client.Minecraft;
+import org.lwjgl.input.Mouse;
 
 public class DimensiumEditorMode {
 
@@ -26,6 +30,7 @@ public class DimensiumEditorMode {
 
     // Overlay (panel / GUI) mode
     private boolean active = false;
+    private boolean inputSuspended;
 
     // Builder tools mode — independent of overlay, no GUI required
     private boolean builderToolsActive = false;
@@ -50,12 +55,47 @@ public class DimensiumEditorMode {
         return active;
     }
 
+    public boolean isInputSuspended() {
+        return inputSuspended;
+    }
+
+    public void setInputSuspended(boolean suspended) {
+        if (inputSuspended == suspended) return;
+        inputSuspended = suspended;
+        if (suspended) {
+            logFocus("Focus lost, keeping editor open");
+            FreecamState.INSTANCE.resetMouseDragState();
+            FreecamState.INSTANCE.orbiting = false;
+            GuiDimensiumOverlay.handleRelease(KeyConstants.LMB);
+            ImGuiManager.INSTANCE.releaseInput();
+        } else {
+            // Discard cursor movement accumulated in another window.
+            Mouse.getDX();
+            Mouse.getDY();
+            logFocus("Focus restored");
+        }
+    }
+
+    /** Client thread only, since the capture flags belong to the native ImGui context. */
+    public void logFocus(String event) {
+        if (!DimensiumConfig.logEditorFocus) return;
+        Dimensium.logger.info(
+                "[Editor focus] {} (active={}, freecam={}, keyboardCapture={}, popup={}, selection={})",
+                event,
+                active,
+                FreecamState.INSTANCE.active,
+                ImGuiManager.INSTANCE.wantCaptureKeyboard(),
+                ImGuiManager.INSTANCE.anyModalOpen(),
+                SelectionState.INSTANCE.size());
+    }
+
     public boolean isBuilderToolsActive() {
         return builderToolsActive;
     }
 
     public void toggle() {
         active = !active;
+        inputSuspended = false;
         if (!active) {
             SelectionState sel = SelectionState.INSTANCE;
             sel.pendingPos1 = false;
@@ -112,6 +152,7 @@ public class DimensiumEditorMode {
      */
     public void fullReset() {
         active = false;
+        inputSuspended = false;
         builderToolsActive = false;
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.thePlayer != null) mc.thePlayer.setInvisible(false);
