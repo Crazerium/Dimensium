@@ -90,6 +90,7 @@ public class BlockPickerPopup {
 
     public void close() {
         open = false;
+        pendingOpen = false;
     }
 
     public boolean isOpen() {

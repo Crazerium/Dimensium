@@ -61,16 +61,16 @@ public class KeyHandler {
         boolean down = Keyboard.getEventKeyState();
         char ch = Keyboard.getEventCharacter();
 
-        // Feed all key events to ImGui before any early-return.
-        ImGuiManager.INSTANCE.addKeyEvent(key, down);
-        if (down && ch >= 32 && ch != 127) {
-            ImGuiManager.INSTANCE.addChar(ch);
+        // ImGui only advances while the editor is open. Its last frame may still claim
+        // the keyboard after focus loss or disconnect, blocking the key that reopens it.
+        if (DimensiumEditorMode.INSTANCE.isActive()) {
+            ImGuiManager.INSTANCE.addKeyEvent(key, down);
+            if (down && ch >= 32 && ch != 127) {
+                ImGuiManager.INSTANCE.addChar(ch);
+            }
+            if (down && SettingsModal.INSTANCE.captureKeybind(key)) return;
+            if (ImGuiManager.INSTANCE.wantCaptureKeyboard()) return;
         }
-
-        if (down && SettingsModal.INSTANCE.captureKeybind(key)) return;
-
-        // ImGui owns the keyboard when any modal/popup is focused — don't process game keys.
-        if (ImGuiManager.INSTANCE.wantCaptureKeyboard()) return;
 
         if (!down) return;
 
@@ -106,7 +106,7 @@ public class KeyHandler {
                 FreecamState.INSTANCE.activate();
                 if (mc.thePlayer != null) mc.thePlayer.setInvisible(true);
                 mc.displayGuiScreen(new EditingModeScreen());
-                ImGuiManager.INSTANCE.clearPendingInput();
+                ImGuiManager.INSTANCE.beginEditorSession();
             }
             return;
         }
@@ -122,8 +122,6 @@ public class KeyHandler {
             }
             return;
         }
-
-        // Popups use ImGui for keyboard input; wantCaptureKeyboard() above handles blocking.
 
         // ── Overlay-only bindings ─────────────────────────────────────────────
         if (DimensiumEditorMode.INSTANCE.isActive()) {

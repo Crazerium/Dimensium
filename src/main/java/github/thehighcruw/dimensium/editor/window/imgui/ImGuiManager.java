@@ -262,6 +262,11 @@ public final class ImGuiManager {
             default:
                 break;
         }
+        // ImGui uses the combined modifier for Tab navigation. Without it, Alt+Tab can
+        // schedule focus on a text field for the first frame after reopening the editor.
+        if (lwjglKey == Keyboard.KEY_LMENU || lwjglKey == Keyboard.KEY_RMENU) {
+            pendingKeyEvents.add(new int[] {ImGuiKey.ImGuiMod_Alt, trackedLAlt || trackedRAlt ? 1 : 0});
+        }
     }
 
     private int lwjglToImGui(int key) {
@@ -294,16 +299,28 @@ public final class ImGuiManager {
         suppressEscapeOnce = true;
     }
 
-    /**
-     * Clears all pending input queued since the last newFrame().
-     * Call on world disconnect to prevent stale key events (e.g. the ESC from save-quitting)
-     * from firing into the next session's first popup frame.
-     */
+    /** Reset native input on the client thread. Disconnect can run on a network thread. */
+    public void beginEditorSession() {
+        clearPendingInput();
+        if (!initialized) return;
+
+        ImGuiIO io = ImGui.getIO();
+        io.clearEventsQueue();
+        io.clearInputKeys();
+        io.clearInputMouse();
+        // A text field can stay active across frames even after all keys have been released.
+        imgui.internal.ImGui.clearActiveID();
+    }
+
+    /** Drop queued events and modifiers whose releases may have gone to the pause menu. */
     public void clearPendingInput() {
         pendingKeyEvents.clear();
         pendingChars.clear();
         pendingWheel = 0f;
         suppressEscapeOnce = false;
+        trackedLCtrl = trackedRCtrl = false;
+        trackedLShift = trackedRShift = false;
+        trackedLAlt = trackedRAlt = false;
     }
 
     private void applyStyle() {

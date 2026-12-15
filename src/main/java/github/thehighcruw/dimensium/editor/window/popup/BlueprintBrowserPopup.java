@@ -101,6 +101,7 @@ public class BlueprintBrowserPopup {
 
     public void close() {
         open = false;
+        pendingOpen = false;
         selectionCallback = null;
     }
 

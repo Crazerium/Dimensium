@@ -271,7 +271,7 @@ public class SettingsModal {
     }
 
     /** Close from outside ImGui frame — schedules closeCurrentPopup() for next render. */
-    private void scheduleClose() {
+    public void scheduleClose() {
         if (!open) return;
         pendingClose = true;
         pendingOpen = false;
@@ -285,7 +285,7 @@ public class SettingsModal {
     }
 
     /**
-     * Called from KeyHandler on every key-down event (before any other processing).
+     * Called from KeyHandler on key-down while the editor is open.
      * Returns true if the key was consumed by keybind capture.
      */
     public boolean captureKeybind(int key) {

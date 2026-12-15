@@ -13,6 +13,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com). Run `scripts/rele
 ### Removed
 
 ### Fixed
+- Fixed the editor shortcut becoming unresponsive after Alt+Tab or rejoining a world while a text field or popup had keyboard focus.
 
 ### Security
 

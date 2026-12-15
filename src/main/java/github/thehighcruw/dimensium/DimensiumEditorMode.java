@@ -13,6 +13,7 @@ import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.tool.utility.ruler.RulerToolState;
 import github.thehighcruw.dimensium.editor.window.popup.BlueprintBrowserPopup;
 import github.thehighcruw.dimensium.editor.window.popup.CreateBlueprintPopup;
+import github.thehighcruw.dimensium.editor.window.popup.SettingsModal;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportRegistry;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportState;
 import github.thehighcruw.dimensium.shared.SelectionState;
@@ -82,11 +83,16 @@ public class DimensiumEditorMode {
         FreecamState.INSTANCE.deactivate();
         ShapePlacementState.INSTANCE.cancel();
         ClipboardPlacementState.INSTANCE.cancel();
+        closeEditorPopups();
+        toggle();
+        if (mc.thePlayer != null) mc.thePlayer.setInvisible(false);
+    }
+
+    private void closeEditorPopups() {
         OverlayRenderer.picker.close();
         CreateBlueprintPopup.INSTANCE.close();
         BlueprintBrowserPopup.INSTANCE.close();
-        toggle();
-        if (mc.thePlayer != null) mc.thePlayer.setInvisible(false);
+        SettingsModal.INSTANCE.scheduleClose();
     }
 
     public void activateBuilderTools() {
@@ -117,6 +123,6 @@ public class DimensiumEditorMode {
         sel.clipboard = null;
         sel.clipboardVersion++;
         ShapePlacementState.INSTANCE.cancel();
-        OverlayRenderer.picker.close();
+        closeEditorPopups();
     }
 }
