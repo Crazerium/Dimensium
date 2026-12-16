@@ -81,16 +81,19 @@ jobs:
         id: package
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         run: |
-          ./gradlew reobfJar
+          ./gradlew jar reobfJar
           version=$(jq -er '.[0].version' build/resources/main/mcmod.info)
+          mkdir -p build/rolling
+          cp "build/libs/dimensium-$version.jar" build/rolling/dimensium.jar
+          cp "build/libs/dimensium-$version-dev.jar" build/rolling/dimensium-dev.jar
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
-      - name: Archive the installable JAR
+      - name: Archive the installable and development JARs
         if: steps.package.outputs.version
         uses: actions/upload-artifact@v7
         with:
           name: dimensium-${{ steps.package.outputs.version }}-${{ github.run_number }}
-          path: build/libs/dimensium-${{ steps.package.outputs.version }}.jar
+          path: build/rolling/
           if-no-files-found: error
           retention-days: 30
 
@@ -124,25 +127,32 @@ jobs:
           fi
 
           tag=rolling
-          jar=dimensium.jar
-          source_jar="dimensium-$VERSION.jar"
+          jars=(dimensium.jar dimensium-dev.jar)
           title="Dimensium $VERSION (build #$GITHUB_RUN_NUMBER, ${GITHUB_SHA:0:8})"
-          notes="Minecraft 1.7.10 build from [$GITHUB_SHA]($GITHUB_SERVER_URL/$GH_REPO/commit/$GITHUB_SHA)."
+          notes="Minecraft 1.7.10 build from [$GITHUB_SHA]($GITHUB_SERVER_URL/$GH_REPO/commit/$GITHUB_SHA).
+
+          Install **dimensium.jar** to play. **dimensium-dev.jar** is for mod development only."
           if ! gh release view "$tag" > /dev/null; then
-            mv "$source_jar" "$jar"
-            gh release create "$tag" "$jar" --target "$GITHUB_SHA" --prerelease --latest=false \
+            gh release create "$tag" "${jars[@]}" --target "$GITHUB_SHA" --prerelease --latest=false \
               --title "$title" --notes "$notes"
             exit 0
           fi
 
-          # Upload first so a failed transfer leaves the previous download intact.
-          mv "$source_jar" dimensium-next.jar
-          gh release upload "$tag" dimensium-next.jar --clobber
+          # Verify both uploads before replacing either public download.
+          for jar in "${jars[@]}"; do
+            mv "$jar" "next-$jar"
+          done
+          gh release upload "$tag" next-dimensium.jar next-dimensium-dev.jar --clobber
           release=$(gh api "$repo/releases/tags/$tag")
-          next=$(jq -er '.assets[] | select(.name == "dimensium-next.jar" and .state == "uploaded") | .id' <<< "$release")
-          if jq -e --arg jar "$jar" 'any(.assets[]; .name == $jar)' <<< "$release" > /dev/null; then
-            gh release delete-asset "$tag" "$jar" --yes
-          fi
-          gh api --method PATCH "$repo/releases/assets/$next" -f name="$jar" --silent
+          declare -A staged
+          for jar in "${jars[@]}"; do
+            staged[$jar]=$(jq -er --arg name "next-$jar" '.assets[] | select(.name == $name and .state == "uploaded") | .id' <<< "$release")
+          done
+          for jar in "${jars[@]}"; do
+            if jq -e --arg jar "$jar" 'any(.assets[]; .name == $jar)' <<< "$release" > /dev/null; then
+              gh release delete-asset "$tag" "$jar" --yes
+            fi
+            gh api --method PATCH "$repo/releases/assets/${staged[$jar]}" -f name="$jar" --silent
+          done
           gh api --method PATCH "$repo/git/refs/tags/$tag" -f sha="$GITHUB_SHA" -F force=true --silent
           gh release edit "$tag" --title "$title" --notes "$notes" --prerelease --latest=false
