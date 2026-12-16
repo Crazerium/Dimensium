@@ -39,7 +39,24 @@ plugins {
 }
 
 group = "github.thehighcruw.dimensium"
-version = providers.gradleProperty("modVersion").get()
+// Keep tagged releases and source archives buildable without a Git history.
+val baseVersion = providers.gradleProperty("modVersion").get()
+version = if ("modVersion" in gradle.startParameter.projectProperties || !file(".git").exists()) {
+    baseVersion
+} else {
+    val anchor = providers.gradleProperty("versionBaseCommit").get()
+    val revisions = providers.exec {
+        commandLine("git", "rev-list", "--first-parent", "--count", "${anchor}..HEAD")
+        isIgnoreExitValue = true
+    }.standardOutput.asText.get().trim().toIntOrNull()
+    if (revisions == null) {
+        check(System.getenv("GITHUB_ACTIONS") != "true") { "Version base commit is missing. Fetch full history." }
+        logger.warn("Version base commit unavailable, using $baseVersion")
+    }
+    val (major, minor, patch) = baseVersion.split(".")
+    val increment = ((revisions ?: 0) - 1).coerceAtLeast(0)
+    "$major.${minor.toInt() + increment}.$patch"
+}
 
 java {
     toolchain {
@@ -221,6 +238,8 @@ tasks.named<Jar>("jar") {
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    // Path gizmos allocate projection buffers during construction. Tests never open a display.
+    testRuntimeOnly("org.lwjgl.lwjgl:lwjgl:2.9.4-nightly-20150209") { isTransitive = false }
 
     // imgui-java 1.92.7.1: binding classes + GL3 backend + per-platform natives.
     // Maven Central natives are x86_64 only for macOS; the macOS dylib is replaced above

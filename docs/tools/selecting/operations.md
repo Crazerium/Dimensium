@@ -9,6 +9,10 @@ Selection operations modify the active selection or the blocks within it. They a
 
 Choose **Stack** at the top of **Operations**. Drag an arrow from the selection center along X, Y or Z. Drag back along the same axis to repeat in the opposite direction. One step spans the full selection size on that axis, including gaps between selected regions.
 
+Drag another axis before confirming to make a plane or a 3D grid. **Ctrl+Z** cancels the current drag or undoes a preview step. **Ctrl+Y** redoes a step.
+
+Type a count followed by a direction in Stack. For example, `3 E` followed by `2 U` creates a four-by-three grid including the source. Use `U/D` for up/down, `N/S/W/E` for compass directions and `L/R/F/B` for left/right/forward/back. Face a cardinal direction for camera-relative input. Enable **Apply Stack immediately after typing a direction** for single-step placement.
+
 Only selected non-air blocks are copied. The clipboard and original selection stay intact. **Enter** or **Place copies** commits the entire stack as one undoable edit. **Esc** cancels the preview. Large previews use a bounding box. The default limit is 1,048,576 new blocks per stack, set by `maxStackBlocks`.
 
 ## Selection Shape Operations
@@ -17,8 +21,9 @@ These operations change which blocks are selected without touching the world.
 
 | Operation | Description |
 |---|---|
-| **Clear** | Deselect all blocks |
-| **Expand** | Add one layer of blocks outward on all faces |
+| **Clear** | Deselect all blocks (**Ctrl+D**) |
+| **Expand along axis** | Drag an axis or type a distance in blocks and a direction. Press Enter to apply. |
+| **Expand outward by 1** | Add one layer of blocks outward on all faces |
 | **Shrink** | Remove one layer of blocks inward on all faces |
 | **Bounding Box** | Replace the selection with the axis-aligned bounding box of the current selection |
 | **Convex Hull** | Replace the selection with the convex hull of the current selection |

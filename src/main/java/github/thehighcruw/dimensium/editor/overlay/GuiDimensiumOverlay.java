@@ -205,7 +205,7 @@ public final class GuiDimensiumOverlay {
 
     public static void handleRelease(int button) {
         if (button == KeyConstants.LMB && StackPlacement.INSTANCE.arrows.isDragging()) {
-            StackPlacement.INSTANCE.arrows.endDrag();
+            StackPlacement.INSTANCE.endDrag();
             return;
         }
         if (button == KeyConstants.RMB && ExtrudeHelper.INSTANCE.holding()) {
@@ -298,6 +298,15 @@ public final class GuiDimensiumOverlay {
                         sel.pendingPos2 = Vec3DInt.from(mop.blockX, mop.blockY, mop.blockZ);
                         sel.pendingPos1 = false;
                         sel.boxConfirmed = true;
+                        Vec3DInt size =
+                                sel.pendingPos.minus(sel.pendingPos2).abs().plus(1);
+                        // Keep very large boxes editable until explicitly confirmed.
+                        if (DimensiumConfig.autoConfirmBox
+                                && SelectionState.fitsCopyLimit(size)
+                                && (long) size.x() * size.y() * size.z() <= 1_048_576L) {
+                            commitBoxSelection(sel, BoxSelectToolState.INSTANCE);
+                            return;
+                        }
                         SelectionRenderer.boxPos1ViewPlaneGizmo.reset();
                         SelectionRenderer.boxPos1PlaneGizmo.reset();
                         SelectionRenderer.boxPos1Gizmo.reset();
@@ -488,11 +497,11 @@ public final class GuiDimensiumOverlay {
     public static void applyPath() {
         PathToolState pts = PathToolState.INSTANCE;
         ChangeProposal p = pts.preview;
-        if (p != null && !p.proposed.isEmpty()) {
-            String pathAction = I18n.format("dimensium.action.path", I18n.format(pts.curveType.labelKey));
-            List<int[]> ops = proposalToOps(p, pts.keepExisting);
-            if (!ops.isEmpty()) BlockSender.sendChunked(ops, pathAction);
-        }
+        if (p == null || p.proposed.isEmpty()) return;
+        String pathAction = I18n.format("dimensium.action.path", I18n.format(pts.curveType.labelKey));
+        List<int[]> ops = proposalToOps(p, pts.keepExisting);
+        if (ops.isEmpty()) return;
+        BlockSender.sendChunked(ops, pathAction);
         pts.clear();
     }
 

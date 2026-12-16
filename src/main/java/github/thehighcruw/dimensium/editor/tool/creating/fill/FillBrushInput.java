@@ -69,9 +69,10 @@ public class FillBrushInput implements BrushInput {
         ChangeProposal p = ChangeProposal.forPreview();
         for (long key : airBlocks) {
             Vec3DInt bv = SelectionState.unpack(key);
+            if (!ChangeProposal.withinSelection(bv)) continue;
             p.proposed.put(ChangeProposal.packKey(bv), new int[] {paintId, paintMeta});
         }
-        BuilderToolState.INSTANCE.fillPreview = p;
+        if (!p.proposed.isEmpty()) BuilderToolState.INSTANCE.fillPreview = p;
     }
 
     private static void sendFillPackets() {

@@ -9,14 +9,12 @@ import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.DimensiumEditorMode;
 import github.thehighcruw.dimensium.editor.handler.EditorActions;
-import github.thehighcruw.dimensium.editor.history.ClientEditHistory;
 import github.thehighcruw.dimensium.editor.tool.Tool;
 import github.thehighcruw.dimensium.editor.tool.mask.MaskEntry;
 import github.thehighcruw.dimensium.editor.tool.mask.MaskFolder;
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMask;
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMaskRegistry;
 import github.thehighcruw.dimensium.editor.tool.selecting.BooleanOp;
-import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.window.AnalyzeWindow;
 import github.thehighcruw.dimensium.editor.window.AutoshadeWindow;
 import github.thehighcruw.dimensium.editor.window.BlockInfoWindow;
@@ -72,7 +70,7 @@ public final class MenuBar {
     private boolean openSaveAsPopup = false;
     private boolean openChanges;
     private static final String[] CHANGE_SECTIONS = {
-        "editing", "controls", "tools", "palettes", "clipboard", "blueprints"
+        "selection", "path", "editing", "controls", "tools", "palettes", "clipboard", "blueprints"
     };
 
     public boolean containsMouse(float mx, float my, float screenW) {
@@ -350,10 +348,7 @@ public final class MenuBar {
     }
 
     private void renderEditMenu() {
-        ClientEditHistory history = ClientEditHistory.INSTANCE;
-
-        ClipboardPlacementState preview = ClipboardPlacementState.INSTANCE;
-        String undoName = preview.active ? preview.stepName(preview.currentStep()) : history.peekUndoName();
+        String undoName = EditorActions.stepName(false);
         String undoLabel = undoName != null
                 ? I18n.format("dimensium.settings.keybind.undo") + " " + undoName
                 : I18n.format("dimensium.settings.keybind.undo");
@@ -365,7 +360,7 @@ public final class MenuBar {
             EditorActions.undo();
         }
 
-        String redoName = preview.active ? preview.stepName(preview.currentStep() + 1) : history.peekRedoName();
+        String redoName = EditorActions.stepName(true);
         String redoLabel = redoName != null
                 ? I18n.format("dimensium.settings.keybind.redo") + " " + redoName
                 : I18n.format("dimensium.settings.keybind.redo");

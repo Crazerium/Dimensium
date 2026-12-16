@@ -307,7 +307,7 @@ public class TickHandler {
 
         if (fs.orbiting || fs.middleHeld || fs.cameraRmbDragActive || mc.thePlayer == null) return;
         // Movement polls LWJGL directly, independently of KeyHandler's event handling.
-        if (KeyHandler.isKeyboardCaptured()) return;
+        if (KeyHandler.isKeyboardCaptured() || KeyHandler.shortcutHeld()) return;
 
         float speed = BASE_MOVEMENT_SPEED * DimensiumConfig.movementSpeedMultiplier;
         if (isSprinting(mc)) speed *= 5.0f;
@@ -370,7 +370,7 @@ public class TickHandler {
         if (ImGuiManager.INSTANCE.anyModalOpen()) return;
         StackPlacement stack = StackPlacement.INSTANCE;
         if (stack.active()) {
-            if (!Mouse.isButtonDown(KeyConstants.LMB)) stack.arrows.endDrag();
+            if (!Mouse.isButtonDown(KeyConstants.LMB)) stack.endDrag();
             else stack.drag((int) FreecamState.INSTANCE.cursorX, (int) FreecamState.INSTANCE.cursorY);
             return;
         }

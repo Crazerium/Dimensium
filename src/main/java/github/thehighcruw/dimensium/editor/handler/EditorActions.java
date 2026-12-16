@@ -8,12 +8,16 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.DimensiumConfig;
+import github.thehighcruw.dimensium.DimensiumEditorMode;
 import github.thehighcruw.dimensium.editor.freecam.CameraTarget;
 import github.thehighcruw.dimensium.editor.history.ClientEditHistory;
 import github.thehighcruw.dimensium.editor.overlay.GuiDimensiumOverlay;
 import github.thehighcruw.dimensium.editor.overlay.StatusBar;
+import github.thehighcruw.dimensium.editor.tool.Tool;
+import github.thehighcruw.dimensium.editor.tool.creating.path.PathToolState;
 import github.thehighcruw.dimensium.editor.tool.selecting.BooleanOp;
 import github.thehighcruw.dimensium.editor.tool.selecting.SelectedBlockState;
+import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
 import github.thehighcruw.dimensium.editor.tool.selecting.box.BoxSelectToolState;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.window.ClipboardWindow;
@@ -34,13 +38,39 @@ public final class EditorActions {
 
     private EditorActions() {}
 
+    public static String stepName(boolean forward) {
+        StackPlacement stack = StackPlacement.INSTANCE;
+        if (stack.active())
+            return stack.hasStep(forward)
+                    ? I18n.format(stack.expanding() ? "dimensium.select.extend" : "dimensium.op.stack")
+                    : null;
+        ClipboardPlacementState preview = ClipboardPlacementState.INSTANCE;
+        if (preview.active) return preview.stepName(preview.currentStep() + (forward ? 1 : 0));
+        if (DimensiumEditorMode.INSTANCE.getSelectedTool() == Tool.PATH && PathToolState.INSTANCE.hasStep(forward))
+            return I18n.format("dimensium.tool.path");
+        ClientEditHistory history = ClientEditHistory.INSTANCE;
+        if (history.busy() || EditorWork.active()) return null;
+        return forward ? history.peekRedoName() : history.peekUndoName();
+    }
+
     public static void undo() {
+        if (StackPlacement.INSTANCE.active()) {
+            StackPlacement.INSTANCE.changeStep(false);
+            return;
+        }
+        if (DimensiumEditorMode.INSTANCE.getSelectedTool() == Tool.PATH
+                && !ClipboardPlacementState.INSTANCE.active
+                && PathToolState.INSTANCE.changeStep(false)) return;
         if (ClipboardPlacementState.INSTANCE.active) {
             ClipboardPlacementState.INSTANCE.changeStep(-1);
             return;
         }
+        if (!EditorWork.active()) undoHistory();
+    }
+
+    public static void undoHistory() {
         ClientEditHistory history = ClientEditHistory.INSTANCE;
-        if (history.cancelling()) return;
+        if (history.busy() || history.stepSelection(false)) return;
         List<int[]> before = history.peekUndo();
         if (before == null) return;
         int[][] expected = history.peekUndoExpected();
@@ -60,12 +90,19 @@ public final class EditorActions {
     }
 
     public static void redo() {
+        if (StackPlacement.INSTANCE.active()) {
+            StackPlacement.INSTANCE.changeStep(true);
+            return;
+        }
+        if (DimensiumEditorMode.INSTANCE.getSelectedTool() == Tool.PATH
+                && !ClipboardPlacementState.INSTANCE.active
+                && PathToolState.INSTANCE.changeStep(true)) return;
         if (ClipboardPlacementState.INSTANCE.active) {
             ClipboardPlacementState.INSTANCE.changeStep(1);
             return;
         }
         ClientEditHistory history = ClientEditHistory.INSTANCE;
-        if (history.cancelling()) return;
+        if (EditorWork.active() || history.busy() || history.stepSelection(true)) return;
         List<int[]> after = history.peekRedo();
         if (after == null) return;
         int[][] expected = history.peekRedoExpected();

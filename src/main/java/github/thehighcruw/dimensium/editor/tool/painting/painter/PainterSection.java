@@ -26,6 +26,7 @@ public class PainterSection implements ToolSection {
     private final BrushSection brushSection;
     private final MultiPaletteSection palette = new MultiPaletteSection(PaletteState.INSTANCE);
     private final ImBoolean usePalette = new ImBoolean();
+    private final ImBoolean blend = new ImBoolean();
     private final ImBoolean maskSurface = new ImBoolean();
     private final ImBoolean typeReplace = new ImBoolean();
 
@@ -50,6 +51,9 @@ public class PainterSection implements ToolSection {
         ImGui.separator();
         ImGui.text(I18n.format("dimensium.ui.section.options"));
 
+        blend.set(state.blend);
+        if (ImGui.checkbox(I18n.format("dimensium.ui.painter.blend"), blend)) state.blend = blend.get();
+        if (state.blend) ImGui.textWrapped(I18n.format("dimensium.ui.painter.blend_hint"));
         maskSurface.set(state.painterMaskSurface);
         if (ImGui.checkbox(I18n.format("dimensium.ui.painter.mask_surface") + "##paint_mask", maskSurface)) {
             state.painterMaskSurface = maskSurface.get();
@@ -59,7 +63,7 @@ public class PainterSection implements ToolSection {
         int paintMeta = SelectedBlockState.INSTANCE.getPaintMeta();
         boolean canTypeReplace = state.usePalette
                 ? BlockFamilyRegistry.allHaveFamily(PaletteState.INSTANCE.palette)
-                : BlockFamilyRegistry.hasFamily(Block.getIdFromBlock(paintBlock), paintMeta);
+                : state.blend || BlockFamilyRegistry.hasFamily(Block.getIdFromBlock(paintBlock), paintMeta);
         if (canTypeReplace) {
             typeReplace.set(state.painterTypeReplace);
             if (ImGui.checkbox(I18n.format("dimensium.ui.paint.type_replace") + "##paint_type_replace", typeReplace)) {

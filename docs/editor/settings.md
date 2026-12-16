@@ -11,6 +11,11 @@ Double-click a slider to enter a value from the keyboard. Press **Enter** to con
 
 | Setting | Description |
 |---|---|
+| **Add boxes to the selection on release** | Enabled by default. Turn it off to adjust a box before applying it. |
+| **Include selections in undo history** | Enabled by default. Disabling it removes selection steps from the session's history. |
+| **Apply Stack immediately after typing a direction** | Off by default. Leave it off to combine axes before placement. |
+| **Reserve unmodified movement and navigation keys** | Protects WASD, Space, the arrow keys and Page Up/Down from new single-key assignments. Existing bindings remain available. |
+| **Restrict brushes to the current selection** | Off by default. When enabled, strokes only change selected blocks while a selection exists. |
 | **UI Scale** | Scale factor for all ImGui windows (0.5–3.0). Applied on **Apply**. |
 | **Tool description delay** | Time before tool descriptions appear, from 0 to 2000 ms. Defaults to 500 ms. |
 | **Block search delay** | Waits 0 to 1000 ms after the last keystroke. Defaults to instant search. The block picker accepts names, ore names, numeric IDs and metadata such as `35:14` or `minecraft:wool:14`. Filter by mod with `@chisel` or combine a mod and a search term, such as `@minecraft 35:14`. Use the arrows or scroll over the grid to change pages. |

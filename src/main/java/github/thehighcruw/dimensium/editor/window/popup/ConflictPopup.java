@@ -77,6 +77,7 @@ public class ConflictPopup {
             }
 
             ImGui.text(message);
+            ImGui.textWrapped(I18n.format("dimensium.popup.conflict.explain"));
             ImGui.separator();
 
             if (ImGui.button(I18n.format("dimensium.popup.conflict.apply") + "##conflict_apply")) {

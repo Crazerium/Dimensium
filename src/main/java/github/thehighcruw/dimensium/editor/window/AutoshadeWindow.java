@@ -8,10 +8,12 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.overlay.OverlayRenderer;
+import github.thehighcruw.dimensium.editor.tool.state.PaletteState;
 import github.thehighcruw.dimensium.editor.window.imgui.DeferredItemRender;
 import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.imgui.ToggleableWindow;
+import github.thehighcruw.dimensium.editor.window.popup.PaletteBrowser;
 import github.thehighcruw.dimensium.shared.BlockSender;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
@@ -121,6 +123,19 @@ public class AutoshadeWindow extends ToggleableWindow {
 
             ImGui.separator();
             ImGui.text(I18n.format("dimensium.op.autoshade.palette"));
+            if (ImGui.button(I18n.format("dimensium.palette.browse") + "##as_load")) {
+                PaletteState current = new PaletteState();
+                current.palette.addAll(palette);
+                for (int i = 0; i < weights.size(); i++) current.setWeight(i, Math.round(100 * weights.get(i)[0]));
+                PaletteBrowser.INSTANCE.open(current, category -> {
+                    palette.clear();
+                    weights.clear();
+                    for (int i = 0; i < category.blocks.size(); i++) {
+                        palette.add(category.blocks.get(i).copy());
+                        weights.add(new float[] {category.weight(i) / 100f});
+                    }
+                });
+            }
 
             float cellSize = 20f * scale;
             for (int i = 0; i < palette.size(); i++) {

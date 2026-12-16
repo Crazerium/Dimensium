@@ -5,15 +5,23 @@ Format follows [Keep a Changelog](https://keepachangelog.com). Run `scripts/rele
 
 ## [Unreleased]
 ### Added
+- Drag multiple Stack axes for a grid, or type a count and direction such as `20 U`. Use `Ctrl+Z` to undo a drag. Automatic placement after typing is optional.
+- Expand selections along an axis. Use `Ctrl+D` to deselect and the History buttons to undo or redo edits. Box confirmation on release and selection history are enabled by default.
+- Load palettes in Autoshade and Path. Path previews the curve, supports linked point settings and local undo, and centers stamps with an adjustable offset.
+- Painter can blend neighboring colors. A General setting restricts brush strokes to the selection.
 - Added options under Settings → General to keep the editor open on Alt+Tab and log editor focus changes.
 
 ### Changed
+- Stack shows bounds while dragging. Flood Fill starts at 1,000 blocks.
+- Main builds increment the minor version for each new first-parent commit.
 
 ### Deprecated
 
 ### Removed
 
 ### Fixed
+- Fixed inverted Sculpt skipping the surface, shortcuts moving the camera and focus ignoring the combined selection.
+- Allow cancellation before the first block is written and queue an undo during chunk updates when the edit is still current.
 - Fixed the editor shortcut becoming unresponsive after Alt+Tab or rejoining a world while a text field or popup had keyboard focus.
 
 ### Security

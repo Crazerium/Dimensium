@@ -18,6 +18,7 @@ import java.util.LinkedList;
 import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
+import java.util.function.Consumer;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import net.minecraft.block.Block;
@@ -33,6 +34,45 @@ public class SelectionState {
     // ── Block-set selection ───────────────────────────────────────────────────
 
     private final Set<Long> selectedBlocks = new HashSet<>();
+    public Consumer<Delta> onChange;
+
+    @Desugar
+    public record Delta(long[] removed, long[] added) {
+
+        public void apply(SelectionState state, boolean forward) {
+            for (long key : forward ? removed : added) state.selectedBlocks.remove(key);
+            for (long key : forward ? added : removed) state.selectedBlocks.add(key);
+            state.boxConfirmed = false;
+            state.pendingPos1 = false;
+            state.boundsDirty = true;
+            state.renderVersion++;
+        }
+    }
+
+    private void recordChange(Set<Long> incoming, BooleanOp op) {
+        if (onChange == null || !DimensiumConfig.selectionHistory) return;
+        long[] added = op == BooleanOp.ADD || op == BooleanOp.REPLACE
+                ? incoming.stream()
+                        .filter(k -> !selectedBlocks.contains(k))
+                        .mapToLong(Long::longValue)
+                        .toArray()
+                : new long[0];
+        long[] removed =
+                switch (op) {
+                    case ADD -> new long[0];
+                    case SUBTRACT ->
+                        incoming.stream()
+                                .filter(selectedBlocks::contains)
+                                .mapToLong(Long::longValue)
+                                .toArray();
+                    default ->
+                        selectedBlocks.stream()
+                                .filter(k -> !incoming.contains(k))
+                                .mapToLong(Long::longValue)
+                                .toArray();
+                };
+        if (added.length != 0 || removed.length != 0) onChange.accept(new Delta(removed, added));
+    }
 
     /**
      * Cached bounding box; rebuilt lazily on first access after a mutation.
@@ -156,6 +196,7 @@ public class SelectionState {
     // ── Mutation ─────────────────────────────────────────────────────────────
 
     public void clearSelection() {
+        recordChange(Collections.emptySet(), BooleanOp.REPLACE);
         selectedBlocks.clear();
         pendingPos1 = false;
         boxConfirmed = false;
@@ -167,6 +208,7 @@ public class SelectionState {
      * Clears only the committed block set; leaves pendingPos1 intact.
      */
     public void clearBlocks() {
+        recordChange(Collections.emptySet(), BooleanOp.REPLACE);
         selectedBlocks.clear();
         boundsDirty = true;
         renderVersion++;
@@ -177,6 +219,7 @@ public class SelectionState {
      * boolean operation. This is the single mutation point for all selection tools.
      */
     public void applyOp(Set<Long> incoming, BooleanOp op) {
+        recordChange(incoming, op);
         switch (op) {
             case ADD:
                 selectedBlocks.addAll(incoming);

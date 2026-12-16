@@ -82,6 +82,21 @@ public class DimensiumConfig {
     @Config.Comment("Allow Escape to close the editor. Popups and active previews take priority.")
     public static boolean escapeClosesEditor = true;
 
+    @Config.Comment("Add boxes to the selection on release.")
+    public static boolean autoConfirmBox = true;
+
+    @Config.Comment("Include selections in undo history.")
+    public static boolean selectionHistory = true;
+
+    @Config.Comment("Apply Stack immediately after typing a direction.")
+    public static boolean stackAutoApply = false;
+
+    @Config.Comment("Reserve unmodified movement and navigation keys.")
+    public static boolean reserveMovementKeys = true;
+
+    @Config.Comment("Restrict brushes to the current selection.")
+    public static boolean limitBrushToSelection = false;
+
     @Config.Comment("Hide living entities only while the editor is open.")
     public static boolean hideEditorEntities = false;
 

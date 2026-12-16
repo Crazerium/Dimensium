@@ -11,6 +11,7 @@ import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.blueprint.Blueprint;
 import github.thehighcruw.dimensium.editor.blueprint.BlueprintIO;
+import github.thehighcruw.dimensium.editor.handler.EditorActions;
 import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.network.PacketCancelEdit;
@@ -50,7 +51,11 @@ public class ClientEditHistory {
      * @param after  {x,y,z,id,meta}
      */
     @Desugar
-    public record Entry(String action, int[][] before, int[][] after, int transaction) {
+    public record Entry(String action, int[][] before, int[][] after, int transaction, SelectionState.Delta selection) {
+
+        public Entry(String action, int[][] before, int[][] after, int transaction) {
+            this(action, before, after, transaction, null);
+        }
 
         // Only edits in this session can receive a cancellation acknowledgement.
         public Entry(String action, int[][] before, int[][] after) {
@@ -66,13 +71,20 @@ public class ClientEditHistory {
     private int phase = PacketEditProgress.DONE;
     private int completed, total;
     private boolean cancelling;
+    private boolean undoAfterUpdates;
+
+    private boolean currentTransaction(int tx) {
+        return tx != 0 && pointer >= 0 && pointer < entries.size() && entries.get(pointer).transaction == tx;
+    }
 
     public boolean busy() {
         return phase != PacketEditProgress.DONE;
     }
 
     public boolean canCancel() {
-        return phase == PacketEditProgress.WRITING && !cancelling;
+        return !cancelling
+                && (phase == PacketEditProgress.WRITING
+                        || (phase == PacketEditProgress.UPDATING && currentTransaction(progressTx)));
     }
 
     public boolean cancelling() {
@@ -82,26 +94,49 @@ public class ClientEditHistory {
     public void requestCancel() {
         if (!canCancel()) return;
         cancelling = true;
-        PacketHandler.CHANNEL.sendToServer(new PacketCancelEdit(progressTx));
+        // Once all blocks are written, let the server finish lighting and chunk notifications.
+        if (phase == PacketEditProgress.UPDATING) undoAfterUpdates = true;
+        else PacketHandler.CHANNEL.sendToServer(new PacketCancelEdit(progressTx));
     }
 
     public String progressText() {
+        if (undoAfterUpdates) return I18n.format("dimensium.work.rollback");
         String key = phase == PacketEditProgress.UPDATING ? "dimensium.work.updating" : "dimensium.work.writing";
         return I18n.format(key) + "  " + completed + " / " + total;
     }
 
     public void updateProgress(int txId, int state, int count, int size) {
+        boolean finishUndo =
+                state == PacketEditProgress.DONE && txId == progressTx && undoAfterUpdates && currentTransaction(txId);
+        if (txId != progressTx || state == PacketEditProgress.DONE || state == PacketEditProgress.CANCELLED) {
+            cancelling = false;
+            undoAfterUpdates = false;
+        }
+        if (state == PacketEditProgress.UPDATING && cancelling) undoAfterUpdates = true;
         if (state == PacketEditProgress.CANCELLED) {
+            if (count == 0 && txId != 0) {
+                for (int i = entries.size() - 1; i >= 0; i--) {
+                    if (entries.get(i).transaction != txId) continue;
+                    entries.remove(i);
+                    if (pointer >= i) pointer--;
+                    save();
+                    break;
+                }
+            }
             boolean kept = trimCancelledEntry(entries, txId, count, size);
             if (kept) save();
             StatusBar.INSTANCE.showMessage(
-                    kept ? "dimensium.work.stopped" : "dimensium.work.stopped_no_history", count, size);
+                    count == 0
+                            ? "dimensium.work.cancelled"
+                            : kept ? "dimensium.work.stopped" : "dimensium.work.stopped_no_history",
+                    count,
+                    size);
         }
-        if (state != PacketEditProgress.WRITING || txId != progressTx) cancelling = false;
         progressTx = txId;
         phase = state;
         completed = count;
         total = size;
+        if (finishUndo) EditorActions.undoHistory();
     }
 
     static boolean trimCancelledEntry(List<Entry> history, int txId, int count, int size) {
@@ -130,17 +165,49 @@ public class ClientEditHistory {
     // ── Called by PacketHistoryEntry.executeClient ────────────────────────────
 
     public void addEntry(int txId, String action, int[][] before, int[][] after) {
+        append(new Entry(action, before, after, txId));
+    }
+
+    public void recordSelection(SelectionState.Delta change) {
+        append(new Entry(I18n.format("dimensium.ui.window.selection"), null, null, 0, change));
+    }
+
+    /** Selection deltas cannot be replayed safely after unrecorded selections. */
+    public void forgetSelections() {
+        for (int i = entries.size() - 1; i >= 0; i--) {
+            if (entries.get(i).selection == null) continue;
+            entries.remove(i);
+            if (pointer >= i) pointer--;
+        }
+    }
+
+    public boolean stepSelection(boolean redo) {
         ensureLoaded();
-        while (entries.size() > pointer + 1) entries.remove(entries.size() - 1);
-        entries.add(new Entry(action, before, after, txId));
+        int index = redo ? pointer + 1 : pointer;
+        if (index < 0 || index >= entries.size()) return false;
+        SelectionState.Delta delta = entries.get(index).selection;
+        if (delta == null) return false;
+        delta.apply(SelectionState.INSTANCE, redo);
+        pointer += redo ? 1 : -1;
+        return true;
+    }
+
+    private void append(Entry entry) {
+        ensureLoaded();
+        boolean persist = entry.selection == null;
+        while (entries.size() > pointer + 1) persist |= entries.remove(entries.size() - 1).selection == null;
+        entries.add(entry);
         pointer = entries.size() - 1;
 
         long maxBytes = (long) DimensiumConfig.editHistoryMaxMb * 1024L * 1024L;
-        while (totalBytes() > maxBytes && !entries.isEmpty()) {
-            entries.remove(0);
+        long bytes = totalBytes();
+        while (bytes > maxBytes && !entries.isEmpty()) {
+            Entry removed = entries.remove(0);
+            bytes -= entryByteSize(removed);
+            persist |= removed.selection == null;
             pointer = Math.max(-1, pointer - 1);
         }
-        save();
+        if (persist) save();
     }
 
     // ── Undo / Redo ───────────────────────────────────────────────────────────
@@ -164,6 +231,7 @@ public class ClientEditHistory {
     public List<int[]> peekUndo() {
         ensureLoaded();
         if (pointer < 0) return null;
+        if (entries.get(pointer).selection != null) return null;
         return Arrays.asList(entries.get(pointer).before);
     }
 
@@ -186,6 +254,7 @@ public class ClientEditHistory {
         ensureLoaded();
         int next = pointer + 1;
         if (next >= entries.size()) return null;
+        if (entries.get(next).selection != null) return null;
         return Arrays.asList(entries.get(next).after);
     }
 
@@ -215,6 +284,7 @@ public class ClientEditHistory {
     }
 
     private long entryByteSize(Entry e) {
+        if (e.selection != null) return 80L + 8L * (e.selection.removed().length + e.selection.added().length);
         return (long) (e.before.length + e.after.length) * 20 + e.action.length() * 2L;
     }
 
@@ -237,6 +307,7 @@ public class ClientEditHistory {
 
     public void reset() {
         phase = PacketEditProgress.DONE;
+        undoAfterUpdates = false;
         cancelling = false;
         entries.clear();
         pointer = -1;
@@ -333,18 +404,27 @@ public class ClientEditHistory {
     public void save() {
         File file = playerFile(".dat");
         try {
-            replaceFile(file.toPath(), this::writeHistory);
+            replaceFile(file.toPath(), stream -> writeHistory(stream, entries, pointer));
         } catch (IOException e) {
             Dimensium.logger.warn("Could not save edit history to {}", file, e);
             StatusBar.INSTANCE.showMessage("dimensium.history.save_failed");
         }
     }
 
-    private void writeHistory(OutputStream stream) throws IOException {
+    static void writeHistory(OutputStream stream, List<Entry> entries, int pointer) throws IOException {
         try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new GZIPOutputStream(stream)))) {
-            out.writeInt(pointer);
-            out.writeInt(entries.size());
+            // Selection deltas only apply to this editor session. Keep the disk format world-only.
+            int diskPointer = -1;
+            int diskSize = 0;
+            for (int i = 0; i < entries.size(); i++) {
+                if (entries.get(i).selection != null) continue;
+                diskSize++;
+                if (i <= pointer) diskPointer++;
+            }
+            out.writeInt(diskPointer);
+            out.writeInt(diskSize);
             for (Entry e : entries) {
+                if (e.selection != null) continue;
                 byte[] nameBytes = e.action.getBytes(StandardCharsets.UTF_8);
                 out.writeInt(nameBytes.length);
                 out.write(nameBytes);
@@ -381,7 +461,7 @@ public class ClientEditHistory {
         }
     }
 
-    private void writeBlockArray(DataOutputStream out, int[][] arr) throws IOException {
+    private static void writeBlockArray(DataOutputStream out, int[][] arr) throws IOException {
         out.writeInt(arr.length);
         for (int[] b : arr) {
             out.writeInt(b[0]);

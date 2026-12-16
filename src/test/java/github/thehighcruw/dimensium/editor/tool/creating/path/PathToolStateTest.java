@@ -1,0 +1,73 @@
+/*
+ * Copyright (c) 2026 TheHighcruw
+ * SPDX-License-Identifier: MIT
+ */
+package github.thehighcruw.dimensium.editor.tool.creating.path;
+
+import static org.junit.Assert.*;
+
+import github.thehighcruw.dimensium.editor.tool.state.PaletteState;
+import github.thehighcruw.dimensium.shared.math.Mat3DFloat;
+import github.thehighcruw.dimensium.shared.math.Vec3DInt;
+import org.junit.Test;
+
+public class PathToolStateTest {
+
+    @Test
+    public void undoRedoRestoresPointsAndBranchingDropsRedo() {
+        PathToolState path = new PathToolState();
+        assertFalse(path.changeStep(false));
+        path.addPoint(new PathToolState.PathPoint(Vec3DInt.ZERO, 2, null));
+        path.addPoint(new PathToolState.PathPoint(Vec3DInt.ONE, 4, null));
+        assertTrue(path.changeStep(false));
+        assertEquals(1, path.points.size());
+        assertEquals(Vec3DInt.ZERO, path.selectedPoint().pos);
+        assertTrue(path.changeStep(true));
+        assertEquals(4, path.selectedPoint().radius);
+        path.removeCurrentPoint();
+        assertTrue(path.changeStep(false));
+        path.addPoint(new PathToolState.PathPoint(Vec3DInt.from(4), 3, null));
+        assertFalse(path.changeStep(true));
+        path.clear();
+        assertFalse(path.hasStep(false));
+    }
+
+    @Test
+    public void linkedSettingsApplyToExistingAndNewPointsAndCanBeUndone() {
+        PathToolState path = new PathToolState();
+        path.addPoint(new PathToolState.PathPoint(Vec3DInt.ZERO, 2, null));
+        path.addPoint(new PathToolState.PathPoint(Vec3DInt.ONE, 4, null));
+        path.linkRadii(true);
+        assertEquals(4, path.points.get(0).radius);
+        path.changeStep(false);
+        assertEquals(2, path.points.get(0).radius);
+        assertFalse(path.sameRadius);
+        path.changeStep(true);
+        path.linkMaterials(true);
+        PaletteState palette = new PaletteState();
+        path.setMaterial(path.selectedPoint(), null, palette);
+        path.addPoint(new PathToolState.PathPoint(Vec3DInt.from(2), 0, null));
+        assertEquals(4, path.selectedPoint().radius);
+        path.setRadius(path.selectedPoint(), 7);
+        for (PathToolState.PathPoint point : path.points) {
+            assertSame(palette, point.palette);
+            assertEquals(7, point.radius);
+        }
+    }
+
+    @Test
+    public void stampIsCenteredAndOffsetsFollowTheCurve() {
+        PathToolState path = new PathToolState();
+        Vec3DInt start = Vec3DInt.from(8, 24, 13);
+        path.addPoint(new PathToolState.PathPoint(start, 0, null));
+        assertEquals(start.toDouble(), PathMath.buildFullSpline(path).get(0).pos());
+        path.addPoint(new PathToolState.PathPoint(start.plus(5, 0, 0), 0, null));
+        Mat3DFloat east = PathMath.tangentRotation(PathMath.buildFullSpline(path), 0, false);
+        Vec3DInt size = Vec3DInt.from(5, 3, 7), center = Vec3DInt.from(2, 1, 3);
+        assertEquals(Vec3DInt.ZERO, PathMath.centeredOffset(center, size, Vec3DInt.ZERO, east));
+        assertEquals(Vec3DInt.from(2, 0, 0), PathMath.centeredOffset(center, size, Vec3DInt.from(0, 0, 2), east));
+        assertEquals(
+                Vec3DInt.from(-2, -1, -3),
+                PathMath.centeredOffset(Vec3DInt.ZERO, size, Vec3DInt.ZERO, Mat3DFloat.IDENTITY));
+    }
+}

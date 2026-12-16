@@ -6,8 +6,12 @@ package github.thehighcruw.dimensium.editor.freecam;
 
 import static org.junit.Assert.*;
 
+import github.thehighcruw.dimensium.editor.tool.selecting.BooleanOp;
+import github.thehighcruw.dimensium.shared.BoundingBox;
+import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
+import java.util.Collections;
 import org.junit.Test;
 
 public class CameraTargetTest {
@@ -35,5 +39,23 @@ public class CameraTargetTest {
                     assertTrue(Math.abs(corner.dot(basis[1])) < depth * 0.32);
                     assertTrue(Math.abs(corner.dot(basis[2])) < depth * 0.65);
                 }
+    }
+
+    @Test
+    public void frameIncludesEverySelectionAndThePendingBox() {
+        SelectionState sel = new SelectionState();
+        Vec3DInt left = Vec3DInt.from(-17, 1, -8), right = Vec3DInt.from(5, 40, 12);
+        sel.applyOp(Collections.singleton(SelectionState.pack(left)), BooleanOp.ADD);
+        sel.applyOp(Collections.singleton(SelectionState.pack(right)), BooleanOp.ADD);
+        assertEquals(BoundingBox.from(left, right), CameraTarget.selectionBounds(sel, Vec3DInt.ZERO));
+        sel.pendingPos = Vec3DInt.from(-25, 30, 3);
+        sel.pendingPos1 = true;
+        Vec3DInt cursor = Vec3DInt.from(1, 100, -1);
+        BoundingBox union = BoundingBox.from(Vec3DInt.from(-25, 1, -8), Vec3DInt.from(5, 100, 12));
+        assertEquals(union, CameraTarget.selectionBounds(sel, cursor));
+        sel.boxConfirmed = true;
+        sel.pendingPos1 = false;
+        sel.pendingPos2 = cursor;
+        assertEquals(union, CameraTarget.selectionBounds(sel, Vec3DInt.ZERO));
     }
 }

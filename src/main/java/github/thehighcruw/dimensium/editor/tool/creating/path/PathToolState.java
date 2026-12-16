@@ -4,15 +4,24 @@
  */
 package github.thehighcruw.dimensium.editor.tool.creating.path;
 
+import com.github.bsideup.jabel.Desugar;
 import github.thehighcruw.dimensium.editor.blueprint.Blueprint;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardBlock;
+import github.thehighcruw.dimensium.editor.clipboard.ClipboardUtils;
 import github.thehighcruw.dimensium.editor.tool.gizmo.WithAxisTranslationGizmo;
 import github.thehighcruw.dimensium.editor.tool.gizmo.WithPlaneTranslationGizmo;
+import github.thehighcruw.dimensium.editor.tool.state.PaletteState;
 import github.thehighcruw.dimensium.editor.window.viewport.world.PlaneTranslationGizmo;
 import github.thehighcruw.dimensium.editor.window.viewport.world.TranslationGizmo;
+import github.thehighcruw.dimensium.shared.SelectionState;
+import github.thehighcruw.dimensium.shared.math.Mat3DFloat;
+import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
+import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import github.thehighcruw.dimensium.tool.ChangeProposal;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 import net.minecraft.block.Block;
@@ -27,6 +36,13 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
         public Vec3DInt pos;
         public int radius;
         public ItemStack block;
+        public PaletteState palette;
+
+        PathPoint copy() {
+            PathPoint copy = new PathPoint(pos, radius, block);
+            copy.palette = palette;
+            return copy;
+        }
 
         public PathPoint(Vec3DInt pos, int radius, ItemStack block) {
             this.pos = pos;
@@ -74,6 +90,136 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
 
     public final List<PathPoint> points = new ArrayList<>();
     public int selectedIndex = -1;
+    public boolean sameRadius;
+    public boolean sameMaterial;
+    public boolean adjustStamp;
+    public Vec3DInt stampOffset = Vec3DInt.ZERO;
+    public Mat3DFloat firstRotation = Mat3DFloat.IDENTITY;
+    public final List<Vec3DDouble> curve = new ArrayList<>();
+    private int clipboardVersion = -1;
+    private List<ClipboardBlock> clipboardCache;
+    private final Deque<Snapshot> undo = new ArrayDeque<>();
+    private final Deque<Snapshot> redo = new ArrayDeque<>();
+
+    @Desugar
+    private record Snapshot(
+            List<PathPoint> points, int selected, Vec3DInt offset, boolean sameRadius, boolean sameMaterial) {}
+
+    private Snapshot snapshot() {
+        List<PathPoint> copy = new ArrayList<>();
+        for (PathPoint point : points) copy.add(point.copy());
+        return new Snapshot(copy, selectedIndex, stampOffset, sameRadius, sameMaterial);
+    }
+
+    public void remember() {
+        undo.push(snapshot());
+        if (undo.size() > 64) undo.removeLast();
+        redo.clear();
+    }
+
+    public boolean hasStep(boolean forward) {
+        return !(forward ? redo : undo).isEmpty();
+    }
+
+    public boolean changeStep(boolean forward) {
+        if (!hasStep(forward)) return false;
+        (forward ? undo : redo).push(snapshot());
+        Snapshot target = (forward ? redo : undo).pop();
+        points.clear();
+        points.addAll(target.points());
+        stampOffset = target.offset();
+        sameRadius = target.sameRadius();
+        sameMaterial = target.sameMaterial();
+        selectedIndex = target.selected();
+        if (points.isEmpty()) adjustStamp = false;
+        gizmo.reset();
+        planeGizmo.reset();
+        invalidatePath();
+        return true;
+    }
+
+    public void addPoint(PathPoint point) {
+        remember();
+        PathPoint previous = referencePoint();
+        if (previous != null) {
+            if (sameRadius) point.radius = previous.radius;
+            if (sameMaterial) {
+                point.block = previous.block;
+                point.palette = previous.palette;
+            }
+        }
+        adjustStamp = false;
+        points.add(point);
+        selectedIndex = points.size() - 1;
+        gizmo.reset();
+        invalidatePath();
+    }
+
+    public PathPoint referencePoint() {
+        return selectedPoint() != null ? selectedPoint() : (points.isEmpty() ? null : points.get(0));
+    }
+
+    public void setRadius(PathPoint point, int radius) {
+        for (PathPoint p : points) if (sameRadius || p == point) p.radius = radius;
+        invalidatePath();
+    }
+
+    public void linkRadii(boolean linked) {
+        if (linked == sameRadius) return;
+        PathPoint ref = referencePoint();
+        if (ref != null) remember();
+        sameRadius = linked;
+        if (linked && ref != null) setRadius(ref, ref.radius);
+    }
+
+    public void linkMaterials(boolean linked) {
+        if (linked == sameMaterial) return;
+        PathPoint ref = referencePoint();
+        if (ref != null) remember();
+        sameMaterial = linked;
+        if (linked && ref != null) applyMaterial(ref, ref.block, ref.palette);
+    }
+
+    public void setMaterial(PathPoint point, ItemStack block, PaletteState palette) {
+        if (!points.contains(point)) return;
+        remember();
+        applyMaterial(point, block, palette);
+    }
+
+    private void applyMaterial(PathPoint point, ItemStack block, PaletteState palette) {
+        for (PathPoint p : points)
+            if (sameMaterial || p == point) {
+                p.block = block;
+                p.palette = palette;
+            }
+        invalidatePath();
+    }
+
+    public boolean movingStamp() {
+        return adjustStamp && fillMode == PathFillMode.STAMP && !points.isEmpty();
+    }
+
+    public Vec3DDouble handleCenter() {
+        if (!movingStamp()) return selectedPoint().pos.toDouble().plus(0.5);
+        return points.get(0)
+                .pos
+                .toDouble()
+                .plus(0.5)
+                .plus(firstRotation.mul(stampOffset.toFloat()).toDouble());
+    }
+
+    public Vec3DFloat handleRotation() {
+        return movingStamp() ? firstRotation.toEulerDeg() : Vec3DFloat.ZERO;
+    }
+
+    public List<ClipboardBlock> clipboardBlocks(SelectionState selection) {
+        if (clipboardVersion != selection.clipboardVersion || clipboardCache == null) {
+            clipboardCache = ClipboardUtils.toOffsets(selection.clipboard);
+            clipboardVersion = selection.clipboardVersion;
+        }
+        return clipboardCache;
+    }
+
     public CurveType curveType = CurveType.BRESENHAM;
     public boolean looped = false;
     public float catenarySlack = 0.5f;
@@ -116,29 +262,19 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
     public void invalidatePath() {
         cachedKey = "";
         preview = null;
+        curve.clear();
     }
 
     public void removeCurrentPoint() {
+        if (selectedPoint() == null) return;
+        remember();
         int idx = selectedIndex;
         points.remove(idx);
         selectedIndex = points.isEmpty() ? -1 : Math.min(idx, points.size() - 1);
+        adjustStamp = false;
+        planeGizmo.reset();
         getAxisTranslationGizmo().reset();
         invalidatePath();
-    }
-
-    public boolean hasMultipleBlocks() {
-        if (points.size() < 2) return false;
-        ItemStack ref = points.get(0).block;
-        for (int i = 1; i < points.size(); i++) {
-            ItemStack b = points.get(i).block;
-            if (ref == null && b != null) return true;
-            if (ref != null && b == null) return true;
-            if (ref != null) {
-                if (Block.getBlockFromItem(ref.getItem()) != Block.getBlockFromItem(b.getItem())) return true;
-                if (ref.getItemDamage() != b.getItemDamage()) return true;
-            }
-        }
-        return false;
     }
 
     public PathPoint selectedPoint() {
@@ -147,6 +283,12 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
     }
 
     public void clear() {
+        undo.clear();
+        redo.clear();
+        curve.clear();
+        clipboardCache = null;
+        adjustStamp = false;
+        stampOffset = Vec3DInt.ZERO;
         points.clear();
         selectedIndex = -1;
         gizmo.reset();
@@ -155,17 +297,20 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
     }
 
     public void rebuildIfNeeded(ItemStack activeBlock, List<ClipboardBlock> activeClipboard, Vec3DInt activeClipDim) {
-        if (points.size() < 2) {
-            preview = null;
-            cachedKey = "";
+        if (points.isEmpty()) {
+            invalidatePath();
             return;
         }
         String key = buildKey(activeBlock, activeClipboard, activeClipDim);
-        if (key.equals(cachedKey) && preview != null) return;
+        if (key.equals(cachedKey)) return;
         cachedKey = key;
-
+        curve.clear();
+        firstRotation = Mat3DFloat.IDENTITY;
+        List<SplinePoint> spline = PathMath.buildFullSpline(this);
+        for (SplinePoint point : spline) curve.add(point.pos().plus(0.5));
+        if (orientYaw && spline.size() > 1) firstRotation = PathMath.tangentRotation(spline, 0, orientPitch);
         List<int[]> blocks = fillMode == PathFillMode.STAMP
-                ? PathMath.computeStampPathBlocks(this, activeClipboard, activeClipDim)
+                ? PathMath.computeStampPathBlocks(this, activeClipboard, activeClipDim, spline)
                 : PathMath.computePathBlocks(this, activeBlock);
         if (blocks.isEmpty()) {
             preview = null;
@@ -199,21 +344,10 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
                 .append(extendToGround)
                 .append(',');
         if (fillMode == PathFillMode.STAMP) {
-            List<ClipboardBlock> source = stampBlueprint != null ? stampBlueprint.offsets() : activeClipboard;
-            if (source != null) {
-                for (ClipboardBlock cb : source) {
-                    sb.append(cb.offset().x())
-                            .append(',')
-                            .append(cb.offset().y())
-                            .append(',')
-                            .append(cb.offset().z())
-                            .append(',')
-                            .append(cb.registryName())
-                            .append(',')
-                            .append(cb.meta())
-                            .append(';');
-                }
-            }
+            sb.append(stampOffset)
+                    .append(':')
+                    .append(System.identityHashCode(activeClipboard))
+                    .append(activeClipDim);
         }
         for (PathPoint pt : points) {
             sb.append(pt.pos.x())

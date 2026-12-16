@@ -74,8 +74,9 @@ from the [rolling pre-release](https://github.com/Crazerium/Dimensium/releases/t
 Only install this JAR to play. The separate [dimensium-dev.jar](https://github.com/Crazerium/Dimensium/releases/download/rolling/dimensium-dev.jar)
 is for mod developers.
 
-The download updates when the current `main` commit passes CI. The release title shows the build number
-and short commit hash. Earlier builds are available for 30 days in [CI artifacts](https://github.com/Crazerium/Dimensium/actions/workflows/ci.yml).
+The download updates when the current `main` commit passes CI. The first commit after `6a08c68` builds as
+`0.2.0`. Each subsequent first-parent commit increments the minor version (`0.3.0`, `0.4.0`, …).
+A rebuild of the same commit keeps its version. The release title includes the build number and short commit hash. Earlier builds are available for 30 days in [CI artifacts](https://github.com/Crazerium/Dimensium/actions/workflows/ci.yml).
 
 1. Drop the Dimensium jar into your `mods/` folder.
 2. Ensure GTNHLib and NEI are present.

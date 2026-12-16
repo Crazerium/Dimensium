@@ -6,11 +6,16 @@ package github.thehighcruw.dimensium.editor.history;
 
 import static org.junit.Assert.*;
 
+import github.thehighcruw.dimensium.shared.SelectionState;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
+import java.util.zip.GZIPInputStream;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -52,5 +57,36 @@ public class ClientEditHistoryTest {
         assertEquals(1, folder.getRoot().list().length);
         ClientEditHistory.replaceFile(target, out -> out.write(23));
         assertArrayEquals(new byte[] {23}, Files.readAllBytes(target));
+    }
+
+    @Test
+    public void savedHistoryExcludesSelectionStepsAndKeepsWorldRedoPointer() throws IOException {
+        ClientEditHistory.Entry selection = new ClientEditHistory.Entry(
+                "Select", null, null, 0, new SelectionState.Delta(new long[0], new long[] {42L}));
+        int[][] blocks = {{0, 60, 2, 1, 0}};
+        List<ClientEditHistory.Entry> entries = Arrays.asList(
+                selection,
+                new ClientEditHistory.Entry("A", blocks, blocks),
+                selection,
+                new ClientEditHistory.Entry("B", blocks, blocks),
+                selection);
+        for (int pointer = -1; pointer < entries.size(); pointer++) {
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            ClientEditHistory.writeHistory(bytes, entries, pointer);
+            try (DataInputStream in =
+                    new DataInputStream(new GZIPInputStream(new ByteArrayInputStream(bytes.toByteArray())))) {
+                assertEquals(pointer < 1 ? -1 : pointer < 3 ? 0 : 1, in.readInt());
+                assertEquals(2, in.readInt());
+                for (int name : new int[] {'A', 'B'}) {
+                    assertEquals(1, in.readInt());
+                    assertEquals(name, in.readUnsignedByte());
+                    for (int array = 0; array < 2; array++) {
+                        assertEquals(1, in.readInt());
+                        for (int value : blocks[0]) assertEquals(value, in.readInt());
+                    }
+                }
+                assertEquals(-1, in.read());
+            }
+        }
     }
 }

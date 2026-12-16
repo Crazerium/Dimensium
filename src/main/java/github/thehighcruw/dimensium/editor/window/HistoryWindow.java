@@ -7,6 +7,7 @@ package github.thehighcruw.dimensium.editor.window;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.DimensiumConfig;
+import github.thehighcruw.dimensium.editor.handler.EditorActions;
 import github.thehighcruw.dimensium.editor.handler.EditorWork;
 import github.thehighcruw.dimensium.editor.history.ClientEditHistory;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
@@ -104,9 +105,18 @@ public class HistoryWindow extends ToggleableWindow {
                     0.3f,
                     1f,
                     EditorWork.active()
-                            ? I18n.format("dimensium.tool.distort") + "  " + EditorWork.progress()
+                            ? I18n.format("dimensium.work.preparing") + "  " + EditorWork.progress()
                             : history.progressText());
         }
+        ImGui.beginDisabled(EditorActions.stepName(false) == null);
+        if (ImGui.button(I18n.format("dimensium.settings.keybind.undo") + "##hist_undo")) EditorActions.undo();
+        SettingsModal.INSTANCE.bindingHint("dimensium.settings.keybind.undo");
+        ImGui.endDisabled();
+        ImGui.sameLine();
+        ImGui.beginDisabled(EditorActions.stepName(true) == null);
+        if (ImGui.button(I18n.format("dimensium.settings.keybind.redo") + "##hist_redo")) EditorActions.redo();
+        SettingsModal.INSTANCE.bindingHint("dimensium.settings.keybind.redo");
+        ImGui.endDisabled();
         ImGui.beginDisabled(!EditorWork.active() && !history.canCancel());
         if (ImGui.button(I18n.format("dimensium.work.cancel") + "##hist_cancel")) {
             if (EditorWork.active()) EditorWork.cancel();
@@ -114,7 +124,7 @@ public class HistoryWindow extends ToggleableWindow {
         }
         SettingsModal.INSTANCE.bindingHint("dimensium.work.cancel");
         ImGui.endDisabled();
-        ImGui.sameLine();
+        if (ImGui.getContentRegionAvailX() > 270 * scale) ImGui.sameLine();
         String clearLabel = I18n.format("dimensium.ui.history.clear") + "##hist_clear";
         ImGui.pushStyleColor(ImGuiCol.Button, C_DANGER[0] * 0.4f, C_DANGER[1] * 0.4f, C_DANGER[2] * 0.4f, 0.9f);
         ImGui.pushStyleColor(ImGuiCol.ButtonHovered, C_DANGER[0] * 0.6f, C_DANGER[1] * 0.6f, C_DANGER[2] * 0.6f, 0.9f);

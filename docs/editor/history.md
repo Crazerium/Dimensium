@@ -26,13 +26,15 @@ During a paste preview, **Ctrl+Z**, **Ctrl+Y** and **Ctrl+Shift+Z** only change 
 
 ## Cancelling work
 
-**Cancel action** is beside **Clear All**. The History window and status bar show the number of items processed and the total.
+Use **Undo** and **Redo** in the sidebar for the same actions as the shortcuts. **Cancel action** is beside **Clear history**. The History window and status bar show the number of items processed and the total.
 
 - During a **Distort** calculation, **Cancel action** or **Esc** discards the unfinished result.
 - During a large server edit, **Cancel action** stops further writes once the server receives the request. Blocks already placed or removed stay changed. Use **Undo** to restore those blocks if the entry fits in history. The server still finishes updating affected chunks.
-- Once the server starts updating chunks, cancellation is disabled. Install the updated mod on both client and server for progress and cancellation in multiplayer.
+- During chunk updates, **Cancel action** schedules an undo after updates finish if the edit is still the latest entry. If the edit exceeded the history limit or another entry took its place, this option is unavailable. Install the updated mod on both client and server for progress and cancellation in multiplayer.
 
-**Clear All** erases the saved history.
+**Clear history** erases the saved history.
+
+Selection changes are included by default. Turn off **Include selections in undo history** under General to opt out. Selection steps belong to the current session. Only block edits are saved to disk. Stack and Path use local undo while editing a preview.
 
 ## Storage and Limits
 

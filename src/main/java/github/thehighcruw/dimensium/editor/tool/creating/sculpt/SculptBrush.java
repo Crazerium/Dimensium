@@ -12,12 +12,24 @@ import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import github.thehighcruw.dimensium.shared.util.WorldUtils;
 import github.thehighcruw.dimensium.tool.ChangeProposal;
+import java.util.function.Predicate;
 import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
 import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.world.World;
 
 public class SculptBrush implements BrushStrategy {
+
+    static void carve(Vec3DInt surface, Vec3DFloat normal, int depth, Predicate<Vec3DInt> remove) {
+        Vec3DInt prev = null;
+        for (int d = 0; d < depth; d++) {
+            Vec3DInt t = surface.minus(normal.times(d).round());
+            if (t.y() < 0 || t.y() > 255) break;
+            if (t.equals(prev)) continue;
+            if (!remove.test(t)) break;
+            prev = t;
+        }
+    }
 
     @Override
     public void apply(World world, MovingObjectPosition mop) {
@@ -81,6 +93,7 @@ public class SculptBrush implements BrushStrategy {
                     smoothed[idx] = cnt > 0 ? Math.round((float) sum / cnt) : 0;
                 }
             }
+            if (s.sculptInvert) smoothed[radius * dim + radius] = disp[radius * dim + radius];
             disp = smoothed;
         }
 
@@ -106,15 +119,11 @@ public class SculptBrush implements BrushStrategy {
                     ChangeProposal.write(world, t, surfBlock, surfMeta);
                 }
             } else {
-                Vec3DInt prev = surf;
-                for (int d = 0; d < depth; d++) {
-                    Vec3DInt t = surf.minus(normal.times(d).round());
-                    if (t.y() < 0 || t.y() > 255) break;
-                    if (t.equals(prev)) continue;
-                    prev = t;
-                    if (WorldUtils.getBlock(world, t) == Blocks.air) break;
+                carve(surf, normal, depth, t -> {
+                    if (WorldUtils.getBlock(world, t) == Blocks.air) return false;
                     ChangeProposal.write(world, t, Blocks.air, 0);
-                }
+                    return true;
+                });
             }
         }
     }

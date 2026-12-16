@@ -4,6 +4,7 @@
  */
 package github.thehighcruw.dimensium.editor.window;
 
+import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.handler.EditorActions;
 import github.thehighcruw.dimensium.editor.handler.EditorWork;
@@ -39,6 +40,7 @@ public enum SidebarAction {
     CLEAR("dimensium.select.clear"),
     MOVE("dimensium.select.move"),
     FILTER("dimensium.select.filter"),
+    EXTEND("dimensium.select.extend"),
     EXPAND("dimensium.select.expand"),
     SHRINK("dimensium.select.shrink"),
     DISTORT("dimensium.select.distort"),
@@ -62,8 +64,11 @@ public enum SidebarAction {
     }
 
     private boolean available() {
+        SelectionState sel = SelectionState.INSTANCE;
         return switch (this) {
-            case STACK -> StackPlacement.INSTANCE.available();
+            case STACK, EXTEND -> StackPlacement.INSTANCE.available();
+            case CLEAR ->
+                !StackPlacement.INSTANCE.active() && (sel.hasSelection() || sel.boxConfirmed || sel.pendingPos1);
             case LOAD_CUT -> ClientEditHistory.INSTANCE.hasLastCut();
             case CANCEL -> ClipboardPlacementState.INSTANCE.active;
             case CANCEL_WORK -> EditorWork.active() || ClientEditHistory.INSTANCE.canCancel();
@@ -72,7 +77,7 @@ public enum SidebarAction {
                         && (ClientEditHistory.INSTANCE.peekUndoName() != null
                                 || ClientEditHistory.INSTANCE.peekRedoName() != null);
             case SHOW_SELECTION, SHOW_KEYS, FLIP_CANVAS -> true;
-            default -> SelectionState.INSTANCE.hasSelection() && !StackPlacement.INSTANCE.active();
+            default -> sel.hasSelection() && !StackPlacement.INSTANCE.active();
         };
     }
 
@@ -80,6 +85,7 @@ public enum SidebarAction {
         SelectionState sel = SelectionState.INSTANCE;
         switch (this) {
             case STACK -> StackPlacement.INSTANCE.start();
+            case EXTEND -> StackPlacement.INSTANCE.start(true);
             case FILL_DIALOG -> FillSelectionWindow.INSTANCE.open();
             case NEAREST -> EditorActions.fillNearest();
             case REPLACE -> ReplaceSelectionWindow.INSTANCE.open();
@@ -155,6 +161,8 @@ public enum SidebarAction {
             action.key = 0;
             action.mods = 0;
         }
+        CLEAR.key = Keyboard.KEY_D;
+        CLEAR.mods = Dimensium.MOD_CTRL;
         for (String token : bindings.split(",")) {
             String[] parts = token.split(":");
             if (parts.length != 3) continue;
@@ -162,7 +170,7 @@ public enum SidebarAction {
                 SidebarAction action = valueOf(parts[0]);
                 int key = Integer.parseInt(parts[1]);
                 int mods = Integer.parseInt(parts[2]);
-                if (key > 0 && key < Keyboard.KEYBOARD_SIZE && mods >= 0 && mods <= 7) {
+                if (key >= 0 && key < Keyboard.KEYBOARD_SIZE && mods >= 0 && mods <= 7) {
                     action.key = key;
                     action.mods = mods;
                 }
@@ -179,7 +187,8 @@ public enum SidebarAction {
         this.mods = mods;
         StringJoiner joined = new StringJoiner(",");
         for (SidebarAction action : values()) {
-            if (action.key != Keyboard.KEY_NONE) joined.add(action.name() + ":" + action.key + ":" + action.mods);
+            if (action.key != Keyboard.KEY_NONE || action == CLEAR)
+                joined.add(action.name() + ":" + action.key + ":" + action.mods);
         }
         DimensiumConfig.sidebarBindings = joined.toString();
         loaded = DimensiumConfig.sidebarBindings;

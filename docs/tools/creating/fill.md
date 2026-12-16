@@ -17,7 +17,7 @@ The Fill tool flood-fills a contiguous air region with the active block palette.
 
 | Parameter | Description |
 |---|---|
-| Limit | Maximum number of air blocks to fill (default 100,000) |
+| Limit | Maximum number of air blocks to fill (default 1,000) |
 | Direction | `Down` — flood propagates downward; `Up` — propagates upward |
 | Include corners | When enabled, diagonally connected air blocks are included |
 

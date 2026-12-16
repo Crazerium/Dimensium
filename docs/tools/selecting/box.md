@@ -3,18 +3,21 @@ layout: docs
 title: Box Select
 ---
 
-The Box Select tool defines a rectangular axis-aligned selection by clicking two corner positions. After both corners are placed, axis gizmos appear on each corner and a center gizmo allows moving the whole box. Confirming commits the blocks inside the box to the active selection.
+Hold **RMB** at the first corner, drag to the opposite corner and release to add the box. Repeat to combine regions. **Numpad .** frames the entire selection, including a pending box. **Ctrl+D** clears it.
+
+To adjust the corners before applying, disable **Add boxes to the selection on release** under **Settings → General**. Boxes larger than 1,048,576 blocks or the configured per-axis copy limit also wait for confirmation.
 
 ## Controls
 
 | Input | Action |
 |---|---|
-| RMB | Place the first corner (pos 1) |
+| RMB drag | Define the two corners |
+| Enter | Apply a pending box |
+| Esc | Cancel a pending box |
 | LMB (on pos 1 gizmo axis) | Drag pos 1 along that axis |
 | LMB (on pos 2 gizmo axis) | Drag pos 2 along that axis |
 | LMB (on center gizmo axis) | Translate the entire box along that axis |
-| LMB (on center view-plane gizmo) | Translate the entire box on the camera-facing plane |
-| LMB (elsewhere, after box is shown) | Commit the box to the selection |
+| LMB (on center view-plane gizmo) | Translate the entire box on the camera-facing plane | Commit the box to the selection |
 
 ## Parameters
 

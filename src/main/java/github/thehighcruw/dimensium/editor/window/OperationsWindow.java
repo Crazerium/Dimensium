@@ -41,6 +41,19 @@ public class OperationsWindow extends ToggleableWindow {
         setOpen(true);
     }
 
+    static void drawPlacement(StackPlacement stack, float w) {
+        ImGui.textWrapped(I18n.format(stack.expanding() ? "dimensium.select.extend_hint" : "dimensium.stack.hint"));
+        ImGui.text(I18n.format(
+                stack.expanding() ? "dimensium.select.extend_amount" : "dimensium.stack.copies", stack.count()));
+        if (stack.typing()) ImGui.text(stack.input() + " _");
+        if (stack.error() != null) ImGui.textWrapped(I18n.format(stack.error(), DimensiumConfig.maxStackBlocks));
+        ImGui.beginDisabled(stack.count() == 0 || stack.typing() || stack.error() != null);
+        if (ImGui.button(I18n.format(stack.expanding() ? "dimensium.select.extend" : "dimensium.stack.place"), w, 0))
+            stack.confirm();
+        ImGui.endDisabled();
+        if (ImGui.button(I18n.format("dimensium.preview.cancel"), w, 0)) stack.cancel();
+    }
+
     public void renderImGui() {
         if (!open) return;
 
@@ -55,14 +68,7 @@ public class OperationsWindow extends ToggleableWindow {
 
             StackPlacement stack = StackPlacement.INSTANCE;
             if (stack.active()) {
-                ImGui.textWrapped(I18n.format("dimensium.stack.hint"));
-                ImGui.text(I18n.format("dimensium.stack.copies", stack.count()));
-                if (stack.error() != null)
-                    ImGui.textWrapped(I18n.format(stack.error(), DimensiumConfig.maxStackBlocks));
-                ImGui.beginDisabled(stack.count() == 0 || stack.error() != null);
-                if (ImGui.button(I18n.format("dimensium.stack.place"), w, 0)) stack.confirm();
-                ImGui.endDisabled();
-                if (ImGui.button(I18n.format("dimensium.preview.cancel"), w, 0)) stack.cancel();
+                drawPlacement(stack, w);
             } else SidebarAction.STACK.button(w);
             ImGui.separator();
 

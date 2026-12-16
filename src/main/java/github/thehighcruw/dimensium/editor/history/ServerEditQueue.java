@@ -123,7 +123,7 @@ public class ServerEditQueue {
                 && edit.world == player.worldObj
                 && edit.report
                 && edit.txId == txId
-                && edit.cursor > 0
+                && edit.capturedBefore
                 && edit.cursor < edit.ops.size()) {
             edit.cancelRequested = true;
         }
@@ -180,6 +180,12 @@ public class ServerEditQueue {
             }
 
             // Phase 1: apply blocks at BLOCKS_PER_TICK rate.
+            if (edit.cancelRequested && edit.cursor == 0) {
+                edit.report(PacketEditProgress.CANCELLED, 0);
+                edit.report(PacketEditProgress.DONE, 0);
+                q.poll();
+                continue;
+            }
             if (edit.cursor < edit.ops.size()) {
                 PerfTrace.begin("[SERVER] drainEdit cursor=" + edit.cursor + "/" + edit.ops.size());
                 stopAtCursor(edit);
@@ -264,6 +270,7 @@ public class ServerEditQueue {
         }
         PacketHistoryEntry.sendChunked(edit.player, edit.txId, edit.action, before, edit.after);
         edit.capturedBefore = true;
+        edit.report(PacketEditProgress.WRITING, 0);
     }
 
     private static void applyOpFast(World world, int[] op, Set<Long> affectedChunks) {

@@ -131,6 +131,7 @@ public final class StampBrushInput implements BrushInput {
                 for (Map.Entry<Long, int[]> e : blockMap.entries().entrySet()) {
                     Vec3DInt worldPos = BlockMap.unpackKey(e.getKey());
                     if (inst.flipY) worldPos = Vec3DInt.from(worldPos.x(), minY + maxY - worldPos.y(), worldPos.z());
+                    if (!ChangeProposal.withinSelection(worldPos)) continue;
                     if (state.keepExisting) {
                         Block existing = WorldUtils.getBlock(worldPos);
                         if (existing != null && existing != Blocks.air) continue;
@@ -164,6 +165,7 @@ public final class StampBrushInput implements BrushInput {
                     worldPos = inst.anchor.plus(lx, ly, lz);
                 }
 
+                if (!ChangeProposal.withinSelection(worldPos)) continue;
                 if (state.keepExisting) {
                     Block existing = WorldUtils.getBlock(worldPos);
                     if (existing != null && existing != Blocks.air) continue;

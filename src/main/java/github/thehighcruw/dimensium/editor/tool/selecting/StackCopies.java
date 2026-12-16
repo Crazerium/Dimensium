@@ -13,12 +13,20 @@ final class StackCopies extends AbstractList<int[]> {
 
     private final List<int[]> source;
     private final Vec3DInt step;
+    private final int nx, ny;
     private final int size;
 
-    StackCopies(List<int[]> source, Vec3DInt stride, int copies) {
+    StackCopies(List<int[]> source, Vec3DInt dimensions, Vec3DInt counts) {
         this.source = source;
-        this.step = stride.times(Integer.signum(copies));
-        this.size = Math.multiplyExact(source.size(), Math.abs(copies));
+        this.step = dimensions.times(counts.signum());
+        nx = Math.abs(counts.x()) + 1;
+        ny = Math.abs(counts.y()) + 1;
+        this.size = Math.multiplyExact(source.size(), Math.toIntExact(copies(counts)));
+    }
+
+    static long copies(Vec3DInt counts) {
+        return (Math.abs((long) counts.x()) + 1) * (Math.abs((long) counts.y()) + 1) * (Math.abs((long) counts.z()) + 1)
+                - 1;
     }
 
     @Override
@@ -31,7 +39,12 @@ final class StackCopies extends AbstractList<int[]> {
         if (index < 0 || index >= size) throw new IndexOutOfBoundsException();
         int n = 1 + index / source.size();
         int[] block = source.get(index % source.size());
-        return new int[] {block[0] + step.x() * n, block[1] + step.y() * n, block[2] + step.z() * n, block[3], block[4]
+        return new int[] {
+            block[0] + step.x() * (n % nx),
+            block[1] + step.y() * (n / nx % ny),
+            block[2] + step.z() * (n / nx / ny),
+            block[3],
+            block[4]
         };
     }
 }

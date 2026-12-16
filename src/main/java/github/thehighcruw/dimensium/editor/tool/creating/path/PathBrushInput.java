@@ -17,7 +17,6 @@ import github.thehighcruw.dimensium.editor.window.viewport.world.TranslationGizm
 import github.thehighcruw.dimensium.shared.InputHandler;
 import github.thehighcruw.dimensium.shared.KeyConstants;
 import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
-import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import java.util.ArrayList;
 import java.util.List;
@@ -30,6 +29,8 @@ import net.minecraft.util.MovingObjectPosition;
 public class PathBrushInput implements BrushInput {
 
     public static final PathBrushInput INSTANCE = new PathBrushInput();
+
+    private boolean dragRecorded;
 
     private PathBrushInput() {}
 
@@ -46,10 +47,7 @@ public class PathBrushInput implements BrushInput {
                 ItemStack block = SelectedBlockState.INSTANCE.selectedBlock;
                 if (block != null) block = block.copy();
                 PathToolState.PathPoint point = new PathToolState.PathPoint(position, 0, block);
-                pathToolState.points.add(point);
-                pathToolState.selectedIndex = pathToolState.points.size() - 1;
-                pathToolState.getAxisTranslationGizmo().reset();
-                pathToolState.invalidatePath();
+                pathToolState.addPoint(point);
             }
             return;
         }
@@ -65,21 +63,25 @@ public class PathBrushInput implements BrushInput {
                     mouseY,
                     pathToolState.getAxisTranslationGizmo().getProjection(),
                     PathMath.POINT_SELECTION_THRESHOLD_PX);
-            if (bestIdx >= 0) {
+            if (bestIdx >= 0 && !pathToolState.movingStamp()) {
                 pathToolState.selectedIndex = bestIdx;
                 pathToolState.getAxisTranslationGizmo().reset();
             } else if (pathToolState.getAxisTranslationGizmo().hoveredAxis != TranslationGizmo.Axis.NONE
                     && pathToolState.selectedPoint() != null
                     && eye != null) {
-                Vec3DDouble gizmoPos =
-                        pathToolState.selectedPoint().pos.toDouble().plus(0.5);
-                pathToolState.getAxisTranslationGizmo().startDrag(mouseX, mouseY, gizmoPos, gizmoPos, Vec3DFloat.ZERO);
+                Vec3DDouble gizmoPos = pathToolState.handleCenter();
+                dragRecorded = false;
+                pathToolState
+                        .getAxisTranslationGizmo()
+                        .startDrag(mouseX, mouseY, gizmoPos, gizmoPos, pathToolState.handleRotation());
             } else if (pathToolState.getPlaneTranslationGizmo().hoveredPlane != PlaneTranslationGizmo.Plane.NONE
                     && pathToolState.selectedPoint() != null
                     && eye != null) {
-                Vec3DDouble gizmoPos =
-                        pathToolState.selectedPoint().pos.toDouble().plus(0.5);
-                pathToolState.getPlaneTranslationGizmo().startDrag(mouseX, mouseY, gizmoPos, gizmoPos, Vec3DFloat.ZERO);
+                Vec3DDouble gizmoPos = pathToolState.handleCenter();
+                dragRecorded = false;
+                pathToolState
+                        .getPlaneTranslationGizmo()
+                        .startDrag(mouseX, mouseY, gizmoPos, gizmoPos, pathToolState.handleRotation());
             }
         }
     }
@@ -95,10 +97,24 @@ public class PathBrushInput implements BrushInput {
                     ? pathToolState.getAxisTranslationGizmo().updateDrag(mx, my)
                     : pathToolState.getPlaneTranslationGizmo().updateDrag(mx, my);
             if (anchor != null) {
-                selPt.pos = Vec3DInt.from(
-                        AnchorSnap.toInt(anchor.x(), snap),
-                        AnchorSnap.toInt(anchor.y(), snap),
-                        AnchorSnap.toInt(anchor.z(), snap));
+                boolean offset = pathToolState.movingStamp();
+                Vec3DInt next;
+                if (offset) {
+                    Vec3DDouble origin =
+                            pathToolState.points.get(0).pos.toDouble().plus(0.5);
+                    Vec3DDouble delta = anchor.minus(origin);
+                    next = Vec3DInt.round(pathToolState.firstRotation.mulTransposeD(delta.x(), delta.y(), delta.z()));
+                } else {
+                    next = Vec3DInt.from(
+                            AnchorSnap.toInt(anchor.x(), snap),
+                            AnchorSnap.toInt(anchor.y(), snap),
+                            AnchorSnap.toInt(anchor.z(), snap));
+                }
+                if (next.equals(offset ? pathToolState.stampOffset : selPt.pos)) return;
+                if (!dragRecorded) pathToolState.remember();
+                dragRecorded = true;
+                if (offset) pathToolState.stampOffset = next;
+                else selPt.pos = next;
                 pathToolState.invalidatePath();
             }
         }

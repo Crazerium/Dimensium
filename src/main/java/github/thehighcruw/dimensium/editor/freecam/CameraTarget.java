@@ -13,6 +13,7 @@ import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportPanel;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportRegistry;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportState;
+import github.thehighcruw.dimensium.shared.BoundingBox;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Mat3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
@@ -113,19 +114,14 @@ public final class CameraTarget {
                 min = min.min(p);
                 max = max.max(p);
             }
-        } else if (sel.pendingPos1) {
-            MovingObjectPosition hit = RenderUtils.raycastAtCursor();
+        } else if (sel.pendingPos1 || sel.boxConfirmed || sel.hasSelection()) {
+            MovingObjectPosition hit = sel.pendingPos1 ? RenderUtils.raycastAtCursor() : null;
             Vec3DInt end = hit != null && hit.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK
                     ? Vec3DInt.from(hit.blockX, hit.blockY, hit.blockZ)
                     : sel.pendingPos;
-            min = sel.pendingPos.min(end);
-            max = sel.pendingPos.max(end);
-        } else if (sel.boxConfirmed) {
-            min = sel.pendingPos.min(sel.pendingPos2);
-            max = sel.pendingPos.max(sel.pendingPos2);
-        } else if (sel.hasSelection()) {
-            min = sel.min();
-            max = sel.max();
+            BoundingBox bounds = selectionBounds(sel, end);
+            min = bounds.minimum();
+            max = bounds.maximum();
         } else {
             MovingObjectPosition hit = raycast(cam, direction(cam));
             if (hit == null || hit.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK) return;
@@ -133,6 +129,13 @@ public final class CameraTarget {
         }
         Vec3DDouble half = max.minus(min).plus(1).toDouble().times(0.5);
         frame(fs, cam, min.toDouble().plus(half), half, Vec3DFloat.ZERO);
+    }
+
+    static BoundingBox selectionBounds(SelectionState sel, Vec3DInt cursor) {
+        if (!sel.pendingPos1 && !sel.boxConfirmed) return BoundingBox.from(sel.min(), sel.max());
+        Vec3DInt end = sel.pendingPos1 ? cursor : sel.pendingPos2;
+        BoundingBox box = BoundingBox.from(sel.pendingPos.min(end), sel.pendingPos.max(end));
+        return sel.hasSelection() ? box.union(BoundingBox.from(sel.min(), sel.max())) : box;
     }
 
     private static void frame(

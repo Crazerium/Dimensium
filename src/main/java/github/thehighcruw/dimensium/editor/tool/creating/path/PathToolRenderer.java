@@ -8,7 +8,6 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.editor.tool.ToolRenderer;
 import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
-import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.MovingObjectPosition;
@@ -39,8 +38,13 @@ public class PathToolRenderer implements ToolRenderer {
         if (!pathState.getAxisTranslationGizmo().isDragging()
                 && !pathState.getPlaneTranslationGizmo().isDragging()
                 && mc.renderViewEntity != null) {
-            Vec3DDouble gp = selPt.pos.toDouble().plus(0.5);
-            pathState.getAxisTranslationGizmo().updateHover(mx3d, my3d, mc.renderViewEntity, gp, Vec3DFloat.ZERO);
+            Vec3DDouble gp = pathState.handleCenter();
+            pathState
+                    .getPlaneTranslationGizmo()
+                    .updateHover(mx3d, my3d, mc.renderViewEntity, gp, pathState.handleRotation());
+            pathState
+                    .getAxisTranslationGizmo()
+                    .updateHover(mx3d, my3d, mc.renderViewEntity, gp, pathState.handleRotation());
         }
     }
 }

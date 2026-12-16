@@ -4,8 +4,10 @@
  */
 package github.thehighcruw.dimensium.tool;
 
+import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.tool.ActiveDragState;
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMask;
+import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import github.thehighcruw.dimensium.shared.util.WorldUtils;
 import java.util.ArrayList;
@@ -112,7 +114,13 @@ public class ChangeProposal {
     }
 
     /** Returns true if the coord passes the active drag's destination mask, or if no destination mask applies. */
+    public static boolean withinSelection(Vec3DInt coord) {
+        SelectionState sel = SelectionState.INSTANCE;
+        return !DimensiumConfig.limitBrushToSelection || !sel.hasSelection() || sel.contains(coord);
+    }
+
     public static boolean testDestination(World world, Vec3DInt coord) {
+        if (!withinSelection(coord)) return false;
         ChangeProposal drag = ActiveDragState.INSTANCE.activeDrag;
         if (drag == null || drag.dragMask == null) return true;
         if (!drag.dragMask.getRole().appliesToDestination()) return true;
@@ -130,13 +138,14 @@ public class ChangeProposal {
         ChangeProposal drag = ActiveDragState.INSTANCE.activeDrag;
         if (drag != null) {
             drag.stage(world, coord, blk, meta);
-        } else {
+        } else if (withinSelection(coord)) {
             WorldUtils.setBlock(world, coord, blk, meta, 3);
         }
     }
 
     /** Always stage on this proposal, even if a drag was cancelled between work slices. */
     public void stage(World world, Vec3DInt coord, Block block, int meta) {
+        if (!withinSelection(coord)) return;
         if (dragMask != null && dragMask.getRole().appliesToDestination() && !dragMask.test(world, coord)) return;
         proposed.put(packKey(coord), new int[] {Block.getIdFromBlock(block), meta});
     }

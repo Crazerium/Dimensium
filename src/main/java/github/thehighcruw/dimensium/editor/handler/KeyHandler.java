@@ -23,6 +23,8 @@ import github.thehighcruw.dimensium.editor.tool.creating.modelling.ModellingTool
 import github.thehighcruw.dimensium.editor.tool.creating.path.PathToolState;
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapePlacementState;
 import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
+import github.thehighcruw.dimensium.editor.tool.manipulating.slope.SlopeToolState;
+import github.thehighcruw.dimensium.editor.tool.painting.gradient.GradientToolState;
 import github.thehighcruw.dimensium.editor.tool.selecting.MoveSelectionState;
 import github.thehighcruw.dimensium.editor.tool.selecting.SelectedBlockState;
 import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
@@ -60,6 +62,12 @@ import org.lwjgl.input.Keyboard;
 public class KeyHandler {
 
     private static boolean focusDown;
+    private static int heldShortcut;
+
+    static boolean shortcutHeld() {
+        if (heldShortcut > 0 && !Keyboard.isKeyDown(heldShortcut)) heldShortcut = 0;
+        return heldShortcut != 0 || StackPlacement.INSTANCE.typing();
+    }
 
     private static boolean focusKey(int key) {
         int bound = Dimensium.actionFocus.getKeyCode();
@@ -94,6 +102,7 @@ public class KeyHandler {
         int key = Keyboard.getEventKey();
         boolean down = Keyboard.getEventKeyState();
         char ch = Keyboard.getEventCharacter();
+        if (key == heldShortcut && !down) heldShortcut = 0;
         boolean toggleKey = down
                 && key == Dimensium.toggleDimensium.getKeyCode()
                 && !(key == Keyboard.KEY_RSHIFT && (currentMods() & Dimensium.MOD_CTRL) != 0);
@@ -176,14 +185,26 @@ public class KeyHandler {
             int mods = currentMods();
 
             if (focusKey(key) && mods == Dimensium.actionFocusMods) {
+                heldShortcut = key;
                 CameraTarget.focus();
                 return;
             }
 
+            if (matches(key, mods, Dimensium.actionUndo, Dimensium.actionUndoMods)) {
+                EditorActions.undo();
+                return;
+            }
+            if (matches(key, mods, Dimensium.actionRedo, Dimensium.actionRedoMods)
+                    || (key == Keyboard.KEY_Z && mods == (Dimensium.MOD_CTRL | Dimensium.MOD_SHIFT))) {
+                EditorActions.redo();
+                return;
+            }
             if (StackPlacement.INSTANCE.active()) {
                 if (key == Keyboard.KEY_ESCAPE) StackPlacement.INSTANCE.cancel();
                 else if (matches(key, mods, Dimensium.actionConfirm, Dimensium.actionConfirmMods)
                         || key == Keyboard.KEY_NUMPADENTER) StackPlacement.INSTANCE.confirm();
+                else if (mods == 0 && !Keyboard.isRepeatEvent() && StackPlacement.INSTANCE.inputKey(key))
+                    heldShortcut = key;
                 return;
             }
 
@@ -288,6 +309,15 @@ public class KeyHandler {
                     editor.selectTool(Tool.POINTER);
                     return;
                 }
+                if (editor.getSelectedTool() == Tool.SLOPE && SlopeToolState.INSTANCE.hasPos1) {
+                    SlopeToolState.INSTANCE.hasPos1 = false;
+                    SlopeToolState.INSTANCE.hasPos2 = false;
+                    return;
+                }
+                if (editor.getSelectedTool() == Tool.GRADIENT && GradientToolState.INSTANCE.gradientHasPos1) {
+                    GradientToolState.INSTANCE.clearAxis();
+                    return;
+                }
                 if (DimensiumConfig.escapeClosesEditor) {
                     editor.deactivate();
                     mc.displayGuiScreen(null);
@@ -296,23 +326,15 @@ public class KeyHandler {
             }
 
             // Undo.
-            if (matches(key, mods, Dimensium.actionUndo, Dimensium.actionUndoMods)) {
-                EditorActions.undo();
+            if (SidebarAction.dispatch(key, mods, Keyboard.isRepeatEvent())) {
+                heldShortcut = key;
                 return;
             }
-
-            // Redo.
-            if (matches(key, mods, Dimensium.actionRedo, Dimensium.actionRedoMods)
-                    || (key == Keyboard.KEY_Z && mods == (Dimensium.MOD_CTRL | Dimensium.MOD_SHIFT))) {
-                EditorActions.redo();
-                return;
-            }
-
-            if (SidebarAction.dispatch(key, mods, Keyboard.isRepeatEvent())) return;
 
             // Tool shortcuts.
             Tool switched = toolForKey(key, mods);
             if (switched != null) {
+                heldShortcut = key;
                 DimensiumEditorMode.INSTANCE.selectTool(switched);
                 return;
             }
@@ -450,7 +472,9 @@ public class KeyHandler {
     }
 
     private static boolean matches(int key, int mods, KeyBinding binding, int requiredMods) {
-        return key == binding.getKeyCode() && mods == requiredMods;
+        if (key != binding.getKeyCode() || mods != requiredMods) return false;
+        heldShortcut = key;
+        return true;
     }
 
     /**
@@ -491,7 +515,9 @@ public class KeyHandler {
             PathToolState pts = PathToolState.INSTANCE;
             PathToolState.PathPoint pt = pts.selectedPoint();
             if (pt != null) {
-                pt.pos = pt.pos.plus(delta);
+                pts.remember();
+                if (pts.movingStamp()) pts.stampOffset = pts.stampOffset.plus(delta);
+                else pt.pos = pt.pos.plus(delta);
                 pts.getAxisTranslationGizmo().reset();
                 pts.invalidatePath();
                 return true;

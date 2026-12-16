@@ -13,11 +13,14 @@ import github.thehighcruw.dimensium.editor.tool.creating.path.PathToolState.Curv
 import github.thehighcruw.dimensium.editor.tool.creating.path.PathToolState.PathFillMode;
 import github.thehighcruw.dimensium.editor.tool.creating.path.PathToolState.PathInterp;
 import github.thehighcruw.dimensium.editor.tool.selecting.SelectedBlockState;
+import github.thehighcruw.dimensium.editor.tool.state.PaletteState;
 import github.thehighcruw.dimensium.editor.window.imgui.DeferredItemRender;
 import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.popup.BlueprintBrowserPopup;
+import github.thehighcruw.dimensium.editor.window.popup.PaletteBrowser;
 import github.thehighcruw.dimensium.shared.SelectionState;
+import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import github.thehighcruw.dimensium.shared.util.BlockFamilyRegistry;
 import github.thehighcruw.dimensium.shared.util.BlockUtils;
 import imgui.ImGui;
@@ -35,6 +38,7 @@ public class PathSection implements ToolSection {
     private final ImInt curveTypeIdx = new ImInt();
     private final ImInt interpIdx = new ImInt();
     private final ImInt fillModeIdx = new ImInt();
+    private boolean radiusEditing;
     private final int[] radiusBuf = new int[1];
     private final int[] stampSpacingBuf = new int[1];
 
@@ -73,6 +77,14 @@ public class PathSection implements ToolSection {
             state.looped = looped.get();
         }
 
+        if (state.fillMode == PathFillMode.BLOCKS) {
+            ImBoolean radius = new ImBoolean(state.sameRadius);
+            if (ImGui.checkbox(I18n.format("dimensium.ui.path.same_radius"), radius)) state.linkRadii(radius.get());
+            ImBoolean material = new ImBoolean(state.sameMaterial);
+            if (ImGui.checkbox(I18n.format("dimensium.ui.path.same_material"), material))
+                state.linkMaterials(material.get());
+        }
+
         if (state.curveType == CurveType.CATENARY) {
             float[] catenarySlack = {state.catenarySlack};
             if (EditorSlider.sliderFloat(
@@ -81,16 +93,18 @@ public class PathSection implements ToolSection {
             }
         }
 
-        PathInterp[] interps = PathInterp.values();
-        String[] interpLabels = new String[interps.length];
-        for (int i = 0; i < interps.length; i++) interpLabels[i] = I18n.format(interps[i].labelKey);
-        interpIdx.set(state.interp.ordinal());
-        if (ImGui.combo(I18n.format("dimensium.ui.path.interp") + "##path_interp", interpIdx, interpLabels)) {
-            state.interp = interps[interpIdx.get()];
-        }
+        if (state.fillMode == PathFillMode.BLOCKS) {
+            PathInterp[] interps = PathInterp.values();
+            String[] interpLabels = new String[interps.length];
+            for (int i = 0; i < interps.length; i++) interpLabels[i] = I18n.format(interps[i].labelKey);
+            interpIdx.set(state.interp.ordinal());
+            if (ImGui.combo(I18n.format("dimensium.ui.path.interp") + "##path_interp", interpIdx, interpLabels)) {
+                state.interp = interps[interpIdx.get()];
+            }
 
-        if (ImGui.button(I18n.format("dimensium.ui.path.randomize_seed") + "##path_seed")) {
-            state.interpSeed = ThreadLocalRandom.current().nextLong();
+            if (ImGui.button(I18n.format("dimensium.ui.path.randomize_seed") + "##path_seed")) {
+                state.interpSeed = ThreadLocalRandom.current().nextLong();
+            }
         }
 
         ImGui.dummy(0f, 3f);
@@ -104,6 +118,7 @@ public class PathSection implements ToolSection {
         fillModeIdx.set(state.fillMode.ordinal());
         if (ImGui.combo(I18n.format("dimensium.ui.path.fill_mode") + "##path_fill", fillModeIdx, fillModeLabels)) {
             state.fillMode = fillModes[fillModeIdx.get()];
+            state.adjustStamp = false;
             state.invalidatePath();
         }
 
@@ -157,6 +172,23 @@ public class PathSection implements ToolSection {
                 }
             }
 
+            if (state.stampBlueprint != null && ImGui.button(I18n.format("dimensium.ui.path.clear_blueprint"))) {
+                state.stampBlueprint = null;
+                state.invalidatePath();
+            }
+            ImBoolean move = new ImBoolean(state.adjustStamp);
+            ImGui.beginDisabled(state.points.isEmpty());
+            if (ImGui.checkbox(I18n.format("dimensium.ui.path.adjust_stamp"), move)) {
+                state.adjustStamp = move.get();
+                if (state.adjustStamp) state.selectedIndex = 0;
+            }
+            ImGui.endDisabled();
+            if (!state.stampOffset.equals(Vec3DInt.ZERO)
+                    && ImGui.button(I18n.format("dimensium.ui.path.reset_offset"))) {
+                state.remember();
+                state.stampOffset = Vec3DInt.ZERO;
+                state.invalidatePath();
+            }
             stampSpacingBuf[0] = state.stampSpacing;
             if (EditorSlider.sliderInt(
                     I18n.format("dimensium.ui.path.stamp_spacing") + "##path_stamp_sp", stampSpacingBuf, 1, 64)) {
@@ -188,30 +220,43 @@ public class PathSection implements ToolSection {
             ImGui.dummy(0f, 2f);
             ImGui.text(I18n.format("dimensium.ui.path.selected_point"));
 
-            if (DeferredItemRender.placeButton(
-                    "##path_pt_block", sel.block, 16f * ImGuiManager.INSTANCE.getUIScale())) {
-                OverlayRenderer.picker.open(picked -> {
-                    sel.block = picked;
-                    state.invalidatePath();
-                });
-            }
-            ImGui.sameLine();
-            ImGui.textDisabled(
-                    sel.block != null ? sel.block.getDisplayName() : I18n.format("dimensium.ui.path.use_active_block"));
+            if (state.fillMode == PathFillMode.BLOCKS) {
+                if (DeferredItemRender.placeButton(
+                        "##path_pt_block", sel.block, 16f * ImGuiManager.INSTANCE.getUIScale())) {
+                    OverlayRenderer.picker.open(picked -> state.setMaterial(sel, picked, null));
+                }
+                ImGui.sameLine();
+                if (sel.palette != null)
+                    ImGui.textDisabled(I18n.format("dimensium.ui.path.palette_size", sel.palette.palette.size()));
+                else
+                    ImGui.textDisabled(
+                            sel.block != null
+                                    ? sel.block.getDisplayName()
+                                    : I18n.format("dimensium.ui.path.use_active_block"));
 
-            radiusBuf[0] = sel.radius;
-            ImGui.setNextItemWidth(120f);
-            if (EditorSlider.sliderInt(
-                    I18n.format("dimensium.ui.path.point_radius") + "##path_pt_r", radiusBuf, 0, 16)) {
-                sel.radius = radiusBuf[0];
-                state.invalidatePath();
+                if (ImGui.button(I18n.format("dimensium.palette.browse") + "##path_palette")) {
+                    PaletteBrowser.INSTANCE.open(
+                            sel.palette == null ? PaletteState.INSTANCE : sel.palette, category -> {
+                                PaletteState loaded = new PaletteState();
+                                category.applyTo(loaded);
+                                state.setMaterial(sel, null, loaded);
+                            });
+                }
+                radiusBuf[0] = sel.radius;
+                ImGui.setNextItemWidth(120f);
+                if (EditorSlider.sliderInt(
+                        I18n.format("dimensium.ui.path.point_radius") + "##path_pt_r", radiusBuf, 0, 16)) {
+                    if (!radiusEditing) state.remember();
+                    radiusEditing = true;
+                    state.setRadius(sel, radiusBuf[0]);
+                }
+                if (!ImGui.isItemActive()) radiusEditing = false;
+                if (ImGui.button(I18n.format("dimensium.ui.path.clear_point_block") + "##path_pt_clr")
+                        && (sel.block != null || sel.palette != null)) {
+                    state.setMaterial(sel, null, null);
+                }
+                ImGui.sameLine();
             }
-            if (ImGui.button(I18n.format("dimensium.ui.path.clear_point_block") + "##path_pt_clr")
-                    && sel.block != null) {
-                sel.block = null;
-                state.invalidatePath();
-            }
-            ImGui.sameLine();
             ImGui.pushStyleColor(ImGuiCol.Button, 0.65f, 0.10f, 0.10f, 1.0f);
             ImGui.pushStyleColor(ImGuiCol.ButtonHovered, 0.80f, 0.20f, 0.20f, 1.0f);
             ImGui.pushStyleColor(ImGuiCol.ButtonActive, 0.50f, 0.05f, 0.05f, 1.0f);

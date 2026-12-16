@@ -21,7 +21,7 @@ public class FloodfillToolState {
 
     public static final int FILL_MAX = 2000;
 
-    public int floodfillLimit = 100000;
+    public int floodfillLimit = 1000;
     public FloodfillDir floodfillDir = FloodfillDir.DOWN;
     public boolean floodfillCorners = false;
 }

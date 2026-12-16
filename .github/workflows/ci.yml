@@ -20,6 +20,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Set up Azul Zulu JDK 8 (toolchain)
         uses: actions/setup-java@v6

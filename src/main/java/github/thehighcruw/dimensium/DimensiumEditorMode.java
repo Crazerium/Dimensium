@@ -7,10 +7,12 @@ package github.thehighcruw.dimensium;
 import github.thehighcruw.dimensium.editor.freecam.FreecamState;
 import github.thehighcruw.dimensium.editor.handler.EditorWork;
 import github.thehighcruw.dimensium.editor.handler.ExtrudeHelper;
+import github.thehighcruw.dimensium.editor.history.ClientEditHistory;
 import github.thehighcruw.dimensium.editor.overlay.EditingModeScreen;
 import github.thehighcruw.dimensium.editor.overlay.GuiDimensiumOverlay;
 import github.thehighcruw.dimensium.editor.overlay.OverlayRenderer;
 import github.thehighcruw.dimensium.editor.tool.Tool;
+import github.thehighcruw.dimensium.editor.tool.creating.path.PathToolState;
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapePlacementState;
 import github.thehighcruw.dimensium.editor.tool.painting.gradient.GradientToolState;
 import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
@@ -104,6 +106,7 @@ public class DimensiumEditorMode {
 
     public void toggle() {
         active = !active;
+        SelectionState.INSTANCE.onChange = active ? ClientEditHistory.INSTANCE::recordSelection : null;
         inputSuspended = false;
         if (!active) {
             SelectionState sel = SelectionState.INSTANCE;
@@ -164,6 +167,7 @@ public class DimensiumEditorMode {
      * client-side editor state so re-joining a world starts clean.
      */
     public void fullReset() {
+        SelectionState.INSTANCE.onChange = null;
         active = false;
         inputSuspended = false;
         builderToolsActive = false;
@@ -172,6 +176,7 @@ public class DimensiumEditorMode {
         FreecamState.INSTANCE.deactivate();
         GradientToolState.INSTANCE.clearAxis();
         RulerToolState.INSTANCE.clear();
+        PathToolState.INSTANCE.clear();
         ViewportRegistry.INSTANCE.clear();
         BuilderToolState.INSTANCE.resetPhase();
         SelectionState sel = SelectionState.INSTANCE;

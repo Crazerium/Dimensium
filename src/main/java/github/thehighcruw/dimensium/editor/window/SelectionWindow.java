@@ -8,6 +8,7 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.freecam.CameraTarget;
+import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
 import github.thehighcruw.dimensium.editor.window.imgui.ToggleableWindow;
 import github.thehighcruw.dimensium.editor.window.popup.SettingsModal;
 import github.thehighcruw.dimensium.shared.SelectionState;
@@ -66,9 +67,8 @@ public class SelectionWindow extends ToggleableWindow {
             if (ImGui.button(I18n.format("dimensium.settings.keybind.focus"), w, 0)) CameraTarget.focus();
             ImGui.endDisabled();
             SettingsModal.INSTANCE.bindingHint("dimensium.settings.keybind.focus");
-            ImGui.beginDisabled(!hasSel);
-
             SidebarAction.CLEAR.button(w);
+            ImGui.beginDisabled(!hasSel);
 
             ImGui.separator();
 
@@ -77,6 +77,9 @@ public class SelectionWindow extends ToggleableWindow {
 
             ImGui.separator();
 
+            if (StackPlacement.INSTANCE.active() && StackPlacement.INSTANCE.expanding()) {
+                OperationsWindow.drawPlacement(StackPlacement.INSTANCE, w);
+            } else SidebarAction.EXTEND.button(w);
             SidebarAction.EXPAND.button(w);
             SidebarAction.SHRINK.button(w);
 

@@ -11,6 +11,8 @@ import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.handler.InputState;
+import github.thehighcruw.dimensium.editor.history.ClientEditHistory;
+import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.tool.Tool;
 import github.thehighcruw.dimensium.editor.window.SidebarAction;
 import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
@@ -45,6 +47,11 @@ public class SettingsModal {
     private final float[] pendingScale = {1.0f};
     private final ImBoolean pendingKeepEditorOpen = new ImBoolean();
     private final ImBoolean pendingEscapeClose = new ImBoolean();
+    private final ImBoolean pendingAutoConfirmBox = new ImBoolean();
+    private final ImBoolean pendingSelectionHistory = new ImBoolean();
+    private final ImBoolean pendingStackAutoApply = new ImBoolean();
+    private final ImBoolean pendingReserveMovementKeys = new ImBoolean();
+    private final ImBoolean pendingLimitBrushToSelection = new ImBoolean();
     private final float[] pendingWorldScrollSpeed = {1.0f};
     private final float[] pendingUiScrollSpeed = {1.0f};
     private final float[] pendingRotationSnap = {1.0f};
@@ -325,6 +332,11 @@ public class SettingsModal {
         pendingScale[0] = ImGuiManager.INSTANCE.getUIScale();
         pendingKeepEditorOpen.set(DimensiumConfig.keepEditorOpenOnFocusLoss);
         pendingEscapeClose.set(DimensiumConfig.escapeClosesEditor);
+        pendingAutoConfirmBox.set(DimensiumConfig.autoConfirmBox);
+        pendingSelectionHistory.set(DimensiumConfig.selectionHistory);
+        pendingStackAutoApply.set(DimensiumConfig.stackAutoApply);
+        pendingReserveMovementKeys.set(DimensiumConfig.reserveMovementKeys);
+        pendingLimitBrushToSelection.set(DimensiumConfig.limitBrushToSelection);
         pendingWorldScrollSpeed[0] = DimensiumConfig.worldScrollSpeedModifier;
         pendingUiScrollSpeed[0] = DimensiumConfig.uiScrollSpeedModifier;
         pendingRotationSnap[0] = DimensiumConfig.rotationSnapDegrees;
@@ -382,6 +394,25 @@ public class SettingsModal {
         // Modifier-only keys: wait for the actual key.
         if (isModifierKey(key) || key == Keyboard.KEY_NONE) return true;
         int mods = captureCurrentMods();
+        if (pendingReserveMovementKeys.get()
+                && mods == 0
+                && switch (key) {
+                    case Keyboard.KEY_W,
+                            Keyboard.KEY_A,
+                            Keyboard.KEY_S,
+                            Keyboard.KEY_D,
+                            Keyboard.KEY_SPACE,
+                            Keyboard.KEY_UP,
+                            Keyboard.KEY_DOWN,
+                            Keyboard.KEY_LEFT,
+                            Keyboard.KEY_RIGHT,
+                            Keyboard.KEY_PRIOR,
+                            Keyboard.KEY_NEXT -> true;
+                    default -> false;
+                }) {
+            StatusBar.INSTANCE.showMessage("dimensium.settings.reserved");
+            return true;
+        }
         if (capturingTool != null) {
             applyToolKeybind(capturingTool, key, mods);
             capturingTool = null;
@@ -624,6 +655,11 @@ public class SettingsModal {
                     || pendingTooltipDelay[0] != DimensiumConfig.toolDescriptionDelayMs
                     || pendingSearchDelay[0] != DimensiumConfig.blockSearchDelayMs
                     || pendingEscapeClose.get() != DimensiumConfig.escapeClosesEditor
+                    || pendingAutoConfirmBox.get() != DimensiumConfig.autoConfirmBox
+                    || pendingSelectionHistory.get() != DimensiumConfig.selectionHistory
+                    || pendingStackAutoApply.get() != DimensiumConfig.stackAutoApply
+                    || pendingReserveMovementKeys.get() != DimensiumConfig.reserveMovementKeys
+                    || pendingLimitBrushToSelection.get() != DimensiumConfig.limitBrushToSelection
                     || pendingBlender.get() != DimensiumConfig.blenderNavigation
                     || pendingHideEntities.get() != DimensiumConfig.hideEditorEntities
                     || pendingOrbitUseCursor.get() != DimensiumConfig.orbitUseCursor
@@ -645,6 +681,13 @@ public class SettingsModal {
                 DimensiumConfig.blockSearchDelayMs = Math.max(0, Math.min(1000, pendingSearchDelay[0]));
                 DimensiumConfig.blenderNavigation = pendingBlender.get();
                 DimensiumConfig.escapeClosesEditor = pendingEscapeClose.get();
+                DimensiumConfig.autoConfirmBox = pendingAutoConfirmBox.get();
+                if (DimensiumConfig.selectionHistory && !pendingSelectionHistory.get())
+                    ClientEditHistory.INSTANCE.forgetSelections();
+                DimensiumConfig.selectionHistory = pendingSelectionHistory.get();
+                DimensiumConfig.stackAutoApply = pendingStackAutoApply.get();
+                DimensiumConfig.reserveMovementKeys = pendingReserveMovementKeys.get();
+                DimensiumConfig.limitBrushToSelection = pendingLimitBrushToSelection.get();
                 DimensiumConfig.hideEditorEntities = pendingHideEntities.get();
                 DimensiumConfig.setOrbitUseCursor(pendingOrbitUseCursor.get());
                 DimensiumConfig.setShapeThreshold(pendingShapeThreshold[0]);
@@ -670,6 +713,11 @@ public class SettingsModal {
 
     private void renderGeneralSettings(float width) {
         ImGui.checkbox(I18n.format("dimensium.settings.general.escape_close"), pendingEscapeClose);
+        ImGui.checkbox(I18n.format("dimensium.settings.general.autoConfirmBox"), pendingAutoConfirmBox);
+        ImGui.checkbox(I18n.format("dimensium.settings.general.selectionHistory"), pendingSelectionHistory);
+        ImGui.checkbox(I18n.format("dimensium.settings.general.stackAutoApply"), pendingStackAutoApply);
+        ImGui.checkbox(I18n.format("dimensium.settings.general.reserveMovementKeys"), pendingReserveMovementKeys);
+        ImGui.checkbox(I18n.format("dimensium.settings.general.limitBrushToSelection"), pendingLimitBrushToSelection);
         // A focus change can close this dialog before Apply is clicked.
         if (ImGui.checkbox(I18n.format("dimensium.settings.general.keep_editor_open"), pendingKeepEditorOpen)) {
             DimensiumConfig.keepEditorOpenOnFocusLoss = pendingKeepEditorOpen.get();

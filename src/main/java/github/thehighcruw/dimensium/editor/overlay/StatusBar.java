@@ -76,7 +76,7 @@ public final class StatusBar {
 
         if (EditorWork.active() || ClientEditHistory.INSTANCE.busy()) {
             String progress = EditorWork.active()
-                    ? I18n.format("dimensium.tool.distort") + "  " + EditorWork.progress()
+                    ? I18n.format("dimensium.work.preparing") + "  " + EditorWork.progress()
                     : ClientEditHistory.INSTANCE.progressText();
             ImGui.setCursorPosX(Math.max(padW, sw - padW - ImGui.calcTextSizeX(progress)));
             ImGui.textColored(1f, 0.8f, 0.3f, 1f, progress);

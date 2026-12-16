@@ -10,7 +10,6 @@ import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.DimensiumEditorMode;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardBlock;
-import github.thehighcruw.dimensium.editor.clipboard.ClipboardUtils;
 import github.thehighcruw.dimensium.editor.freecam.FreecamState;
 import github.thehighcruw.dimensium.editor.freecam.FreecamUtils;
 import github.thehighcruw.dimensium.editor.handler.EditorWork;
@@ -268,7 +267,7 @@ public class SelectionRenderer {
                     activeClipboard = pathState.stampBlueprint.offsets();
                     activeClipDim = pathState.stampBlueprint.clipDim();
                 } else if (sel.clipboard != null) {
-                    activeClipboard = ClipboardUtils.toOffsets(sel.clipboard);
+                    activeClipboard = pathState.clipboardBlocks(sel);
                     activeClipDim = sel.clipDim;
                 } else {
                     activeClipboard = null;
@@ -719,6 +718,18 @@ public class SelectionRenderer {
             // before any point is selected (gizmo.render only captures when selectedIndex >= 0).
             pathState.getAxisTranslationGizmo().getProjection().capture(camPos);
             GL11.glDisable(GL11.GL_TEXTURE_2D);
+            if (pathState.curve.size() > 1) {
+                GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_LINE_BIT | GL11.GL_CURRENT_BIT);
+                GL11.glDisable(GL11.GL_DEPTH_TEST);
+                GL11.glColor4f(0.2f, 0.95f, 1f, 0.95f);
+                GL11.glLineWidth(1.5f);
+                GL11.glBegin(GL11.GL_LINE_STRIP);
+                for (Vec3DDouble point : pathState.curve) {
+                    GL11.glVertex3d(point.x() - camPos.x(), point.y() - camPos.y(), point.z() - camPos.z());
+                }
+                GL11.glEnd();
+                GL11.glPopAttrib();
+            }
             for (int i = 0; i < pathState.points.size(); i++) {
                 PathToolState.PathPoint pathPt = pathState.points.get(i);
                 boolean ptSel = i == pathState.selectedIndex;
@@ -727,9 +738,9 @@ public class SelectionRenderer {
             if (pathState.selectedIndex >= 0 && !pathState.points.isEmpty() && (!cameraMoving || gizmoDragging)) {
                 PathToolState.PathPoint selPt = pathState.selectedPoint();
                 if (selPt != null) {
-                    Vec3DDouble selPtCenter = selPt.pos.toDouble().plus(0.5);
-                    pathState.getPlaneTranslationGizmo().render(selPtCenter, camPos, Vec3DFloat.ZERO);
-                    pathState.getAxisTranslationGizmo().render(selPtCenter, camPos, Vec3DFloat.ZERO);
+                    Vec3DDouble selPtCenter = pathState.handleCenter();
+                    pathState.getPlaneTranslationGizmo().render(selPtCenter, camPos, pathState.handleRotation());
+                    pathState.getAxisTranslationGizmo().render(selPtCenter, camPos, pathState.handleRotation());
                 }
             }
         }

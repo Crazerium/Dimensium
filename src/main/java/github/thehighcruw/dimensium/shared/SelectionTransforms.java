@@ -28,6 +28,23 @@ public final class SelectionTransforms {
 
     private static final int MAX_SMOOTH_DIM = 256;
 
+    public static Set<Long> extend(Set<Long> source, Vec3DInt delta, int limit) {
+        Set<Long> added = new HashSet<>();
+        Vec3DInt step = delta.signum();
+        int distance = Math.max(Math.abs(delta.x()), Math.max(Math.abs(delta.y()), Math.abs(delta.z())));
+        for (long key : source) {
+            Vec3DInt p = SelectionState.unpack(key);
+            for (int i = 0; i < distance; i++) {
+                p = p.plus(step);
+                long next = SelectionState.pack(p);
+                if (source.contains(next)) break;
+                if (added.size() >= limit) return null;
+                added.add(next);
+            }
+        }
+        return added;
+    }
+
     public static Set<Long> expand(Set<Long> blocks, int offset) {
         if (offset <= 0) return new HashSet<>(blocks);
         Set<Long> result = new HashSet<>(blocks);

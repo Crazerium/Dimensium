@@ -31,11 +31,17 @@ public class PainterBrush implements BrushStrategy {
         PaletteState palette = PaletteState.INSTANCE;
         int total = s.usePalette ? palette.totalPaletteWeight() : 0;
         if (s.usePalette && total == 0) return;
+        PainterBlend blend = s.blend ? new PainterBlend(s.usePalette ? palette : null) : null;
         BrushUtil.forBrush(bs, offset -> {
             Vec3DInt pos = coord.plus(offset);
+            if (!ChangeProposal.withinSelection(pos)) return;
             Block existing = WorldUtils.getBlock(world, pos);
             if (existing == Blocks.air) return;
             if (s.painterMaskSurface && BrushUtil.hasSolidNeighbor(world, pos)) return;
+            if (blend != null) {
+                blend.apply(world, pos, existing, s.painterTypeReplace);
+                return;
+            }
             if (s.usePalette) {
                 // A block keeps the same material as overlapping brush strokes pass over it.
                 int index = (int) ((PathMath.voxelHash(pos.x(), pos.y(), pos.z(), 2026L) + 0.5) * total);
@@ -44,15 +50,19 @@ public class PainterBrush implements BrushStrategy {
                 else BrushUtil.writeFromItem(world, pos, palette.samplePaletteAt(index));
                 return;
             }
-            if (s.painterTypeReplace) {
-                int existingMeta = WorldUtils.getBlockMetadata(world, pos);
-                int[] replacement = BlockFamilyRegistry.applyTypeReplace(existing, existingMeta, paint, meta);
-                if (replacement != null) {
-                    ChangeProposal.write(world, pos, Block.getBlockById(replacement[0]), replacement[1]);
-                    return;
-                }
-            }
-            ChangeProposal.write(world, pos, paint, meta);
+            paint(world, pos, existing, paint, meta, s.painterTypeReplace);
         });
+    }
+
+    static void paint(World world, Vec3DInt pos, Block existing, Block paint, int meta, boolean replaceType) {
+        if (replaceType) {
+            int existingMeta = WorldUtils.getBlockMetadata(world, pos);
+            int[] replacement = BlockFamilyRegistry.applyTypeReplace(existing, existingMeta, paint, meta);
+            if (replacement != null) {
+                ChangeProposal.write(world, pos, Block.getBlockById(replacement[0]), replacement[1]);
+                return;
+            }
+        }
+        ChangeProposal.write(world, pos, paint, meta);
     }
 }
