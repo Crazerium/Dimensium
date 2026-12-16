@@ -75,6 +75,16 @@ tasks.processResources.configure {
 }
 
 repositories {
+    // RFG's Forge repository supports these POM-less JARs. Avoid probing unrelated mirrors for metadata.
+    exclusiveContent {
+        forRepositories(getByName("forge"))
+        filter {
+            includeModule("org.scala-lang", "scala-parser-combinators_2.11")
+            includeModule("org.scala-lang", "scala-swing_2.11")
+            includeModule("org.scala-lang", "scala-xml_2.11")
+        }
+    }
+
     maven {
         name = "GTNH Maven"
         url = uri("https://nexus.gtnewhorizons.com/repository/public/")
