@@ -69,10 +69,10 @@ If you are playing GT:NH, both are already included.
 
 ## Installation
 
-[Download dimensium.jar](https://github.com/Crazerium/Dimensium/releases/download/rolling/dimensium.jar)
-from the [rolling pre-release](https://github.com/Crazerium/Dimensium/releases/tag/rolling).
-Only install this JAR to play. The separate [dimensium-dev.jar](https://github.com/Crazerium/Dimensium/releases/download/rolling/dimensium-dev.jar)
-is for mod developers.
+Open the [rolling pre-release](https://github.com/Crazerium/Dimensium/releases/tag/rolling)
+and download `dimensium-<version>.jar` under **Assets**. The separate
+`dimensium-<version>-dev.jar` is for mod developers. Share the release page to always
+point to the latest successful build.
 
 The download updates when the current `main` commit passes CI. The first commit after `6a08c68` builds as
 `0.2.0`. Each subsequent first-parent commit increments the minor version (`0.3.0`, `0.4.0`, …).

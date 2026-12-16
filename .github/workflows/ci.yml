@@ -84,9 +84,8 @@ jobs:
         run: |
           ./gradlew jar reobfJar
           version=$(jq -er '.[0].version' build/resources/main/mcmod.info)
-          mkdir -p build/rolling
-          cp "build/libs/dimensium-$version.jar" build/rolling/dimensium.jar
-          cp "build/libs/dimensium-$version-dev.jar" build/rolling/dimensium-dev.jar
+          test -s "build/libs/dimensium-$version.jar"
+          test -s "build/libs/dimensium-$version-dev.jar"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Archive the installable and development JARs
@@ -94,7 +93,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: dimensium-${{ steps.package.outputs.version }}-${{ github.run_number }}
-          path: build/rolling/
+          path: |
+            build/libs/dimensium-${{ steps.package.outputs.version }}.jar
+            build/libs/dimensium-${{ steps.package.outputs.version }}-dev.jar
           if-no-files-found: error
           retention-days: 30
 
@@ -128,11 +129,11 @@ jobs:
           fi
 
           tag=rolling
-          jars=(dimensium.jar dimensium-dev.jar)
+          jars=("dimensium-$VERSION.jar" "dimensium-$VERSION-dev.jar")
           title="Dimensium $VERSION (build #$GITHUB_RUN_NUMBER, ${GITHUB_SHA:0:8})"
           notes="Minecraft 1.7.10 build from [$GITHUB_SHA]($GITHUB_SERVER_URL/$GH_REPO/commit/$GITHUB_SHA).
 
-          Install **dimensium.jar** to play. **dimensium-dev.jar** is for mod development only."
+          Install **${jars[0]}** to play. **${jars[1]}** is for mod development only."
           if ! gh release view "$tag" > /dev/null; then
             gh release create "$tag" "${jars[@]}" --target "$GITHUB_SHA" --prerelease --latest=false \
               --title "$title" --notes "$notes"
@@ -140,20 +141,29 @@ jobs:
           fi
 
           # Verify both uploads before replacing either public download.
-          for jar in "${jars[@]}"; do
-            mv "$jar" "next-$jar"
+          uploads=(next-dimensium.jar next-dimensium-dev.jar)
+          for i in "${!jars[@]}"; do
+            mv "${jars[$i]}" "${uploads[$i]}"
           done
-          gh release upload "$tag" next-dimensium.jar next-dimensium-dev.jar --clobber
+          gh release upload "$tag" "${uploads[@]}" --clobber
           release=$(gh api "$repo/releases/tags/$tag")
-          declare -A staged
-          for jar in "${jars[@]}"; do
-            staged[$jar]=$(jq -er --arg name "next-$jar" '.assets[] | select(.name == $name and .state == "uploaded") | .id' <<< "$release")
+          staged=()
+          for upload in "${uploads[@]}"; do
+            staged+=("$(jq -er --arg name "$upload" '.assets[] | select(.name == $name and .state == "uploaded") | .id' <<< "$release")")
           done
-          for jar in "${jars[@]}"; do
+          for i in "${!jars[@]}"; do
+            jar=${jars[$i]}
             if jq -e --arg jar "$jar" 'any(.assets[]; .name == $jar)' <<< "$release" > /dev/null; then
               gh release delete-asset "$tag" "$jar" --yes
             fi
-            gh api --method PATCH "$repo/releases/assets/${staged[$jar]}" -f name="$jar" --silent
+            gh api --method PATCH "$repo/releases/assets/${staged[$i]}" -f name="$jar" --silent
           done
           gh api --method PATCH "$repo/git/refs/tags/$tag" -f sha="$GITHUB_SHA" -F force=true --silent
           gh release edit "$tag" --title "$title" --notes "$notes" --prerelease --latest=false
+
+          # Retire previous rolling builds only after both new downloads are live.
+          while IFS= read -r asset; do
+            if [[ "$asset" =~ ^dimensium(-[0-9]+\.[0-9]+\.[0-9]+)?(-dev)?\.jar$ && "$asset" != "${jars[0]}" && "$asset" != "${jars[1]}" ]]; then
+              gh release delete-asset "$tag" "$asset" --yes
+            fi
+          done < <(jq -r '.assets[].name' <<< "$release")
