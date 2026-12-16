@@ -34,7 +34,7 @@ public class Dimensium {
 
     public static final String MODID = "dimensium";
     public static final String NAME = "Dimensium";
-    public static final String VERSION = "1.0.0";
+    public static final String VERSION = Tags.VERSION;
 
     @Instance(MODID)
     @SuppressWarnings("unused")

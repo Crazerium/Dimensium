@@ -81,15 +81,15 @@ jobs:
         id: package
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         run: |
-          version="0.0.0.${GITHUB_RUN_NUMBER}.g${GITHUB_SHA:0:8}"
-          ./gradlew reobfJar -PmodVersion="$version"
+          ./gradlew reobfJar
+          version=$(jq -er '.[0].version' build/resources/main/mcmod.info)
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Archive the installable JAR
         if: steps.package.outputs.version
         uses: actions/upload-artifact@v7
         with:
-          name: dimensium-${{ steps.package.outputs.version }}
+          name: dimensium-${{ steps.package.outputs.version }}-${{ github.run_number }}
           path: build/libs/dimensium-${{ steps.package.outputs.version }}.jar
           if-no-files-found: error
           retention-days: 30
@@ -106,7 +106,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: dimensium-${{ needs.build.outputs.version }}
+          name: dimensium-${{ needs.build.outputs.version }}-${{ github.run_number }}
 
       - name: Publish latest main build
         env:
@@ -126,7 +126,7 @@ jobs:
           tag=rolling
           jar=dimensium.jar
           source_jar="dimensium-$VERSION.jar"
-          title="Dimensium $VERSION"
+          title="Dimensium $VERSION (build #$GITHUB_RUN_NUMBER, ${GITHUB_SHA:0:8})"
           notes="Minecraft 1.7.10 build from [$GITHUB_SHA]($GITHUB_SERVER_URL/$GH_REPO/commit/$GITHUB_SHA)."
           if ! gh release view "$tag" > /dev/null; then
             mv "$source_jar" "$jar"
