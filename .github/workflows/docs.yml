@@ -18,6 +18,8 @@ concurrency:
 
 jobs:
   build:
+    # Forks can build the mod without hosting a Pages site.
+    if: github.event.repository.has_pages == true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
