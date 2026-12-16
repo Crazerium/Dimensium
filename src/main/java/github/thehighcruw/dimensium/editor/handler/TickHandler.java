@@ -29,11 +29,11 @@ import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapeToolState;
 import github.thehighcruw.dimensium.editor.tool.manipulating.elevation.ElevationBrushInput;
 import github.thehighcruw.dimensium.editor.tool.manipulating.elevation.ElevationToolState;
 import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
-import github.thehighcruw.dimensium.editor.tool.manipulating.smooth.SmoothBrushInput;
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMaskRegistry;
 import github.thehighcruw.dimensium.editor.tool.painting.gradient.GradientToolState;
 import github.thehighcruw.dimensium.editor.tool.painting.noise.NoiseToolState;
 import github.thehighcruw.dimensium.editor.tool.selecting.MoveSelectionState;
+import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportPanel;
@@ -55,7 +55,6 @@ import github.thehighcruw.dimensium.shared.util.WorldUtils;
 import github.thehighcruw.dimensium.tool.ChangeProposal;
 import github.thehighcruw.dimensium.world.handler.ReplaceModeState;
 import java.util.List;
-import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiIngameMenu;
 import net.minecraft.client.gui.ScaledResolution;
@@ -78,8 +77,8 @@ public class TickHandler {
     // Drag threshold: squared scaled-pixel distance before a button-press becomes a camera drag.
     private static final float DRAG_THRESHOLD_SQ = 3.0f * 3.0f;
 
-    // Normal Minecraft player walk speed in blocks per client tick (~0.215 blocks/tick = ~4.3 blocks/s).
-    private static final float BASE_MOVEMENT_SPEED = 0.215f;
+    // 8.6 blocks/second at the default multiplier and 20 client ticks/second.
+    private static final float BASE_MOVEMENT_SPEED = 0.43f;
 
     // Last block position where freehand paint was sent — used to deduplicate
     // per-render-frame packets so each block gets exactly one packet per drag pass.
@@ -120,11 +119,6 @@ public class TickHandler {
         PacketHandler.CHANNEL.sendToServer(new PacketReplaceBlock(
                 Vec3DInt.from(mop.blockX, mop.blockY, mop.blockZ), mop.sideHit, hitX, hitY, hitZ));
         rs.seedReplaceCooldown();
-    }
-
-    /** Read-only view of accumulated SMOOTH drag positions. */
-    public Set<Vec3DInt> getSmoothDragPositions() {
-        return SmoothBrushInput.INSTANCE.getDragPositions();
     }
 
     /** True while a brush paint drag is active (RMB held, first stroke fired). */
@@ -281,6 +275,9 @@ public class TickHandler {
             }
             editor.setInputSuspended(!focused);
             if (!focused) return;
+            KeyHandler.pollFocus();
+            if (Mouse.isButtonDown(KeyConstants.RMB)) ExtrudeHelper.INSTANCE.tickHold();
+            else ExtrudeHelper.INSTANCE.checkRelease();
         }
 
         tickReplaceModeHold();
@@ -371,6 +368,12 @@ public class TickHandler {
             lastDragBlock = null;
         }
         if (ImGuiManager.INSTANCE.anyModalOpen()) return;
+        StackPlacement stack = StackPlacement.INSTANCE;
+        if (stack.active()) {
+            if (!Mouse.isButtonDown(KeyConstants.LMB)) stack.arrows.endDrag();
+            else stack.drag((int) FreecamState.INSTANCE.cursorX, (int) FreecamState.INSTANCE.cursorY);
+            return;
+        }
         ClipboardPlacementState placement = ClipboardPlacementState.INSTANCE;
         boolean releasingStroke = lastDragBlock != null && !Mouse.isButtonDown(KeyConstants.RMB);
         if (!ViewportPanel.INSTANCE.isHovered()

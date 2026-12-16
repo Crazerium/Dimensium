@@ -4,6 +4,7 @@
  */
 package github.thehighcruw.dimensium.editor.tool.painting.gradient;
 
+import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import java.util.concurrent.ThreadLocalRandom;
 
@@ -40,6 +41,22 @@ public class GradientToolState {
     public boolean gradientClampToEdge = false;
     public boolean gradientTypeReplace = false;
     public long gradientSeed = ThreadLocalRandom.current().nextLong();
+
+    public void clearAxis() {
+        gradientHasPos1 = false;
+        gradientHasPos2 = false;
+    }
+
+    /** Fraction along the displayed arrow, or radial distance for a spherical gradient. */
+    public double fraction(Vec3DInt position) {
+        Vec3DDouble axis = gradientPos2.toDouble().minus(gradientPos1.toDouble());
+        Vec3DDouble offset = position.toDouble().minus(gradientPos1.toDouble());
+        if (axis.lengthSq() == 0) return 0;
+        return gradientShape == GradientShape.SPHERE
+                ? offset.length() / axis.length()
+                : offset.dot(axis) / axis.lengthSq();
+    }
+
     public boolean gradientHasPos1 = false;
     public Vec3DInt gradientPos1 = Vec3DInt.ZERO;
     public boolean gradientHasPos2 = false;

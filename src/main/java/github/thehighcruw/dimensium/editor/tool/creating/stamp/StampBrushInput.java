@@ -120,13 +120,24 @@ public final class StampBrushInput implements BrushInput {
             if (entry.isPipeline()) {
                 PipelineContext context = new PipelineContext(inst.anchor, inst.locationSeed);
                 BlockMap blockMap = entry.pipeline.execute(context);
+                int minY = Integer.MAX_VALUE, maxY = Integer.MIN_VALUE;
+                if (inst.flipY) {
+                    for (long key : blockMap.entries().keySet()) {
+                        int y = BlockMap.unpackKey(key).y();
+                        minY = Math.min(minY, y);
+                        maxY = Math.max(maxY, y);
+                    }
+                }
                 for (Map.Entry<Long, int[]> e : blockMap.entries().entrySet()) {
                     Vec3DInt worldPos = BlockMap.unpackKey(e.getKey());
+                    if (inst.flipY) worldPos = Vec3DInt.from(worldPos.x(), minY + maxY - worldPos.y(), worldPos.z());
                     if (state.keepExisting) {
                         Block existing = WorldUtils.getBlock(worldPos);
                         if (existing != null && existing != Blocks.air) continue;
                     }
-                    ops.add(worldPos.toBlockOp(e.getValue()[0], e.getValue()[1]));
+                    int id = e.getValue()[0], meta = e.getValue()[1];
+                    if (inst.flipY) meta = BlockMetaMirror.mirrorY(Block.getBlockById(id), meta);
+                    ops.add(worldPos.toBlockOp(id, meta));
                 }
                 continue;
             }
@@ -142,6 +153,7 @@ public final class StampBrushInput implements BrushInput {
                 int lx = o.offset().x(), ly = o.offset().y(), lz = o.offset().z();
 
                 if (inst.flipX) lx = (dim.x() - 1) - lx;
+                if (inst.flipY) ly = (dim.y() - 1) - ly;
                 if (inst.flipZ) lz = (dim.z() - 1) - lz;
 
                 Vec3DInt worldPos;
@@ -161,6 +173,7 @@ public final class StampBrushInput implements BrushInput {
                 if (blk == null) continue;
                 int meta = o.meta();
                 if (inst.flipX) meta = BlockMetaMirror.mirrorX(blk, meta);
+                if (inst.flipY) meta = BlockMetaMirror.mirrorY(blk, meta);
                 if (inst.flipZ) meta = BlockMetaMirror.mirrorZ(blk, meta);
                 if (rotated) meta = BlockMetaRotator.rotate(blk, meta, R);
                 ops.add(worldPos.toBlockOp(Block.getIdFromBlock(blk), meta));

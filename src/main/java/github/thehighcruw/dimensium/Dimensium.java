@@ -149,6 +149,7 @@ public class Dimensium {
         setToolKey(Tool.ROUGHEN, DimensiumConfig.keyToolRoughen, DimensiumConfig.modsToolRoughen);
         setToolKey(Tool.SHATTER, DimensiumConfig.keyToolShatter, DimensiumConfig.modsToolShatter);
         setToolKey(Tool.RULER, DimensiumConfig.keyToolRuler, DimensiumConfig.modsToolRuler);
+        setToolKey(Tool.MODIFY, DimensiumConfig.keyToolModify, DimensiumConfig.modsToolModify);
         setToolKey(Tool.MODELLING, DimensiumConfig.keyToolModelling, DimensiumConfig.modsToolModelling);
         actionUndo.setKeyCode(DimensiumConfig.keyActionUndo);
         actionUndoMods = DimensiumConfig.modsActionUndo;

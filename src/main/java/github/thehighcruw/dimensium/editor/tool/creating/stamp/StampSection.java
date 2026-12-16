@@ -12,6 +12,7 @@ import github.thehighcruw.dimensium.editor.tool.ToolSection;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushSection;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushState;
 import github.thehighcruw.dimensium.editor.window.PipelineEditorWindow;
+import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
 import github.thehighcruw.dimensium.editor.window.popup.BlueprintBrowserPopup;
 import github.thehighcruw.dimensium.editor.window.popup.PipelineLibraryPopup;
 import github.thehighcruw.dimensium.shared.SelectionState;
@@ -61,7 +62,7 @@ public class StampSection implements ToolSection {
             }
 
             entryChanBuf[0] = entry.chance;
-            if (ImGui.sliderFloat(
+            if (EditorSlider.sliderFloat(
                     I18n.format("dimensium.stamp.entry.chance") + "##ec",
                     entryChanBuf,
                     StampToolState.ENTRY_CHANCE_MIN,
@@ -70,7 +71,7 @@ public class StampSection implements ToolSection {
             }
 
             entryOffY[0] = entry.offsetY;
-            if (ImGui.sliderInt(
+            if (EditorSlider.sliderInt(
                     I18n.format("dimensium.stamp.entry.offset_y") + "##ey",
                     entryOffY,
                     StampToolState.OFFSET_Y_MIN,
@@ -105,7 +106,7 @@ public class StampSection implements ToolSection {
         }
 
         baseChance[0] = state.baseChance;
-        if (ImGui.sliderFloat(
+        if (EditorSlider.sliderFloat(
                 I18n.format("dimensium.stamp.base_chance") + "##bc",
                 baseChance,
                 StampToolState.BASE_CHANCE_MIN,
@@ -114,7 +115,7 @@ public class StampSection implements ToolSection {
         }
 
         minSpacing[0] = state.minSpacingPct;
-        if (ImGui.sliderFloat(
+        if (EditorSlider.sliderFloat(
                 I18n.format("dimensium.stamp.min_spacing") + "##ms",
                 minSpacing,
                 StampToolState.MIN_SPACING_MIN,
@@ -130,6 +131,10 @@ public class StampSection implements ToolSection {
         ImBoolean cbFlipX = new ImBoolean(state.randomXFlip);
         if (ImGui.checkbox(I18n.format("dimensium.stamp.random_x_flip") + "##rx", cbFlipX))
             state.randomXFlip = cbFlipX.get();
+
+        ImBoolean cbFlipY = new ImBoolean(state.randomYFlip);
+        if (ImGui.checkbox(I18n.format("dimensium.stamp.random_y_flip") + "##ry", cbFlipY))
+            state.randomYFlip = cbFlipY.get();
 
         ImBoolean cbFlipZ = new ImBoolean(state.randomZFlip);
         if (ImGui.checkbox(I18n.format("dimensium.stamp.random_z_flip") + "##rz", cbFlipZ))

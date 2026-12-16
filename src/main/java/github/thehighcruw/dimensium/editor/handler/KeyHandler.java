@@ -25,12 +25,16 @@ import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapePlacementSta
 import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
 import github.thehighcruw.dimensium.editor.tool.selecting.MoveSelectionState;
 import github.thehighcruw.dimensium.editor.tool.selecting.SelectedBlockState;
+import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
 import github.thehighcruw.dimensium.editor.tool.selecting.box.BoxSelectToolState;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
+import github.thehighcruw.dimensium.editor.tool.utility.ruler.RulerToolState;
+import github.thehighcruw.dimensium.editor.window.SidebarAction;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.popup.BlueprintBrowserPopup;
 import github.thehighcruw.dimensium.editor.window.popup.ConflictPopup;
 import github.thehighcruw.dimensium.editor.window.popup.CreateBlueprintPopup;
+import github.thehighcruw.dimensium.editor.window.popup.PaletteBrowser;
 import github.thehighcruw.dimensium.editor.window.popup.SettingsModal;
 import github.thehighcruw.dimensium.shared.BlockSender;
 import github.thehighcruw.dimensium.shared.SelectionState;
@@ -55,11 +59,31 @@ import org.lwjgl.input.Keyboard;
 @SideOnly(Side.CLIENT)
 public class KeyHandler {
 
+    private static boolean focusDown;
+
+    private static boolean focusKey(int key) {
+        int bound = Dimensium.actionFocus.getKeyCode();
+        return bound > 0 && (key == bound || (bound == Keyboard.KEY_DECIMAL && key == Keyboard.KEY_NUMPADCOMMA));
+    }
+
+    /** Also catch a physical keypad press when the GUI input queue only delivers its character. */
+    static void pollFocus() {
+        int key = Dimensium.actionFocus.getKeyCode();
+        boolean down = key > 0
+                && key < Keyboard.KEYBOARD_SIZE
+                && (Keyboard.isKeyDown(key)
+                        || (key == Keyboard.KEY_DECIMAL && Keyboard.isKeyDown(Keyboard.KEY_NUMPADCOMMA)));
+        if (down && !focusDown && !isKeyboardCaptured() && currentMods() == Dimensium.actionFocusMods)
+            CameraTarget.focus();
+        focusDown = down;
+    }
+
     // The popup flags also cover the tick between open() and the next ImGui frame.
     static boolean isKeyboardCaptured() {
         return ImGuiManager.INSTANCE.wantCaptureKeyboard()
                 || ImGuiManager.INSTANCE.anyModalOpen()
                 || SettingsModal.INSTANCE.isOpen()
+                || PaletteBrowser.INSTANCE.isOpen()
                 || BlueprintBrowserPopup.INSTANCE.isOpen()
                 || CreateBlueprintPopup.INSTANCE.isOpen()
                 || OverlayRenderer.picker.isOpen();
@@ -78,12 +102,13 @@ public class KeyHandler {
         // ImGui only advances while the editor is open. Its last frame may still claim
         // the keyboard after focus loss or disconnect, blocking the key that reopens it.
         if (editor.isActive()) {
+            if (focusKey(key)) focusDown = down;
             ImGuiManager.INSTANCE.addKeyEvent(key, down);
             // Some input methods commit a character without a physical key press.
             if ((down || key == Keyboard.KEY_NONE) && ch >= 32 && ch != 127) {
                 ImGuiManager.INSTANCE.addChar(ch);
             }
-            if (down && SettingsModal.INSTANCE.captureKeybind(key)) {
+            if (down && key != Keyboard.KEY_NONE && SettingsModal.INSTANCE.captureKeybind(key)) {
                 if (toggleKey) editor.logFocus("Toggle consumed by keybind capture");
                 return;
             }
@@ -93,7 +118,8 @@ public class KeyHandler {
             }
         }
 
-        if (!down) return;
+        // Character-only events (including the keypad decimal separator) have no physical key.
+        if (!down || key == Keyboard.KEY_NONE) return;
 
         // Log key presses for the "Show Key Presses" overlay.
         if (editor.isActive() && ViewState.INSTANCE.showKeyPresses) {
@@ -149,8 +175,15 @@ public class KeyHandler {
         if (DimensiumEditorMode.INSTANCE.isActive()) {
             int mods = currentMods();
 
-            if (key != Keyboard.KEY_NONE && matches(key, mods, Dimensium.actionFocus, Dimensium.actionFocusMods)) {
+            if (focusKey(key) && mods == Dimensium.actionFocusMods) {
                 CameraTarget.focus();
+                return;
+            }
+
+            if (StackPlacement.INSTANCE.active()) {
+                if (key == Keyboard.KEY_ESCAPE) StackPlacement.INSTANCE.cancel();
+                else if (matches(key, mods, Dimensium.actionConfirm, Dimensium.actionConfirmMods)
+                        || key == Keyboard.KEY_NUMPADENTER) StackPlacement.INSTANCE.confirm();
                 return;
             }
 
@@ -159,6 +192,10 @@ public class KeyHandler {
                     || key == Keyboard.KEY_NUMPADENTER) {
                 if (ClipboardPlacementState.INSTANCE.active) {
                     GuiDimensiumOverlay.confirmClipboardPlacement();
+                    return;
+                }
+                if (editor.getSelectedTool() == Tool.RULER && !RulerToolState.INSTANCE.points.isEmpty()) {
+                    RulerToolState.INSTANCE.pin();
                     return;
                 }
                 if (MoveSelectionState.INSTANCE.active) {
@@ -194,6 +231,20 @@ public class KeyHandler {
 
             // An auto-repeating Escape must not close the editor after cancelling a preview.
             if (key == Keyboard.KEY_ESCAPE && Keyboard.isRepeatEvent()) return;
+            if (key == Keyboard.KEY_ESCAPE && ExtrudeHelper.INSTANCE.holding()) {
+                ExtrudeHelper.INSTANCE.cancelHold();
+                return;
+            }
+            if (editor.getSelectedTool() == Tool.RULER && !RulerToolState.INSTANCE.points.isEmpty()) {
+                if (key == Keyboard.KEY_ESCAPE) {
+                    RulerToolState.INSTANCE.points.clear();
+                    return;
+                }
+                if (mods == 0 && (key == Keyboard.KEY_BACK || key == Keyboard.KEY_DELETE)) {
+                    RulerToolState.INSTANCE.removeLast();
+                    return;
+                }
+            }
             // Escape — close conflict popup first if open.
             if (key == Keyboard.KEY_ESCAPE && ConflictPopup.INSTANCE.isOpen()) {
                 ConflictPopup.INSTANCE.close();
@@ -240,7 +291,7 @@ public class KeyHandler {
                 if (DimensiumConfig.escapeClosesEditor) {
                     editor.deactivate();
                     mc.displayGuiScreen(null);
-                } else editor.selectTool(Tool.POINTER);
+                }
                 return;
             }
 
@@ -256,6 +307,8 @@ public class KeyHandler {
                 EditorActions.redo();
                 return;
             }
+
+            if (SidebarAction.dispatch(key, mods, Keyboard.isRepeatEvent())) return;
 
             // Tool shortcuts.
             Tool switched = toolForKey(key, mods);

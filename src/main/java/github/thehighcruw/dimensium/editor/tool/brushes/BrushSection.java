@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.tool.brushes;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
 import imgui.ImGui;
 import imgui.type.ImBoolean;
 import imgui.type.ImInt;
@@ -37,13 +38,13 @@ public class BrushSection {
         }
 
         radius[0] = bs.brushRadius;
-        if (ImGui.sliderInt(I18n.format("dimensium.ui.brush.radius") + "##brush_radius", radius, 0, 32)) {
+        if (EditorSlider.sliderInt(I18n.format("dimensium.ui.brush.radius") + "##brush_radius", radius, 0, 32)) {
             bs.brushRadius = radius[0];
         }
 
         if (bs.brushShape.hasHeight) {
             height[0] = bs.brushHeight;
-            if (ImGui.sliderInt(I18n.format("dimensium.ui.brush.height") + "##brush_height", height, 0, 32)) {
+            if (EditorSlider.sliderInt(I18n.format("dimensium.ui.brush.height") + "##brush_height", height, 0, 32)) {
                 bs.brushHeight = height[0];
             }
         }

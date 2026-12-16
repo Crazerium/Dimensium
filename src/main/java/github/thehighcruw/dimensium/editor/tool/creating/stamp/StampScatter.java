@@ -17,15 +17,23 @@ public class StampScatter {
         public final int entryIdx;
         public final Vec3DInt anchor;
         public final float yaw;
-        public final boolean flipX, flipZ;
+        public final boolean flipX, flipY, flipZ;
         /** Deterministic seed derived from toolSeed + location, passed to pipeline execution. */
         public final long locationSeed;
 
-        StampInstance(int entryIdx, Vec3DInt anchor, float yaw, boolean flipX, boolean flipZ, long locationSeed) {
+        StampInstance(
+                int entryIdx,
+                Vec3DInt anchor,
+                float yaw,
+                boolean flipX,
+                boolean flipY,
+                boolean flipZ,
+                long locationSeed) {
             this.entryIdx = entryIdx;
             this.anchor = anchor;
             this.yaw = yaw;
             this.flipX = flipX;
+            this.flipY = flipY;
             this.flipZ = flipZ;
             this.locationSeed = locationSeed;
         }
@@ -68,8 +76,10 @@ public class StampScatter {
             float yaw = state.randomYaw ? locationRng.nextFloat() * 360f : 0f;
             boolean flipX = state.randomXFlip && locationRng.nextBoolean();
             boolean flipZ = state.randomZFlip && locationRng.nextBoolean();
+            boolean flipY = state.randomYFlip && locationRng.nextBoolean();
             // anchorY: top surface of the hit block → place blueprint base one block above
-            result.add(new StampInstance(entryIdx, pos.plus(0, 1 + entry.offsetY, 0), yaw, flipX, flipZ, locationSeed));
+            result.add(new StampInstance(
+                    entryIdx, pos.plus(0, 1 + entry.offsetY, 0), yaw, flipX, flipY, flipZ, locationSeed));
         }
         return result;
     }

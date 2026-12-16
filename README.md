@@ -69,6 +69,11 @@ If you are playing GT:NH, both are already included.
 
 ## Installation
 
+[Download dimensium.jar](https://github.com/Crazerium/Dimensium/releases/download/rolling/dimensium.jar)
+from the [rolling pre-release](https://github.com/Crazerium/Dimensium/releases/tag/rolling).
+The download updates when the current `main` commit passes CI. Each build includes its run number
+and short commit hash. Earlier builds are available for 30 days in [CI artifacts](https://github.com/Crazerium/Dimensium/actions/workflows/ci.yml).
+
 1. Drop the Dimensium jar into your `mods/` folder.
 2. Ensure GTNHLib and NEI are present.
 3. Launch in creative mode. **Do not use on survival worlds without a backup.**

@@ -5,6 +5,8 @@ title: Settings
 
 The Settings modal is opened from the menu bar or by pressing your settings keybind (default configurable). It is divided into three categories: **General**, **Navigation**, and **Keybinds**.
 
+Double-click a slider to enter a value from the keyboard. Press **Enter** to confirm. Open **Help → What’s new** for a summary of editor changes and shortcuts.
+
 ## General
 
 | Setting | Description |
@@ -18,7 +20,7 @@ The Settings modal is opened from the menu bar or by pressing your settings keyb
 | **Shape Threshold** | Voxel fill threshold for the Shape tool (0.0–1.0). Higher = denser fills. |
 | **Tool Grid Columns** | Number of columns in the tool picker grid (3–20). |
 | **Keep editor open on Alt+Tab** | Keeps the editor and camera in place when Minecraft loses focus. The game continues running and the editor ignores input until you return. Off by default. |
-| **Esc closes the editor when idle** | Enabled by default. Esc closes an open dialog or cancels an active placement first. Turn this off to require the editor toggle key for exit. |
+| **Esc closes the editor** | Enabled by default. Esc closes an open dialog or cancels an active placement first. Turn this off to require the editor toggle key for exit. |
 
 ## Navigation
 
@@ -26,12 +28,12 @@ The Settings modal is opened from the menu bar or by pressing your settings keyb
 |---|---|
 | **Blender-style navigation** | Click the wheel to frame, drag it to orbit and use Shift with a middle drag to pan. New configurations enable this by default. Existing configurations keep their saved value. |
 | **World Scroll Speed** | Mouse wheel scroll speed when zooming the freecam (0.1–10). |
-| **Movement Speed** | Walk mode movement speed multiplier (0.1–20×). |
+| **Movement Speed** | Camera movement multiplier (0.1–20×). At 1× the camera moves 8.6 blocks per second at 20 TPS. |
 | **Orbit: use cursor position as pivot** | When enabled, orbiting pivots on the block under the software cursor. When disabled, pivots on the crosshair center. |
 
 ## Keybinds
 
-The Keybinds tab lists all rebindable actions split into two groups:
+Open **Help → Keybinds** and search by tool, action or assigned key. Right-click a button in Operations, Selection, Clipboard or History to start assigning its shortcut. Right-click the key in the settings list to remove the binding. **Numpad .** also accepts the decimal comma on numeric keypads. Unavailable sidebar actions are skipped.
 
 **Tool keybinds** — one keybind per tool to switch to that tool directly.
 
@@ -53,7 +55,7 @@ The Keybinds tab lists all rebindable actions split into two groups:
 | Settings | configurable |
 | Gizmo nudge forward/back/left/right/up/down | configurable |
 
-To rebind: click the button next to the action, then press the desired key (with optional Ctrl/Shift/Alt modifiers). Press **Escape** to cancel rebinding.
+To rebind, click the button next to the action, then press the desired key (with optional Ctrl/Shift/Alt modifiers). Press **Escape** to cancel rebinding.
 
 ## Applying Changes
 

@@ -9,6 +9,7 @@ import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.editor.tool.ToolSection;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushSection;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushState;
+import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
 import imgui.ImGui;
 import imgui.type.ImBoolean;
 import net.minecraft.client.resources.I18n;
@@ -35,12 +36,14 @@ public class WeldSection implements ToolSection {
         ImGui.text(I18n.format("dimensium.ui.section.weld"));
 
         smoothStrength[0] = state.weldSmoothStrength;
-        if (ImGui.sliderInt(I18n.format("dimensium.ui.weld.smooth_strength") + "##weld_str", smoothStrength, 1, 10)) {
+        if (EditorSlider.sliderInt(
+                I18n.format("dimensium.ui.weld.smooth_strength") + "##weld_str", smoothStrength, 1, 10)) {
             state.weldSmoothStrength = smoothStrength[0];
         }
 
         threshold[0] = state.weldThreshold;
-        if (ImGui.sliderFloat(I18n.format("dimensium.ui.weld.threshold") + "##weld_thresh", threshold, 0.0f, 1.0f)) {
+        if (EditorSlider.sliderFloat(
+                I18n.format("dimensium.ui.weld.threshold") + "##weld_thresh", threshold, 0.0f, 1.0f)) {
             state.weldThreshold = threshold[0];
         }
 

@@ -6,17 +6,20 @@ package github.thehighcruw.dimensium;
 
 import github.thehighcruw.dimensium.editor.freecam.FreecamState;
 import github.thehighcruw.dimensium.editor.handler.EditorWork;
+import github.thehighcruw.dimensium.editor.handler.ExtrudeHelper;
 import github.thehighcruw.dimensium.editor.overlay.EditingModeScreen;
 import github.thehighcruw.dimensium.editor.overlay.GuiDimensiumOverlay;
 import github.thehighcruw.dimensium.editor.overlay.OverlayRenderer;
 import github.thehighcruw.dimensium.editor.tool.Tool;
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapePlacementState;
 import github.thehighcruw.dimensium.editor.tool.painting.gradient.GradientToolState;
+import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.tool.utility.ruler.RulerToolState;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.popup.BlueprintBrowserPopup;
 import github.thehighcruw.dimensium.editor.window.popup.CreateBlueprintPopup;
+import github.thehighcruw.dimensium.editor.window.popup.PaletteBrowser;
 import github.thehighcruw.dimensium.editor.window.popup.SettingsModal;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportRegistry;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportState;
@@ -45,10 +48,10 @@ public class DimensiumEditorMode {
 
     public void selectTool(Tool tool) {
         if (selectedTool != tool) {
-            GradientToolState gradientState = GradientToolState.INSTANCE;
-            gradientState.gradientHasPos1 = false;
-            gradientState.gradientHasPos2 = false;
-            RulerToolState.INSTANCE.points.clear();
+            GradientToolState.INSTANCE.clearAxis();
+            if (selectedTool == Tool.RULER) RulerToolState.INSTANCE.pin();
+            StackPlacement.INSTANCE.cancel();
+            ExtrudeHelper.INSTANCE.cancelHold();
         }
         selectedTool = tool;
     }
@@ -65,6 +68,7 @@ public class DimensiumEditorMode {
         if (inputSuspended == suspended) return;
         inputSuspended = suspended;
         if (suspended) {
+            ExtrudeHelper.INSTANCE.cancelHold();
             logFocus("Focus lost, keeping editor open");
             FreecamState.INSTANCE.resetMouseDragState();
             FreecamState.INSTANCE.orbiting = false;
@@ -135,8 +139,11 @@ public class DimensiumEditorMode {
     }
 
     private void closeEditorPopups() {
+        StackPlacement.INSTANCE.cancel();
+        ExtrudeHelper.INSTANCE.cancelHold();
         OverlayRenderer.picker.close();
         CreateBlueprintPopup.INSTANCE.close();
+        PaletteBrowser.INSTANCE.close();
         BlueprintBrowserPopup.INSTANCE.close();
         SettingsModal.INSTANCE.scheduleClose();
     }
@@ -163,6 +170,8 @@ public class DimensiumEditorMode {
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.thePlayer != null) mc.thePlayer.setInvisible(false);
         FreecamState.INSTANCE.deactivate();
+        GradientToolState.INSTANCE.clearAxis();
+        RulerToolState.INSTANCE.clear();
         ViewportRegistry.INSTANCE.clear();
         BuilderToolState.INSTANCE.resetPhase();
         SelectionState sel = SelectionState.INSTANCE;

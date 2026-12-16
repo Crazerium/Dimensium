@@ -17,9 +17,6 @@ public class GradientBrushInput implements BrushInput {
 
     public static final GradientBrushInput INSTANCE = new GradientBrushInput();
 
-    // Set when onMouseClick sets pos1 so the immediately-following onBrushDragStart can skip pos2.
-    private boolean pos1JustSet = false;
-
     private GradientBrushInput() {}
 
     @Override
@@ -32,28 +29,14 @@ public class GradientBrushInput implements BrushInput {
         if (button != KeyConstants.RMB) return;
         if (mop == null || mop.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK) return;
         GradientToolState gs = GradientToolState.INSTANCE;
-        if (gs.gradientHasPos1) return;
-        gs.gradientHasPos1 = true;
-        gs.gradientPos1 = Vec3DInt.from(mop.blockX, mop.blockY, mop.blockZ);
-        pos1JustSet = true;
-    }
-
-    @Override
-    public void onBrushDragStart(Minecraft mc, MovingObjectPosition mop) {
-        if (pos1JustSet) {
-            pos1JustSet = false;
-            return;
+        Vec3DInt pos = Vec3DInt.from(mop.blockX, mop.blockY, mop.blockZ);
+        if (!gs.gradientHasPos1) {
+            gs.gradientPos1 = pos;
+            gs.gradientHasPos1 = true;
+            gs.gradientHasPos2 = false;
+        } else if (!gs.gradientHasPos2 && !pos.equals(gs.gradientPos1)) {
+            gs.gradientPos2 = pos;
+            gs.gradientHasPos2 = true;
         }
-        if (mop == null || mop.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK) return;
-        GradientToolState gs = GradientToolState.INSTANCE;
-        gs.gradientPos2 = Vec3DInt.from(mop.blockX, mop.blockY, mop.blockZ);
-        gs.gradientHasPos2 = true;
-    }
-
-    @Override
-    public void onBrushRelease(Minecraft mc) {
-        pos1JustSet = false;
-        GradientToolState gs = GradientToolState.INSTANCE;
-        gs.gradientHasPos2 = false;
     }
 }

@@ -12,6 +12,7 @@ import github.thehighcruw.dimensium.editor.pipeline.NodeRegistry;
 import github.thehighcruw.dimensium.editor.pipeline.NodeSchema;
 import github.thehighcruw.dimensium.editor.pipeline.NodeSchema.ParamDef;
 import github.thehighcruw.dimensium.editor.pipeline.PipelineGraph;
+import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.imgui.ToggleableWindow;
 import github.thehighcruw.dimensium.editor.window.popup.BlueprintBrowserPopup;
@@ -126,7 +127,7 @@ public class PipelineNodeDetailsWindow extends ToggleableWindow {
                     }
                     float current = node.params.getFloat(def.key, (Float) def.defaultValue);
                     float[] buf = {current};
-                    if (ImGui.sliderFloat("##" + def.key, buf, def.min, def.max)) {
+                    if (EditorSlider.sliderFloat("##" + def.key, buf, def.min, def.max)) {
                         node.params.set(def.key, buf[0]);
                         graph.markDirty();
                     }
@@ -146,7 +147,7 @@ public class PipelineNodeDetailsWindow extends ToggleableWindow {
                     }
                     int current = node.params.getInt(def.key, (Integer) def.defaultValue);
                     int[] buf = {current};
-                    if (ImGui.sliderInt("##" + def.key, buf, (int) def.min, (int) def.max)) {
+                    if (EditorSlider.sliderInt("##" + def.key, buf, (int) def.min, (int) def.max)) {
                         node.params.set(def.key, buf[0]);
                         graph.markDirty();
                     }

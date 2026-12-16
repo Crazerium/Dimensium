@@ -21,6 +21,7 @@ Brush shape and radius control the sampling area. Each position inside the brush
 | Min spacing | Minimum distance between stamp anchors as a fraction of the blueprint's max(width, depth) (0.0–4.0) |
 | Random yaw | When enabled, each instance is rotated by a random yaw angle |
 | Random X flip | When enabled, each instance may be mirrored on the X axis |
+| Random Y flip | Each instance may be flipped upside down within its bounds |
 | Random Z flip | When enabled, each instance may be mirrored on the Z axis |
 | Keep existing | When enabled, the stamp does not overwrite existing solid blocks |
 | Blueprints | List of blueprints to stamp; each entry has its own placement probability |

@@ -6,19 +6,15 @@ package github.thehighcruw.dimensium.editor.tool.manipulating.smooth;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
-import github.thehighcruw.dimensium.Dimensium;
-import github.thehighcruw.dimensium.editor.tool.BrushApplicator;
 import github.thehighcruw.dimensium.editor.tool.BrushInput;
+import github.thehighcruw.dimensium.editor.tool.brushes.BrushState;
+import github.thehighcruw.dimensium.editor.tool.mask.ToolMask;
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMaskRegistry;
-import github.thehighcruw.dimensium.shared.BlockSender;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import github.thehighcruw.dimensium.tool.ChangeProposal;
-import java.util.Collections;
 import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Set;
+import java.util.Objects;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.resources.I18n;
 import net.minecraft.util.MovingObjectPosition;
 
 @SideOnly(Side.CLIENT)
@@ -35,40 +31,53 @@ public class SmoothBrushInput implements BrushInput {
         return true;
     }
 
-    public Set<Vec3DInt> getDragPositions() {
-        return Collections.unmodifiableSet(dragPositions);
+    private ChangeProposal hover;
+    private Vec3DInt lastHover;
+    private long refreshed;
+    private int options;
+
+    public ChangeProposal hoverPreview(Minecraft mc, MovingObjectPosition mop) {
+        if (mop == null || mop.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK) return null;
+        Vec3DInt pos = Vec3DInt.from(mop.blockX, mop.blockY, mop.blockZ);
+        BrushState brush = BrushState.INSTANCE;
+        SmoothToolState smooth = SmoothToolState.INSTANCE;
+        ToolMask mask = ToolMaskRegistry.INSTANCE.getActiveMask();
+        int key = Objects.hash(
+                mc.theWorld,
+                brush.brushRadius,
+                brush.brushHeight,
+                brush.brushShape,
+                smooth.smoothStrength,
+                smooth.smoothModifier,
+                smooth.smoothFixEdges,
+                smooth.smoothBlockRatio,
+                mask);
+        long now = System.nanoTime();
+        if (hover == null || !pos.equals(lastHover) || options != key || now - refreshed > 250_000_000L) {
+            ChangeProposal next = ChangeProposal.forPreview(mask);
+            SmoothBrush.compute(mc.theWorld, mop, next);
+            hover = next;
+            lastHover = pos;
+            options = key;
+            refreshed = now;
+        }
+        return hover;
+    }
+
+    @Override
+    public void onBrushDragStart(Minecraft mc, MovingObjectPosition mop) {
+        hover = null;
+        dragPositions.clear();
     }
 
     @Override
     public boolean onBrushHeld(Minecraft mc, MovingObjectPosition mop) {
-        dragPositions.add(Vec3DInt.from(mop.blockX, mop.blockY, mop.blockZ));
-        return true;
+        // Compute each brush position once. TickHandler renders this proposal and flushes it only on release.
+        return !dragPositions.add(Vec3DInt.from(mop.blockX, mop.blockY, mop.blockZ));
     }
 
     @Override
     public void onBrushRelease(Minecraft mc) {
-        if (dragPositions.isEmpty()) return;
-        ChangeProposal.startDrag(ToolMaskRegistry.INSTANCE.getActiveMask());
-        long t0 = System.nanoTime();
-        for (Vec3DInt pos : dragPositions) {
-            BrushApplicator.applyTool(mc.theWorld, pos);
-        }
-        long t1 = System.nanoTime();
-        List<int[]> ops = ChangeProposal.flush();
-        long t2 = System.nanoTime();
-        if (!ops.isEmpty()) BlockSender.sendChunked(ops, I18n.format("dimensium.action.smooth"));
-        long t3 = System.nanoTime();
-        long computeMs = (t1 - t0) / 1_000_000;
-        long flushMs = (t2 - t1) / 1_000_000;
-        long sendMs = (t3 - t2) / 1_000_000;
-        if (computeMs > 5 || flushMs > 5 || sendMs > 5)
-            Dimensium.logger.info(
-                    "[DIMTIMER] smooth release compute={}ms flush={}ms sendChunked={}ms positions={} ops={}",
-                    computeMs,
-                    flushMs,
-                    sendMs,
-                    dragPositions.size(),
-                    ops.size());
         dragPositions.clear();
     }
 }

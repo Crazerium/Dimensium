@@ -8,6 +8,7 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.editor.tool.manipulating.smooth.SmoothToolState;
 import github.thehighcruw.dimensium.editor.tool.selecting.BooleanOp;
+import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.SelectionTransforms;
 import imgui.ImGui;
@@ -57,9 +58,10 @@ public class SmoothSelectionWindow extends AbstractSelectionOpWindow {
     @Override
     protected void renderBody(float sliderW) {
         ImGui.setNextItemWidth(sliderW);
-        ImGui.sliderInt(I18n.format("dimensium.ui.smooth.strength") + "##ssel_strength", strength, 1, 8);
+        EditorSlider.sliderInt(I18n.format("dimensium.ui.smooth.strength") + "##ssel_strength", strength, 1, 8);
         ImGui.setNextItemWidth(sliderW);
-        ImGui.sliderFloat(I18n.format("dimensium.select.smooth.threshold") + "##ssel_threshold", threshold, 0.01f, 1f);
+        EditorSlider.sliderFloat(
+                I18n.format("dimensium.select.smooth.threshold") + "##ssel_threshold", threshold, 0.01f, 1f);
     }
 
     @Override

@@ -21,6 +21,7 @@ import net.minecraft.block.BlockPistonExtension;
 import net.minecraft.block.BlockPumpkin;
 import net.minecraft.block.BlockRedstoneTorch;
 import net.minecraft.block.BlockSign;
+import net.minecraft.block.BlockSlab;
 import net.minecraft.block.BlockStairs;
 import net.minecraft.block.BlockTorch;
 import net.minecraft.block.BlockTrapDoor;
@@ -30,6 +31,17 @@ import net.minecraft.block.BlockVine;
 public class BlockMetaMirror {
 
     private BlockMetaMirror() {}
+
+    public static int mirrorY(Block block, int meta) {
+        if (block instanceof BlockStairs) return meta ^ 4;
+        if (block instanceof BlockTrapDoor || (block instanceof BlockSlab && !block.isOpaqueCube())) return meta ^ 8;
+        if ((meta & 7) <= 1
+                && (block instanceof BlockDispenser
+                        || block instanceof BlockDropper
+                        || block instanceof BlockPistonBase
+                        || block instanceof BlockPistonExtension)) return meta ^ 1;
+        return meta;
+    }
 
     /** Mirror across the YZ plane (negate X): east ↔ west. */
     public static int mirrorX(Block block, int meta) {

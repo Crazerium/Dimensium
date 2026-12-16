@@ -49,21 +49,30 @@ public class RulerSection implements ToolSection {
             state.mode = modes[modeIdx.get()];
         }
 
+        ImGui.textWrapped(hintLabel);
         List<Vec3DInt> pts = state.points;
         if (!pts.isEmpty()) {
-            if (ImGui.button(clearButtonLabel)) {
-                pts.clear();
+            if (ImGui.button(I18n.format("dimensium.ui.ruler.undo"))) state.removeLast();
+            if (ImGui.button(clearButtonLabel)) pts.clear();
+            if (pts.size() >= 2) {
+                ImGui.text(distanceLabel + "  " + String.format("%.2f", RulerToolState.distance(pts)));
+                Vec3DDouble abs =
+                        pts.get(pts.size() - 1).minus(pts.get(0)).toDouble().abs();
+                ImGui.textDisabled("(" + (int) abs.x() + ", " + (int) abs.y() + ", " + (int) abs.z() + ")");
+                if (ImGui.button(I18n.format("dimensium.ui.ruler.pin"))) state.pin();
             }
         }
-        if (pts.size() >= 2) {
-            Vec3DInt a = pts.get(0);
-            Vec3DInt b = pts.get(pts.size() - 1);
-            Vec3DDouble delta = b.minus(a).toDouble();
-            ImGui.text(distanceLabel + ": " + String.format("%.2f", delta.length()));
-            Vec3DDouble abs = delta.abs();
-            ImGui.textDisabled("(" + (int) abs.x() + ", " + (int) abs.y() + ", " + (int) abs.z() + ")");
-        } else {
-            ImGui.textDisabled(hintLabel);
+        if (!state.pinned.isEmpty()) {
+            ImGui.separator();
+            for (int i = 0; i < state.pinned.size(); i++) {
+                ImGui.text("#" + (i + 1) + "   " + String.format("%.2f", RulerToolState.distance(state.pinned.get(i))));
+                ImGui.sameLine();
+                if (ImGui.smallButton("x##unpin_" + i)) {
+                    state.pinned.remove(i);
+                    break;
+                }
+            }
+            if (ImGui.button(I18n.format("dimensium.ui.ruler.remove_all"))) state.pinned.clear();
         }
     }
 }

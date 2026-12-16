@@ -348,12 +348,23 @@ public class SelectionState {
 
     /** Publish the new clipboard only after all selected blocks have been read successfully. */
     public CaptureResult captureFromWorld(World world) {
+        Map<Long, BlockData> map = new HashMap<>();
+        Vec3DInt origin = min();
+        CaptureResult result = readSelection(world, (pos, data) -> map.put(clipboardKey(pos.minus(origin)), data));
+        if (result != CaptureResult.SUCCESS) return result;
+        clipDim = Vec3DInt.from(width(), height(), depth());
+        clipboard = map;
+        clipboardVersion++;
+        return result;
+    }
+
+    /** Readonly snapshot for clipboard and stack. Callers discard partial results on failure. */
+    public CaptureResult readSelection(World world, java.util.function.BiConsumer<Vec3DInt, BlockData> sink) {
         if (!hasSelection()) return CaptureResult.EMPTY;
         Vec3DInt size = Vec3DInt.from(width(), height(), depth());
         if (!fitsCopyLimit(size)) return CaptureResult.TOO_LARGE;
         if (world == null) return CaptureResult.UNLOADED;
-        Map<Long, BlockData> map = new HashMap<>();
-        Vec3DInt origin = min();
+        boolean empty = true;
         for (long key : selectedBlocks) {
             Vec3DInt pos = unpack(key);
             // ChunkProviderClient.chunkExists always returns true, even for its blank placeholder.
@@ -363,14 +374,11 @@ public class SelectionState {
             Block block = WorldUtils.getBlock(world, pos);
             if (block == null) return CaptureResult.UNLOADED;
             if (block != Blocks.air) {
-                map.put(clipboardKey(pos.minus(origin)), new BlockData(block, WorldUtils.getBlockMetadata(world, pos)));
+                sink.accept(pos, new BlockData(block, WorldUtils.getBlockMetadata(world, pos)));
+                empty = false;
             }
         }
-        if (map.isEmpty()) return CaptureResult.EMPTY;
-        clipDim = size;
-        clipboard = map;
-        clipboardVersion++;
-        return CaptureResult.SUCCESS;
+        return empty ? CaptureResult.EMPTY : CaptureResult.SUCCESS;
     }
 
     // ── Bounds utility ────────────────────────────────────────────────────────

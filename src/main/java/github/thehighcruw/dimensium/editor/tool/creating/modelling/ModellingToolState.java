@@ -64,16 +64,18 @@ public class ModellingToolState implements WithAxisTranslationGizmo, WithPlaneTr
     public int selectedRow = -1;
     public int selectedPoint = -1;
 
-    private final TranslationGizmo gizmo = new TranslationGizmo();
-    private final PlaneTranslationGizmo planeGizmo = new PlaneTranslationGizmo();
+    private TranslationGizmo gizmo;
+    private PlaneTranslationGizmo planeGizmo;
 
     @Override
     public TranslationGizmo getAxisTranslationGizmo() {
+        if (gizmo == null) gizmo = new TranslationGizmo();
         return gizmo;
     }
 
     @Override
     public PlaneTranslationGizmo getPlaneTranslationGizmo() {
+        if (planeGizmo == null) planeGizmo = new PlaneTranslationGizmo();
         return planeGizmo;
     }
 
@@ -99,6 +101,18 @@ public class ModellingToolState implements WithAxisTranslationGizmo, WithPlaneTr
         invalidate();
     }
 
+    public void removeRow(int index) {
+        if (index < 0 || index >= rows.size()) return;
+        rows.remove(index);
+        if (index < currentRowIndex) currentRowIndex--;
+        currentRowIndex = Math.max(0, Math.min(currentRowIndex, rows.size() - 1));
+        if (selectedRow == index) {
+            selectedRow = -1;
+            selectedPoint = -1;
+        } else if (selectedRow > index) selectedRow--;
+        invalidate();
+    }
+
     public List<ModelPoint> allPoints() {
         List<ModelPoint> all = new ArrayList<>();
         for (List<ModelPoint> row : rows) all.addAll(row);
@@ -110,16 +124,7 @@ public class ModellingToolState implements WithAxisTranslationGizmo, WithPlaneTr
         List<ModelPoint> row = rows.get(selectedRow);
         if (selectedPoint < 0 || selectedPoint >= row.size()) return;
         row.remove(selectedPoint);
-        if (row.isEmpty()) {
-            rows.remove(selectedRow);
-            if (rows.isEmpty()) {
-                selectedRow = -1;
-                currentRowIndex = 0;
-            } else {
-                selectedRow = Math.min(selectedRow, rows.size() - 1);
-                currentRowIndex = selectedRow;
-            }
-        }
+        if (row.isEmpty()) removeRow(selectedRow);
         selectedPoint = -1;
         invalidate();
     }
@@ -141,8 +146,8 @@ public class ModellingToolState implements WithAxisTranslationGizmo, WithPlaneTr
         currentRowIndex = 0;
         selectedRow = -1;
         selectedPoint = -1;
-        gizmo.reset();
-        planeGizmo.reset();
+        if (gizmo != null) gizmo.reset();
+        if (planeGizmo != null) planeGizmo.reset();
         invalidate();
     }
 

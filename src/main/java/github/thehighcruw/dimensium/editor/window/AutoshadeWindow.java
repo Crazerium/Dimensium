@@ -9,6 +9,7 @@ import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.overlay.OverlayRenderer;
 import github.thehighcruw.dimensium.editor.window.imgui.DeferredItemRender;
+import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.imgui.ToggleableWindow;
 import github.thehighcruw.dimensium.shared.BlockSender;
@@ -100,18 +101,19 @@ public class AutoshadeWindow extends ToggleableWindow {
 
                 if (lightMode.get() == LIGHT_MODE_SUN) {
                     ImGui.setNextItemWidth(comboW);
-                    ImGui.sliderFloat(I18n.format("dimensium.ui.distort.distance_x") + "##as_yaw", sunYaw, 0f, 360f);
+                    EditorSlider.sliderFloat(
+                            I18n.format("dimensium.ui.distort.distance_x") + "##as_yaw", sunYaw, 0f, 360f);
                     ImGui.setNextItemWidth(comboW);
-                    ImGui.sliderFloat(
+                    EditorSlider.sliderFloat(
                             I18n.format("dimensium.ui.distort.distance_y") + "##as_elev", sunElevation, 0f, 90f);
                 }
             }
 
             float sliderW = 160f * scale;
             ImGui.setNextItemWidth(sliderW);
-            ImGui.sliderFloat(I18n.format("dimensium.op.autoshade.ao") + "##as_ao", aoStrength, 0f, 1f);
+            EditorSlider.sliderFloat(I18n.format("dimensium.op.autoshade.ao") + "##as_ao", aoStrength, 0f, 1f);
             ImGui.setNextItemWidth(sliderW);
-            ImGui.sliderFloat(I18n.format("dimensium.op.autoshade.gi") + "##as_gi", giStrength, 0f, 1f);
+            EditorSlider.sliderFloat(I18n.format("dimensium.op.autoshade.gi") + "##as_gi", giStrength, 0f, 1f);
 
             ImBoolean cbDither = new ImBoolean(useDither);
             if (ImGui.checkbox(I18n.format("dimensium.op.autoshade.dither") + "##as_dither", cbDither))
@@ -125,7 +127,7 @@ public class AutoshadeWindow extends ToggleableWindow {
                 DeferredItemRender.placeButton("##as_pal_" + i, palette.get(i), cellSize * 0.5f, false);
                 ImGui.sameLine();
                 ImGui.setNextItemWidth(120f * scale);
-                ImGui.sliderFloat("##as_w_" + i, weights.get(i), 0f, 1f);
+                EditorSlider.sliderFloat("##as_w_" + i, weights.get(i), 0f, 1f);
                 ImGui.sameLine();
                 if (ImGui.button("X##as_rem_" + i)) {
                     palette.remove(i);

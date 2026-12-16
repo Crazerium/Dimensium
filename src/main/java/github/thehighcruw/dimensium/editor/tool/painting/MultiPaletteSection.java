@@ -9,7 +9,9 @@ import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.editor.overlay.OverlayRenderer;
 import github.thehighcruw.dimensium.editor.tool.state.PaletteState;
 import github.thehighcruw.dimensium.editor.window.imgui.DeferredItemRender;
+import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
+import github.thehighcruw.dimensium.editor.window.popup.PaletteBrowser;
 import imgui.ImGui;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.item.ItemStack;
@@ -28,6 +30,7 @@ public class MultiPaletteSection {
         ImGui.separator();
         ImGui.text(I18n.format("dimensium.ui.section.palette"));
 
+        if (ImGui.button(I18n.format("dimensium.palette.browse"))) PaletteBrowser.INSTANCE.open(ps);
         int total = ps.totalPaletteWeight();
 
         for (int i = 0; i < ps.palette.size(); i++) {
@@ -35,19 +38,21 @@ public class MultiPaletteSection {
 
             if (DeferredItemRender.placeButton("##pal_item_" + i, stack, 16f * ImGuiManager.INSTANCE.getUIScale())) {
                 final int idx = i;
-                OverlayRenderer.picker.open(picked -> ps.palette.set(idx, picked));
+                OverlayRenderer.picker.open(picked -> {
+                    if (picked != null) ps.palette.set(idx, picked);
+                });
             }
             ImGui.sameLine();
 
             weightBuf[0] = ps.getWeight(i);
             ImGui.setNextItemWidth(80f);
-            if (ImGui.sliderInt("##pal_w_" + i, weightBuf, 1, 100)) {
+            if (EditorSlider.sliderInt("##pal_w_" + i, weightBuf, 1, 100)) {
                 ps.setWeight(i, weightBuf[0]);
             }
             ImGui.sameLine();
 
             int pct = total > 0 ? (int) Math.round(ps.getWeight(i) * 100.0 / total) : 0;
-            ImGui.textDisabled(pct + "%");
+            ImGui.textUnformatted(pct + "%");
             ImGui.sameLine();
 
             if (ImGui.button("^##pal_up_" + i) && i > 0) {
@@ -75,6 +80,7 @@ public class MultiPaletteSection {
 
         if (ImGui.button(I18n.format("dimensium.ui.palette.add") + "##pal_add")) {
             OverlayRenderer.picker.open(picked -> {
+                if (picked == null) return;
                 ps.palette.add(picked);
                 ps.setWeight(ps.palette.size() - 1, 50);
             });

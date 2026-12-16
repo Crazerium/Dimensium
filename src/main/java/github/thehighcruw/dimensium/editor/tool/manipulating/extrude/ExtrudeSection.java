@@ -6,8 +6,10 @@ package github.thehighcruw.dimensium.editor.tool.manipulating.extrude;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.editor.handler.ExtrudeHelper;
 import github.thehighcruw.dimensium.editor.tool.ToolSection;
 import github.thehighcruw.dimensium.editor.tool.manipulating.extrude.ExtrudeToolState.ExtrudeMode;
+import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
 import imgui.ImGui;
 import imgui.type.ImBoolean;
 import imgui.type.ImInt;
@@ -38,13 +40,17 @@ public class ExtrudeSection implements ToolSection {
             state.extrudeMode = modes[modeIdx.get()];
         }
 
+        ImGui.textWrapped(I18n.format("dimensium.ui.extrude.hold"));
+        if (ExtrudeHelper.INSTANCE.holding())
+            ImGui.text(I18n.format("dimensium.ui.extrude.layers", ExtrudeHelper.INSTANCE.layers()));
+        if (ExtrudeHelper.INSTANCE.atLimit()) ImGui.textWrapped(I18n.format("dimensium.ui.extrude.limit_reached"));
         count[0] = state.extrudeCount;
-        if (ImGui.sliderInt(I18n.format("dimensium.ui.extrude.count") + "##ext_count", count, 1, 16)) {
+        if (EditorSlider.sliderInt(I18n.format("dimensium.ui.extrude.count") + "##ext_count", count, 1, 16)) {
             state.extrudeCount = count[0];
         }
 
         limit[0] = state.extrudeLimit;
-        if (ImGui.sliderInt(I18n.format("dimensium.ui.extrude.limit") + "##ext_limit", limit, 1, 100000)) {
+        if (EditorSlider.sliderInt(I18n.format("dimensium.ui.extrude.limit") + "##ext_limit", limit, 1, 100000)) {
             state.extrudeLimit = limit[0];
         }
 

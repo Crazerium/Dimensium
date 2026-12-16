@@ -24,6 +24,6 @@ public class ExtrudeBrushInput implements BrushInput {
     public void onMouseClick(int button, Minecraft mc, MovingObjectPosition mop) {
         if (button != KeyConstants.RMB) return;
         if (mop == null || mop.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK) return;
-        ExtrudeHelper.applyExtrudeAt(mc.theWorld, Vec3DInt.from(mop.blockX, mop.blockY, mop.blockZ), mop.sideHit);
+        ExtrudeHelper.INSTANCE.beginHold(mc.theWorld, Vec3DInt.from(mop.blockX, mop.blockY, mop.blockZ), mop.sideHit);
     }
 }

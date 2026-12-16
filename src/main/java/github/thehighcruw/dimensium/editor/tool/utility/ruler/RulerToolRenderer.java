@@ -28,6 +28,48 @@ public class RulerToolRenderer implements ToolRenderer {
         BrushPreviewRenderer.INSTANCE.render(this, mc, camPos);
     }
 
+    /** Placed lines remain visible independently of the cursor hit and selected tool. */
+    public static void renderLines(Minecraft mc, Vec3DDouble camPos) {
+        RulerToolState state = RulerToolState.INSTANCE;
+        if (state.pinned.isEmpty() && state.points.size() < 2) return;
+        GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_CURRENT_BIT | GL11.GL_LINE_BIT | GL11.GL_DEPTH_BUFFER_BIT);
+        GL11.glDisable(GL11.GL_DEPTH_TEST);
+        GL11.glDepthMask(false);
+        for (List<Vec3DInt> line : state.pinned) renderLine(mc, camPos, line);
+        renderLine(mc, camPos, state.points);
+        GL11.glPopAttrib();
+    }
+
+    private static void renderLine(Minecraft mc, Vec3DDouble camPos, List<Vec3DInt> points) {
+        if (points.size() < 2) return;
+        GL11.glDisable(GL11.GL_TEXTURE_2D);
+        GL11.glLineWidth(2f);
+        GL11.glColor4f(1f, 0.85f, 0.1f, 0.95f);
+        GL11.glBegin(GL11.GL_LINE_STRIP);
+        for (Vec3DInt point : points) {
+            Vec3DDouble p = point.toDouble().plus(0.5).minus(camPos);
+            GL11.glVertex3d(p.x(), p.y(), p.z());
+        }
+        GL11.glEnd();
+        GL11.glEnable(GL11.GL_TEXTURE_2D);
+        for (int i = 1; i < points.size(); i++) {
+            Vec3DInt from = points.get(i - 1), to = points.get(i);
+            Vec3DDouble mid =
+                    from.toDouble().plus(to.toDouble()).plus(1).times(0.5).minus(camPos);
+            double distance = to.minus(from).toDouble().length();
+            String label =
+                    distance == (int) distance ? Integer.toString((int) distance) : String.format("%.2f", distance);
+            float scale = (float) Math.max(0.008, mid.length() * 0.0022);
+            GL11.glPushMatrix();
+            GL11.glTranslated(mid.x(), mid.y(), mid.z());
+            GL11.glRotatef(-mc.renderViewEntity.rotationYaw, 0, 1, 0);
+            GL11.glRotatef(mc.renderViewEntity.rotationPitch, 1, 0, 0);
+            GL11.glScalef(-scale, -scale, scale);
+            mc.fontRenderer.drawStringWithShadow(label, -mc.fontRenderer.getStringWidth(label) / 2, -11, 0xFFDE60);
+            GL11.glPopMatrix();
+        }
+    }
+
     @Override
     public boolean renderHover(MovingObjectPosition mop, Vec3DDouble camPos) {
         List<Vec3DInt> points = RulerToolState.INSTANCE.points;
@@ -45,15 +87,6 @@ public class RulerToolRenderer implements ToolRenderer {
         Vec3DDouble hc = hd.plus(0.5);
 
         GL11.glBegin(GL11.GL_LINES);
-
-        // lines between placed points
-        for (int i = 0; i + 1 < points.size(); i++) {
-            Vec3DDouble ac = points.get(i).toDouble().plus(0.5);
-            Vec3DDouble bc = points.get(i + 1).toDouble().plus(0.5);
-            GL11.glColor4f(1.0f, 0.85f, 0.1f, 0.9f);
-            GL11.glVertex3d(ac.x(), ac.y(), ac.z());
-            GL11.glVertex3d(bc.x(), bc.y(), bc.z());
-        }
 
         // line from last point (or cursor cross) to cursor
         if (!points.isEmpty()) {

@@ -31,7 +31,6 @@ import java.util.Set;
 import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
 import net.minecraft.init.Blocks;
-import net.minecraft.item.ItemStack;
 import net.minecraft.world.World;
 
 /**
@@ -169,24 +168,13 @@ public class ShapePlacementState
             preview = null;
             return;
         }
-        Block block = null;
-        int meta = 0;
         SelectedBlockState sbs = SelectedBlockState.INSTANCE;
-        ItemStack sel = sbs.selectedBlock;
-        if (sel != null) {
-            Block retrievedBlock = Block.getBlockFromItem(sel.getItem());
-            if (retrievedBlock != null && retrievedBlock != Blocks.air) {
-                block = retrievedBlock;
-                meta = sel.getItemDamage();
-            }
-        }
-        if (block == null) block = sbs.getPaintBlock();
-        if (block == null) {
+        if (sbs.selectedIsAir) {
             preview = null;
             return;
         }
-
-        int blockId = Block.getIdFromBlock(block);
+        int meta = sbs.getPaintMeta();
+        int blockId = Block.getIdFromBlock(sbs.getPaintBlock());
         Map<Long, int[]> blockMap = new HashMap<>();
         for (Vec3DInt offset : ghostBlocks) {
             Vec3DInt pos = anchor.plus(offset);
@@ -274,7 +262,14 @@ public class ShapePlacementState
         int rx = Math.round(rot.x() * 2);
         int ry = Math.round(rot.y() * 2);
         int rz = Math.round(rot.z() * 2);
-        return s.shapeType.ordinal() + ","
+        SelectedBlockState paint = SelectedBlockState.INSTANCE;
+        return Block.getIdFromBlock(paint.getPaintBlock()) + ","
+                + paint.getPaintMeta()
+                + ","
+                + s.useStairsAndSlabs
+                + ","
+                + s.shapeType.ordinal()
+                + ","
                 + s.shapeWidth
                 + ","
                 + s.shapeHeight

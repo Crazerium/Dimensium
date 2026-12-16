@@ -8,6 +8,7 @@ import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.DimensiumEditorMode;
 import github.thehighcruw.dimensium.editor.freecam.CameraTarget;
 import github.thehighcruw.dimensium.editor.freecam.FreecamState;
+import github.thehighcruw.dimensium.editor.handler.ExtrudeHelper;
 import github.thehighcruw.dimensium.editor.handler.SelectionOps;
 import github.thehighcruw.dimensium.editor.tool.BrushInput;
 import github.thehighcruw.dimensium.editor.tool.BrushInputRegistry;
@@ -20,9 +21,11 @@ import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapePlacementSta
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapeToolState;
 import github.thehighcruw.dimensium.editor.tool.manipulating.modify.ModifyToolState;
 import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
+import github.thehighcruw.dimensium.editor.tool.painting.painter.PainterToolState;
 import github.thehighcruw.dimensium.editor.tool.selecting.BooleanOp;
 import github.thehighcruw.dimensium.editor.tool.selecting.MoveSelectionState;
 import github.thehighcruw.dimensium.editor.tool.selecting.SelectedBlockState;
+import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
 import github.thehighcruw.dimensium.editor.tool.selecting.box.BoxSelectToolState;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.window.RecentBlockHistory;
@@ -95,6 +98,10 @@ public final class GuiDimensiumOverlay {
             return;
         }
         Minecraft mc = Minecraft.getMinecraft();
+        if (StackPlacement.INSTANCE.active()) {
+            if (button == KeyConstants.LMB) StackPlacement.INSTANCE.beginDrag(mouseX, mouseY);
+            return;
+        }
         if (button == 2) {
             MovingObjectPosition mop = raycastFromMouse(
                     (int) FreecamState.INSTANCE.cursorX, (int) FreecamState.INSTANCE.cursorY, scaledW, scaledH);
@@ -102,6 +109,8 @@ public final class GuiDimensiumOverlay {
             if (picked != null) {
                 RecentBlockHistory.add(picked);
                 SelectedBlockState.INSTANCE.selectedBlock = picked;
+                SelectedBlockState.INSTANCE.selectedIsAir = false;
+                PainterToolState.INSTANCE.usePalette = false;
             }
             return;
         }
@@ -195,6 +204,14 @@ public final class GuiDimensiumOverlay {
     }
 
     public static void handleRelease(int button) {
+        if (button == KeyConstants.LMB && StackPlacement.INSTANCE.arrows.isDragging()) {
+            StackPlacement.INSTANCE.arrows.endDrag();
+            return;
+        }
+        if (button == KeyConstants.RMB && ExtrudeHelper.INSTANCE.holding()) {
+            ExtrudeHelper.INSTANCE.release();
+            return;
+        }
         if (button == KeyConstants.RMB && ClipboardPlacementState.INSTANCE.active) return;
         if (button == KeyConstants.LMB) {
             ShapePlacementState ps = ShapePlacementState.INSTANCE;
@@ -314,10 +331,11 @@ public final class GuiDimensiumOverlay {
     public static void confirmPlacement() {
         ShapePlacementState ps = ShapePlacementState.INSTANCE;
         if (!ps.active) return;
+        ps.rebuildIfNeeded();
         ShapeToolState toolState = ShapeToolState.INSTANCE;
         SelectedBlockState sbs = SelectedBlockState.INSTANCE;
-        if (sbs.selectedBlock == null) {
-            ps.cancel();
+        if (sbs.selectedIsAir) {
+            StatusBar.INSTANCE.showMessage("dimensium.ui.shape.no_material");
             return;
         }
 
@@ -337,8 +355,8 @@ public final class GuiDimensiumOverlay {
         final float spiralSpacing = toolState.shapeSpiralSpacing;
         final float spiralTurns = toolState.shapeSpiralTurns;
         final float threshold = DimensiumConfig.shapeThreshold;
-        final int blockId = Block.getIdFromBlock(Block.getBlockFromItem(sbs.selectedBlock.getItem()));
-        final int meta = sbs.selectedBlock.getItemDamage();
+        final int blockId = Block.getIdFromBlock(sbs.getPaintBlock());
+        final int meta = sbs.getPaintMeta();
         final boolean metaballBlend = toolState.metaballBlend;
         final int metaballBlendRadius = toolState.metaballBlendRadius;
         final String action =
@@ -524,6 +542,7 @@ public final class GuiDimensiumOverlay {
      * Used by TickHandler to suppress LMB camera rotation when a tool drag is active.
      */
     public static boolean anyGizmoDragging() {
+        if (StackPlacement.INSTANCE.arrows.isDragging()) return true;
         ShapePlacementState ps = ShapePlacementState.INSTANCE;
         if (ps.active && ps.isAnyGizmoDragging()) return true;
         ClipboardPlacementState cps = ClipboardPlacementState.INSTANCE;

@@ -14,6 +14,7 @@ import github.thehighcruw.dimensium.editor.tool.manipulating.shatter.ShatterTool
 import github.thehighcruw.dimensium.editor.tool.noise.NoisePreviewRenderer;
 import github.thehighcruw.dimensium.editor.tool.painting.NoiseParamSection;
 import github.thehighcruw.dimensium.editor.tool.painting.noise.NoiseParams;
+import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
 import imgui.ImGui;
 import imgui.type.ImBoolean;
 import imgui.type.ImInt;
@@ -47,7 +48,7 @@ public class ShatterSection implements ToolSection {
         ImGui.separator();
 
         crackWidth[0] = state.crackWidth;
-        if (ImGui.sliderFloat(
+        if (EditorSlider.sliderFloat(
                 I18n.format("dimensium.ui.shatter.crack_width") + "##shat_crack", crackWidth, 0.0f, 1.0f)) {
             state.crackWidth = crackWidth[0];
         }

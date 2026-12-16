@@ -10,6 +10,7 @@ import github.thehighcruw.dimensium.editor.tool.ToolSection;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushSection;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushState;
 import github.thehighcruw.dimensium.editor.tool.manipulating.smooth.SmoothToolState.SmoothModifier;
+import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
 import imgui.ImGui;
 import imgui.type.ImBoolean;
 import imgui.type.ImInt;
@@ -38,12 +39,13 @@ public class SmoothSection implements ToolSection {
         ImGui.text(I18n.format("dimensium.ui.section.smooth"));
 
         strength[0] = state.smoothStrength;
-        if (ImGui.sliderInt(I18n.format("dimensium.ui.smooth.strength") + "##smooth_str", strength, 1, 10)) {
+        if (EditorSlider.sliderInt(I18n.format("dimensium.ui.smooth.strength") + "##smooth_str", strength, 1, 10)) {
             state.smoothStrength = strength[0];
         }
 
         blockRatio[0] = state.smoothBlockRatio;
-        if (ImGui.sliderInt(I18n.format("dimensium.ui.smooth.block_ratio") + "##smooth_ratio", blockRatio, 1, 100)) {
+        if (EditorSlider.sliderInt(
+                I18n.format("dimensium.ui.smooth.block_ratio") + "##smooth_ratio", blockRatio, 1, 100)) {
             state.smoothBlockRatio = blockRatio[0];
         }
 

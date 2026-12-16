@@ -4,16 +4,24 @@
  */
 package github.thehighcruw.dimensium.editor.handler;
 
+import github.thehighcruw.dimensium.editor.tool.mask.ToolMask;
+import github.thehighcruw.dimensium.editor.tool.mask.ToolMaskRegistry;
 import github.thehighcruw.dimensium.editor.tool.selecting.BooleanOp;
+import github.thehighcruw.dimensium.shared.BlockSender;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.SelectionTransforms;
 import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntConsumer;
+import java.util.function.IntFunction;
+import net.minecraft.client.Minecraft;
+import net.minecraft.world.World;
 
 /** Cooperative client-side work. Only the client thread touches the world and live selection. */
 public final class EditorWork {
@@ -76,6 +84,24 @@ public final class EditorWork {
                 return;
             }
         } while (current == task && System.nanoTime() - start < SLICE_NS);
+    }
+
+    /** Build large world-dependent edits in cancellable slices, preserving a single undo entry. */
+    public static void place(int total, IntFunction<int[]> operation, String action) {
+        World world = Minecraft.getMinecraft().theWorld;
+        ToolMask mask = ToolMaskRegistry.INSTANCE.getActiveMask();
+        boolean filter = mask != null && mask.getRole().appliesToDestination();
+        List<int[]> result = new ArrayList<>();
+        start(
+                total,
+                () -> world != null && world == Minecraft.getMinecraft().theWorld,
+                i -> {
+                    int[] op = operation.apply(i);
+                    if (op == null) return;
+                    if (!filter || mask.test(world, Vec3DInt.from(op[0], op[1], op[2]))) result.add(op);
+                },
+                () -> BlockSender.sendChunkedUnmasked(result, action),
+                result::clear);
     }
 
     public static void distort(SelectionState sel, float scale, long seed, Vec3DFloat distance) {

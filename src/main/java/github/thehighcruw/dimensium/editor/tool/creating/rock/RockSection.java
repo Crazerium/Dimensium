@@ -9,6 +9,7 @@ import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.editor.tool.ToolSection;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushSection;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushState;
+import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
 import imgui.ImGui;
 import java.util.concurrent.ThreadLocalRandom;
 import net.minecraft.client.resources.I18n;
@@ -36,23 +37,25 @@ public class RockSection implements ToolSection {
         ImGui.text(I18n.format("dimensium.ui.section.rock"));
 
         noiseRadius[0] = state.noiseRadius;
-        if (ImGui.sliderFloat(I18n.format("dimensium.ui.rock.noise_radius") + "##rock_nr", noiseRadius, 0.5f, 20f)) {
+        if (EditorSlider.sliderFloat(
+                I18n.format("dimensium.ui.rock.noise_radius") + "##rock_nr", noiseRadius, 0.5f, 20f)) {
             state.noiseRadius = noiseRadius[0];
         }
 
         noisiness[0] = state.noisiness;
-        if (ImGui.sliderFloat(I18n.format("dimensium.ui.rock.noisiness") + "##rock_noise", noisiness, 0.0f, 1.0f)) {
+        if (EditorSlider.sliderFloat(
+                I18n.format("dimensium.ui.rock.noisiness") + "##rock_noise", noisiness, 0.0f, 1.0f)) {
             state.noisiness = noisiness[0];
         }
 
         smoothingStdDev[0] = state.smoothingStdDev;
-        if (ImGui.sliderFloat(
+        if (EditorSlider.sliderFloat(
                 I18n.format("dimensium.ui.rock.smoothing") + "##rock_smooth", smoothingStdDev, 0.0f, 10f)) {
             state.smoothingStdDev = smoothingStdDev[0];
         }
 
         meldStrength[0] = state.meldStrength;
-        if (ImGui.sliderFloat(I18n.format("dimensium.ui.rock.meld") + "##rock_meld", meldStrength, 0.0f, 5f)) {
+        if (EditorSlider.sliderFloat(I18n.format("dimensium.ui.rock.meld") + "##rock_meld", meldStrength, 0.0f, 5f)) {
             state.meldStrength = meldStrength[0];
         }
 

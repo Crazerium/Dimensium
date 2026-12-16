@@ -12,15 +12,21 @@ import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.handler.InputState;
 import github.thehighcruw.dimensium.editor.tool.Tool;
+import github.thehighcruw.dimensium.editor.window.SidebarAction;
+import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.shared.util.UIUtils;
 import imgui.ImGui;
 import imgui.flag.ImGuiCol;
+import imgui.flag.ImGuiHoveredFlags;
 import imgui.flag.ImGuiKey;
 import imgui.flag.ImGuiWindowFlags;
 import imgui.type.ImBoolean;
+import imgui.type.ImString;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.IntSupplier;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.client.settings.KeyBinding;
@@ -79,7 +85,7 @@ public class SettingsModal {
     }
 
     // @formatter:off
-    private static final List<ActionBind> ACTIONS = Arrays.asList(
+    private static final List<ActionBind> ACTIONS = new ArrayList<>(Arrays.asList(
             new ActionBind(
                     "dimensium.settings.keybind.undo",
                     Dimensium.actionUndo::getKeyCode,
@@ -259,12 +265,62 @@ public class SettingsModal {
                         Dimensium.gizmoNudgeDownMods = m;
                         DimensiumConfig.keyGizmoNudgeDown = k;
                         DimensiumConfig.modsGizmoNudgeDown = m;
-                    }));
+                    })));
     // @formatter:on
+    static {
+        for (SidebarAction action : SidebarAction.values()) {
+            ACTIONS.add(new ActionBind(action.label, action::key, action::mods, action::bind));
+        }
+    }
+
+    private final ImString bindSearch = new ImString(192);
+
+    public void openKeybinds() {
+        open();
+        selectedCategory = 2;
+    }
+
+    private String buttonName(int key, int mods) {
+        return key == Keyboard.KEY_NONE
+                ? I18n.format("dimensium.menu.view.not_bound")
+                : UIUtils.getKeyShortcutName(key, mods)
+                        .replace("DECIMAL", "Numpad .")
+                        .replace("NUMPADCOMMA", "Numpad ,");
+    }
+
+    public String shortcut(String label) {
+        for (ActionBind action : ACTIONS) {
+            if (action.label.equals(label)) return buttonName(action.getKey(), action.getMods());
+        }
+        return "";
+    }
+
+    public void bindingHint(String label) {
+        if (!ImGui.isItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) return;
+        ImGui.setTooltip(I18n.format("dimensium.settings.keybind.hint", shortcut(label)));
+        if (!ImGui.isMouseClicked(1)) return;
+        for (int i = 0; i < ACTIONS.size(); i++) {
+            if (ACTIONS.get(i).label.equals(label)) {
+                openKeybinds();
+                bindSearch.set(I18n.format(label));
+                capturingActionIndex = i;
+                return;
+            }
+        }
+    }
+
+    private boolean matchesSearch(String name, String id, int key, int mods) {
+        String query = bindSearch.get().trim().toLowerCase(Locale.ROOT);
+        return query.isEmpty()
+                || name.toLowerCase(Locale.ROOT).contains(query)
+                || id.substring(id.lastIndexOf('.') + 1).replace('_', ' ').contains(query)
+                || buttonName(key, mods).toLowerCase(Locale.ROOT).contains(query);
+    }
 
     public void open() {
         open = true;
         pendingOpen = true;
+        bindSearch.set("");
         ImGuiManager.INSTANCE.suppressEscapeOnce();
         pendingScale[0] = ImGuiManager.INSTANCE.getUIScale();
         pendingKeepEditorOpen.set(DimensiumConfig.keepEditorOpenOnFocusLoss);
@@ -318,12 +374,13 @@ public class SettingsModal {
         if (capturingTool == null && capturingActionIndex < 0) return false;
         // Escape cancels capture.
         if (key == Keyboard.KEY_ESCAPE) {
+            ImGuiManager.INSTANCE.suppressEscapeOnce();
             capturingTool = null;
             capturingActionIndex = -1;
             return true;
         }
         // Modifier-only keys: wait for the actual key.
-        if (isModifierKey(key)) return true;
+        if (isModifierKey(key) || key == Keyboard.KEY_NONE) return true;
         int mods = captureCurrentMods();
         if (capturingTool != null) {
             applyToolKeybind(capturingTool, key, mods);
@@ -459,6 +516,10 @@ public class SettingsModal {
             case RULER:
                 DimensiumConfig.keyToolRuler = key;
                 DimensiumConfig.modsToolRuler = mods;
+                break;
+            case MODIFY:
+                DimensiumConfig.keyToolModify = key;
+                DimensiumConfig.modsToolModify = mods;
                 break;
             case MODELLING:
                 DimensiumConfig.keyToolModelling = key;
@@ -608,54 +669,55 @@ public class SettingsModal {
     }
 
     private void renderGeneralSettings(float width) {
-        ImGui.text(I18n.format("dimensium.settings.general.ui_scale"));
-        ImGui.setNextItemWidth(width - 4f);
-        ImGui.sliderFloat("##ui_scale_slider", pendingScale, 0.5f, 3.0f, "%.2f");
-
-        ImGui.spacing();
-        ImGui.text(I18n.format("dimensium.settings.general.ui_scroll_speed"));
-        ImGui.setNextItemWidth(width - 4f);
-        ImGui.sliderFloat("##ui_scroll_speed_slider", pendingUiScrollSpeed, 0.1f, 10.0f, "%.1f");
-
-        ImGui.spacing();
-        ImGui.text(I18n.format("dimensium.settings.general.rotation_snap"));
-        ImGui.setNextItemWidth(width - 4f);
-        ImGui.sliderFloat("##rotation_snap_slider", pendingRotationSnap, 0.0f, 45.0f, "%.1f°");
-
-        ImGui.spacing();
-        ImGui.text(I18n.format("dimensium.settings.general.shape_threshold"));
-        ImGui.setNextItemWidth(width - 4f);
-        ImGui.sliderFloat("##shape_threshold_slider", pendingShapeThreshold, 0.0f, 1.0f, "%.2f");
-
-        ImGui.spacing();
-        ImGui.text(I18n.format("dimensium.settings.general.tool_grid_columns"));
-        ImGui.setNextItemWidth(width - 4f);
-        ImGui.sliderInt("##tool_grid_columns_slider", pendingToolGridColumns, 3, 20, "%d");
-
-        ImGui.spacing();
+        ImGui.checkbox(I18n.format("dimensium.settings.general.escape_close"), pendingEscapeClose);
         // A focus change can close this dialog before Apply is clicked.
         if (ImGui.checkbox(I18n.format("dimensium.settings.general.keep_editor_open"), pendingKeepEditorOpen)) {
             DimensiumConfig.keepEditorOpenOnFocusLoss = pendingKeepEditorOpen.get();
             saveConfig();
         }
-        ImGui.checkbox(I18n.format("dimensium.settings.general.escape_close"), pendingEscapeClose);
         ImGui.checkbox(I18n.format("dimensium.settings.general.hide_entities"), pendingHideEntities);
         ImGui.spacing();
+
+        ImGui.text(I18n.format("dimensium.settings.general.ui_scale"));
+        ImGui.setNextItemWidth(width - 4f);
+        EditorSlider.sliderFloat("##ui_scale_slider", pendingScale, 0.5f, 3.0f, "%.2f");
+
+        ImGui.spacing();
+        ImGui.text(I18n.format("dimensium.settings.general.ui_scroll_speed"));
+        ImGui.setNextItemWidth(width - 4f);
+        EditorSlider.sliderFloat("##ui_scroll_speed_slider", pendingUiScrollSpeed, 0.1f, 10.0f, "%.1f");
+
+        ImGui.spacing();
+        ImGui.text(I18n.format("dimensium.settings.general.rotation_snap"));
+        ImGui.setNextItemWidth(width - 4f);
+        EditorSlider.sliderFloat("##rotation_snap_slider", pendingRotationSnap, 0.0f, 45.0f, "%.1f°");
+
+        ImGui.spacing();
+        ImGui.text(I18n.format("dimensium.settings.general.shape_threshold"));
+        ImGui.setNextItemWidth(width - 4f);
+        EditorSlider.sliderFloat("##shape_threshold_slider", pendingShapeThreshold, 0.0f, 1.0f, "%.2f");
+
+        ImGui.spacing();
+        ImGui.text(I18n.format("dimensium.settings.general.tool_grid_columns"));
+        ImGui.setNextItemWidth(width - 4f);
+        EditorSlider.sliderInt("##tool_grid_columns_slider", pendingToolGridColumns, 3, 20, "%d");
+
+        ImGui.spacing();
         ImGui.text(I18n.format("dimensium.settings.general.tooltip_delay"));
-        ImGui.sliderInt("##tooltip_delay", pendingTooltipDelay, 0, 2000, "%d ms");
+        EditorSlider.sliderInt("##tooltip_delay", pendingTooltipDelay, 0, 2000, "%d ms");
         ImGui.textWrapped(I18n.format("dimensium.settings.general.search_delay"));
-        ImGui.sliderInt("##search_delay", pendingSearchDelay, 0, 1000, "%d ms");
+        EditorSlider.sliderInt("##search_delay", pendingSearchDelay, 0, 1000, "%d ms");
     }
 
     private void renderNavigationSettings(float width) {
         ImGui.text(I18n.format("dimensium.settings.navigation.world_scroll_speed"));
         ImGui.setNextItemWidth(width - 4f);
-        ImGui.sliderFloat("##world_scroll_speed_slider", pendingWorldScrollSpeed, 0.1f, 10.0f, "%.1f");
+        EditorSlider.sliderFloat("##world_scroll_speed_slider", pendingWorldScrollSpeed, 0.1f, 10.0f, "%.1f");
 
         ImGui.spacing();
         ImGui.text(I18n.format("dimensium.settings.navigation.movement_speed"));
         ImGui.setNextItemWidth(width - 4f);
-        ImGui.sliderFloat("##movement_speed_slider", pendingMovementSpeed, 0.1f, 20.0f, "%.1fx");
+        EditorSlider.sliderFloat("##movement_speed_slider", pendingMovementSpeed, 0.1f, 20.0f, "%.1fx");
 
         ImGui.spacing();
         ImGui.checkbox(
@@ -671,14 +733,21 @@ public class SettingsModal {
 
     private void renderKeybindSettings(float width) {
         boolean capturing = capturingTool != null || capturingActionIndex >= 0;
-        if (capturing) {
-            ImGui.textDisabled(I18n.format("dimensium.settings.keybind.press_key"));
-            ImGui.spacing();
-        }
+        ImGui.setNextItemWidth(-1);
+        ImGui.beginDisabled(capturing);
+        boolean queryChanged =
+                ImGui.inputTextWithHint("##bind_search", I18n.format("dimensium.settings.keybind.search"), bindSearch);
+        if (queryChanged) ImGuiManager.INSTANCE.requestGlyphs(bindSearch.get());
+        ImGui.endDisabled();
+        ImGui.textWrapped(
+                I18n.format(capturing ? "dimensium.settings.keybind.press_key" : "dimensium.settings.keybind.remove"));
+        ImGui.spacing();
 
         float s = ImGuiManager.INSTANCE.getUIScale();
         float btnW = 140f * s;
-        float labelW = width - btnW - 12f * s;
+        ImGui.beginChild("##bind_results", 0, 0, false);
+        if (queryChanged || ImGui.isWindowAppearing()) ImGui.setScrollY(0);
+        float labelW = Math.max(50, ImGui.getContentRegionAvailX() - btnW - 10f * s);
 
         // ── Tool keybinds ─────────────────────────────────────────────────────
         ImGui.separator();
@@ -688,19 +757,26 @@ public class SettingsModal {
         for (Tool tool : Tool.values()) {
             KeyBinding kb = Dimensium.toolKeybinds.get(tool);
             int mods = Dimensium.toolKeybindMods.getOrDefault(tool, 0);
-            ImGui.text(I18n.format(tool.label));
+            if (!matchesSearch(I18n.format(tool.label), tool.label, kb.getKeyCode(), mods)) continue;
+            ImGui.pushTextWrapPos(ImGui.getCursorPosX() + labelW - 4);
+            ImGui.textUnformatted(I18n.format(tool.label));
+            ImGui.popTextWrapPos();
             ImGui.sameLine(labelW);
 
             boolean listening = capturingTool == tool;
             String btnLabel = (listening
                             ? I18n.format("dimensium.settings.keybind.press_key_short")
-                            : UIUtils.getKeyShortcutName(kb.getKeyCode(), mods))
+                            : buttonName(kb.getKeyCode(), mods))
                     + "##kbt_" + tool.name();
 
             if (listening) ImGui.pushStyleColor(ImGuiCol.Button, 0.6f, 0.2f, 0.2f, 1.0f);
             if (ImGui.button(btnLabel, btnW, 0)) {
                 capturingTool = listening ? null : tool;
                 capturingActionIndex = -1;
+            }
+            if (ImGui.isItemClicked(1)) {
+                applyToolKeybind(tool, Keyboard.KEY_NONE, 0);
+                capturingTool = null;
             }
             if (listening) ImGui.popStyleColor();
         }
@@ -713,13 +789,16 @@ public class SettingsModal {
 
         for (int i = 0; i < ACTIONS.size(); i++) {
             ActionBind action = ACTIONS.get(i);
-            ImGui.text(I18n.format(action.label));
+            if (!matchesSearch(I18n.format(action.label), action.label, action.getKey(), action.getMods())) continue;
+            ImGui.pushTextWrapPos(ImGui.getCursorPosX() + labelW - 4);
+            ImGui.textUnformatted(I18n.format(action.label));
+            ImGui.popTextWrapPos();
             ImGui.sameLine(labelW);
 
             boolean listening = capturingActionIndex == i;
             String btnLabel = (listening
                             ? I18n.format("dimensium.settings.keybind.press_key_short")
-                            : UIUtils.getKeyShortcutName(action.getKey(), action.getMods()))
+                            : buttonName(action.getKey(), action.getMods()))
                     + "##kba_" + i;
 
             if (listening) ImGui.pushStyleColor(ImGuiCol.Button, 0.6f, 0.2f, 0.2f, 1.0f);
@@ -727,7 +806,13 @@ public class SettingsModal {
                 capturingActionIndex = listening ? -1 : i;
                 capturingTool = null;
             }
+            if (ImGui.isItemClicked(1)) {
+                action.apply(Keyboard.KEY_NONE, 0);
+                saveConfig();
+                capturingActionIndex = -1;
+            }
             if (listening) ImGui.popStyleColor();
         }
+        ImGui.endChild();
     }
 }

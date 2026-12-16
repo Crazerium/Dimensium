@@ -11,6 +11,7 @@ import github.thehighcruw.dimensium.editor.tool.selecting.BooleanOpSection;
 import github.thehighcruw.dimensium.editor.tool.selecting.box.BoxSelectToolState;
 import github.thehighcruw.dimensium.editor.tool.selecting.magic.MagicSelectToolState.MagicCompareType;
 import github.thehighcruw.dimensium.editor.tool.selecting.magic.MagicSelectToolState.MagicDirection;
+import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
 import imgui.ImGui;
 import imgui.type.ImBoolean;
 import imgui.type.ImInt;
@@ -58,12 +59,12 @@ public class MagicSelectSection implements ToolSection {
         }
 
         limit[0] = state.magicSelectLimit;
-        if (ImGui.sliderInt(I18n.format("dimensium.ui.magic.limit") + "##magic_limit", limit, 1, 100000)) {
+        if (EditorSlider.sliderInt(I18n.format("dimensium.ui.magic.limit") + "##magic_limit", limit, 1, 100000)) {
             state.magicSelectLimit = limit[0];
         }
 
         range[0] = state.magicSelectRange;
-        if (ImGui.sliderInt(I18n.format("dimensium.ui.magic.range") + "##magic_range", range, 1, 16)) {
+        if (EditorSlider.sliderInt(I18n.format("dimensium.ui.magic.range") + "##magic_range", range, 1, 16)) {
             state.magicSelectRange = range[0];
         }
 

@@ -8,6 +8,7 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.editor.tool.ToolSection;
 import github.thehighcruw.dimensium.editor.tool.creating.fill.FloodfillToolState.FloodfillDir;
+import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
 import imgui.ImGui;
 import imgui.type.ImBoolean;
 import imgui.type.ImInt;
@@ -30,7 +31,7 @@ public class FillSection implements ToolSection {
         ImGui.text(I18n.format("dimensium.ui.section.fill"));
 
         limit[0] = state.floodfillLimit;
-        if (ImGui.sliderInt(I18n.format("dimensium.ui.fill.limit") + "##fill_limit", limit, 1, 100000)) {
+        if (EditorSlider.sliderInt(I18n.format("dimensium.ui.fill.limit") + "##fill_limit", limit, 1, 100000)) {
             state.floodfillLimit = limit[0];
         }
 

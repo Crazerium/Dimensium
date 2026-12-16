@@ -5,11 +5,18 @@
 package github.thehighcruw.dimensium.editor.freecam;
 
 import github.thehighcruw.dimensium.DimensiumConfig;
+import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapePlacementState;
+import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
+import github.thehighcruw.dimensium.editor.tool.selecting.MoveSelectionState;
+import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
+import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportPanel;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportRegistry;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportState;
 import github.thehighcruw.dimensium.shared.SelectionState;
+import github.thehighcruw.dimensium.shared.math.Mat3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
+import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import github.thehighcruw.dimensium.shared.util.RenderUtils;
 import net.minecraft.client.Minecraft;
@@ -74,9 +81,46 @@ public final class CameraTarget {
         FreecamState fs = FreecamState.INSTANCE;
         FreecamEntity cam = fs.cameraEntity;
         if (cam == null) return;
+        ClipboardPlacementState paste = ClipboardPlacementState.INSTANCE;
+        if (paste.active) {
+            Vec3DDouble center = paste.center();
+            frame(fs, cam, center, center.minus(paste.anchorF.toDouble()), paste.rot);
+            return;
+        }
+        ShapePlacementState shape = ShapePlacementState.INSTANCE;
+        if (shape.active) {
+            shape.rebuildIfNeeded();
+            frame(fs, cam, shape.center(), shape.baseDims.toDouble().times(0.5), shape.rot);
+            return;
+        }
+
         SelectionState sel = SelectionState.INSTANCE;
+        MoveSelectionState box = MoveSelectionState.INSTANCE;
+        MoveToolState move = MoveToolState.INSTANCE;
         Vec3DInt min, max;
-        if (sel.boxConfirmed) {
+        if (StackPlacement.INSTANCE.active()) {
+            Vec3DInt delta = StackPlacement.INSTANCE.offset();
+            min = sel.min().min(sel.min().plus(delta));
+            max = sel.max().max(sel.max().plus(delta));
+        } else if (box.active) {
+            min = box.proposedMin;
+            max = box.proposedMax;
+        } else if (move.active && move.ghostBlocks != null && !move.ghostBlocks.isEmpty()) {
+            min = Vec3DInt.from(Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE);
+            max = Vec3DInt.from(Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE);
+            for (int[] block : move.ghostBlocks) {
+                Vec3DInt p = Vec3DInt.from(block[0], block[1], block[2]);
+                min = min.min(p);
+                max = max.max(p);
+            }
+        } else if (sel.pendingPos1) {
+            MovingObjectPosition hit = RenderUtils.raycastAtCursor();
+            Vec3DInt end = hit != null && hit.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK
+                    ? Vec3DInt.from(hit.blockX, hit.blockY, hit.blockZ)
+                    : sel.pendingPos;
+            min = sel.pendingPos.min(end);
+            max = sel.pendingPos.max(end);
+        } else if (sel.boxConfirmed) {
             min = sel.pendingPos.min(sel.pendingPos2);
             max = sel.pendingPos.max(sel.pendingPos2);
         } else if (sel.hasSelection()) {
@@ -88,6 +132,11 @@ public final class CameraTarget {
             min = max = Vec3DInt.from(hit.blockX, hit.blockY, hit.blockZ);
         }
         Vec3DDouble half = max.minus(min).plus(1).toDouble().times(0.5);
+        frame(fs, cam, min.toDouble().plus(half), half, Vec3DFloat.ZERO);
+    }
+
+    private static void frame(
+            FreecamState fs, FreecamEntity cam, Vec3DDouble center, Vec3DDouble half, Vec3DFloat rotation) {
         Vec3DDouble[] basis = FreecamUtils.cameraBasis(cam.rotationYaw, cam.rotationPitch);
         Minecraft mc = Minecraft.getMinecraft();
         ViewportState vp = ViewportRegistry.INSTANCE.active();
@@ -97,8 +146,15 @@ public final class CameraTarget {
             tanX *= vp.contentW / mc.displayWidth;
             tanY *= vp.contentH / mc.displayHeight;
         }
-        fs.pivot = min.toDouble().plus(half);
-        fs.orbitDist = fitDistance(half, basis, tanX, tanY);
+        fs.pivot = center;
+        // Project the camera basis into the object's frame to fit its rotated and scaled bounds.
+        Mat3DFloat matrix = Mat3DFloat.fromEulerDeg(rotation.x(), rotation.y(), rotation.z());
+        Vec3DDouble[] local = new Vec3DDouble[3];
+        for (int i = 0; i < 3; i++) {
+            Vec3DDouble axis = basis[i];
+            local[i] = matrix.mulTransposeD(axis.x(), axis.y(), axis.z());
+        }
+        fs.orbitDist = fitDistance(half, local, tanX, tanY);
         fs.orbiting = false;
         fs.focusedPivot = true;
         Vec3DDouble p = fs.pivot.minus(basis[0].times(fs.orbitDist));

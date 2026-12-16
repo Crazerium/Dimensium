@@ -21,6 +21,7 @@ import github.thehighcruw.dimensium.editor.tool.gizmo.WithScalingGizmo;
 import github.thehighcruw.dimensium.editor.tool.manipulating.modify.ModifyToolState;
 import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
 import github.thehighcruw.dimensium.editor.tool.selecting.MoveSelectionState;
+import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
 import github.thehighcruw.dimensium.editor.tool.selecting.box.BoxSelectToolState;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.window.AnalyzeWindow;
@@ -54,6 +55,7 @@ import github.thehighcruw.dimensium.editor.window.popup.BlueprintBrowserPopup;
 import github.thehighcruw.dimensium.editor.window.popup.ConflictPopup;
 import github.thehighcruw.dimensium.editor.window.popup.CreateBlueprintPopup;
 import github.thehighcruw.dimensium.editor.window.popup.HeightmapBrowserPopup;
+import github.thehighcruw.dimensium.editor.window.popup.PaletteBrowser;
 import github.thehighcruw.dimensium.editor.window.popup.PipelineLibraryPopup;
 import github.thehighcruw.dimensium.editor.window.popup.SettingsModal;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportCapture;
@@ -221,6 +223,10 @@ public class OverlayRenderer {
                         ms, mx, my, eye, gizmoPos, ms.rot, ms.translationRotation(), ms.rotationAxes());
             }
 
+            StackPlacement stack = StackPlacement.INSTANCE;
+            if (stack.active() && !stack.arrows.isDragging() && mc.renderViewEntity != null)
+                stack.arrows.updateHover(mx, my, mc.renderViewEntity, stack.center(), Vec3DFloat.ZERO);
+
             MoveSelectionState mss = MoveSelectionState.INSTANCE;
             if (mss.active && !mss.isAnyGizmoDragging() && mc.renderViewEntity != null) {
                 EntityLivingBase mssEye = mc.renderViewEntity;
@@ -313,6 +319,7 @@ public class OverlayRenderer {
             ConflictPopup.INSTANCE.renderImGui();
             CreateBlueprintPopup.INSTANCE.renderImGui();
             BlueprintBrowserPopup.INSTANCE.renderImGui();
+            PaletteBrowser.INSTANCE.renderImGui();
             PipelineLibraryPopup.INSTANCE.renderImGui();
             HeightmapBrowserPopup.INSTANCE.renderImGui();
             SettingsModal.INSTANCE.renderImGui();

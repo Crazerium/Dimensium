@@ -11,6 +11,7 @@ import github.thehighcruw.dimensium.editor.tool.manipulating.elevation.Elevation
 import github.thehighcruw.dimensium.editor.tool.manipulating.elevation.ElevationToolState.ElevationFalloff;
 import github.thehighcruw.dimensium.editor.tool.manipulating.elevation.ElevationToolState.ElevationMode;
 import github.thehighcruw.dimensium.editor.tool.manipulating.elevation.ElevationToolState.FlattenDirection;
+import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
 import github.thehighcruw.dimensium.editor.window.popup.HeightmapBrowserPopup;
 import imgui.ImGui;
 import imgui.ImVec2;
@@ -69,7 +70,7 @@ public class ElevationSection implements ToolSection {
         ImGui.separator();
 
         radius[0] = state.elevationRadius;
-        if (ImGui.sliderInt(
+        if (EditorSlider.sliderInt(
                 I18n.format("dimensium.ui.elevation.radius") + "##elev_rad",
                 radius,
                 ElevationToolState.RADIUS_MIN,
@@ -78,7 +79,7 @@ public class ElevationSection implements ToolSection {
         }
 
         smoothing[0] = state.elevationSmoothing;
-        if (ImGui.sliderFloat(
+        if (EditorSlider.sliderFloat(
                 I18n.format("dimensium.ui.elevation.smoothing") + "##elev_smooth",
                 smoothing,
                 ElevationToolState.SMOOTHING_MIN,
@@ -112,7 +113,7 @@ public class ElevationSection implements ToolSection {
 
         if (state.elevationMode != ElevationMode.FLATTEN) {
             rate[0] = state.elevationRate;
-            if (ImGui.sliderFloat(
+            if (EditorSlider.sliderFloat(
                     I18n.format("dimensium.ui.elevation.rate") + "##elev_rate",
                     rate,
                     ElevationToolState.RATE_MIN,
@@ -121,7 +122,7 @@ public class ElevationSection implements ToolSection {
             }
 
             strength[0] = state.elevationStrength;
-            if (ImGui.sliderInt(
+            if (EditorSlider.sliderInt(
                     I18n.format("dimensium.ui.elevation.strength") + "##elev_str",
                     strength,
                     ElevationToolState.STRENGTH_MIN,

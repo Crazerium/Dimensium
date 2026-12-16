@@ -14,6 +14,7 @@ import github.thehighcruw.dimensium.editor.tool.creating.path.PathToolState.Path
 import github.thehighcruw.dimensium.editor.tool.creating.path.PathToolState.PathInterp;
 import github.thehighcruw.dimensium.editor.tool.selecting.SelectedBlockState;
 import github.thehighcruw.dimensium.editor.window.imgui.DeferredItemRender;
+import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.popup.BlueprintBrowserPopup;
 import github.thehighcruw.dimensium.shared.SelectionState;
@@ -74,7 +75,7 @@ public class PathSection implements ToolSection {
 
         if (state.curveType == CurveType.CATENARY) {
             float[] catenarySlack = {state.catenarySlack};
-            if (ImGui.sliderFloat(
+            if (EditorSlider.sliderFloat(
                     I18n.format("dimensium.ui.path.catenary_slack") + "##path_slack", catenarySlack, 0.0f, 5.0f)) {
                 state.catenarySlack = catenarySlack[0];
             }
@@ -157,7 +158,7 @@ public class PathSection implements ToolSection {
             }
 
             stampSpacingBuf[0] = state.stampSpacing;
-            if (ImGui.sliderInt(
+            if (EditorSlider.sliderInt(
                     I18n.format("dimensium.ui.path.stamp_spacing") + "##path_stamp_sp", stampSpacingBuf, 1, 64)) {
                 state.stampSpacing = stampSpacingBuf[0];
                 state.invalidatePath();
@@ -200,7 +201,8 @@ public class PathSection implements ToolSection {
 
             radiusBuf[0] = sel.radius;
             ImGui.setNextItemWidth(120f);
-            if (ImGui.sliderInt(I18n.format("dimensium.ui.path.point_radius") + "##path_pt_r", radiusBuf, 0, 16)) {
+            if (EditorSlider.sliderInt(
+                    I18n.format("dimensium.ui.path.point_radius") + "##path_pt_r", radiusBuf, 0, 16)) {
                 sel.radius = radiusBuf[0];
                 state.invalidatePath();
             }

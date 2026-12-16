@@ -10,6 +10,7 @@ import github.thehighcruw.dimensium.editor.tool.ToolSection;
 import github.thehighcruw.dimensium.editor.tool.manipulating.modify.ModifyToolState.Axis;
 import github.thehighcruw.dimensium.editor.tool.manipulating.modify.ModifyToolState.ModifyMode;
 import github.thehighcruw.dimensium.editor.tool.manipulating.modify.ModifyToolState.OffsetType;
+import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
 import imgui.ImGui;
@@ -113,7 +114,7 @@ public class ModifySection implements ToolSection {
         ImGui.spacing();
 
         count[0] = state.translateCopiesCount;
-        if (ImGui.sliderInt(
+        if (EditorSlider.sliderInt(
                 I18n.format("dimensium.ui.modify.count") + "##modify_count",
                 count,
                 ModifyToolState.COUNT_MIN,
@@ -158,7 +159,7 @@ public class ModifySection implements ToolSection {
         }
 
         revolveCount[0] = state.revolveCount;
-        if (ImGui.sliderInt(
+        if (EditorSlider.sliderInt(
                 I18n.format("dimensium.ui.modify.count") + "##revolve_count",
                 revolveCount,
                 ModifyToolState.COUNT_MIN,

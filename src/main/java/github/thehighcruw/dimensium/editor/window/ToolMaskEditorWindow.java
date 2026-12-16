@@ -29,6 +29,7 @@ import github.thehighcruw.dimensium.editor.tool.mask.ToolMask;
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMaskRegistry;
 import github.thehighcruw.dimensium.editor.tool.mask.YMask;
 import github.thehighcruw.dimensium.editor.window.imgui.DeferredItemRender;
+import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.imgui.ToggleableWindow;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
@@ -663,10 +664,10 @@ public class ToolMaskEditorWindow extends ToggleableWindow {
     private void renderAngleEditor(AngleMask m, float w) {
         float[] angle = {m.angle};
         ImGui.setNextItemWidth(w);
-        if (ImGui.sliderFloat("Angle##ang", angle, 0f, 90f)) m.angle = angle[0];
+        if (EditorSlider.sliderFloat("Angle##ang", angle, 0f, 90f)) m.angle = angle[0];
         float[] range = {m.range};
         ImGui.setNextItemWidth(w);
-        if (ImGui.sliderFloat("Range##ang", range, 0f, 45f)) m.range = range[0];
+        if (EditorSlider.sliderFloat("Range##ang", range, 0f, 45f)) m.range = range[0];
     }
 
     private void renderOffsetEditor(OffsetNode m, float w) {

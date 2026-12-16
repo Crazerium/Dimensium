@@ -9,7 +9,10 @@ import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.editor.tool.ToolSection;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushSection;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushState;
+import github.thehighcruw.dimensium.editor.tool.painting.MultiPaletteSection;
 import github.thehighcruw.dimensium.editor.tool.selecting.SelectedBlockState;
+import github.thehighcruw.dimensium.editor.tool.state.PaletteState;
+import github.thehighcruw.dimensium.editor.window.popup.PaletteBrowser;
 import github.thehighcruw.dimensium.shared.util.BlockFamilyRegistry;
 import imgui.ImGui;
 import imgui.type.ImBoolean;
@@ -21,6 +24,8 @@ public class PainterSection implements ToolSection {
 
     private final PainterToolState state;
     private final BrushSection brushSection;
+    private final MultiPaletteSection palette = new MultiPaletteSection(PaletteState.INSTANCE);
+    private final ImBoolean usePalette = new ImBoolean();
     private final ImBoolean maskSurface = new ImBoolean();
     private final ImBoolean typeReplace = new ImBoolean();
 
@@ -31,6 +36,15 @@ public class PainterSection implements ToolSection {
 
     @Override
     public void render() {
+        usePalette.set(state.usePalette);
+        if (ImGui.checkbox(I18n.format("dimensium.ui.painter.palette"), usePalette))
+            state.usePalette = usePalette.get();
+        if (state.usePalette) {
+            palette.render();
+            if (PaletteState.INSTANCE.palette.isEmpty()) ImGui.textWrapped(I18n.format("dimensium.ui.painter.empty"));
+        } else if (ImGui.button(I18n.format("dimensium.palette.browse"))) {
+            PaletteBrowser.INSTANCE.openForPainter();
+        }
         brushSection.render(false);
 
         ImGui.separator();
@@ -43,7 +57,9 @@ public class PainterSection implements ToolSection {
 
         Block paintBlock = SelectedBlockState.INSTANCE.getPaintBlock();
         int paintMeta = SelectedBlockState.INSTANCE.getPaintMeta();
-        boolean canTypeReplace = BlockFamilyRegistry.hasFamily(Block.getIdFromBlock(paintBlock), paintMeta);
+        boolean canTypeReplace = state.usePalette
+                ? BlockFamilyRegistry.allHaveFamily(PaletteState.INSTANCE.palette)
+                : BlockFamilyRegistry.hasFamily(Block.getIdFromBlock(paintBlock), paintMeta);
         if (canTypeReplace) {
             typeReplace.set(state.painterTypeReplace);
             if (ImGui.checkbox(I18n.format("dimensium.ui.paint.type_replace") + "##paint_type_replace", typeReplace)) {

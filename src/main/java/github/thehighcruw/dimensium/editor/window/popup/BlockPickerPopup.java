@@ -4,6 +4,8 @@
  */
 package github.thehighcruw.dimensium.editor.window.popup;
 
+import codechicken.nei.CollapsibleItems;
+import codechicken.nei.ItemList;
 import cpw.mods.fml.common.Loader;
 import cpw.mods.fml.common.ModContainer;
 import cpw.mods.fml.relauncher.Side;
@@ -20,18 +22,24 @@ import imgui.flag.ImGuiCol;
 import imgui.flag.ImGuiCond;
 import imgui.flag.ImGuiKey;
 import imgui.flag.ImGuiWindowFlags;
+import imgui.type.ImBoolean;
 import imgui.type.ImString;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import net.minecraft.block.Block;
 import net.minecraft.client.resources.I18n;
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.oredict.OreDictionary;
 
@@ -76,6 +84,21 @@ public class BlockPickerPopup {
     private static final int PAGE_SIZE = COLS * VIS_ROWS;
     private int page;
     private int selectedIndex;
+    // NEI's cache is keyed by its own ItemStack instances. Match the picker's independent
+    // stacks by item and metadata, without modifying NEI's global collapsed/expanded state.
+    private final Map<Integer, Integer> groupByBlock = new HashMap<>();
+    private WeakReference<List<ItemStack>> indexedItems = new WeakReference<>(null);
+    private final ImBoolean grouping = new ImBoolean(true);
+    private final Set<Integer> expanded = new HashSet<>();
+    private final Map<Integer, List<ItemStack>> variants = new LinkedHashMap<>();
+    private List<ItemStack> grid = Collections.emptyList();
+    private boolean gridDirty;
+
+    private static int familyFor(Map<Integer, Integer> groups, ItemStack stack) {
+        // Use the NEI category when configured. Otherwise group metadata variants of the same block.
+        return groups.getOrDefault(blockKey(stack), -1 - Item.getIdFromItem(stack.getItem()));
+    }
+
     private List<ItemStack> blocks;
     private final Map<String, String> modNames = new HashMap<>();
     private List<ItemStack> cachedResults = Collections.emptyList();
@@ -90,6 +113,7 @@ public class BlockPickerPopup {
     }
 
     public void open(Consumer<ItemStack> cb, ItemStack initial) {
+        expanded.clear();
         open = true;
         pendingOpen = true;
         callback = cb;
@@ -111,6 +135,8 @@ public class BlockPickerPopup {
 
     public void close() {
         open = false;
+        variants.clear();
+        grid = Collections.emptyList();
         pendingOpen = false;
         callback = null;
         initialSelection = null;
@@ -186,16 +212,25 @@ public class BlockPickerPopup {
         }
 
         // Search field
-        ImGui.setNextItemWidth(_popupW - _padX * 2f);
+        indexGroups();
+        float lineWidth = _popupW - _padX * 2f;
+        String groupToggle = I18n.format("dimensium.ui.block_picker.groups");
+        ImGui.setNextItemWidth(Math.max(60, lineWidth - ImGui.calcTextSizeX(groupToggle) - frameH - 20));
         if (ImGui.inputText("##bp_search", searchBuf)) {
+            gridDirty = true;
             searchChanged = System.nanoTime();
             page = 0;
         }
         if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.ui.block_picker.search_hint"));
-        List<ItemStack> results = getPickerResults();
-        if (ImGui.isWindowAppearing()) {
-            ImGui.setKeyboardFocusHere(-1);
+        if (ImGui.isWindowAppearing()) ImGui.setKeyboardFocusHere(-1);
+        ImGui.sameLine();
+        if (ImGui.checkbox(groupToggle, grouping)) {
+            page = 0;
+            gridDirty = true;
         }
+        List<ItemStack> matches = getPickerResults();
+        if (gridDirty) rebuildGrid(matches);
+        List<ItemStack> results = grid;
 
         ImGui.separator();
 
@@ -203,7 +238,10 @@ public class BlockPickerPopup {
         float btnSz = _cell * 2f + DeferredItemRender.ITEM_PAD * 2f;
         boolean airSelected = initialIsAir;
         if (airSelected) ImGui.pushStyleColor(ImGuiCol.Button, 0.2f, 0.5f, 0.2f, 1f);
-        if (ImGui.button(I18n.format("dimensium.ui.block_picker.air") + "##air_btn", btnSz, btnSz)) {
+        if (ImGui.button(
+                I18n.format("dimensium.ui.block_picker.air") + "##air_btn",
+                Math.max(btnSz, ImGui.calcTextSizeX(I18n.format("dimensium.ui.block_picker.air")) + 10),
+                btnSz)) {
             if (callback != null) callback.accept(null); // null = air
             ImGui.closeCurrentPopup();
             close();
@@ -224,15 +262,36 @@ public class BlockPickerPopup {
         if (ImGui.button(">##bp_next", btnSz, btnSz)) page++;
         ImGui.endDisabled();
         ImGui.sameLine();
-        ImGui.textDisabled(I18n.format("dimensium.ui.block_picker.page", page + 1, pages, results.size()));
+        ImGui.textDisabled(I18n.format("dimensium.ui.block_picker.page", page + 1, pages, matches.size()));
         ImGui.separator();
 
         // Only submit the visible page to the item renderer. Selection uses the index in the full result.
         int first = page * PAGE_SIZE;
         List<ItemStack> visible = results.subList(first, Math.min(results.size(), first + PAGE_SIZE));
         ImGui.beginChild("##bp_grid", _popupW - _padX * 2f, gridChildH, false);
-        int clicked = ItemGrid.render(
-                "##bpg_" + page + "_", visible, visible.size(), COLS, _cell, ITEM_GAP, selectedIndex - first);
+        int clicked = -1;
+        for (int i = 0; i < visible.size(); i++) {
+            if (i % COLS != 0) ImGui.sameLine(0, ITEM_GAP);
+            ItemStack stack = visible.get(i);
+            int id = familyFor(groupByBlock, stack);
+            List<ItemStack> family = variants.get(id);
+            boolean grouped = family != null && family.size() > 1;
+            boolean showing = expanded.contains(id);
+            String hint = grouped
+                    ? I18n.format(
+                            showing ? "dimensium.ui.block_picker.collapse" : "dimensium.ui.block_picker.expand",
+                            family.size())
+                    : null;
+            boolean pick = DeferredItemRender.placeButton(
+                    "##bpg_" + (first + i), stack, _cell, selectedIndex == first + i, hint, showing);
+            if (grouped && (ImGui.isItemClicked(1) || (pick && !showing))) {
+                if (showing) expanded.remove(id);
+                else expanded.add(id);
+                gridDirty = true;
+                // Keep the toggled group on screen even when it spanned multiple pages.
+                if (showing) page = results.indexOf(family.get(0)) / PAGE_SIZE;
+            } else if (pick) clicked = i;
+        }
         if (ImGui.isWindowHovered() && ImGui.getIO().getMouseWheel() != 0) {
             page = Math.max(0, Math.min(pages - 1, page + (ImGui.getIO().getMouseWheel() < 0 ? 1 : -1)));
         }
@@ -271,14 +330,72 @@ public class BlockPickerPopup {
 
     // ── Search ────────────────────────────────────────────────────────────────
 
+    private void rebuildGrid(List<ItemStack> matches) {
+        gridDirty = false;
+        variants.clear();
+        selectedIndex = -1;
+        if (!grouping.get()) {
+            grid = matches;
+        } else {
+            for (ItemStack stack : matches) {
+                variants.computeIfAbsent(familyFor(groupByBlock, stack), k -> new ArrayList<>())
+                        .add(stack);
+            }
+            grid = new ArrayList<>(matches.size());
+            for (Map.Entry<Integer, List<ItemStack>> entry : variants.entrySet()) {
+                List<ItemStack> family = entry.getValue();
+                if (expanded.contains(entry.getKey())) grid.addAll(family);
+                else grid.add(family.get(0));
+            }
+        }
+        if (initialSelection == null) return;
+        for (int i = 0; i < grid.size(); i++) {
+            if (stacksSameBlock(grid.get(i), initialSelection)) {
+                selectedIndex = i;
+                break;
+            }
+        }
+    }
+
+    private static int blockKey(ItemStack stack) {
+        return (Item.getIdFromItem(stack.getItem()) << 16) | (stack.getItemDamage() & 0xffff);
+    }
+
+    private void indexGroups() {
+        List<ItemStack> items = ItemList.items;
+        if (!ItemList.loadFinished || items == null || CollapsibleItems.isEmpty()) {
+            if (indexedItems.get() != null || !groupByBlock.isEmpty()) {
+                indexedItems.clear();
+                groupByBlock.clear();
+
+                gridDirty = true;
+            }
+            return;
+        }
+        // Reopening the picker should not rescan the entire modpack. NEI replaces the list on reload.
+        if (indexedItems.get() == items) return;
+        indexedItems = new WeakReference<>(items);
+        groupByBlock.clear();
+
+        for (ItemStack stack : items) {
+            if (stack == null || !(stack.getItem() instanceof net.minecraft.item.ItemBlock)) continue;
+            int id = CollapsibleItems.getGroupIndex(stack);
+            if (id < 0) continue;
+            groupByBlock.put(blockKey(stack), id);
+        }
+        gridDirty = true;
+    }
+
     List<ItemStack> getPickerResults() {
         String query = searchBuf.get();
+        if (!query.equals(cachedQuery)) gridDirty = true;
         if (query.equals(cachedQuery)) return cachedResults;
         if (!query.isEmpty()
                 && searchChanged != 0
                 && System.nanoTime() - searchChanged < DimensiumConfig.blockSearchDelayMs * 1_000_000L) {
             return Collections.emptyList();
         }
+        boolean firstOpen = cachedQuery == null;
         cachedQuery = query;
         cachedResults = new ArrayList<>();
         String q = query.toLowerCase(Locale.ROOT).trim();
@@ -323,12 +440,13 @@ public class BlockPickerPopup {
                 }
             }
             if (id != null || q.isEmpty() || matchesStack(stack, q)) {
-                if (selectedIndex < 0 && initialSelection != null && stacksSameBlock(stack, initialSelection)) {
-                    selectedIndex = cachedResults.size();
-                    if (q.isEmpty() && mod.isEmpty()) page = selectedIndex / PAGE_SIZE;
-                }
                 cachedResults.add(stack);
             }
+        }
+        if (firstOpen && initialSelection != null && query.isEmpty()) {
+            expanded.add(familyFor(groupByBlock, initialSelection));
+            rebuildGrid(cachedResults);
+            if (selectedIndex >= 0) page = selectedIndex / PAGE_SIZE;
         }
         return cachedResults;
     }

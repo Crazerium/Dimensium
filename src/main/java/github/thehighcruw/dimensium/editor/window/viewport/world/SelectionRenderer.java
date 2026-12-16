@@ -34,14 +34,17 @@ import github.thehighcruw.dimensium.editor.tool.manipulating.elevation.Elevation
 import github.thehighcruw.dimensium.editor.tool.manipulating.modify.ModifyToolState;
 import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
 import github.thehighcruw.dimensium.editor.tool.manipulating.slope.SlopeToolState;
+import github.thehighcruw.dimensium.editor.tool.manipulating.smooth.SmoothBrushInput;
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMask;
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMaskRegistry;
 import github.thehighcruw.dimensium.editor.tool.painting.gradient.GradientToolState;
 import github.thehighcruw.dimensium.editor.tool.selecting.MoveSelectionState;
 import github.thehighcruw.dimensium.editor.tool.selecting.SelectedBlockState;
+import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
 import github.thehighcruw.dimensium.editor.tool.selecting.box.BoxSelectToolState;
 import github.thehighcruw.dimensium.editor.tool.selecting.magic.MagicSelectToolState;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
+import github.thehighcruw.dimensium.editor.tool.utility.ruler.RulerToolRenderer;
 import github.thehighcruw.dimensium.editor.window.DistortSelectionWindow;
 import github.thehighcruw.dimensium.editor.window.FilterSelectionWindow;
 import github.thehighcruw.dimensium.editor.window.SmoothSelectionWindow;
@@ -170,8 +173,14 @@ public class SelectionRenderer {
             if (DimensiumEditorMode.INSTANCE.isActive()
                     && !_anyModal
                     && _cursorOnViewport
-                    && (!TickHandler.INSTANCE.isPaintDragging() || _previewTool == Tool.SMOOTH)) {
-                ToolRegistry.toolRenderer(_previewTool).renderWorldPreview(mc, camPos);
+                    && !TickHandler.INSTANCE.isPaintDragging()) {
+                if (_previewTool == Tool.SMOOTH
+                        && ChangeProposal.getActiveDrag() == null
+                        && !ClipboardPlacementState.INSTANCE.active) {
+                    ChangeProposal hover = SmoothBrushInput.INSTANCE.hoverPreview(mc, RenderUtils.raycastAtCursor());
+                    if (hover != null && !hover.proposed.isEmpty()) renderProposalPreview(mc, camPos, hover);
+                    else ToolRegistry.toolRenderer(_previewTool).renderWorldPreview(mc, camPos);
+                } else ToolRegistry.toolRenderer(_previewTool).renderWorldPreview(mc, camPos);
             }
             if (DimensiumEditorMode.INSTANCE.isActive()
                     && !_anyModal
@@ -180,6 +189,8 @@ public class SelectionRenderer {
                 renderElevationPreview(mc, camPos);
             }
         }
+
+        if (DimensiumEditorMode.INSTANCE.isActive()) RulerToolRenderer.renderLines(mc, camPos);
 
         // ── Gradient pos1 → cursor / pos2 line ───────────────────────────────
         if (DimensiumEditorMode.INSTANCE.isActive()
@@ -271,6 +282,8 @@ public class SelectionRenderer {
                 mts.rebuildIfNeeded(SelectedBlockState.INSTANCE.selectedBlock);
             }
 
+            if (StackPlacement.INSTANCE.active() && StackPlacement.INSTANCE.preview != null)
+                renderProposalPreview(mc, camPos, StackPlacement.INSTANCE.preview);
             if (bts0.fillPreview != null) renderProposalPreview(mc, camPos, bts0.fillPreview);
             if (bts0.extrudePreview != null) renderProposalPreview(mc, camPos, bts0.extrudePreview);
             if (bts0.magicPreview != null) renderMagicPreview(mc, camPos, bts0.magicPreview);
@@ -584,6 +597,8 @@ public class SelectionRenderer {
             ms.cancel();
         }
 
+        renderStack(sel, camPos, cameraMoving, gizmoDragging);
+
         // ── Move-selection gizmos (moves selection, not blocks) ───────────────
         MoveSelectionState mss = MoveSelectionState.INSTANCE;
         if (mss.active) {
@@ -766,8 +781,7 @@ public class SelectionRenderer {
             if (cursorMop != null
                     && cursorMop.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK
                     && axisLenSq > 0.001) {
-                Vec3DDouble cursorWorld = Vec3DDouble.from(cursorMop.blockX, cursorMop.blockY, cursorMop.blockZ);
-                double t = cursorWorld.minus(gs.gradientPos1.toDouble()).dot(axis) / axisLenSq;
+                double t = gs.fraction(Vec3DInt.from(cursorMop.blockX, cursorMop.blockY, cursorMop.blockZ));
                 percent = (float) Math.max(0.0, Math.min(1.0, t)) * 100f;
             }
             lineLabel = String.format("%.1f%%", percent);
@@ -992,6 +1006,32 @@ public class SelectionRenderer {
     static Vec3DInt lUnpack(long pk) {
         return Vec3DInt.from(
                 (int) ((pk >> 26) & 0x1FFF) - 4096, (int) ((pk >> 13) & 0x1FFF) - 4096, (int) (pk & 0x1FFF) - 4096);
+    }
+
+    private static void renderStack(
+            SelectionState sel, Vec3DDouble camPos, boolean cameraMoving, boolean gizmoDragging) {
+        StackPlacement stack = StackPlacement.INSTANCE;
+        if (DimensiumEditorMode.INSTANCE.isActive() && stack.active()) {
+            if (stack.count() > 0) {
+                Vec3DInt delta = stack.offset();
+                Vec3DDouble start =
+                        sel.min().min(sel.min().plus(delta)).toDouble().minus(camPos);
+                GL11.glPushMatrix();
+                GL11.glTranslated(start.x(), start.y(), start.z());
+                WorldLines.setEyeForTranslation(start);
+                if (stack.error() == null) GL11.glColor4f(0.2f, 0.9f, 1f, 0.9f);
+                else GL11.glColor4f(1f, 0.2f, 0.2f, 1f);
+                drawBox(
+                        0,
+                        0,
+                        0,
+                        sel.width() + Math.abs(delta.x()),
+                        sel.height() + Math.abs(delta.y()),
+                        sel.depth() + Math.abs(delta.z()));
+                GL11.glPopMatrix();
+            }
+            if (!cameraMoving || gizmoDragging) stack.arrows.render(stack.center(), camPos, Vec3DFloat.ZERO);
+        }
     }
 
     static void drawBox(float x1, float y1, float z1, float x2, float y2, float z2) {

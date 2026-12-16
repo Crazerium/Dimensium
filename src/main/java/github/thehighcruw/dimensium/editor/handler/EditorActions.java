@@ -89,7 +89,7 @@ public final class EditorActions {
         return !sel.pendingPos1 && (sel.boxConfirmed || sel.hasSelection());
     }
 
-    public static boolean copy() {
+    public static boolean prepareCopySelection() {
         SelectionState sel = SelectionState.INSTANCE;
         if (!canCopy()) return false;
         if (sel.boxConfirmed) {
@@ -111,6 +111,12 @@ public final class EditorActions {
             }
             GuiDimensiumOverlay.commitBoxSelection(sel, box);
         }
+        return sel.hasSelection();
+    }
+
+    public static boolean copy() {
+        if (!prepareCopySelection()) return false;
+        SelectionState sel = SelectionState.INSTANCE;
         switch (sel.captureFromWorld(Minecraft.getMinecraft().theWorld)) {
             case SUCCESS:
                 ClipboardPlacementState.INSTANCE.cancel();

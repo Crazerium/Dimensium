@@ -8,6 +8,7 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.editor.tool.painting.noise.NoiseParams;
 import github.thehighcruw.dimensium.editor.tool.painting.noise.NoiseToolState.NoiseType;
+import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
 import imgui.ImGui;
 import imgui.type.ImInt;
 import java.util.concurrent.ThreadLocalRandom;
@@ -66,7 +67,7 @@ public class NoiseParamSection {
         }
 
         noiseScale[0] = params.noiseScale();
-        if (ImGui.sliderFloat(
+        if (EditorSlider.sliderFloat(
                 I18n.format("dimensium.ui.noise.scale") + "##noise_scale_" + idSuffix, noiseScale, 0.5f, 100f)) {
             setter.accept(new NoiseParams(
                     params.noiseType(),
@@ -85,7 +86,8 @@ public class NoiseParamSection {
 
         if (params.noiseType() == NoiseType.SIMPLEX || params.noiseType() == NoiseType.PERLIN) {
             octaves[0] = params.noiseOctaves();
-            if (ImGui.sliderInt(I18n.format("dimensium.ui.noise.octaves") + "##noise_oct_" + idSuffix, octaves, 1, 8)) {
+            if (EditorSlider.sliderInt(
+                    I18n.format("dimensium.ui.noise.octaves") + "##noise_oct_" + idSuffix, octaves, 1, 8)) {
                 setter.accept(new NoiseParams(
                         params.noiseType(),
                         params.noiseScale(),
@@ -102,7 +104,7 @@ public class NoiseParamSection {
             }
 
             lacunarity[0] = params.noiseLacunarity();
-            if (ImGui.sliderFloat(
+            if (EditorSlider.sliderFloat(
                     I18n.format("dimensium.ui.noise.lacunarity") + "##noise_lac_" + idSuffix, lacunarity, 1.0f, 4.0f)) {
                 setter.accept(new NoiseParams(
                         params.noiseType(),
@@ -120,7 +122,7 @@ public class NoiseParamSection {
             }
 
             gain[0] = params.noiseGain();
-            if (ImGui.sliderFloat(
+            if (EditorSlider.sliderFloat(
                     I18n.format("dimensium.ui.noise.gain") + "##noise_gain_" + idSuffix, gain, 0.0f, 1.0f)) {
                 setter.accept(new NoiseParams(
                         params.noiseType(),
@@ -140,7 +142,7 @@ public class NoiseParamSection {
 
         if (params.noiseType() == NoiseType.VORONOI_EDGES || params.noiseType() == NoiseType.WORLEY) {
             jitter[0] = params.noiseJitter();
-            if (ImGui.sliderFloat(
+            if (EditorSlider.sliderFloat(
                     I18n.format("dimensium.ui.noise.jitter") + "##noise_jitter_" + idSuffix, jitter, 0.0f, 1.0f)) {
                 setter.accept(new NoiseParams(
                         params.noiseType(),
@@ -158,7 +160,8 @@ public class NoiseParamSection {
             }
 
             w1[0] = params.noiseW1();
-            if (ImGui.sliderFloat(I18n.format("dimensium.ui.noise.w1") + "##noise_w1_" + idSuffix, w1, -1.0f, 1.0f)) {
+            if (EditorSlider.sliderFloat(
+                    I18n.format("dimensium.ui.noise.w1") + "##noise_w1_" + idSuffix, w1, -1.0f, 1.0f)) {
                 setter.accept(new NoiseParams(
                         params.noiseType(),
                         params.noiseScale(),
@@ -175,7 +178,8 @@ public class NoiseParamSection {
             }
 
             w2[0] = params.noiseW2();
-            if (ImGui.sliderFloat(I18n.format("dimensium.ui.noise.w2") + "##noise_w2_" + idSuffix, w2, -1.0f, 1.0f)) {
+            if (EditorSlider.sliderFloat(
+                    I18n.format("dimensium.ui.noise.w2") + "##noise_w2_" + idSuffix, w2, -1.0f, 1.0f)) {
                 setter.accept(new NoiseParams(
                         params.noiseType(),
                         params.noiseScale(),
@@ -192,7 +196,8 @@ public class NoiseParamSection {
             }
 
             w3[0] = params.noiseW3();
-            if (ImGui.sliderFloat(I18n.format("dimensium.ui.noise.w3") + "##noise_w3_" + idSuffix, w3, -1.0f, 1.0f)) {
+            if (EditorSlider.sliderFloat(
+                    I18n.format("dimensium.ui.noise.w3") + "##noise_w3_" + idSuffix, w3, -1.0f, 1.0f)) {
                 setter.accept(new NoiseParams(
                         params.noiseType(),
                         params.noiseScale(),
@@ -211,7 +216,7 @@ public class NoiseParamSection {
 
         if (params.noiseType() == NoiseType.METABALL) {
             metaballRange[0] = params.noiseMetaballRange();
-            if (ImGui.sliderFloat(
+            if (EditorSlider.sliderFloat(
                     I18n.format("dimensium.ui.noise.metaball_range") + "##noise_meta_" + idSuffix,
                     metaballRange,
                     1.0f,

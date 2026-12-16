@@ -9,6 +9,7 @@ import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.editor.tool.ToolSection;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushSection;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushState;
+import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
 import imgui.ImGui;
 import net.minecraft.client.resources.I18n;
 
@@ -33,12 +34,14 @@ public class MeltSection implements ToolSection {
         ImGui.text(I18n.format("dimensium.ui.section.melt"));
 
         smoothStrength[0] = state.meltSmoothStrength;
-        if (ImGui.sliderInt(I18n.format("dimensium.ui.melt.smooth_strength") + "##melt_str", smoothStrength, 1, 10)) {
+        if (EditorSlider.sliderInt(
+                I18n.format("dimensium.ui.melt.smooth_strength") + "##melt_str", smoothStrength, 1, 10)) {
             state.meltSmoothStrength = smoothStrength[0];
         }
 
         threshold[0] = state.meltThreshold;
-        if (ImGui.sliderFloat(I18n.format("dimensium.ui.melt.threshold") + "##melt_thresh", threshold, 0.0f, 1.0f)) {
+        if (EditorSlider.sliderFloat(
+                I18n.format("dimensium.ui.melt.threshold") + "##melt_thresh", threshold, 0.0f, 1.0f)) {
             state.meltThreshold = threshold[0];
         }
     }

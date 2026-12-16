@@ -36,10 +36,12 @@ import github.thehighcruw.dimensium.editor.window.PipelineNodeDetailsWindow;
 import github.thehighcruw.dimensium.editor.window.PipelinePreviewWindow;
 import github.thehighcruw.dimensium.editor.window.ReplaceSelectionWindow;
 import github.thehighcruw.dimensium.editor.window.SelectionWindow;
+import github.thehighcruw.dimensium.editor.window.SidebarAction;
 import github.thehighcruw.dimensium.editor.window.SmoothSelectionWindow;
 import github.thehighcruw.dimensium.editor.window.ToolMaskEditorWindow;
 import github.thehighcruw.dimensium.editor.window.ToolMaskListWindow;
 import github.thehighcruw.dimensium.editor.window.TypeReplaceSelectionWindow;
+import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.popup.SettingsModal;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportPanel;
@@ -50,6 +52,7 @@ import github.thehighcruw.dimensium.shared.util.UIUtils;
 import imgui.ImGui;
 import imgui.flag.ImGuiCond;
 import imgui.flag.ImGuiInputTextFlags;
+import imgui.flag.ImGuiKey;
 import imgui.flag.ImGuiWindowFlags;
 import imgui.type.ImString;
 import java.util.List;
@@ -67,6 +70,10 @@ public final class MenuBar {
     private final ImString saveAsBuffer = new ImString(128);
     private String saveAsError = null;
     private boolean openSaveAsPopup = false;
+    private boolean openChanges;
+    private static final String[] CHANGE_SECTIONS = {
+        "editing", "controls", "tools", "palettes", "clipboard", "blueprints"
+    };
 
     public boolean containsMouse(float mx, float my, float screenW) {
         return my >= 0 && my < renderedHeight && mx >= 0 && mx < screenW;
@@ -239,6 +246,9 @@ public final class MenuBar {
             ImGui.endMenu();
         }
         if (ImGui.beginMenu(I18n.format("dimensium.menu.help"))) {
+            if (ImGui.menuItem(I18n.format("dimensium.menu.help.changes"))) openChanges = true;
+            if (ImGui.menuItem(I18n.format("dimensium.settings.category.keybinds")))
+                SettingsModal.INSTANCE.openKeybinds();
             if (ImGui.menuItem(I18n.format("dimensium.menu.help.settings"))) {
                 SettingsModal.INSTANCE.open();
             }
@@ -278,55 +288,24 @@ public final class MenuBar {
     }
 
     private void renderOperationsMenu() {
-        boolean hasSel = SelectionState.INSTANCE.hasSelection();
-
-        if (ImGui.menuItem(I18n.format("dimensium.op.fill"), null, false, hasSel)) {
-            FillSelectionWindow.INSTANCE.open();
-        }
-        if (ImGui.menuItem(I18n.format("dimensium.op.fill_nearest"), null, false, hasSel)) {
-            EditorActions.fillNearest();
-        }
-        if (ImGui.menuItem(I18n.format("dimensium.op.replace"), null, false, hasSel)) {
-            ReplaceSelectionWindow.INSTANCE.open();
-        }
-        if (ImGui.menuItem(I18n.format("dimensium.op.type_replace"), null, false, hasSel)) {
-            TypeReplaceSelectionWindow.INSTANCE.open();
-        }
+        SidebarAction.STACK.menuItem();
         ImGui.separator();
-
-        if (ImGui.menuItem(I18n.format("dimensium.op.autoshade"), null, false, hasSel)) {
-            AutoshadeWindow.INSTANCE.open();
-        }
-
+        SidebarAction.FILL_DIALOG.menuItem();
+        SidebarAction.NEAREST.menuItem();
+        SidebarAction.REPLACE.menuItem();
+        SidebarAction.TYPE_REPLACE.menuItem();
         ImGui.separator();
-
-        if (ImGui.menuItem(I18n.format("dimensium.op.drain"), null, false, hasSel)) {
-            EditorActions.drain();
-        }
-        if (ImGui.menuItem(I18n.format("dimensium.op.simulate_gravity"), null, false, hasSel)) {
-            EditorActions.simulateGravity();
-        }
-        if (ImGui.menuItem(I18n.format("dimensium.op.trigger_updates"), null, false, hasSel)) {
-            EditorActions.triggerUpdates();
-        }
-
+        SidebarAction.AUTOSHADE.menuItem();
         ImGui.separator();
-
-        if (ImGui.menuItem(I18n.format("dimensium.op.hollow"), null, false, hasSel)) {
-            EditorActions.hollow();
-        }
-        if (ImGui.menuItem(I18n.format("dimensium.op.fill_gaps"), null, false, hasSel)) {
-            EditorActions.fillGaps();
-        }
-
+        SidebarAction.DRAIN.menuItem();
+        SidebarAction.GRAVITY.menuItem();
+        SidebarAction.UPDATES.menuItem();
         ImGui.separator();
-
-        if (ImGui.menuItem(I18n.format("dimensium.op.generate_colour_field"), null, false, hasSel)) {
-            ColourFieldWindow.INSTANCE.open();
-        }
-        if (ImGui.menuItem(I18n.format("dimensium.op.analyze"), null, false, hasSel)) {
-            AnalyzeWindow.INSTANCE.open();
-        }
+        SidebarAction.HOLLOW.menuItem();
+        SidebarAction.GAPS.menuItem();
+        ImGui.separator();
+        SidebarAction.COLOUR.menuItem();
+        SidebarAction.ANALYZE.menuItem();
     }
 
     private void renderViewMenu() {
@@ -338,14 +317,22 @@ public final class MenuBar {
         ImGui.separator();
 
         ViewState vs = ViewState.INSTANCE;
-        String notBound = I18n.format("dimensium.menu.view.not_bound");
-        if (ImGui.menuItem(I18n.format("dimensium.menu.view.show_selection"), notBound, vs.showSelection)) {
+        if (ImGui.menuItem(
+                I18n.format("dimensium.menu.view.show_selection"),
+                SettingsModal.INSTANCE.shortcut("dimensium.menu.view.show_selection"),
+                vs.showSelection)) {
             vs.showSelection = !vs.showSelection;
         }
-        if (ImGui.menuItem(I18n.format("dimensium.menu.view.show_key_presses"), notBound, vs.showKeyPresses)) {
+        if (ImGui.menuItem(
+                I18n.format("dimensium.menu.view.show_key_presses"),
+                SettingsModal.INSTANCE.shortcut("dimensium.menu.view.show_key_presses"),
+                vs.showKeyPresses)) {
             vs.showKeyPresses = !vs.showKeyPresses;
         }
-        if (ImGui.menuItem(I18n.format("dimensium.menu.view.flip_canvas"), notBound, vs.flipCanvas)) {
+        if (ImGui.menuItem(
+                I18n.format("dimensium.menu.view.flip_canvas"),
+                SettingsModal.INSTANCE.shortcut("dimensium.menu.view.flip_canvas"),
+                vs.flipCanvas)) {
             vs.flipCanvas = !vs.flipCanvas;
         }
 
@@ -353,7 +340,7 @@ public final class MenuBar {
 
         ImGui.text(I18n.format("dimensium.menu.view.ui_scale"));
         ImGui.setNextItemWidth(160f * ImGuiManager.INSTANCE.getUIScale());
-        ImGui.sliderFloat("##view_ui_scale", pendingViewScale, 0.5f, 3.0f, "%.2f");
+        EditorSlider.sliderFloat("##view_ui_scale", pendingViewScale, 0.5f, 3.0f, "%.2f");
         if (ImGui.isItemDeactivatedAfterEdit()) {
             ImGuiManager.INSTANCE.setUIScale(pendingViewScale[0]);
         } else if (!ImGui.isItemActive()) {
@@ -491,7 +478,35 @@ public final class MenuBar {
         }
     }
 
+    private void renderChanges() {
+        String title = I18n.format("dimensium.menu.help.changes") + "###dimensium_changes";
+        if (openChanges) {
+            ImGui.openPopup(title);
+            openChanges = false;
+        }
+        if (!ImGui.isPopupOpen(title)) return;
+        float unit = ImGui.getFontSize();
+        ImGui.setNextWindowSize(
+                Math.min(36 * unit, ImGui.getIO().getDisplaySizeX() - 12),
+                Math.min(25 * unit, ImGui.getIO().getDisplaySizeY() - 12));
+        if (!ImGui.beginPopupModal(title, ImGuiWindowFlags.NoResize)) return;
+        ImGui.beginChild(
+                "##changes", 0, -ImGui.getFrameHeightWithSpacing(), false, ImGuiWindowFlags.AlwaysVerticalScrollbar);
+        for (String section : CHANGE_SECTIONS) {
+            String key = "dimensium.changes." + section;
+            ImGui.textColored(0.55f, 0.79f, 1f, 1f, I18n.format(key));
+            ImGui.textWrapped(I18n.format(key + ".body"));
+            ImGui.spacing();
+            ImGui.separator();
+        }
+        ImGui.endChild();
+        if (ImGui.button(I18n.format("dimensium.settings.close")) || ImGui.isKeyPressed(ImGuiKey.Escape))
+            ImGui.closeCurrentPopup();
+        ImGui.endPopup();
+    }
+
     public void renderPopups() {
+        renderChanges();
         if (openSaveAsPopup) {
             ImGui.openPopup(POPUP_SAVE_AS);
             openSaveAsPopup = false;

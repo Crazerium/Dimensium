@@ -14,7 +14,11 @@ The Shape tool places geometric primitives — cuboids, spheres, cylinders, toru
 | LMB drag (rotation gizmo) | Rotate the shape |
 | LMB drag (scale gizmo) | Scale the shape on a plane |
 | LMB drag (view-plane gizmo) | Move the shape on the camera-facing plane |
-| RMB (when active) | Confirm and place the shape |
+| RMB, Enter or **Place shape** (when active) | Confirm and place the shape |
+| Numpad . | Frame the preview |
+| Esc | Cancel the preview |
+
+Shape uses stone until you choose a block. If Air is selected, pick a solid block before confirming.
 
 ## Parameters
 

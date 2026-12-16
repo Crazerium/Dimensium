@@ -7,6 +7,7 @@ package github.thehighcruw.dimensium.editor.tool.manipulating.slope;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.editor.tool.ToolSection;
+import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
 import imgui.ImGui;
 import imgui.type.ImBoolean;
 import imgui.type.ImInt;
@@ -53,7 +54,7 @@ public class SlopeSection implements ToolSection {
         ImGui.separator();
 
         radius[0] = state.slopeRadius;
-        if (ImGui.sliderInt(
+        if (EditorSlider.sliderInt(
                 I18n.format("dimensium.ui.slope.radius") + "##slope_rad",
                 radius,
                 SlopeToolState.RADIUS_MIN,
@@ -62,7 +63,7 @@ public class SlopeSection implements ToolSection {
         }
 
         smoothing[0] = state.slopeSmoothing;
-        if (ImGui.sliderFloat(
+        if (EditorSlider.sliderFloat(
                 I18n.format("dimensium.ui.slope.smoothing") + "##slope_smooth",
                 smoothing,
                 SlopeToolState.SMOOTHING_MIN,

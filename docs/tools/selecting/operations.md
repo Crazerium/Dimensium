@@ -5,6 +5,12 @@ title: Selection Operations
 
 Selection operations modify the active selection or the blocks within it. They are accessible from the **Selection** and **Operations** windows.
 
+## Stack
+
+Choose **Stack** at the top of **Operations**. Drag an arrow from the selection center along X, Y or Z. Drag back along the same axis to repeat in the opposite direction. One step spans the full selection size on that axis, including gaps between selected regions.
+
+Only selected non-air blocks are copied. The clipboard and original selection stay intact. **Enter** or **Place copies** commits the entire stack as one undoable edit. **Esc** cancels the preview. Large previews use a bounding box. The default limit is 1,048,576 new blocks per stack, set by `maxStackBlocks`.
+
 ## Selection Shape Operations
 
 These operations change which blocks are selected without touching the world.

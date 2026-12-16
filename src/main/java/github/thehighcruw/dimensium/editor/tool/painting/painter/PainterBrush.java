@@ -7,7 +7,9 @@ package github.thehighcruw.dimensium.editor.tool.painting.painter;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushState;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushStrategy;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushUtil;
+import github.thehighcruw.dimensium.editor.tool.creating.path.PathMath;
 import github.thehighcruw.dimensium.editor.tool.selecting.SelectedBlockState;
+import github.thehighcruw.dimensium.editor.tool.state.PaletteState;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import github.thehighcruw.dimensium.shared.util.BlockFamilyRegistry;
 import github.thehighcruw.dimensium.shared.util.WorldUtils;
@@ -26,11 +28,22 @@ public class PainterBrush implements BrushStrategy {
         Block paint = SelectedBlockState.INSTANCE.getPaintBlock();
         int meta = SelectedBlockState.INSTANCE.getPaintMeta();
         Vec3DInt coord = WorldUtils.mopToCoord(mop);
+        PaletteState palette = PaletteState.INSTANCE;
+        int total = s.usePalette ? palette.totalPaletteWeight() : 0;
+        if (s.usePalette && total == 0) return;
         BrushUtil.forBrush(bs, offset -> {
             Vec3DInt pos = coord.plus(offset);
             Block existing = WorldUtils.getBlock(world, pos);
             if (existing == Blocks.air) return;
             if (s.painterMaskSurface && BrushUtil.hasSolidNeighbor(world, pos)) return;
+            if (s.usePalette) {
+                // A block keeps the same material as overlapping brush strokes pass over it.
+                int index = (int) ((PathMath.voxelHash(pos.x(), pos.y(), pos.z(), 2026L) + 0.5) * total);
+                if (s.painterTypeReplace)
+                    BrushUtil.writeFromItemWithTypeReplace(world, pos, palette.samplePaletteAt(index));
+                else BrushUtil.writeFromItem(world, pos, palette.samplePaletteAt(index));
+                return;
+            }
             if (s.painterTypeReplace) {
                 int existingMeta = WorldUtils.getBlockMetadata(world, pos);
                 int[] replacement = BlockFamilyRegistry.applyTypeReplace(existing, existingMeta, paint, meta);

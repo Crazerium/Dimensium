@@ -10,7 +10,7 @@ Press **RShift** in Creative mode to open the editor. The freecam starts at your
 | Action | Keybind |
 |---|---|
 | Toggle editor (enters/exits freecam) | **RShift** (configurable) |
-| Exit when idle | **Esc** (optional) |
+| Close editor | **Esc** by default. Disable **Esc closes the editor** in **Settings → General** to keep using Esc to cancel placements without leaving the editor. |
 
 Closing the editor returns the render view to your player. The camera's last position and orientation are remembered for the next session.
 

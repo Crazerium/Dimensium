@@ -25,4 +25,26 @@ public class RulerToolState {
 
     public final List<Vec3DInt> points = new ArrayList<>();
     public Mode mode = Mode.DEFAULT;
+    public final List<List<Vec3DInt>> pinned = new ArrayList<>();
+
+    public void pin() {
+        if (points.size() >= 2) pinned.add(new ArrayList<>(points));
+        points.clear();
+    }
+
+    public void removeLast() {
+        if (!points.isEmpty()) points.remove(points.size() - 1);
+    }
+
+    public void clear() {
+        pinned.clear();
+        points.clear();
+    }
+
+    public static double distance(List<Vec3DInt> line) {
+        double length = 0;
+        for (int i = 1; i < line.size(); i++)
+            length += line.get(i).minus(line.get(i - 1)).toDouble().length();
+        return length;
+    }
 }

@@ -7,8 +7,10 @@ package github.thehighcruw.dimensium.editor.window;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.editor.overlay.OverlayRenderer;
+import github.thehighcruw.dimensium.editor.tool.state.PaletteState;
 import github.thehighcruw.dimensium.editor.window.imgui.DeferredItemRender;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
+import github.thehighcruw.dimensium.editor.window.popup.PaletteBrowser;
 import imgui.ImGui;
 import java.util.List;
 import net.minecraft.block.Block;
@@ -38,6 +40,25 @@ public final class PipelineBlockPaletteWidget {
     public static void render(String paramKey, List<int[]> palette, Runnable onChanged) {
         float buttonSize = 20f * ImGuiManager.INSTANCE.getUIScale();
         float panelWidth = ImGui.getContentRegionAvailX();
+
+        if (ImGui.button(I18n.format("dimensium.palette.browse") + "##pip_library_" + paramKey)) {
+            PaletteState current = new PaletteState();
+            for (int[] entry : palette) {
+                Block block = Block.getBlockById(entry[0]);
+                if (block != null && Item.getItemFromBlock(block) != null) {
+                    current.palette.add(new ItemStack(block, 1, entry[1]));
+                    current.setWeight(current.palette.size() - 1, 50);
+                }
+            }
+            PaletteBrowser.INSTANCE.open(current, category -> {
+                palette.clear();
+                for (ItemStack stack : category.blocks) {
+                    Block block = Block.getBlockFromItem(stack.getItem());
+                    palette.add(new int[] {Block.getIdFromBlock(block), stack.getItemDamage()});
+                }
+                if (onChanged != null) onChanged.run();
+            });
+        }
 
         int removeIdx = -1;
 

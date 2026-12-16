@@ -7,11 +7,10 @@ package github.thehighcruw.dimensium.editor.window;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.DimensiumConfig;
-import github.thehighcruw.dimensium.editor.tool.selecting.BooleanOp;
-import github.thehighcruw.dimensium.editor.tool.selecting.MoveSelectionState;
+import github.thehighcruw.dimensium.editor.freecam.CameraTarget;
 import github.thehighcruw.dimensium.editor.window.imgui.ToggleableWindow;
+import github.thehighcruw.dimensium.editor.window.popup.SettingsModal;
 import github.thehighcruw.dimensium.shared.SelectionState;
-import github.thehighcruw.dimensium.shared.SelectionTransforms;
 import imgui.ImGui;
 import imgui.flag.ImGuiWindowFlags;
 import imgui.type.ImBoolean;
@@ -63,47 +62,33 @@ public class SelectionWindow extends ToggleableWindow {
 
             ImGui.separator();
 
+            ImGui.beginDisabled(!hasSel && !sel.boxConfirmed && !sel.pendingPos1);
+            if (ImGui.button(I18n.format("dimensium.settings.keybind.focus"), w, 0)) CameraTarget.focus();
+            ImGui.endDisabled();
+            SettingsModal.INSTANCE.bindingHint("dimensium.settings.keybind.focus");
             ImGui.beginDisabled(!hasSel);
 
-            if (ImGui.button(I18n.format("dimensium.select.clear"), w, 0)) {
-                sel.clearSelection();
-            }
+            SidebarAction.CLEAR.button(w);
 
             ImGui.separator();
 
-            if (ImGui.button(I18n.format("dimensium.select.move"), w, 0)) {
-                MoveSelectionState.INSTANCE.activate(sel);
-            }
-            if (ImGui.button(I18n.format("dimensium.select.filter"), w, 0)) {
-                FilterSelectionWindow.INSTANCE.open();
-            }
+            SidebarAction.MOVE.button(w);
+            SidebarAction.FILTER.button(w);
 
             ImGui.separator();
 
-            if (ImGui.button(I18n.format("dimensium.select.expand"), w, 0)) {
-                sel.applyOp(SelectionTransforms.expand(sel.getSelectedBlocks(), 1), BooleanOp.REPLACE);
-            }
-            if (ImGui.button(I18n.format("dimensium.select.shrink"), w, 0)) {
-                sel.applyOp(SelectionTransforms.shrink(sel.getSelectedBlocks(), 1), BooleanOp.REPLACE);
-            }
+            SidebarAction.EXPAND.button(w);
+            SidebarAction.SHRINK.button(w);
 
             ImGui.separator();
 
-            if (ImGui.button(I18n.format("dimensium.select.distort"), w, 0)) {
-                DistortSelectionWindow.INSTANCE.open();
-            }
-            if (ImGui.button(I18n.format("dimensium.select.smooth"), w, 0)) {
-                SmoothSelectionWindow.INSTANCE.open();
-            }
+            SidebarAction.DISTORT.button(w);
+            SidebarAction.SMOOTH.button(w);
 
             ImGui.separator();
 
-            if (ImGui.button(I18n.format("dimensium.select.bounding_box"), w, 0)) {
-                sel.applyOp(SelectionState.aabbBlocks(sel.min(), sel.max()), BooleanOp.REPLACE);
-            }
-            if (ImGui.button(I18n.format("dimensium.select.convex_hull"), w, 0)) {
-                sel.applyOp(SelectionTransforms.convexHull(sel.getSelectedBlocks()), BooleanOp.REPLACE);
-            }
+            SidebarAction.BOUNDS.button(w);
+            SidebarAction.HULL.button(w);
 
             ImGui.endDisabled();
         }

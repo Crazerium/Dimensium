@@ -13,6 +13,7 @@ import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.window.imgui.ToggleableWindow;
 import github.thehighcruw.dimensium.editor.window.popup.BlueprintBrowserPopup;
 import github.thehighcruw.dimensium.editor.window.popup.CreateBlueprintPopup;
+import github.thehighcruw.dimensium.editor.window.popup.SettingsModal;
 import github.thehighcruw.dimensium.editor.window.viewport.world.ClipboardRenderer;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import imgui.ImGui;
@@ -80,9 +81,11 @@ public class ClipboardWindow extends ToggleableWindow {
             if (ImGui.button(I18n.format("dimensium.settings.keybind.cut"), w, 0)) {
                 EditorActions.cut();
             }
+            SettingsModal.INSTANCE.bindingHint("dimensium.settings.keybind.cut");
             if (ImGui.button(I18n.format("dimensium.settings.keybind.copy"), w, 0)) {
                 EditorActions.copy();
             }
+            SettingsModal.INSTANCE.bindingHint("dimensium.settings.keybind.copy");
             ImGui.endDisabled();
 
             ImGui.separator();
@@ -91,6 +94,7 @@ public class ClipboardWindow extends ToggleableWindow {
             if (ImGui.button(I18n.format("dimensium.clipboard.load_cut"), w, 0)) {
                 ClientEditHistory.INSTANCE.loadLastCut();
             }
+            SettingsModal.INSTANCE.bindingHint("dimensium.clipboard.load_cut");
             ImGui.endDisabled();
             boolean hasClipboard = sel.clipboard != null && !sel.clipboard.isEmpty();
             boolean placing = ClipboardPlacementState.INSTANCE.active;
@@ -98,6 +102,7 @@ public class ClipboardWindow extends ToggleableWindow {
             if (ImGui.button(I18n.format(placing ? "dimensium.clipboard.confirm" : "dimensium.ui.op.paste"), w, 0)) {
                 EditorActions.paste();
             }
+            SettingsModal.INSTANCE.bindingHint("dimensium.settings.keybind.paste");
             ImGui.endDisabled();
 
             ImGui.separator();
@@ -118,7 +123,7 @@ public class ClipboardWindow extends ToggleableWindow {
                         preview.recordPose();
                     }
                 }
-                if (ImGui.button(I18n.format("dimensium.preview.cancel"), w, 0)) preview.cancel();
+                SidebarAction.CANCEL.button(w);
                 ImGui.separator();
             }
 
@@ -134,14 +139,17 @@ public class ClipboardWindow extends ToggleableWindow {
                 if (ImGui.button(I18n.format("dimensium.blueprint.save") + "##bp_save", halfW, 0)) {
                     pendingBlueprintOpen = true;
                 }
+                SettingsModal.INSTANCE.bindingHint("dimensium.settings.keybind.save_blueprint");
                 ImGui.sameLine(0, 2);
                 if (ImGui.button(I18n.format("dimensium.blueprint.browse") + "##bp_browse", halfW, 0)) {
                     BlueprintBrowserPopup.INSTANCE.open();
                 }
+                SettingsModal.INSTANCE.bindingHint("dimensium.settings.keybind.blueprint_browser");
             } else {
                 if (ImGui.button(I18n.format("dimensium.blueprint.browse") + "##bp_browse_only", w, 0)) {
                     BlueprintBrowserPopup.INSTANCE.open();
                 }
+                SettingsModal.INSTANCE.bindingHint("dimensium.settings.keybind.blueprint_browser");
             }
         }
 

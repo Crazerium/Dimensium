@@ -1,0 +1,187 @@
+/*
+ * Copyright (c) 2026 TheHighcruw
+ * SPDX-License-Identifier: MIT
+ */
+package github.thehighcruw.dimensium.editor.window;
+
+import github.thehighcruw.dimensium.DimensiumConfig;
+import github.thehighcruw.dimensium.editor.handler.EditorActions;
+import github.thehighcruw.dimensium.editor.handler.EditorWork;
+import github.thehighcruw.dimensium.editor.history.ClientEditHistory;
+import github.thehighcruw.dimensium.editor.overlay.ViewState;
+import github.thehighcruw.dimensium.editor.tool.selecting.BooleanOp;
+import github.thehighcruw.dimensium.editor.tool.selecting.MoveSelectionState;
+import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
+import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
+import github.thehighcruw.dimensium.editor.window.popup.SettingsModal;
+import github.thehighcruw.dimensium.shared.SelectionState;
+import github.thehighcruw.dimensium.shared.SelectionTransforms;
+import imgui.ImGui;
+import java.util.StringJoiner;
+import net.minecraft.client.resources.I18n;
+import org.lwjgl.input.Keyboard;
+
+/** Stable names for configurable sidebar commands, shared by buttons and keyboard dispatch. */
+public enum SidebarAction {
+    STACK("dimensium.op.stack"),
+    FILL_DIALOG("dimensium.op.fill"),
+    NEAREST("dimensium.op.fill_nearest"),
+    REPLACE("dimensium.op.replace"),
+    TYPE_REPLACE("dimensium.op.type_replace"),
+    AUTOSHADE("dimensium.op.autoshade"),
+    DRAIN("dimensium.op.drain"),
+    GRAVITY("dimensium.op.simulate_gravity"),
+    UPDATES("dimensium.op.trigger_updates"),
+    HOLLOW("dimensium.op.hollow"),
+    GAPS("dimensium.op.fill_gaps"),
+    COLOUR("dimensium.op.generate_colour_field"),
+    ANALYZE("dimensium.op.analyze"),
+    CLEAR("dimensium.select.clear"),
+    MOVE("dimensium.select.move"),
+    FILTER("dimensium.select.filter"),
+    EXPAND("dimensium.select.expand"),
+    SHRINK("dimensium.select.shrink"),
+    DISTORT("dimensium.select.distort"),
+    SMOOTH("dimensium.select.smooth"),
+    BOUNDS("dimensium.select.bounding_box"),
+    HULL("dimensium.select.convex_hull"),
+    LOAD_CUT("dimensium.clipboard.load_cut"),
+    CANCEL("dimensium.preview.cancel"),
+    CANCEL_WORK("dimensium.work.cancel"),
+    CLEAR_HISTORY("dimensium.ui.history.clear"),
+    SHOW_SELECTION("dimensium.menu.view.show_selection"),
+    SHOW_KEYS("dimensium.menu.view.show_key_presses"),
+    FLIP_CANVAS("dimensium.menu.view.flip_canvas");
+
+    public final String label;
+    private int key, mods;
+    private static String loaded;
+
+    SidebarAction(String label) {
+        this.label = label;
+    }
+
+    private boolean available() {
+        return switch (this) {
+            case STACK -> StackPlacement.INSTANCE.available();
+            case LOAD_CUT -> ClientEditHistory.INSTANCE.hasLastCut();
+            case CANCEL -> ClipboardPlacementState.INSTANCE.active;
+            case CANCEL_WORK -> EditorWork.active() || ClientEditHistory.INSTANCE.canCancel();
+            case CLEAR_HISTORY ->
+                !ClientEditHistory.INSTANCE.busy()
+                        && (ClientEditHistory.INSTANCE.peekUndoName() != null
+                                || ClientEditHistory.INSTANCE.peekRedoName() != null);
+            case SHOW_SELECTION, SHOW_KEYS, FLIP_CANVAS -> true;
+            default -> SelectionState.INSTANCE.hasSelection() && !StackPlacement.INSTANCE.active();
+        };
+    }
+
+    private void run() {
+        SelectionState sel = SelectionState.INSTANCE;
+        switch (this) {
+            case STACK -> StackPlacement.INSTANCE.start();
+            case FILL_DIALOG -> FillSelectionWindow.INSTANCE.open();
+            case NEAREST -> EditorActions.fillNearest();
+            case REPLACE -> ReplaceSelectionWindow.INSTANCE.open();
+            case TYPE_REPLACE -> TypeReplaceSelectionWindow.INSTANCE.open();
+            case AUTOSHADE -> AutoshadeWindow.INSTANCE.open();
+            case DRAIN -> EditorActions.drain();
+            case GRAVITY -> EditorActions.simulateGravity();
+            case UPDATES -> EditorActions.triggerUpdates();
+            case HOLLOW -> EditorActions.hollow();
+            case GAPS -> EditorActions.fillGaps();
+            case COLOUR -> ColourFieldWindow.INSTANCE.open();
+            case ANALYZE -> AnalyzeWindow.INSTANCE.open();
+            case CLEAR -> sel.clearSelection();
+            case MOVE -> MoveSelectionState.INSTANCE.activate(sel);
+            case FILTER -> FilterSelectionWindow.INSTANCE.open();
+            case EXPAND -> sel.applyOp(SelectionTransforms.expand(sel.getSelectedBlocks(), 1), BooleanOp.REPLACE);
+            case SHRINK -> sel.applyOp(SelectionTransforms.shrink(sel.getSelectedBlocks(), 1), BooleanOp.REPLACE);
+            case DISTORT -> DistortSelectionWindow.INSTANCE.open();
+            case SMOOTH -> SmoothSelectionWindow.INSTANCE.open();
+            case BOUNDS -> sel.applyOp(SelectionState.aabbBlocks(sel.min(), sel.max()), BooleanOp.REPLACE);
+            case HULL -> sel.applyOp(SelectionTransforms.convexHull(sel.getSelectedBlocks()), BooleanOp.REPLACE);
+            case LOAD_CUT -> ClientEditHistory.INSTANCE.loadLastCut();
+            case CANCEL -> ClipboardPlacementState.INSTANCE.cancel();
+            case CANCEL_WORK -> {
+                if (EditorWork.active()) EditorWork.cancel();
+                else ClientEditHistory.INSTANCE.requestCancel();
+            }
+            case CLEAR_HISTORY -> ClientEditHistory.INSTANCE.clear();
+            case SHOW_SELECTION -> ViewState.INSTANCE.showSelection = !ViewState.INSTANCE.showSelection;
+            case SHOW_KEYS -> ViewState.INSTANCE.showKeyPresses = !ViewState.INSTANCE.showKeyPresses;
+            case FLIP_CANVAS -> ViewState.INSTANCE.flipCanvas = !ViewState.INSTANCE.flipCanvas;
+        }
+    }
+
+    public void menuItem() {
+        if (ImGui.menuItem(I18n.format(label), SettingsModal.INSTANCE.shortcut(label), false, available())) run();
+    }
+
+    public void button(float width) {
+        ImGui.beginDisabled(!available());
+        if (ImGui.button(I18n.format(label) + "##" + name(), width, 0)) run();
+        ImGui.endDisabled();
+        SettingsModal.INSTANCE.bindingHint(label);
+    }
+
+    public static boolean dispatch(int key, int mods, boolean repeat) {
+        if (key == Keyboard.KEY_NONE) return false;
+        load();
+        for (SidebarAction action : values()) {
+            if (action.key == key && action.mods == mods && action.available()) {
+                if (!repeat) action.run();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public int key() {
+        load();
+        return key;
+    }
+
+    public int mods() {
+        load();
+        return mods;
+    }
+
+    // Only non-empty assignments are stored. Adding or reordering actions keeps existing bindings.
+    private static void load() {
+        String bindings = DimensiumConfig.sidebarBindings;
+        if (bindings.equals(loaded)) return;
+        for (SidebarAction action : values()) {
+            action.key = 0;
+            action.mods = 0;
+        }
+        for (String token : bindings.split(",")) {
+            String[] parts = token.split(":");
+            if (parts.length != 3) continue;
+            try {
+                SidebarAction action = valueOf(parts[0]);
+                int key = Integer.parseInt(parts[1]);
+                int mods = Integer.parseInt(parts[2]);
+                if (key > 0 && key < Keyboard.KEYBOARD_SIZE && mods >= 0 && mods <= 7) {
+                    action.key = key;
+                    action.mods = mods;
+                }
+            } catch (IllegalArgumentException ignored) {
+                // Older clients may read bindings for commands introduced later.
+            }
+        }
+        loaded = bindings;
+    }
+
+    public void bind(int key, int mods) {
+        load();
+        this.key = key;
+        this.mods = mods;
+        StringJoiner joined = new StringJoiner(",");
+        for (SidebarAction action : values()) {
+            if (action.key != Keyboard.KEY_NONE) joined.add(action.name() + ":" + action.key + ":" + action.mods);
+        }
+        DimensiumConfig.sidebarBindings = joined.toString();
+        loaded = DimensiumConfig.sidebarBindings;
+    }
+}

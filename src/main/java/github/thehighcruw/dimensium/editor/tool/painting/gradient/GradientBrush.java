@@ -9,7 +9,6 @@ import github.thehighcruw.dimensium.editor.tool.brushes.BrushStrategy;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushUtil;
 import github.thehighcruw.dimensium.editor.tool.creating.path.PathMath;
 import github.thehighcruw.dimensium.editor.tool.state.PaletteState;
-import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import github.thehighcruw.dimensium.shared.util.WorldUtils;
 import java.util.Random;
@@ -31,12 +30,6 @@ public class GradientBrush implements BrushStrategy {
         if (!s.gradientHasPos1 || !s.gradientHasPos2) return;
 
         Vec3DInt coord = WorldUtils.mopToCoord(mop);
-        Vec3DDouble pos2 = s.gradientPos2.toDouble();
-        Vec3DDouble pos1 = s.gradientPos1.toDouble();
-        Vec3DDouble axis = pos1.minus(pos2);
-        double len2 = axis.lengthSq();
-        double len = axis.length();
-        boolean samePos = len < 0.001;
 
         float rawBezierControl1 = 0f, rawBezierControl2 = 1f;
         if (s.gradientInterp == GradientToolState.GradientInterp.BEZIER) {
@@ -52,14 +45,7 @@ public class GradientBrush implements BrushStrategy {
             if (WorldUtils.getBlock(world, pos) == Blocks.air) return;
             if (s.gradientMaskSurface && BrushUtil.hasSolidNeighbor(world, pos)) return;
 
-            float t;
-            if (samePos) {
-                t = 0f;
-            } else if (s.gradientShape == GradientToolState.GradientShape.SPHERE) {
-                t = 1f - (float) (pos.toDouble().minus(pos1).length() / len);
-            } else {
-                t = (float) (pos.toDouble().minus(pos2).dot(axis) / len2);
-            }
+            float t = (float) s.fraction(pos);
 
             if (s.gradientClampToEdge && (t < 0f || t > 1f)) return;
 

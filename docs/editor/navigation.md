@@ -7,7 +7,7 @@ The editor uses a freecam viewport that detaches from the player body.
 
 ## Opening the Editor
 
-In Creative mode, press **RShift** or your configured toggle key. The editor opens and the camera detaches from the player. Press the same key again to close. **Esc** also exits when idle unless you disable **Help → Settings → General → Esc closes the editor when idle**.
+In Creative mode, press **RShift** or your configured toggle key. The editor opens and the camera detaches from the player. Press the same key again to close. By default **Esc** cancels the current placement and a second press closes the editor. To keep the editor open after repeated presses, uncheck **Help → Settings → General → Esc closes the editor** and click **Apply**.
 
 ## Camera Controls
 
@@ -25,7 +25,7 @@ The **camera modifier key** is platform-specific: **Ctrl** on Windows and Linux,
 
 ## Focus and orbit
 
-Press **Numpad .** to frame the selection or the box you are adjusting. With no selection, the camera focuses on the block under the cursor. Orbit and zoom use this pivot until you pan, turn or fly away. You can rebind **Frame selection or block** in **Settings → Keybinds**.
+Press **Numpad .** to frame an active Shape, paste or blueprint preview without changing tools. Otherwise it frames the selection or the box you are adjusting. With no selection or preview, the camera focuses on the block under the cursor. Orbit and zoom use this pivot until you pan, turn or fly away. The **Selection** panel also has a focus button. You can rebind **Frame selection or block** in **Settings → Keybinds**.
 
 **Settings → Navigation → Blender-style navigation** is enabled for new configurations. Click to frame, drag to orbit and hold **Shift** while dragging to pan. Scroll to zoom toward the pivot or the block under the cursor. With this mode off, middle-click keeps its usual block picking behavior.
 
@@ -51,7 +51,7 @@ Camera movement pauses while typing or using a popup. The compass in tools such 
 | Ctrl+V | Paste clipboard |
 | Delete / Backspace | Erase selection |
 | Enter / Numpad Enter | Confirm placement (shape, clipboard, path, modelling) |
-| Escape | Close a popup, cancel a drag or placement, or exit the idle editor |
+| Escape | Close a popup, cancel a drag or placement, or close the editor if enabled in General settings |
 | RShift | Toggle editor on / off |
 | Ctrl+F | Fill selection with active block |
 | Ctrl+P | Save blueprint |

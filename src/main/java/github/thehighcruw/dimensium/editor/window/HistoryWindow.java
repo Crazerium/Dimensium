@@ -12,6 +12,7 @@ import github.thehighcruw.dimensium.editor.history.ClientEditHistory;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.imgui.ToggleableWindow;
+import github.thehighcruw.dimensium.editor.window.popup.SettingsModal;
 import imgui.ImGui;
 import imgui.flag.ImGuiCol;
 import imgui.flag.ImGuiCond;
@@ -111,6 +112,7 @@ public class HistoryWindow extends ToggleableWindow {
             if (EditorWork.active()) EditorWork.cancel();
             else history.requestCancel();
         }
+        SettingsModal.INSTANCE.bindingHint("dimensium.work.cancel");
         ImGui.endDisabled();
         ImGui.sameLine();
         String clearLabel = I18n.format("dimensium.ui.history.clear") + "##hist_clear";
@@ -118,6 +120,7 @@ public class HistoryWindow extends ToggleableWindow {
         ImGui.pushStyleColor(ImGuiCol.ButtonHovered, C_DANGER[0] * 0.6f, C_DANGER[1] * 0.6f, C_DANGER[2] * 0.6f, 0.9f);
         ImGui.beginDisabled(size == 0 || history.busy());
         boolean doClear = ImGui.button(clearLabel);
+        SettingsModal.INSTANCE.bindingHint("dimensium.ui.history.clear");
         ImGui.endDisabled();
         ImGui.popStyleColor(2);
         if (doClear) {

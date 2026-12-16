@@ -39,7 +39,7 @@ plugins {
 }
 
 group = "github.thehighcruw.dimensium"
-version = project.findProperty("modVersion") as String? ?: "0.0.0-dev"
+version = project.findProperty("modVersion") as String? ?: "0.0.0"
 
 java {
     toolchain {

@@ -14,6 +14,8 @@ The Modelling tool constructs block geometry by placing control points in the wo
 | LMB | Select the nearest existing control point |
 | LMB drag (on gizmo) | Move the selected point along a gizmo axis |
 
+In Flat, Catmull-Rom and Bézier modes, place points along one edge of the surface, then start a new row and place the next line of points in the same order. Adjacent rows form a surface. Click **×** beside a row to remove it and its points.
+
 ## Parameters
 
 | Parameter | Description |

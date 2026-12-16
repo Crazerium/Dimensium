@@ -9,7 +9,9 @@ The Extrude tool expands or shrinks a selection by adding or removing blocks on 
 
 | Input | Action |
 |---|---|
-| RMB | Extrude at the clicked block face |
+| RMB click | Apply the configured number of layers on release |
+| Hold RMB | Keep extending the original face along its normal, even if the pointer moves. Release to apply the stroke as one edit. |
+| Esc while holding RMB | Cancel the preview |
 
 ## Parameters
 

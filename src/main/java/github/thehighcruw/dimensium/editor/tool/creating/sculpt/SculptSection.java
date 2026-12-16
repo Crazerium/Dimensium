@@ -9,6 +9,7 @@ import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.editor.tool.ToolSection;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushSection;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushState;
+import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
 import imgui.ImGui;
 import imgui.type.ImBoolean;
 import net.minecraft.client.resources.I18n;
@@ -36,7 +37,8 @@ public class SculptSection implements ToolSection {
         ImGui.text(I18n.format("dimensium.ui.section.sculpt"));
 
         strength[0] = state.sculptStrength;
-        if (ImGui.sliderFloat(I18n.format("dimensium.ui.sculpt.strength") + "##sculpt_str", strength, 0.1f, 5.0f)) {
+        if (EditorSlider.sliderFloat(
+                I18n.format("dimensium.ui.sculpt.strength") + "##sculpt_str", strength, 0.1f, 5.0f)) {
             state.sculptStrength = strength[0];
         }
 

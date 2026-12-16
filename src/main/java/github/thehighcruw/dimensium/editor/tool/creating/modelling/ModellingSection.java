@@ -61,7 +61,7 @@ public class ModellingSection implements ToolSection {
             ImGui.separator();
             ImGui.dummy(0f, 2f);
             ImGui.text(I18n.format("dimensium.ui.modelling.rows"));
-            ImGui.textDisabled(I18n.format("dimensium.ui.modelling.rows_hint"));
+            ImGui.textWrapped(I18n.format("dimensium.ui.modelling.rows_hint"));
             for (int rowIndex = 0; rowIndex < state.rows.size(); rowIndex++) {
                 boolean isActive = rowIndex == state.currentRowIndex;
                 if (isActive) ImGui.pushStyleColor(ImGuiCol.Button, 0.20f, 0.50f, 0.20f, 1.0f);
@@ -75,6 +75,12 @@ public class ModellingSection implements ToolSection {
                     state.selectedPoint = -1;
                 }
                 if (isActive) ImGui.popStyleColor();
+                ImGui.sameLine();
+                if (ImGui.smallButton("x##mod_remove_row_" + rowIndex)) {
+                    state.removeRow(rowIndex);
+                    break;
+                }
+                if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.ui.modelling.remove_row"));
             }
             if (ImGui.button(I18n.format("dimensium.ui.modelling.add_row") + "##mod_add_row")) {
                 state.addRow();

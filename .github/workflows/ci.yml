@@ -5,13 +5,21 @@ on:
     branches: ["**"]
   pull_request:
     branches: ["**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.package.outputs.version }}
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Set up Azul Zulu JDK 8 (toolchain)
         uses: actions/setup-java@v6
@@ -68,3 +76,73 @@ jobs:
         with:
           name: test-report
           path: build/reports/tests/
+
+      - name: Package main build
+        id: package
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        run: |
+          version="0.0.0.${GITHUB_RUN_NUMBER}.g${GITHUB_SHA:0:8}"
+          ./gradlew reobfJar -PmodVersion="$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Archive the installable JAR
+        if: steps.package.outputs.version
+        uses: actions/upload-artifact@v7
+        with:
+          name: dimensium-${{ steps.package.outputs.version }}
+          path: build/libs/dimensium-${{ steps.package.outputs.version }}.jar
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    needs: build
+    if: needs.build.outputs.version && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: dimensium-rolling-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dimensium-${{ needs.build.outputs.version }}
+
+      - name: Publish latest main build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="repos/$GH_REPO"
+          head=$(gh api "$repo/git/ref/heads/main" --jq .object.sha)
+          if [[ "$head" != "$GITHUB_SHA" ]]; then
+            echo "Skipping an outdated build. main is now at $head."
+            exit 0
+          fi
+
+          tag=rolling
+          jar=dimensium.jar
+          source_jar="dimensium-$VERSION.jar"
+          title="Dimensium $VERSION"
+          notes="Minecraft 1.7.10 build from [$GITHUB_SHA]($GITHUB_SERVER_URL/$GH_REPO/commit/$GITHUB_SHA)."
+          if ! gh release view "$tag" > /dev/null; then
+            mv "$source_jar" "$jar"
+            gh release create "$tag" "$jar" --target "$GITHUB_SHA" --prerelease --latest=false \
+              --title "$title" --notes "$notes"
+            exit 0
+          fi
+
+          # Upload first so a failed transfer leaves the previous download intact.
+          mv "$source_jar" dimensium-next.jar
+          gh release upload "$tag" dimensium-next.jar --clobber
+          release=$(gh api "$repo/releases/tags/$tag")
+          next=$(jq -er '.assets[] | select(.name == "dimensium-next.jar" and .state == "uploaded") | .id' <<< "$release")
+          if jq -e --arg jar "$jar" 'any(.assets[]; .name == $jar)' <<< "$release" > /dev/null; then
+            gh release delete-asset "$tag" "$jar" --yes
+          fi
+          gh api --method PATCH "$repo/releases/assets/$next" -f name="$jar" --silent
+          gh api --method PATCH "$repo/git/refs/tags/$tag" -f sha="$GITHUB_SHA" -F force=true --silent
+          gh release edit "$tag" --title "$title" --notes "$notes" --prerelease --latest=false

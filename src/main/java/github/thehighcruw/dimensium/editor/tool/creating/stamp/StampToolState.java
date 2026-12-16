@@ -30,6 +30,7 @@ public class StampToolState {
 
     public boolean randomYaw = false;
     public boolean randomXFlip = false;
+    public boolean randomYFlip = false;
     public boolean randomZFlip = false;
     public boolean keepExisting = false;
 

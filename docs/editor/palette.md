@@ -13,6 +13,16 @@ Open the **Palette** window from the editor overlay. The window shows:
 - **Recent** — up to 16 blocks used recently, shown as a grid.
 - **Categories** — user-defined groups of blocks, each collapsible.
 
+## Reuse a palette
+
+Open **Palette browser** in the Palette window or in a tool such as Gradient or Noise. Give the current block list a unique name and save it. Choose **Load** beside a saved palette to replace the current list. Existing categories appear here too. Use **Palette Editor** to rename or delete them.
+
+The browser stores the order and weights of blocks. Pipeline palettes use block order and metadata only. Loading from the Palette window or Painter enables **Paint with palette**. Pick a single block to return to single-block painting.
+
+## Block groups
+
+With **Groups** enabled, the picker groups the current search results using NEI groups and then groups remaining metadata variants by block. A blue cell with a plus sign represents a collapsed group. Click to expand, click a variant to select it, or right-click a variant to collapse the group. Switch **Groups** off for a flat grid. A search such as `@chisel` is applied before grouping.
+
 ## Active Block
 
 The active block is shown at the top of the Palette window. Tools that place or paint blocks use it automatically. Click the block icon to replace it with a different block from the picker.

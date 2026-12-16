@@ -25,8 +25,7 @@ final class AxisCompass {
     private static boolean visible() {
         if (ClipboardPlacementState.INSTANCE.active) return true;
         return switch (DimensiumEditorMode.INSTANCE.getSelectedTool()) {
-            case SHATTER, DISTORT, MOVE, SHAPE, PATH, MODELLING, MODIFY, RULER, GRADIENT, SELECT, EXTRUDE, SLOPE ->
-                true;
+            case SHATTER, DISTORT, MOVE, SHAPE, STAMP, PATH, MODIFY, RULER, SELECT, EXTRUDE, SLOPE -> true;
             default -> false;
         };
     }

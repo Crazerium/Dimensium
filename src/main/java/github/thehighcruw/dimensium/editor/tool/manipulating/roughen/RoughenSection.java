@@ -9,6 +9,7 @@ import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.editor.tool.ToolSection;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushSection;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushState;
+import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
 import imgui.ImGui;
 import net.minecraft.client.resources.I18n;
 
@@ -33,12 +34,13 @@ public class RoughenSection implements ToolSection {
         ImGui.text(I18n.format("dimensium.ui.section.roughen"));
 
         faces[0] = state.faces;
-        if (ImGui.sliderInt(I18n.format("dimensium.ui.roughen.faces") + "##roughen_faces", faces, 1, 6)) {
+        if (EditorSlider.sliderInt(I18n.format("dimensium.ui.roughen.faces") + "##roughen_faces", faces, 1, 6)) {
             state.faces = faces[0];
         }
 
         ratio[0] = state.rougheningRatio;
-        if (ImGui.sliderFloat(I18n.format("dimensium.ui.roughen.ratio") + "##roughen_ratio", ratio, 0.0f, 1.0f)) {
+        if (EditorSlider.sliderFloat(
+                I18n.format("dimensium.ui.roughen.ratio") + "##roughen_ratio", ratio, 0.0f, 1.0f)) {
             state.rougheningRatio = ratio[0];
         }
     }

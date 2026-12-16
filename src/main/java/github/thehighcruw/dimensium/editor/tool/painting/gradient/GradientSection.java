@@ -71,6 +71,10 @@ public class GradientSection implements ToolSection {
 
         ImGui.separator();
         ImGui.text(sectionLabel);
+        ImGui.textWrapped(I18n.format(
+                !state.gradientHasPos1
+                        ? "dimensium.ui.gradient.start"
+                        : !state.gradientHasPos2 ? "dimensium.ui.gradient.end" : "dimensium.ui.gradient.paint"));
 
         shapeIdx.set(state.gradientShape.ordinal());
         if (ImGui.combo(shapeComboLabel, shapeIdx, shapeLabels)) {
@@ -108,7 +112,7 @@ public class GradientSection implements ToolSection {
 
         if (state.gradientHasPos1) {
             if (ImGui.button(clearPos1ButtonLabel)) {
-                state.gradientHasPos1 = false;
+                state.clearAxis();
             }
         }
     }

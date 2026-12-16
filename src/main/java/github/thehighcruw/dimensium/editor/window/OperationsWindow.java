@@ -7,10 +7,11 @@ package github.thehighcruw.dimensium.editor.window;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.DimensiumConfig;
-import github.thehighcruw.dimensium.editor.handler.EditorActions;
 import github.thehighcruw.dimensium.editor.handler.SelectionOps;
 import github.thehighcruw.dimensium.editor.tool.selecting.SelectedBlockState;
+import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
 import github.thehighcruw.dimensium.editor.window.imgui.ToggleableWindow;
+import github.thehighcruw.dimensium.editor.window.popup.SettingsModal;
 import github.thehighcruw.dimensium.shared.BlockSender;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
@@ -52,17 +53,31 @@ public class OperationsWindow extends ToggleableWindow {
             boolean hasSel = SelectionState.INSTANCE.hasSelection();
             float w = ImGui.getContentRegionAvailX();
 
-            if (!hasSel) {
+            StackPlacement stack = StackPlacement.INSTANCE;
+            if (stack.active()) {
+                ImGui.textWrapped(I18n.format("dimensium.stack.hint"));
+                ImGui.text(I18n.format("dimensium.stack.copies", stack.count()));
+                if (stack.error() != null)
+                    ImGui.textWrapped(I18n.format(stack.error(), DimensiumConfig.maxStackBlocks));
+                ImGui.beginDisabled(stack.count() == 0 || stack.error() != null);
+                if (ImGui.button(I18n.format("dimensium.stack.place"), w, 0)) stack.confirm();
+                ImGui.endDisabled();
+                if (ImGui.button(I18n.format("dimensium.preview.cancel"), w, 0)) stack.cancel();
+            } else SidebarAction.STACK.button(w);
+            ImGui.separator();
+
+            if (!hasSel && !SelectionState.INSTANCE.boxConfirmed) {
                 ImGui.textDisabled(I18n.format("dimensium.ui.hint.no_selection"));
                 ImGui.separator();
             }
 
-            ImGui.beginDisabled(!hasSel);
+            ImGui.beginDisabled(!hasSel || stack.active());
 
             if (ImGui.button(I18n.format("dimensium.ui.op.delete"), w, 0)) {
                 SelectionState _sel = SelectionState.INSTANCE;
                 BlockSender.sendChunked(SelectionOps.selectionToAirOps(_sel), I18n.format("dimensium.action.erase"));
             }
+            SettingsModal.INSTANCE.bindingHint("dimensium.settings.keybind.erase");
             if (ImGui.button(I18n.format("dimensium.ui.op.fill"), w, 0)) {
                 SelectionState _sel = SelectionState.INSTANCE;
                 SelectedBlockState sbs = SelectedBlockState.INSTANCE;
@@ -75,57 +90,34 @@ public class OperationsWindow extends ToggleableWindow {
                 }
                 BlockSender.sendChunked(ops, I18n.format("dimensium.action.fill"));
             }
+            SettingsModal.INSTANCE.bindingHint("dimensium.settings.keybind.fill");
 
             ImGui.separator();
 
-            if (ImGui.button(I18n.format("dimensium.op.fill"), w, 0)) {
-                FillSelectionWindow.INSTANCE.open();
-            }
-            if (ImGui.button(I18n.format("dimensium.op.fill_nearest"), w, 0)) {
-                EditorActions.fillNearest();
-            }
-            if (ImGui.button(I18n.format("dimensium.op.replace"), w, 0)) {
-                ReplaceSelectionWindow.INSTANCE.open();
-            }
-            if (ImGui.button(I18n.format("dimensium.op.type_replace"), w, 0)) {
-                TypeReplaceSelectionWindow.INSTANCE.open();
-            }
+            SidebarAction.FILL_DIALOG.button(w);
+            SidebarAction.NEAREST.button(w);
+            SidebarAction.REPLACE.button(w);
+            SidebarAction.TYPE_REPLACE.button(w);
 
             ImGui.separator();
 
-            if (ImGui.button(I18n.format("dimensium.op.autoshade"), w, 0)) {
-                AutoshadeWindow.INSTANCE.open();
-            }
+            SidebarAction.AUTOSHADE.button(w);
 
             ImGui.separator();
 
-            if (ImGui.button(I18n.format("dimensium.op.drain"), w, 0)) {
-                EditorActions.drain();
-            }
-            if (ImGui.button(I18n.format("dimensium.op.simulate_gravity"), w, 0)) {
-                EditorActions.simulateGravity();
-            }
-            if (ImGui.button(I18n.format("dimensium.op.trigger_updates"), w, 0)) {
-                EditorActions.triggerUpdates();
-            }
+            SidebarAction.DRAIN.button(w);
+            SidebarAction.GRAVITY.button(w);
+            SidebarAction.UPDATES.button(w);
 
             ImGui.separator();
 
-            if (ImGui.button(I18n.format("dimensium.op.hollow"), w, 0)) {
-                EditorActions.hollow();
-            }
-            if (ImGui.button(I18n.format("dimensium.op.fill_gaps"), w, 0)) {
-                EditorActions.fillGaps();
-            }
+            SidebarAction.HOLLOW.button(w);
+            SidebarAction.GAPS.button(w);
 
             ImGui.separator();
 
-            if (ImGui.button(I18n.format("dimensium.op.generate_colour_field"), w, 0)) {
-                ColourFieldWindow.INSTANCE.open();
-            }
-            if (ImGui.button(I18n.format("dimensium.op.analyze"), w, 0)) {
-                AnalyzeWindow.INSTANCE.open();
-            }
+            SidebarAction.COLOUR.button(w);
+            SidebarAction.ANALYZE.button(w);
 
             ImGui.endDisabled();
         }

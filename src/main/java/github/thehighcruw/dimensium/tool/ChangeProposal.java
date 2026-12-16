@@ -58,6 +58,10 @@ public class ChangeProposal {
         return new ChangeProposal(null);
     }
 
+    public static ChangeProposal forPreview(ToolMask mask) {
+        return new ChangeProposal(mask);
+    }
+
     /** Build a preview proposal from [x,y,z,blockId,meta] rows. */
     public static ChangeProposal fromBlockList(List<int[]> blocks) {
         ChangeProposal p = forPreview();
@@ -100,9 +104,11 @@ public class ChangeProposal {
     /** Returns true if the coord passes the active drag's source mask, or if no source mask applies. */
     public static boolean testSource(World world, Vec3DInt coord) {
         ChangeProposal drag = ActiveDragState.INSTANCE.activeDrag;
-        if (drag == null || drag.dragMask == null) return true;
-        if (!drag.dragMask.getRole().appliesToSource()) return true;
-        return drag.dragMask.test(world, coord);
+        return drag == null || drag.allowsSource(world, coord);
+    }
+
+    public boolean allowsSource(World world, Vec3DInt coord) {
+        return dragMask == null || !dragMask.getRole().appliesToSource() || dragMask.test(world, coord);
     }
 
     /** Returns true if the coord passes the active drag's destination mask, or if no destination mask applies. */

@@ -3,15 +3,16 @@ layout: docs
 title: Gradient
 ---
 
-The Gradient tool replaces blocks within the selection with a blend from the active palette driven by a linear or spherical gradient. LMB sets the start point; dragging sets the end point and immediately previews the gradient. Releasing confirms the paint. The palette's block distribution is interpolated across the gradient axis.
+Gradient paints blocks from the active palette along a fixed axis. The first point marks the start of the palette and the second marks the end. In spherical mode the first point is the center and the distance between the points is the radius.
 
 ## Controls
 
 | Input | Action |
 |---|---|
-| LMB click | Set gradient start position (pos 1) |
-| LMB drag | Set end position (pos 2) as you drag; preview updates live |
-| Release LMB | Confirm and apply the gradient |
+| First RMB | Set the start of the arrow without painting |
+| Second RMB on a different block | Lock the endpoint and start painting |
+| RMB drag and release | Paint with the same two points and apply the stroke on release |
+| Reset gradient points | Clear the arrow so you can set a new direction |
 
 ## Parameters
 

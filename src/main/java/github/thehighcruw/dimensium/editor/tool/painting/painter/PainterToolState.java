@@ -8,6 +8,7 @@ public class PainterToolState {
 
     public static final PainterToolState INSTANCE = new PainterToolState();
 
+    public boolean usePalette;
     public boolean painterMaskSurface = false;
     public boolean painterTypeReplace = false;
 }

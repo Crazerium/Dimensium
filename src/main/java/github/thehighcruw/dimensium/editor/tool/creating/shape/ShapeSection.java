@@ -6,8 +6,11 @@ package github.thehighcruw.dimensium.editor.tool.creating.shape;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.editor.overlay.GuiDimensiumOverlay;
 import github.thehighcruw.dimensium.editor.tool.ToolSection;
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapeToolState.ShapeType;
+import github.thehighcruw.dimensium.editor.tool.selecting.SelectedBlockState;
+import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
 import imgui.ImGui;
 import imgui.type.ImBoolean;
 import imgui.type.ImInt;
@@ -74,6 +77,20 @@ public class ShapeSection implements ToolSection {
         ImGui.text(I18n.format("dimensium.ui.section.shape"));
         ImGui.separator();
 
+        ShapePlacementState placement = ShapePlacementState.INSTANCE;
+        SelectedBlockState paint = SelectedBlockState.INSTANCE;
+        ImGui.textWrapped(I18n.format(
+                paint.selectedIsAir
+                        ? "dimensium.ui.shape.no_material"
+                        : paint.selectedBlock == null
+                                ? "dimensium.ui.shape.default_material"
+                                : "dimensium.ui.shape.hint"));
+        if (placement.active) {
+            ImGui.beginDisabled(paint.selectedIsAir);
+            if (ImGui.button(I18n.format("dimensium.ui.shape.place"))) GuiDimensiumOverlay.confirmPlacement();
+            ImGui.endDisabled();
+        }
+
         boolean is3D = true;
         for (ShapeType shape : SHAPES_2D) {
             if (state.shapeType == shape) {
@@ -128,7 +145,7 @@ public class ShapeSection implements ToolSection {
 
         if (type == ShapeType.TORUS) {
             torusRing[0] = state.torusRingRadius;
-            if (ImGui.sliderInt(
+            if (EditorSlider.sliderInt(
                     I18n.format("dimensium.ui.shape.torus_ring") + "##shape_tr",
                     torusRing,
                     ShapeToolState.TORUS_RING_MIN,
@@ -136,7 +153,7 @@ public class ShapeSection implements ToolSection {
                 state.torusRingRadius = torusRing[0];
             }
             torusTube[0] = state.torusTubeRadius;
-            if (ImGui.sliderInt(
+            if (EditorSlider.sliderInt(
                     I18n.format("dimensium.ui.shape.torus_tube") + "##shape_tt",
                     torusTube,
                     ShapeToolState.TORUS_TUBE_MIN,
@@ -149,7 +166,7 @@ public class ShapeSection implements ToolSection {
             }
             if (state.torusSeparateAxes) {
                 torusRingZ[0] = state.torusRingRadiusZ;
-                if (ImGui.sliderInt(
+                if (EditorSlider.sliderInt(
                         I18n.format("dimensium.ui.shape.torus_ring_z") + "##shape_trz",
                         torusRingZ,
                         ShapeToolState.TORUS_RING_MIN,
@@ -162,7 +179,7 @@ public class ShapeSection implements ToolSection {
 
         if (type == ShapeType.TUBE) {
             width[0] = state.shapeWidth;
-            if (ImGui.sliderInt(
+            if (EditorSlider.sliderInt(
                     I18n.format("dimensium.ui.shape.width") + "##shape_tube_w",
                     width,
                     ShapeToolState.DIM_MIN,
@@ -170,7 +187,7 @@ public class ShapeSection implements ToolSection {
                 state.shapeWidth = width[0];
             }
             height[0] = state.shapeHeight;
-            if (ImGui.sliderInt(
+            if (EditorSlider.sliderInt(
                     I18n.format("dimensium.ui.shape.height") + "##shape_tube_h",
                     height,
                     ShapeToolState.DIM_MIN,
@@ -178,7 +195,7 @@ public class ShapeSection implements ToolSection {
                 state.shapeHeight = height[0];
             }
             wallThickness[0] = state.tubeWallThickness;
-            if (ImGui.sliderInt(
+            if (EditorSlider.sliderInt(
                     I18n.format("dimensium.ui.shape.wall_thickness") + "##shape_wall",
                     wallThickness,
                     ShapeToolState.WALL_MIN,
@@ -190,7 +207,7 @@ public class ShapeSection implements ToolSection {
 
         if (type == ShapeType.ARCHIMEDEAN_SPIRAL) {
             spiralSpacing[0] = state.shapeSpiralSpacing;
-            if (ImGui.sliderFloat(
+            if (EditorSlider.sliderFloat(
                     I18n.format("dimensium.ui.shape.spiral_spacing") + "##shape_ssp",
                     spiralSpacing,
                     ShapeToolState.SPIRAL_SPACING_MIN,
@@ -198,7 +215,7 @@ public class ShapeSection implements ToolSection {
                 state.shapeSpiralSpacing = spiralSpacing[0];
             }
             spiralTurns[0] = state.shapeSpiralTurns;
-            if (ImGui.sliderFloat(
+            if (EditorSlider.sliderFloat(
                     I18n.format("dimensium.ui.shape.spiral_turns") + "##shape_str",
                     spiralTurns,
                     ShapeToolState.SPIRAL_TURNS_MIN,
@@ -211,7 +228,7 @@ public class ShapeSection implements ToolSection {
         if (type == ShapeType.CUBOID) {
             if (!state.shapeSeparateAxes) {
                 width[0] = state.shapeWidth;
-                if (ImGui.sliderInt(
+                if (EditorSlider.sliderInt(
                         I18n.format("dimensium.ui.shape.size") + "##shape_w",
                         width,
                         ShapeToolState.DIM_MIN,
@@ -236,7 +253,7 @@ public class ShapeSection implements ToolSection {
         if (isUniformShape(type)) {
             if (!state.shapeSeparateAxes) {
                 width[0] = state.shapeWidth;
-                if (ImGui.sliderInt(
+                if (EditorSlider.sliderInt(
                         I18n.format("dimensium.ui.shape.size") + "##shape_w",
                         width,
                         ShapeToolState.DIM_MIN,
@@ -265,7 +282,7 @@ public class ShapeSection implements ToolSection {
         if (is2dRadialShape(type)) {
             if (!state.shapeSeparateAxes) {
                 width[0] = state.shapeWidth;
-                if (ImGui.sliderInt(
+                if (EditorSlider.sliderInt(
                         I18n.format("dimensium.ui.shape.size") + "##shape_w",
                         width,
                         ShapeToolState.DIM_MIN,
@@ -282,7 +299,7 @@ public class ShapeSection implements ToolSection {
 
     private void renderWidthSlider() {
         width[0] = state.shapeWidth;
-        if (ImGui.sliderInt(
+        if (EditorSlider.sliderInt(
                 I18n.format("dimensium.ui.shape.width") + "##shape_w",
                 width,
                 ShapeToolState.DIM_MIN,
@@ -293,7 +310,7 @@ public class ShapeSection implements ToolSection {
 
     private void renderHeightSlider() {
         height[0] = state.shapeHeight;
-        if (ImGui.sliderInt(
+        if (EditorSlider.sliderInt(
                 I18n.format("dimensium.ui.shape.height") + "##shape_h",
                 height,
                 ShapeToolState.DIM_MIN,
@@ -304,7 +321,7 @@ public class ShapeSection implements ToolSection {
 
     private void renderDepthSlider() {
         depth[0] = state.shapeDepth;
-        if (ImGui.sliderInt(
+        if (EditorSlider.sliderInt(
                 I18n.format("dimensium.ui.shape.depth") + "##shape_d",
                 depth,
                 ShapeToolState.DIM_MIN,
@@ -337,7 +354,7 @@ public class ShapeSection implements ToolSection {
 
         if (type == ShapeType.SUPERSPHERE || type == ShapeType.SUPERELLIPSE) {
             exponent[0] = state.shapeExponent;
-            if (ImGui.sliderFloat(
+            if (EditorSlider.sliderFloat(
                     I18n.format("dimensium.ui.shape.exponent") + "##shape_exp",
                     exponent,
                     ShapeToolState.EXPONENT_MIN,
@@ -348,7 +365,7 @@ public class ShapeSection implements ToolSection {
 
         if (type == ShapeType.REGULAR_POLYGON) {
             polygonSides[0] = state.shapePolygonSides;
-            if (ImGui.sliderInt(
+            if (EditorSlider.sliderInt(
                     I18n.format("dimensium.ui.shape.polygon_sides") + "##shape_poly",
                     polygonSides,
                     ShapeToolState.POLYGON_SIDES_MIN,
@@ -374,7 +391,7 @@ public class ShapeSection implements ToolSection {
         }
         if (state.metaballBlend) {
             metaballBlendRadius[0] = state.metaballBlendRadius;
-            if (ImGui.sliderInt(
+            if (EditorSlider.sliderInt(
                     I18n.format("dimensium.ui.shape.metaball_blend_radius") + "##shape_metaball_r",
                     metaballBlendRadius,
                     ShapeToolState.METABALL_BLEND_RADIUS_MIN,

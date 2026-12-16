@@ -3,13 +3,13 @@ layout: docs
 title: Smooth
 ---
 
-The Smooth tool smooths jagged surfaces by redistributing blocks based on neighbourhood density. A modifier controls whether the net volume is preserved, lost (melted), or grown during smoothing. Dragging across the selection accumulates positions; all positions are processed on mouse release.
+The Smooth tool smooths jagged surfaces by redistributing blocks based on neighbourhood density. A modifier controls whether the net volume is preserved, lost (melted), or grown during smoothing. Hover to preview changes at the cursor. Dragging shows the combined changes for the stroke.
 
 ## Controls
 
 | Input | Action |
 |---|---|
-| RMB drag | Accumulate positions to smooth; released to apply |
+| RMB drag | Preview smoothing as you drag and release to apply the stroke |
 
 ## Parameters
 

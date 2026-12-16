@@ -22,6 +22,10 @@ public class SmoothBrush implements BrushStrategy {
 
     @Override
     public void apply(World world, MovingObjectPosition mop) {
+        compute(world, mop, ChangeProposal.getActiveDrag());
+    }
+
+    static void compute(World world, MovingObjectPosition mop, ChangeProposal proposal) {
         BrushState bs = BrushState.INSTANCE;
         SmoothToolState s = SmoothToolState.INSTANCE;
         Vec3DInt origin = Vec3DInt.from(mop.blockX, mop.blockY, mop.blockZ);
@@ -47,7 +51,7 @@ public class SmoothBrush implements BrushStrategy {
             } else if (wc.y() > worldMaxY) {
                 snapId[idx] = 0;
                 snapMeta[idx] = 0;
-            } else if (!ChangeProposal.testSource(world, wc)) {
+            } else if (proposal != null && !proposal.allowsSource(world, wc)) {
                 snapId[idx] = 0;
                 snapMeta[idx] = 0;
             } else {
@@ -168,6 +172,7 @@ public class SmoothBrush implements BrushStrategy {
 
             int ci = pCentre[i];
             Vec3DInt wp = origin.plus(positions[i]);
+            if (wp.y() < worldMinY || wp.y() > worldMaxY) continue;
             if (makeSolid && bestId[i] != 0 && solidAssigned < targetSolid) {
                 if (bestId[i] == snapId[ci]) {
                     solidAssigned++;
@@ -175,12 +180,14 @@ public class SmoothBrush implements BrushStrategy {
                 }
                 Block blk = Block.getBlockById(bestId[i]);
                 if (blk != null) {
-                    ChangeProposal.write(world, wp, blk, bestMeta[i]);
+                    if (proposal != null) proposal.stage(world, wp, blk, bestMeta[i]);
+                    else ChangeProposal.write(world, wp, blk, bestMeta[i]);
                     solidAssigned++;
                 }
             } else {
                 if (snapId[ci] == 0) continue;
-                ChangeProposal.write(world, wp, Blocks.air, 0);
+                if (proposal != null) proposal.stage(world, wp, Blocks.air, 0);
+                else ChangeProposal.write(world, wp, Blocks.air, 0);
             }
         }
     }

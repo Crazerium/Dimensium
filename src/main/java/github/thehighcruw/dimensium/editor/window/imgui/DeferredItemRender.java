@@ -57,6 +57,12 @@ public final class DeferredItemRender {
     }
 
     public static boolean placeButton(String id, ItemStack stack, float size, boolean selected) {
+        return placeButton(id, stack, size, selected, null, false);
+    }
+
+    /** Grouped picker cells share the icon renderer and expose their expand/collapse hint on hover. */
+    public static boolean placeButton(
+            String id, ItemStack stack, float size, boolean selected, String hint, boolean expanded) {
         float renderSize = size * 2f;
         float btnSize = renderSize + ITEM_PAD * 2f;
         ImVec2 pos = new ImVec2();
@@ -69,18 +75,24 @@ public final class DeferredItemRender {
         if (selected && hovered) bg = COL_BG_SELECTED_HOVERED;
         else if (selected) bg = COL_BG_SELECTED;
         else if (hovered) bg = COL_BG_HOVERED;
+        else if (hint != null) bg = expanded ? 0xFF76452C : 0xFF96562E;
         else bg = COL_BG_NORMAL;
 
         ImGui.getWindowDrawList()
                 .addRectFilled(pos.x, pos.y, pos.x + btnSize, pos.y + btnSize, bg, BUTTON_CORNER_RADIUS);
         schedule(stack, pos.x + ITEM_PAD, pos.y + ITEM_PAD, renderSize);
+        if (hint != null && !expanded) {
+            ImGui.getWindowDrawList().addRect(pos.x, pos.y, pos.x + btnSize, pos.y + btnSize, 0xFFFFBB6C);
+            ImGui.getWindowDrawList().addText(pos.x + btnSize - 14, pos.y - 4, 0xFFFFFFFF, "+");
+        }
 
         if (hovered && stack != null) {
             String name = stack.getDisplayName();
             if (name != null && !name.isEmpty()) {
                 ImGui.setNextWindowPos(pos.x + btnSize * 0.5f, pos.y - 4f, 0, 0.5f, 1.0f);
                 ImGui.beginTooltip();
-                ImGui.text(name);
+                ImGui.textUnformatted(name);
+                if (hint != null) ImGui.textUnformatted(hint);
                 ImGui.endTooltip();
             }
         }

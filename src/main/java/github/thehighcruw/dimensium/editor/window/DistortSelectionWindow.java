@@ -8,6 +8,7 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.editor.handler.EditorWork;
 import github.thehighcruw.dimensium.editor.tool.manipulating.distort.DistortToolState;
+import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
 import imgui.ImGui;
@@ -65,13 +66,13 @@ public class DistortSelectionWindow extends AbstractSelectionOpWindow {
     @Override
     protected void renderBody(float sliderW) {
         ImGui.setNextItemWidth(sliderW);
-        ImGui.sliderFloat(I18n.format("dimensium.ui.distort.scale") + "##dsel_scale", scale, 1f, 100f);
+        EditorSlider.sliderFloat(I18n.format("dimensium.ui.distort.scale") + "##dsel_scale", scale, 1f, 100f);
         ImGui.setNextItemWidth(sliderW);
-        ImGui.sliderFloat(I18n.format("dimensium.ui.distort.distance_x") + "##dsel_distx", distX, 0f, 20f);
+        EditorSlider.sliderFloat(I18n.format("dimensium.ui.distort.distance_x") + "##dsel_distx", distX, 0f, 20f);
         ImGui.setNextItemWidth(sliderW);
-        ImGui.sliderFloat(I18n.format("dimensium.ui.distort.distance_y") + "##dsel_disty", distY, 0f, 20f);
+        EditorSlider.sliderFloat(I18n.format("dimensium.ui.distort.distance_y") + "##dsel_disty", distY, 0f, 20f);
         ImGui.setNextItemWidth(sliderW);
-        ImGui.sliderFloat(I18n.format("dimensium.ui.distort.distance_z") + "##dsel_distz", distZ, 0f, 20f);
+        EditorSlider.sliderFloat(I18n.format("dimensium.ui.distort.distance_z") + "##dsel_distz", distZ, 0f, 20f);
 
         ImGui.spacing();
         if (ImGui.button(I18n.format("dimensium.ui.distort.randomize_seed") + "##dsel_rnd")) {

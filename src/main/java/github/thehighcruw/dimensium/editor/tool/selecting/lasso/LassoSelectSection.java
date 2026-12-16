@@ -7,6 +7,7 @@ package github.thehighcruw.dimensium.editor.tool.selecting.lasso;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.editor.tool.ToolSection;
+import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
 import imgui.ImGui;
 import imgui.type.ImBoolean;
 import net.minecraft.client.resources.I18n;
@@ -28,7 +29,7 @@ public class LassoSelectSection implements ToolSection {
         ImGui.text(I18n.format("dimensium.ui.section.lasso"));
 
         depth[0] = state.lassoDepth;
-        if (ImGui.sliderInt(I18n.format("dimensium.ui.lasso.depth") + "##lasso_depth", depth, 1, 64)) {
+        if (EditorSlider.sliderInt(I18n.format("dimensium.ui.lasso.depth") + "##lasso_depth", depth, 1, 64)) {
             state.lassoDepth = depth[0];
         }
 

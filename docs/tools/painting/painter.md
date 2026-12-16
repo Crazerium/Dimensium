@@ -3,7 +3,7 @@ layout: docs
 title: Painter
 ---
 
-The Painter tool replaces blocks under the brush with blocks from the active palette by dragging across surfaces. It is the simplest painting tool — just drag to paint. Brush shape and radius are shared with other brush-based tools.
+Painter replaces existing blocks under the brush. Pick one active block, or load a palette from Painter or the right-hand Palette window. Loading a palette automatically enables **Paint with palette**. The weight sliders control the relative frequency of each block. Overlapping strokes keep the same material at a given position while the palette is unchanged.
 
 ## Controls
 
@@ -17,7 +17,7 @@ The Painter tool replaces blocks under the brush with blocks from the active pal
 |---|---|
 | Brush shape | Shape of the paint brush (shared with other brush tools) |
 | Brush radius | Radius in blocks |
-| Replace mode | Which blocks may be replaced: `Any`, `Air only`, `Solid only`, `Same block` |
+| Paint with palette | Enable multiple weighted blocks. Add blocks or load a saved set before painting. |
 | Mask surface | When enabled, only surface blocks within the brush are painted |
 
 ## Tips

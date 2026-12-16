@@ -8,13 +8,16 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.overlay.OverlayRenderer;
+import github.thehighcruw.dimensium.editor.tool.painting.painter.PainterToolState;
 import github.thehighcruw.dimensium.editor.tool.selecting.SelectedBlockState;
 import github.thehighcruw.dimensium.editor.tool.state.PaletteRegistry;
 import github.thehighcruw.dimensium.editor.tool.state.PaletteRegistry.PaletteCategory;
+import github.thehighcruw.dimensium.editor.tool.state.PaletteState;
 import github.thehighcruw.dimensium.editor.window.imgui.DeferredItemRender;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.imgui.ToggleableWindow;
 import github.thehighcruw.dimensium.editor.window.panel.PanelSection;
+import github.thehighcruw.dimensium.editor.window.popup.PaletteBrowser;
 import imgui.ImGui;
 import imgui.flag.ImGuiCond;
 import imgui.flag.ImGuiDragDropFlags;
@@ -67,6 +70,11 @@ public class PaletteWindow extends ToggleableWindow {
         }
 
         renderActiveBlock(scale);
+        if (ImGui.button(I18n.format("dimensium.palette.browse") + "##palette_library", -1, 0))
+            PaletteBrowser.INSTANCE.openForPainter();
+        if (PainterToolState.INSTANCE.usePalette && !PaletteState.INSTANCE.palette.isEmpty()) {
+            ImGui.textWrapped(I18n.format("dimensium.ui.painter.loaded", PaletteState.INSTANCE.palette.size()));
+        }
         ImGui.separator();
 
         if (PanelSection.begin(I18n.format("dimensium.palette.recent"))) {
@@ -91,7 +99,8 @@ public class PaletteWindow extends ToggleableWindow {
                     if (col != 0) ImGui.sameLine(0, ITEM_GAP);
                     ItemStack block = blocks.get(j);
 
-                    DeferredItemRender.placeButton("##palcatblock_" + i + "_" + j, block, CELL_SIZE * scale);
+                    if (DeferredItemRender.placeButton("##palcatblock_" + i + "_" + j, block, CELL_SIZE * scale))
+                        setActive(block);
 
                     acceptBlockDrop(i);
 
@@ -205,6 +214,7 @@ public class PaletteWindow extends ToggleableWindow {
     }
 
     private void applyPickedBlock(ItemStack picked) {
+        PainterToolState.INSTANCE.usePalette = false;
         if (picked == null) {
             SelectedBlockState.INSTANCE.selectedBlock = null;
             SelectedBlockState.INSTANCE.selectedIsAir = true;
@@ -216,6 +226,7 @@ public class PaletteWindow extends ToggleableWindow {
     }
 
     private void setActive(ItemStack stack) {
+        PainterToolState.INSTANCE.usePalette = false;
         SelectedBlockState.INSTANCE.selectedBlock = stack.copy();
         SelectedBlockState.INSTANCE.selectedIsAir = false;
         RecentBlockHistory.add(stack);

@@ -4,8 +4,10 @@
  */
 package github.thehighcruw.dimensium.editor.handler;
 
+import com.github.bsideup.jabel.Desugar;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.tool.manipulating.extrude.ExtrudeToolState;
 import github.thehighcruw.dimensium.shared.BlockSender;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
@@ -30,6 +32,102 @@ import net.minecraft.world.World;
 public class ExtrudeHelper {
 
     public static final ExtrudeHelper INSTANCE = new ExtrudeHelper();
+
+    private List<Vec3DInt> face;
+    private World heldWorld;
+    private Block material;
+    private int metadata;
+    private Vec3DInt direction;
+    private boolean expanding, displace;
+    private int layers, ticks;
+    private boolean releasePending;
+    private String action;
+
+    public boolean holding() {
+        return face != null;
+    }
+
+    public int layers() {
+        return layers;
+    }
+
+    /** Freeze both the connected face and its normal until the button is released. */
+    public void beginHold(World world, Vec3DInt start, int side) {
+        cancelHold();
+        if (EditorWork.active()) return;
+        ExtrudeToolState s = ExtrudeToolState.INSTANCE;
+        material = WorldUtils.getBlock(world, start);
+        if (material == null || material == Blocks.air) return;
+        metadata = WorldUtils.getBlockMetadata(world, start);
+        direction = sideToOutwardDir(side);
+        face = floodFillFace(world, start, direction, material, metadata, s.extrudeLimit, s.extrudeCorners);
+        heldWorld = world;
+        expanding = s.extrudeMode == ExtrudeToolState.ExtrudeMode.EXPAND;
+        displace = s.extrudeDisplace;
+        action = StatCollector.translateToLocal("dimensium.action.extrude") + " ("
+                + StatCollector.translateToLocal(s.extrudeMode.label)
+                + ")";
+        ticks = 0;
+        releasePending = false;
+        layers = Math.max(1, s.extrudeCount);
+        updateHoldPreview();
+    }
+
+    // Client tick START may see the button up before the GUI consumes its release event.
+    public void checkRelease() {
+        if (!holding()) return;
+        if (releasePending) cancelHold();
+        else releasePending = true;
+    }
+
+    public void tickHold() {
+        releasePending = false;
+        if (!holding()) return;
+        if (heldWorld != Minecraft.getMinecraft().theWorld || KeyHandler.isKeyboardCaptured()) {
+            cancelHold();
+            return;
+        }
+        // Allow a normal click before growing the preview, then extend every three client ticks.
+        if (atLimit()) return;
+        if (++ticks < 8 || (ticks - 8) % 3 != 0) return;
+        if (!face.isEmpty() && direction.y() != 0) {
+            int next = face.get(0).y() + direction.y() * (expanding ? layers + 1 : -layers);
+            if (next < 0 || next > 255) return;
+        }
+        layers++;
+        updateHoldPreview();
+    }
+
+    public boolean atLimit() {
+        return holding() && (long) face.size() * (layers + 1) > DimensiumConfig.maxExtrudeBlocks;
+    }
+
+    private void updateHoldPreview() {
+        int maxPreview = DimensiumConfig.maxGhostBlocks;
+        int limit = Math.min(face.size(), Math.max(1, maxPreview / layers));
+        BuilderToolState.INSTANCE.extrudePreview = ChangeProposal.fromBlockList(buildExtrudeOps(
+                heldWorld, expanding, layers, displace, face.subList(0, limit), direction, material, metadata));
+    }
+
+    public void release() {
+        if (!holding()) return;
+        try {
+            if (heldWorld != Minecraft.getMinecraft().theWorld) return;
+            Extrusion stroke = new Extrusion(
+                    heldWorld, expanding, layers, displace, face, direction, Block.getIdFromBlock(material), metadata);
+            EditorWork.place(stroke.size(), stroke::operation, action);
+        } finally {
+            cancelHold();
+        }
+    }
+
+    public void cancelHold() {
+        if (!holding()) return;
+        face = null;
+        heldWorld = null;
+        BuilderToolState.INSTANCE.extrudePreview = null;
+        resetExtrudeDedup();
+    }
 
     public static void applyExtrudeAt(World world, Vec3DInt target, int sideHit) {
         Vec3DInt dir = sideToOutwardDir(sideHit);
@@ -67,11 +165,10 @@ public class ExtrudeHelper {
         queue.add(start);
         visited.add(extrudeKey(start));
 
+        Vec3DInt[] steps = corners ? diagonalSteps(perp) : orthogonalSteps(perp);
         while (!queue.isEmpty() && result.size() < limit) {
             Vec3DInt cur = queue.poll();
             result.add(cur);
-
-            Vec3DInt[] steps = corners ? diagonalSteps(perp) : orthogonalSteps(perp);
 
             for (Vec3DInt step : steps) {
                 Vec3DInt next = cur.plus(step);
@@ -118,32 +215,44 @@ public class ExtrudeHelper {
             Vec3DInt dir,
             Block targetBlock,
             int targetMeta) {
+        Extrusion stroke = new Extrusion(
+                world, expand, count, displace, connected, dir, Block.getIdFromBlock(targetBlock), targetMeta);
         List<int[]> ops = new ArrayList<>();
-        int targetId = Block.getIdFromBlock(targetBlock);
-        if (expand) {
-            for (int layer = 1; layer <= count; layer++) {
-                for (Vec3DInt pos : connected) {
-                    Vec3DInt n = pos.plus(dir.times(layer));
-                    if (WorldUtils.getBlock(world, n) == Blocks.air) ops.add(n.toBlockOp(targetId, targetMeta));
-                }
-            }
-        } else {
-            for (int layer = 0; layer < count; layer++) {
-                for (Vec3DInt pos : connected) {
-                    Vec3DInt r = pos.minus(dir.times(layer));
-                    if (WorldUtils.getBlock(world, r) != Blocks.air) ops.add(r.toBlockOp(0, 0));
-                }
-            }
-            if (displace) {
-                for (Vec3DInt pos : connected) {
-                    Vec3DInt l = pos.minus(dir.times(count - 1));
-                    Vec3DInt b = pos.minus(dir.times(count));
-                    if (WorldUtils.getBlock(world, l) != Blocks.air && WorldUtils.getBlock(world, b) == Blocks.air)
-                        ops.add(b.toBlockOp(targetId, targetMeta));
-                }
-            }
+        for (int i = 0; i < stroke.size(); i++) {
+            int[] op = stroke.operation(i);
+            if (op != null) ops.add(op);
         }
         return ops;
+    }
+
+    /** The preview and the cancellable release use the same layer and displacement rules. */
+    @Desugar
+    private record Extrusion(
+            World world,
+            boolean expand,
+            int layers,
+            boolean displace,
+            List<Vec3DInt> face,
+            Vec3DInt normal,
+            int id,
+            int meta) {
+
+        int size() {
+            return face.size() * (layers + (!expand && displace ? 1 : 0));
+        }
+
+        int[] operation(int index) {
+            Vec3DInt source = face.get(index % face.size());
+            int layer = index / face.size();
+            Vec3DInt target = source.plus(normal.times(expand ? layer + 1 : -layer));
+            if (target.y() < 0 || target.y() > 255) return null;
+            boolean air = WorldUtils.getBlock(world, target) == Blocks.air;
+            if (expand) return air ? target.toBlockOp(id, meta) : null;
+            if (layer < layers) return air ? null : target.toBlockOp(0, 0);
+            return air && WorldUtils.getBlock(world, target.plus(normal)) != Blocks.air
+                    ? target.toBlockOp(id, meta)
+                    : null;
+        }
     }
 
     public static Vec3DInt sideToOutwardDir(int side) {
@@ -177,6 +286,7 @@ public class ExtrudeHelper {
 
     /** Builds the extrude preview proposal for the block under the cursor. Called each render frame. */
     public void buildExtrudeProposal(Minecraft mc) {
+        if (holding()) return;
         MovingObjectPosition mop = RenderUtils.raycastAtCursor();
 
         BuilderToolState bts = BuilderToolState.INSTANCE;

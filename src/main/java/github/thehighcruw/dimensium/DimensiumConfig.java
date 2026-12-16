@@ -16,6 +16,14 @@ public class DimensiumConfig {
     @Config.RangeInt(min = 1, max = 1000)
     public static int maxCopyVolume = 256;
 
+    @Config.Comment("Maximum number of new blocks in one Stack operation.")
+    @Config.RangeInt(min = 1000, max = 16777216)
+    public static int maxStackBlocks = 1048576;
+
+    @Config.Comment("Stop extending a held Extrude stroke above this many face blocks times layers.")
+    @Config.RangeInt(min = 1600000, max = 16777216)
+    public static int maxExtrudeBlocks = 2000000;
+
     @Config.Comment("Maximum brush radius.")
     @Config.RangeInt(min = 1, max = 100)
     public static int maxBrushRadius = 100;
@@ -71,7 +79,7 @@ public class DimensiumConfig {
     @Config.Comment("In Blender navigation, use this key to descend when Sneak is bound to Shift.")
     public static int keyBlenderDescend = Keyboard.KEY_C;
 
-    @Config.Comment("Allow Escape to close an idle editor. Popups and active previews take priority.")
+    @Config.Comment("Allow Escape to close the editor. Popups and active previews take priority.")
     public static boolean escapeClosesEditor = true;
 
     @Config.Comment("Hide living entities only while the editor is open.")
@@ -278,6 +286,14 @@ public class DimensiumConfig {
     @Config.Comment("Editor: Modelling tool — modifier mask")
     public static int modsToolModelling = 0;
 
+    @Config.Comment("Modify tool shortcut and modifier mask.")
+    public static int keyToolModify = Keyboard.KEY_NONE;
+
+    public static int modsToolModify = 0;
+
+    @Config.Comment("Editor sidebar keyboard bindings. Configure these in Help > Keybinds.")
+    public static String sidebarBindings = "";
+
     @Config.Comment("Editor: Undo — key code")
     public static int keyActionUndo = Keyboard.KEY_Z;
 
@@ -386,7 +402,7 @@ public class DimensiumConfig {
     @Config.Comment("Gizmo: Nudge down (-Y) — modifier mask")
     public static int modsGizmoNudgeDown = 0;
 
-    @Config.Comment("Camera movement speed multiplier. 1.0 = normal player walk speed.")
+    @Config.Comment("Camera movement speed multiplier. 1.0 = 8.6 blocks per second at 20 TPS.")
     @Config.RangeFloat(min = 0.1f, max = 20.0f)
     public static float movementSpeedMultiplier = 1.0f;
 

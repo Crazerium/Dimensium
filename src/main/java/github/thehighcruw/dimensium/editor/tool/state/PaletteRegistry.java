@@ -33,6 +33,30 @@ public class PaletteRegistry {
 
         public String name;
         public final List<ItemStack> blocks = new ArrayList<>();
+        private final List<Integer> weights = new ArrayList<>();
+
+        public int weight(int i) {
+            return i < weights.size() ? weights.get(i) : 50;
+        }
+
+        public void add(ItemStack stack, int weight) {
+            blocks.add(stack.copy());
+            weights.add(Math.max(1, Math.min(100, weight)));
+        }
+
+        private void remove(int i) {
+            blocks.remove(i);
+            weights.remove(i);
+        }
+
+        public void applyTo(PaletteState target) {
+            target.palette.clear();
+            target.paletteWeights.clear();
+            for (int i = 0; i < blocks.size(); i++) {
+                target.palette.add(blocks.get(i).copy());
+                target.setWeight(i, weight(i));
+            }
+        }
 
         public PaletteCategory(String name) {
             this.name = name;
@@ -43,6 +67,20 @@ public class PaletteRegistry {
 
     public List<PaletteCategory> getCategories() {
         return Collections.unmodifiableList(categories);
+    }
+
+    public boolean storePalette(String name, PaletteState source) {
+        PaletteCategory category = new PaletteCategory(name);
+        for (int i = 0; i < source.palette.size(); i++) {
+            ItemStack stack = source.palette.get(i);
+            if (stack == null || BlockUtils.getBlockRegistryName(stack) == null) return false;
+            category.add(stack, source.getWeight(i));
+        }
+        if (category.blocks.isEmpty()) return false;
+        categories.add(category);
+        if (writeFile()) return true;
+        categories.remove(category);
+        return false;
     }
 
     public void addCategory(String name) {
@@ -76,22 +114,27 @@ public class PaletteRegistry {
 
     public void addBlock(int categoryIndex, ItemStack stack) {
         if (categoryIndex < 0 || categoryIndex >= categories.size()) return;
-        List<ItemStack> blocks = categories.get(categoryIndex).blocks;
-        blocks.removeIf(s -> s.getItem() == stack.getItem() && s.getItemDamage() == stack.getItemDamage());
-        blocks.add(stack.copy());
+        if (stack == null) return;
+        PaletteCategory category = categories.get(categoryIndex);
+        for (int i = category.blocks.size() - 1; i >= 0; i--) {
+            ItemStack s = category.blocks.get(i);
+            if (s.getItem() == stack.getItem() && s.getItemDamage() == stack.getItemDamage()) category.remove(i);
+        }
+        category.add(stack, 50);
         save();
     }
 
     public void removeBlock(int categoryIndex, int blockIndex) {
         List<ItemStack> blocks = blockListAt(categoryIndex, blockIndex);
         if (blocks == null) return;
-        blocks.remove(blockIndex);
+        categories.get(categoryIndex).remove(blockIndex);
         save();
     }
 
     public void replaceBlock(int categoryIndex, int blockIndex, ItemStack stack) {
         List<ItemStack> blocks = blockListAt(categoryIndex, blockIndex);
         if (blocks == null) return;
+        if (stack == null) return;
         blocks.set(blockIndex, stack.copy());
         save();
     }
@@ -110,27 +153,41 @@ public class PaletteRegistry {
     }
 
     public void save() {
+        writeFile();
+    }
+
+    private boolean writeFile() {
         NBTTagCompound root = new NBTTagCompound();
         NBTTagList catList = new NBTTagList();
         for (PaletteCategory cat : categories) {
             NBTTagCompound catTag = new NBTTagCompound();
             catTag.setString("name", cat.name);
             NBTTagList blockList = new NBTTagList();
-            for (ItemStack s : cat.blocks) {
+            for (int i = 0; i < cat.blocks.size(); i++) {
+                ItemStack s = cat.blocks.get(i);
                 String blockName = BlockUtils.getBlockRegistryName(s);
                 if (blockName == null) continue;
                 NBTTagCompound blockTag = new NBTTagCompound();
                 blockTag.setString("block", blockName);
                 blockTag.setInteger("meta", s.getItemDamage());
+                blockTag.setInteger("weight", cat.weight(i));
                 blockList.appendTag(blockTag);
             }
             catTag.setTag("blocks", blockList);
             catList.appendTag(catTag);
         }
         root.setTag("categories", catList);
-        try (FileOutputStream fos = new FileOutputStream(saveFile())) {
-            CompressedStreamTools.writeCompressed(root, fos);
-        } catch (IOException ignored) {
+        try {
+            File target = saveFile();
+            File temp = new File(target.getParentFile(), target.getName() + ".tmp");
+            try (FileOutputStream stream = new FileOutputStream(temp)) {
+                CompressedStreamTools.writeCompressed(root, stream);
+            }
+            java.nio.file.Files.move(temp.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            return true;
+        } catch (IOException error) {
+            github.thehighcruw.dimensium.Dimensium.logger.warn("Failed to save block palettes", error);
+            return false;
         }
     }
 
@@ -151,7 +208,7 @@ public class PaletteRegistry {
                     int meta = blockTag.getInteger("meta");
                     Block b = (Block) Block.blockRegistry.getObject(blockName);
                     if (b == null || b == Blocks.air) continue;
-                    cat.blocks.add(new ItemStack(b, 1, meta));
+                    cat.add(new ItemStack(b, 1, meta), blockTag.hasKey("weight") ? blockTag.getInteger("weight") : 50);
                 }
                 categories.add(cat);
             }
