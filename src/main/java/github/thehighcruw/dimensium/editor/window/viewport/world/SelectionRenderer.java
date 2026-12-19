@@ -27,6 +27,7 @@ import github.thehighcruw.dimensium.editor.tool.Tool;
 import github.thehighcruw.dimensium.editor.tool.ToolRegistry;
 import github.thehighcruw.dimensium.editor.tool.creating.modelling.ModellingToolState;
 import github.thehighcruw.dimensium.editor.tool.creating.path.PathToolState;
+import github.thehighcruw.dimensium.editor.tool.creating.sculpt.SculptBrush;
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapeMath;
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapePlacementState;
 import github.thehighcruw.dimensium.editor.tool.creating.stamp.StampBrushInput;
@@ -45,6 +46,7 @@ import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
 import github.thehighcruw.dimensium.editor.tool.selecting.box.BoxSelectToolState;
 import github.thehighcruw.dimensium.editor.tool.selecting.magic.MagicSelectToolState;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
+import github.thehighcruw.dimensium.editor.tool.state.MirrorOrigin;
 import github.thehighcruw.dimensium.editor.tool.utility.ruler.RulerToolRenderer;
 import github.thehighcruw.dimensium.editor.window.DistortSelectionWindow;
 import github.thehighcruw.dimensium.editor.window.FilterSelectionWindow;
@@ -187,10 +189,12 @@ public class SelectionRenderer {
                     && !_anyModal
                     && _cursorOnViewport
                     && !TickHandler.INSTANCE.isPaintDragging()) {
-                if (_previewTool == Tool.SMOOTH
+                if ((_previewTool == Tool.SMOOTH || _previewTool == Tool.SCULPT_DRAW)
                         && ChangeProposal.getActiveDrag() == null
                         && !ClipboardPlacementState.INSTANCE.active) {
-                    ChangeProposal hover = SmoothBrushInput.INSTANCE.hoverPreview(mc, RenderUtils.raycastAtCursor());
+                    ChangeProposal hover = _previewTool == Tool.SCULPT_DRAW
+                            ? SculptBrush.preview(mc.theWorld, RenderUtils.raycastAtCursor())
+                            : SmoothBrushInput.INSTANCE.hoverPreview(mc, RenderUtils.raycastAtCursor());
                     if (hover != null && !hover.proposed.isEmpty()) renderProposalPreview(mc, camPos, hover);
                     else ToolRegistry.toolRenderer(_previewTool).renderWorldPreview(mc, camPos);
                 } else ToolRegistry.toolRenderer(_previewTool).renderWorldPreview(mc, camPos);
@@ -446,7 +450,8 @@ public class SelectionRenderer {
             GL11.glTranslated(pendingTrans.x(), pendingTrans.y(), pendingTrans.z());
             WorldLines.setEyeForTranslation(pendingTrans);
             GL11.glColor4f(0.2f, 1.0f, 0.8f, 1.0f);
-            drawBox(0, 0, 0, 1, 1, 1);
+            if (DimensiumConfig.contrastSelection && selectToolActive) drawBox(.09f, .09f, .09f, .91f, .91f, .91f);
+            else drawBox(0, 0, 0, 1, 1, 1);
             GL11.glPopMatrix();
 
             MovingObjectPosition bxMop;
@@ -585,40 +590,7 @@ public class SelectionRenderer {
         renderStack(sel, camPos, cameraMoving, gizmoDragging);
 
         // ── Move-selection gizmos (moves selection, not blocks) ───────────────
-        MoveSelectionState mss = MoveSelectionState.INSTANCE;
-        if (mss.active) {
-            if (!sel.hasSelection() || mss.capturedSelVersion != sel.renderVersion) {
-                mss.cancel();
-            } else {
-                Vec3DInt msMin = mss.proposedMin.min(mss.proposedMax);
-                Vec3DInt msMax = mss.proposedMin.max(mss.proposedMax);
-                Vec3DDouble mssTrans = msMin.toDouble().minus(camPos);
-                GL11.glPushMatrix();
-                GL11.glTranslated(mssTrans.x(), mssTrans.y(), mssTrans.z());
-                WorldLines.setEyeForTranslation(mssTrans);
-                GL11.glColor4f(0.6f, 0.9f, 1.0f, 0.9f);
-                GL11.glLineWidth(2.0f);
-                drawBox(0, 0, 0, msMax.x() - msMin.x() + 1, msMax.y() - msMin.y() + 1, msMax.z() - msMin.z() + 1);
-                GL11.glLineWidth(1.5f);
-                GL11.glPopMatrix();
-                if (!cameraMoving || gizmoDragging) {
-                    Vec3DDouble center = mss.centerWorldPos();
-                    mss.centerViewPlane.render(center, camPos);
-                    mss.centerPlane.render(center, camPos, Vec3DFloat.ZERO);
-                    mss.centerAxis.render(center, camPos, Vec3DFloat.ZERO);
-                    if (mss.isCuboid) {
-                        mss.configureMinGizmoFlips();
-                        mss.configureMaxGizmoFlips();
-                        Vec3DDouble minPos = mss.minWorldPos();
-                        Vec3DDouble maxPos = mss.maxWorldPos();
-                        mss.minPlane.render(minPos, camPos, Vec3DFloat.ZERO);
-                        mss.minAxis.render(minPos, camPos, Vec3DFloat.ZERO);
-                        mss.maxPlane.render(maxPos, camPos, Vec3DFloat.ZERO);
-                        mss.maxAxis.render(maxPos, camPos, Vec3DFloat.ZERO);
-                    }
-                }
-            }
-        }
+        renderSelectionHandles(sel, camPos, cameraMoving, gizmoDragging);
 
         // ── Modify tool preview ───────────────────────────────────────────────
         ModifyToolState mods = ModifyToolState.INSTANCE;
@@ -734,11 +706,62 @@ public class SelectionRenderer {
         PerfTrace.pop();
 
         // ── Orbit pivot marker ────────────────────────────────────────────────────
+        var mirror = MirrorOrigin.current();
+        if (DimensiumEditorMode.INSTANCE.isActive() && mirror != null && mirror.point() != null) {
+            renderOrbitPivot(mirror.point(), camPos);
+            if (MirrorOrigin.editing() != null) mirror.arrows.render(mirror.point(), camPos, Vec3DFloat.ZERO);
+        }
         if (FreecamState.INSTANCE.orbiting) {
             renderOrbitPivot(FreecamState.INSTANCE.pivot, camPos);
         }
 
         PerfTrace.end(16);
+    }
+
+    private static void renderSelectionHandles(
+            SelectionState sel, Vec3DDouble camPos, boolean cameraMoving, boolean gizmoDragging) {
+        MoveSelectionState mss = MoveSelectionState.INSTANCE;
+        if (mss.active) {
+            if (!sel.hasSelection()
+                    || mss.capturedSelVersion != sel.renderVersion
+                    || (mss.autoEdit
+                            && (DimensiumEditorMode.INSTANCE.getSelectedTool() != Tool.SELECT
+                                    || ClipboardPlacementState.INSTANCE.active
+                                    || StackPlacement.INSTANCE.active()))) {
+                mss.cancel();
+            } else {
+                Vec3DInt msMin = mss.proposedMin.min(mss.proposedMax);
+                Vec3DInt msMax = mss.proposedMin.max(mss.proposedMax);
+                Vec3DDouble mssTrans = msMin.toDouble().minus(camPos);
+                GL11.glPushMatrix();
+                GL11.glTranslated(mssTrans.x(), mssTrans.y(), mssTrans.z());
+                WorldLines.setEyeForTranslation(mssTrans);
+                GL11.glColor4f(0.6f, 0.9f, 1.0f, 0.9f);
+                GL11.glLineWidth(2.0f);
+                drawBox(0, 0, 0, msMax.x() - msMin.x() + 1, msMax.y() - msMin.y() + 1, msMax.z() - msMin.z() + 1);
+                GL11.glLineWidth(1.5f);
+                GL11.glPopMatrix();
+                if (!cameraMoving || gizmoDragging) {
+                    Vec3DDouble center = mss.centerWorldPos();
+                    mss.centerViewPlane.render(center, camPos);
+                    mss.centerPlane.render(center, camPos, Vec3DFloat.ZERO);
+                    mss.centerAxis.render(center, camPos, Vec3DFloat.ZERO);
+                    mss.pickCorner(FreecamState.INSTANCE.cursorX, FreecamState.INSTANCE.cursorY);
+                    if (mss.isCuboid && mss.cornerVisible) {
+                        mss.configureMinGizmoFlips();
+                        mss.configureMaxGizmoFlips();
+                        Vec3DDouble minPos = mss.minWorldPos();
+                        Vec3DDouble maxPos = mss.maxWorldPos();
+                        mss.minPlane.render(minPos, camPos, Vec3DFloat.ZERO);
+                        mss.minAxis.render(minPos, camPos, Vec3DFloat.ZERO);
+                        if (!mss.autoEdit) {
+                            mss.maxPlane.render(maxPos, camPos, Vec3DFloat.ZERO);
+                            mss.maxAxis.render(maxPos, camPos, Vec3DFloat.ZERO);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private static void renderMove(
@@ -777,7 +800,8 @@ public class SelectionRenderer {
         if (!cameraMoving || gizmoDragging) {
             Vec3DDouble gizmoPos = ms.gizmoPos();
             if (ms.command.active()) {
-                if (ms.command.rotating)
+                if (ms.command.scaling) ms.getScalingGizmo().render(gizmoPos, camPos, ms.rot);
+                else if (ms.command.rotating)
                     ms.getRotationGizmo().render(gizmoPos, camPos, ms.rotationAxes(), ms.command.axis);
                 else ms.getAxisTranslationGizmo().render(gizmoPos, camPos, ms.translationRotation(), ms.command.axis);
             } else {
@@ -1075,7 +1099,28 @@ public class SelectionRenderer {
                         sel.depth() + Math.abs(delta.z()));
                 GL11.glPopMatrix();
             }
-            if (!cameraMoving || gizmoDragging) stack.arrows.render(stack.center(), camPos, Vec3DFloat.ZERO);
+            if (cameraMoving && !gizmoDragging) return;
+            if (!stack.expanding()) {
+                stack.arrows.render(stack.center(), camPos, Vec3DFloat.ZERO);
+                return;
+            }
+            if (stack.face == null) {
+                stack.arrows.getProjection().capture(camPos);
+                return;
+            }
+            int axis = stack.face.axis(), a = (axis + 1) % 3, b = (axis + 2) % 3;
+            Vec3DInt dims = Vec3DInt.from(sel.width(), sel.height(), sel.depth());
+            Vec3DDouble u = Vec3DInt.ZERO.withAxis(a, dims.get(a)).toDouble().times(.5);
+            Vec3DDouble v = Vec3DInt.ZERO.withAxis(b, dims.get(b)).toDouble().times(.5);
+            Vec3DDouble c = stack.center().minus(camPos);
+            GL11.glColor4f(1, 1, 1, (float) (.25 + .14 * Math.sin(System.nanoTime() / 210000000d)));
+            GL11.glBegin(GL11.GL_QUADS);
+            vertex(c.minus(u).minus(v));
+            vertex(c.plus(u).minus(v));
+            vertex(c.plus(u).plus(v));
+            vertex(c.minus(u).plus(v));
+            GL11.glEnd();
+            stack.arrows.render(stack.center(), camPos, Vec3DFloat.ZERO, axis);
         }
     }
 

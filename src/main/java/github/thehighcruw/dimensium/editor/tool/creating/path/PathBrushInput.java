@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.tool.creating.path;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.freecam.CameraTarget;
 import github.thehighcruw.dimensium.editor.freecam.FreecamState;
 import github.thehighcruw.dimensium.editor.handler.AnchorSnap;
@@ -41,15 +42,19 @@ public class PathBrushInput implements BrushInput {
         int mouseX = (int) freecamState.cursorX, mouseY = (int) freecamState.cursorY;
         PathToolState pathToolState = PathToolState.INSTANCE;
 
-        if (button == KeyConstants.RMB && !InputHandler.isCtrlDown()) {
+        if (button == KeyConstants.RMB) {
             if (mc.renderViewEntity != null) {
-                var previous = pathToolState.referencePoint();
+                var eye = mc.renderViewEntity;
                 Vec3DInt position = mop != null
                                 && mop.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK
                                 && !InputHandler.isAltDown()
+                                && (!InputHandler.isCtrlDown()
+                                        || mop.hitVec.squareDistanceTo(
+                                                        eye.posX, eye.posY + eye.getEyeHeight(), eye.posZ)
+                                                <= (double) DimensiumConfig.pathRadius * DimensiumConfig.pathRadius)
                         ? Vec3DInt.from(mop.blockX, mop.blockY, mop.blockZ)
                                 .plus(ExtrudeHelper.sideToOutwardDir(mop.sideHit))
-                        : CameraTarget.pointInAir(mc.renderViewEntity, previous == null ? null : previous.pos);
+                        : CameraTarget.pointAtDistance(eye, DimensiumConfig.pathRadius);
                 ItemStack block = SelectedBlockState.INSTANCE.selectedBlock;
                 if (block != null) block = block.copy();
                 PathToolState.PathPoint point = new PathToolState.PathPoint(position, 0, block);

@@ -4,9 +4,9 @@
  */
 package github.thehighcruw.dimensium.tool;
 
-import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.tool.ActiveDragState;
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMask;
+import github.thehighcruw.dimensium.editor.window.BrushLimits;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import github.thehighcruw.dimensium.shared.util.WorldUtils;
@@ -107,7 +107,7 @@ public class ChangeProposal {
         ActiveDragState.INSTANCE.activeDrag = null;
         if (drag == null) return new ArrayList<>();
         // Some tools add whole preview lists directly, bypassing stage().
-        if (DimensiumConfig.limitBrushToSelection && SelectionState.INSTANCE.hasSelection())
+        if (BrushLimits.restricted() && SelectionState.INSTANCE.hasSelection())
             drag.proposed.keySet().retainAll(SelectionState.INSTANCE.getSelectedBlocks());
         return drag.toOps();
     }
@@ -127,7 +127,7 @@ public class ChangeProposal {
     /** Returns true if the coord passes the active drag's destination mask, or if no destination mask applies. */
     public static boolean withinSelection(Vec3DInt coord) {
         SelectionState sel = SelectionState.INSTANCE;
-        return !DimensiumConfig.limitBrushToSelection || !sel.hasSelection() || sel.contains(coord);
+        return !BrushLimits.restricted() || !sel.hasSelection() || sel.contains(coord);
     }
 
     public static boolean testDestination(World world, Vec3DInt coord) {

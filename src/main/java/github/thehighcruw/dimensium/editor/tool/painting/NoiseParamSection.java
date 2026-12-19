@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.tool.painting;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.tool.painting.noise.NoiseParams;
 import github.thehighcruw.dimensium.editor.tool.painting.noise.NoiseToolState.NoiseType;
 import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
@@ -14,7 +15,6 @@ import imgui.type.ImInt;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
-import net.minecraft.client.resources.I18n;
 
 /**
  * Reusable noise parameter controls (type, scale, fbm, jitter, seed).

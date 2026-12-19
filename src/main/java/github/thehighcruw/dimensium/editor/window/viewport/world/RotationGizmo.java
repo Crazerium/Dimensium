@@ -128,7 +128,7 @@ public class RotationGizmo {
         float scaledR = ARC_R * hs.scale();
         Mat3DFloat R = hs.R();
         Axis best = Axis.NONE;
-        double bestDist = HIT_PX;
+        double bestDist = (HIT_PX * DimensiumConfig.gizmoHit);
 
         for (int a = 0; a < 3; a++) {
             Vec3DFloat rp1 = arcBasisP1(R, a);
@@ -250,7 +250,12 @@ public class RotationGizmo {
     }
 
     static float computeScale(Vec3DDouble delta) {
-        return (float) (delta.length() / GIZMO_REFERENCE_DIST) * DimensiumConfig.gizmoSize;
+        float distance = (float) Math.max(0.01, delta.length());
+        float t = Math.min(1, distance / (4 * GIZMO_REFERENCE_DIST));
+        return distance
+                / GIZMO_REFERENCE_DIST
+                * DimensiumConfig.gizmoSize
+                * (DimensiumConfig.gizmoNear * (1 - t) + DimensiumConfig.gizmoFar * t);
     }
 
     static void setupGizmoMatrix(Vec3DDouble pos, Vec3DDouble camPos, Vec3DFloat rot, float scale) {

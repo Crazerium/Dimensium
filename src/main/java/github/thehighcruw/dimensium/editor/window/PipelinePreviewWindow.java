@@ -7,6 +7,7 @@ package github.thehighcruw.dimensium.editor.window;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.DimensiumConfig;
+import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.pipeline.BlockMap;
 import github.thehighcruw.dimensium.editor.pipeline.Curve;
 import github.thehighcruw.dimensium.editor.pipeline.PipelineContext;
@@ -24,7 +25,6 @@ import imgui.flag.ImGuiMouseButton;
 import imgui.flag.ImGuiWindowFlags;
 import imgui.type.ImBoolean;
 import java.util.concurrent.ThreadLocalRandom;
-import net.minecraft.client.resources.I18n;
 
 @SideOnly(Side.CLIENT)
 public class PipelinePreviewWindow extends ToggleableWindow {

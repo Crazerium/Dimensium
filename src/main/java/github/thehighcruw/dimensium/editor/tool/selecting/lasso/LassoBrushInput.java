@@ -6,7 +6,9 @@ package github.thehighcruw.dimensium.editor.tool.selecting.lasso;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.editor.freecam.FreecamState;
+import github.thehighcruw.dimensium.editor.handler.InputState;
 import github.thehighcruw.dimensium.editor.tool.BrushInput;
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMaskRegistry;
 import github.thehighcruw.dimensium.editor.tool.selecting.BooleanOp;
@@ -27,8 +29,6 @@ public class LassoBrushInput implements BrushInput {
 
     private LassoBrushInput() {}
 
-    private BooleanOp stroke = BooleanOp.REPLACE;
-
     private static BooleanOp operation() {
         if (InputHandler.isCtrlDown()) return BooleanOp.SUBTRACT;
         if (Keyboard.isKeyDown(Keyboard.KEY_LSHIFT) || Keyboard.isKeyDown(Keyboard.KEY_RSHIFT)) return BooleanOp.ADD;
@@ -39,7 +39,6 @@ public class LassoBrushInput implements BrushInput {
     public void onMouseClick(int button, Minecraft mc, net.minecraft.util.MovingObjectPosition hit) {
         var lasso = LassoSelectToolState.INSTANCE;
         if (!lasso.polygon || button != KeyConstants.RMB) return;
-        if (lasso.polygonPoints.isEmpty()) stroke = operation();
         var fs = FreecamState.INSTANCE;
         lasso.polygonPoints.add(new float[] {fs.cursorX, fs.cursorY});
         lasso.dragging = true;
@@ -48,8 +47,8 @@ public class LassoBrushInput implements BrushInput {
     public boolean key(int key, boolean confirm) {
         var lasso = LassoSelectToolState.INSTANCE;
         if (!lasso.polygon || lasso.polygonPoints.isEmpty()) return false;
-        if (key == Keyboard.KEY_ESCAPE) lasso.cancel();
-        else if (key == Keyboard.KEY_BACK) {
+        if (key == Keyboard.KEY_ESCAPE || (key == Keyboard.KEY_X && InputState.currentMods() == 0)) lasso.cancel();
+        else if (key == Dimensium.actionErase.getKeyCode() && InputState.currentMods() == Dimensium.actionEraseMods) {
             lasso.polygonPoints.remove(lasso.polygonPoints.size() - 1);
             if (lasso.polygonPoints.isEmpty()) lasso.cancel();
         } else if (confirm) {
@@ -62,7 +61,7 @@ public class LassoBrushInput implements BrushInput {
                         RenderUtils.scaledWidth(),
                         RenderUtils.scaledHeight(),
                         lasso.closed);
-                SelectionState.INSTANCE.applyOp(ToolMaskRegistry.INSTANCE.filterSelection(blocks), stroke);
+                SelectionState.INSTANCE.applyOp(ToolMaskRegistry.INSTANCE.filterSelection(blocks), operation());
                 lasso.cancel();
             }
         } else return false;
@@ -77,7 +76,6 @@ public class LassoBrushInput implements BrushInput {
         if ((Mouse.isButtonDown(KeyConstants.RMB)
                         || (InputHandler.isCtrlDown() && Mouse.isButtonDown(KeyConstants.LMB)))
                 && !fs.isMoving()) {
-            if (!lasso.dragging) stroke = operation();
             lasso.dragging = true;
             float cx = fs.cursorX, cy = fs.cursorY;
             if (lasso.polygonPoints.isEmpty()) {
@@ -98,7 +96,7 @@ public class LassoBrushInput implements BrushInput {
                         lasso.lassoIncludeNonSolid,
                         RenderUtils.scaledWidth(),
                         RenderUtils.scaledHeight());
-                SelectionState.INSTANCE.applyOp(ToolMaskRegistry.INSTANCE.filterSelection(blocks), stroke);
+                SelectionState.INSTANCE.applyOp(ToolMaskRegistry.INSTANCE.filterSelection(blocks), operation());
             }
             lasso.polygonPoints.clear();
         }

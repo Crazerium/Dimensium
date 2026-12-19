@@ -4,10 +4,12 @@
  */
 package github.thehighcruw.dimensium.editor.window.viewport;
 
+import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.DimensiumEditorMode;
 import github.thehighcruw.dimensium.editor.freecam.FreecamUtils;
 import github.thehighcruw.dimensium.editor.overlay.ViewState;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
+import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
 import imgui.ImDrawList;
 import imgui.ImGui;
@@ -23,7 +25,7 @@ final class AxisCompass {
     private AxisCompass() {}
 
     private static boolean visible() {
-        if (ClipboardPlacementState.INSTANCE.active) return true;
+        if (ClipboardPlacementState.INSTANCE.active || SelectionState.INSTANCE.hasSelection()) return true;
         return switch (DimensiumEditorMode.INSTANCE.getSelectedTool()) {
             case SHATTER, DISTORT, MOVE, SHAPE, STAMP, PATH, MODIFY, RULER, SELECT, EXTRUDE, SLOPE -> true;
             default -> false;
@@ -60,10 +62,10 @@ final class AxisCompass {
                 } else {
                     draw.addCircleFilled(cx + dx, cy + dy, 0.57f * unit, color);
                     draw.addText(
-                            cx + dx - ImGui.calcTextSizeX(LABELS[axis]) / 2,
+                            cx + dx - ImGui.calcTextSizeX(LABELS[DimensiumConfig.mapAxis(axis)]) / 2,
                             cy + dy - unit / 2,
                             ImGui.colorConvertFloat4ToU32(0.02f, 0.03f, 0.06f, 1f),
-                            LABELS[axis]);
+                            LABELS[DimensiumConfig.mapAxis(axis)]);
                 }
             }
         }

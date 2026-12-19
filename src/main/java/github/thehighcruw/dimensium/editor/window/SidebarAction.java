@@ -9,6 +9,7 @@ import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.handler.EditorActions;
 import github.thehighcruw.dimensium.editor.handler.EditorWork;
 import github.thehighcruw.dimensium.editor.history.ClientEditHistory;
+import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.overlay.ViewState;
 import github.thehighcruw.dimensium.editor.tool.selecting.BooleanOp;
 import github.thehighcruw.dimensium.editor.tool.selecting.MoveSelectionState;
@@ -19,7 +20,6 @@ import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.SelectionTransforms;
 import imgui.ImGui;
 import java.util.StringJoiner;
-import net.minecraft.client.resources.I18n;
 import org.lwjgl.input.Keyboard;
 
 /** Stable names for configurable sidebar commands, shared by buttons and keyboard dispatch. */
@@ -115,7 +115,11 @@ public enum SidebarAction {
             }
             case CLEAR_HISTORY -> ClientEditHistory.INSTANCE.clear();
             case SHOW_SELECTION -> ViewState.INSTANCE.showSelection = !ViewState.INSTANCE.showSelection;
-            case SHOW_KEYS -> ViewState.INSTANCE.showKeyPresses = !ViewState.INSTANCE.showKeyPresses;
+            case SHOW_KEYS -> {
+                DimensiumConfig.showPressedKeys =
+                        ViewState.INSTANCE.showKeyPresses = !ViewState.INSTANCE.showKeyPresses;
+                DimensiumConfig.save();
+            }
             case FLIP_CANVAS -> ViewState.INSTANCE.flipCanvas = !ViewState.INSTANCE.flipCanvas;
         }
     }
@@ -129,6 +133,17 @@ public enum SidebarAction {
         if (ImGui.button(I18n.format(label) + "##" + name(), width, 0)) run();
         ImGui.endDisabled();
         SettingsModal.INSTANCE.bindingHint(label);
+    }
+
+    public static boolean held(int mods) {
+        load();
+        for (SidebarAction a : values())
+            if (a.key > 0
+                    && a.key < Keyboard.KEYBOARD_SIZE
+                    && a.mods == mods
+                    && Keyboard.isKeyDown(a.key)
+                    && a.available()) return true;
+        return false;
     }
 
     public static boolean dispatch(int key, int mods, boolean repeat) {

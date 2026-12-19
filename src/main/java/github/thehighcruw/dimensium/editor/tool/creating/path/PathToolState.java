@@ -113,10 +113,28 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
         return new Snapshot(copy, selectedIndex, stampOffset, sameRadius, sameMaterial);
     }
 
+    private long revision;
+
+    public long revision() {
+        return revision;
+    }
+
     public void remember() {
+        revision++;
         undo.push(snapshot());
         if (undo.size() > 64) undo.removeLast();
         redo.clear();
+    }
+
+    public int steps(boolean forward) {
+        return (forward ? redo : undo).size();
+    }
+
+    public long historyBytes() {
+        long bytes = 0;
+        for (var stack : java.util.Arrays.asList(undo, redo))
+            for (Snapshot snap : stack) bytes += 48 + snap.points().size() * 96L;
+        return bytes;
     }
 
     public boolean hasStep(boolean forward) {
@@ -128,7 +146,7 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
         (forward ? undo : redo).push(snapshot());
         Snapshot target = (forward ? redo : undo).pop();
         points.clear();
-        points.addAll(target.points());
+        for (var point : target.points()) points.add(point.copy());
         stampOffset = target.offset();
         sameRadius = target.sameRadius();
         sameMaterial = target.sameMaterial();
@@ -268,6 +286,17 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
         curve.clear();
     }
 
+    public void clearPoints() {
+        if (points.isEmpty()) return;
+        remember();
+        points.clear();
+        selectedIndex = -1;
+        adjustStamp = false;
+        gizmo.reset();
+        planeGizmo.reset();
+        invalidatePath();
+    }
+
     public void removeCurrentPoint() {
         if (selectedPoint() == null) return;
         remember();
@@ -294,6 +323,7 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
     /** Keep the editable parameters with the matching world transaction for this session. */
     public Runnable restoreAction() {
         Snapshot saved = snapshot();
+        var edits = new ArrayDeque<>(undo);
         var type = curveType;
         var mode = fillMode;
         var blueprint = stampBlueprint;
@@ -309,6 +339,7 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
         float slack = catenarySlack;
         return () -> {
             clear();
+            undo.addAll(edits);
             curveType = type;
             fillMode = mode;
             stampBlueprint = blueprint;
@@ -332,6 +363,7 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
     }
 
     public void clear() {
+        revision++;
         previousMaterial = null;
         undo.clear();
         redo.clear();

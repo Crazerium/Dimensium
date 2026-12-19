@@ -73,6 +73,10 @@ public final class GizmoProjection {
      *
      * @param camPos interpolated camera render position (same values passed to setupGizmoMatrix)
      */
+    public Vec3DDouble eye() {
+        return renderOffset;
+    }
+
     public void capture(Vec3DDouble camPos) {
         renderOffset = camPos;
         modelview.rewind();

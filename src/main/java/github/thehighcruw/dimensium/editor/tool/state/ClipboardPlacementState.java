@@ -7,6 +7,7 @@ package github.thehighcruw.dimensium.editor.tool.state;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardBlock;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardUtils;
 import github.thehighcruw.dimensium.editor.history.TileTransform;
+import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapeMath;
 import github.thehighcruw.dimensium.editor.tool.gizmo.WithAxisTranslationGizmo;
 import github.thehighcruw.dimensium.editor.tool.gizmo.WithPlaneTranslationGizmo;
@@ -30,7 +31,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.block.Block;
-import net.minecraft.client.resources.I18n;
 import net.minecraft.world.World;
 
 public class ClipboardPlacementState
@@ -73,6 +73,7 @@ public class ClipboardPlacementState
     public ChangeProposal preview = null;
 
     private boolean outsideWorld;
+    public boolean mirrorInvalid;
     private int bottomOffset;
     public boolean worldAxes;
     public boolean worldRotation;
@@ -201,6 +202,7 @@ public class ClipboardPlacementState
     }
 
     public void cancel() {
+        MirrorOrigin.PASTE.clear();
         active = false;
         history.clear();
         offsets = null;
@@ -215,6 +217,7 @@ public class ClipboardPlacementState
 
     /** Rebuild the discrete-position ChangeProposal from current anchor + rotation + scale. */
     public void rebuildPreview() {
+        mirrorInvalid = false;
         outsideWorld = false;
         bottomOffset = Integer.MAX_VALUE;
         if (offsets == null) {
@@ -230,6 +233,7 @@ public class ClipboardPlacementState
                 if (block == null) continue;
                 addBlock(p, anchor.plus(o.offset()), o.blockData(Block.getIdFromBlock(block)));
             }
+            mirrorInvalid = !MirrorOrigin.PASTE.expand(p, null);
             preview = p;
             return;
         }
@@ -332,6 +336,7 @@ public class ClipboardPlacementState
                 }
             }
         }
+        mirrorInvalid = !MirrorOrigin.PASTE.expand(p, null);
         preview = p;
     }
 

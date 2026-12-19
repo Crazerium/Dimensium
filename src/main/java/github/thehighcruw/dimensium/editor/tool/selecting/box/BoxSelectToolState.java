@@ -12,5 +12,12 @@ public class BoxSelectToolState {
 
     public boolean leftSubtract;
     public BooleanOp stroke;
+
+    public BooleanOp effective(boolean ctrl, boolean shift) {
+        if (ctrl) return booleanOp == BooleanOp.SUBTRACT ? BooleanOp.ADD : BooleanOp.SUBTRACT;
+        if (shift) return BooleanOp.ADD;
+        return booleanOp;
+    }
+
     public BooleanOp booleanOp = BooleanOp.ADD;
 }

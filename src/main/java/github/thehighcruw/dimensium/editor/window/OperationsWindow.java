@@ -8,6 +8,7 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.handler.EditorActions;
+import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.tool.selecting.SelectedBlockState;
 import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
 import github.thehighcruw.dimensium.editor.window.imgui.ToggleableWindow;
@@ -21,7 +22,6 @@ import imgui.type.ImBoolean;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.block.Block;
-import net.minecraft.client.resources.I18n;
 
 @SideOnly(Side.CLIENT)
 public class OperationsWindow extends ToggleableWindow {
@@ -49,12 +49,24 @@ public class OperationsWindow extends ToggleableWindow {
         if (!stack.expanding()) {
             imgui.type.ImInt gap = new imgui.type.ImInt(stack.gap());
             if (ImGui.inputInt(I18n.format("dimensium.stack.gap"), gap)) stack.gap(gap.get());
+            ImBoolean preview = new ImBoolean(DimensiumConfig.liveStackPreview);
+            if (ImGui.checkbox(I18n.format("dimensium.settings.general.liveStackPreview"), preview)) {
+                DimensiumConfig.liveStackPreview = preview.get();
+                DimensiumConfig.save();
+            }
+            ImBoolean auto = new ImBoolean(DimensiumConfig.stackConfirmRelease);
+            if (ImGui.checkbox(I18n.format("dimensium.settings.stackConfirmRelease"), auto)) {
+                DimensiumConfig.stackConfirmRelease = auto.get();
+                DimensiumConfig.save();
+            }
             ImBoolean select = new ImBoolean(DimensiumConfig.selectOnStack);
-            if (ImGui.checkbox(I18n.format("dimensium.settings.general.selectOnStack"), select))
+            if (ImGui.checkbox(I18n.format("dimensium.settings.general.selectOnStack"), select)) {
                 DimensiumConfig.selectOnStack = select.get();
+                DimensiumConfig.save();
+            }
         }
         if (stack.error() != null) ImGui.textWrapped(I18n.format(stack.error(), DimensiumConfig.maxStackBlocks));
-        ImGui.beginDisabled(stack.count() == 0 || stack.typing() || stack.error() != null);
+        ImGui.beginDisabled(stack.count() == 0 || !stack.validInput() || stack.error() != null);
         if (ImGui.button(I18n.format(stack.expanding() ? "dimensium.select.extend" : "dimensium.stack.place"), w, 0))
             stack.confirm();
         ImGui.endDisabled();

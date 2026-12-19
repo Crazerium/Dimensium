@@ -88,6 +88,7 @@ public class ModellingBrushInput implements BrushInput {
                 for (int r = 0; r < mts.rows.size(); r++) {
                     for (int c = 0; c < mts.rows.get(r).size(); c++, flat++) {
                         if (flat == bestFlat) {
+                            mts.remember();
                             mts.selectedRow = r;
                             mts.selectedPoint = c;
                             mts.currentRowIndex = r;
@@ -100,11 +101,13 @@ public class ModellingBrushInput implements BrushInput {
                     && mts.selectedPointObj() != null
                     && eye != null) {
                 Vec3DDouble gp = mts.selectedPointObj().pos().toDouble().plus(0.5);
+                mts.remember();
                 mts.getAxisTranslationGizmo().startDrag(mouseX, mouseY, gp, gp, Vec3DFloat.ZERO);
             } else if (mts.getPlaneTranslationGizmo().hoveredPlane != PlaneTranslationGizmo.Plane.NONE
                     && mts.selectedPointObj() != null
                     && eye != null) {
                 Vec3DDouble gp = mts.selectedPointObj().pos().toDouble().plus(0.5);
+                mts.remember();
                 mts.getPlaneTranslationGizmo().startDrag(mouseX, mouseY, gp, gp, Vec3DFloat.ZERO);
             }
         }

@@ -4,6 +4,7 @@
  */
 package github.thehighcruw.dimensium.editor.window.popup;
 
+import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.tool.painting.painter.PainterToolState;
 import github.thehighcruw.dimensium.editor.tool.state.PaletteRegistry;
 import github.thehighcruw.dimensium.editor.tool.state.PaletteRegistry.PaletteCategory;
@@ -17,7 +18,6 @@ import imgui.type.ImString;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
-import net.minecraft.client.resources.I18n;
 import net.minecraft.item.ItemStack;
 
 /** The palette editor and weighted painting tools share the same named categories. */

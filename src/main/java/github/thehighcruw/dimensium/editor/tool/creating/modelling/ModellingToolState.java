@@ -89,13 +89,82 @@ public class ModellingToolState implements WithAxisTranslationGizmo, WithPlaneTr
         }
     }
 
+    @Desugar
+    private record Stage(List<List<ModelPoint>> rows, int current, int row, int point) {}
+
+    private final java.util.Deque<Stage> undo = new java.util.ArrayDeque<>(), redo = new java.util.ArrayDeque<>();
+
+    private Stage snapshot() {
+        List<List<ModelPoint>> data = new ArrayList<>();
+        for (var row : rows) data.add(new ArrayList<>(row));
+        return new Stage(data, currentRowIndex, selectedRow, selectedPoint);
+    }
+
+    private long revision;
+
+    public long revision() {
+        return revision;
+    }
+
+    public void remember() {
+        revision++;
+        undo.push(snapshot());
+        if (undo.size() > 64) undo.removeLast();
+        redo.clear();
+    }
+
+    private void restore(Stage stage) {
+        clearPoints();
+        for (var row : stage.rows()) rows.add(new ArrayList<>(row));
+        currentRowIndex = stage.current();
+        selectedRow = stage.row();
+        selectedPoint = stage.point();
+    }
+
+    public int steps(boolean forward) {
+        return (forward ? redo : undo).size();
+    }
+
+    public long historyBytes() {
+        long bytes = 0;
+        for (var stack : java.util.Arrays.asList(undo, redo))
+            for (Stage stage : stack) for (var row : stage.rows()) bytes += 32 + row.size() * 32L;
+        return bytes;
+    }
+
+    public boolean changeStep(boolean forward) {
+        if (steps(forward) == 0) return false;
+        (forward ? undo : redo).push(snapshot());
+        restore((forward ? redo : undo).pop());
+        return true;
+    }
+
+    public void clearDraft() {
+        remember();
+        clearPoints();
+    }
+
+    public Runnable restoreAction() {
+        Stage stage = snapshot();
+        var history = new java.util.ArrayDeque<>(undo);
+        Mode savedMode = mode;
+        return () -> {
+            clear();
+            mode = savedMode;
+            restore(stage);
+            undo.addAll(history);
+        };
+    }
+
     public void addPoint(Vec3DInt pos) {
+        remember();
         ensureRow();
         rows.get(currentRowIndex).add(new ModelPoint(pos));
         invalidate();
     }
 
     public void addRow() {
+        remember();
         rows.add(new ArrayList<>());
         currentRowIndex = rows.size() - 1;
         invalidate();
@@ -103,6 +172,11 @@ public class ModellingToolState implements WithAxisTranslationGizmo, WithPlaneTr
 
     public void removeRow(int index) {
         if (index < 0 || index >= rows.size()) return;
+        remember();
+        dropRow(index);
+    }
+
+    private void dropRow(int index) {
         rows.remove(index);
         if (index < currentRowIndex) currentRowIndex--;
         currentRowIndex = Math.max(0, Math.min(currentRowIndex, rows.size() - 1));
@@ -123,8 +197,9 @@ public class ModellingToolState implements WithAxisTranslationGizmo, WithPlaneTr
         if (selectedRow < 0 || selectedRow >= rows.size()) return;
         List<ModelPoint> row = rows.get(selectedRow);
         if (selectedPoint < 0 || selectedPoint >= row.size()) return;
+        remember();
         row.remove(selectedPoint);
-        if (row.isEmpty()) removeRow(selectedRow);
+        if (row.isEmpty()) dropRow(selectedRow);
         selectedPoint = -1;
         invalidate();
     }
@@ -142,6 +217,13 @@ public class ModellingToolState implements WithAxisTranslationGizmo, WithPlaneTr
     }
 
     public void clear() {
+        revision++;
+        undo.clear();
+        redo.clear();
+        clearPoints();
+    }
+
+    private void clearPoints() {
         rows.clear();
         currentRowIndex = 0;
         selectedRow = -1;

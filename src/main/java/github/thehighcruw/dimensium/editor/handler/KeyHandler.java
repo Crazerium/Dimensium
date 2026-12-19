@@ -15,6 +15,7 @@ import github.thehighcruw.dimensium.editor.freecam.CameraTarget;
 import github.thehighcruw.dimensium.editor.freecam.FreecamState;
 import github.thehighcruw.dimensium.editor.overlay.EditingModeScreen;
 import github.thehighcruw.dimensium.editor.overlay.GuiDimensiumOverlay;
+import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.overlay.OverlayRenderer;
 import github.thehighcruw.dimensium.editor.overlay.ViewState;
 import github.thehighcruw.dimensium.editor.tool.ActiveDragState;
@@ -30,7 +31,9 @@ import github.thehighcruw.dimensium.editor.tool.selecting.SelectedBlockState;
 import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
 import github.thehighcruw.dimensium.editor.tool.selecting.box.BoxSelectToolState;
 import github.thehighcruw.dimensium.editor.tool.selecting.lasso.LassoBrushInput;
+import github.thehighcruw.dimensium.editor.tool.selecting.lasso.LassoSelectToolState;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
+import github.thehighcruw.dimensium.editor.tool.state.MirrorOrigin;
 import github.thehighcruw.dimensium.editor.tool.utility.ruler.RulerToolState;
 import github.thehighcruw.dimensium.editor.window.SidebarAction;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
@@ -41,6 +44,7 @@ import github.thehighcruw.dimensium.editor.window.popup.PaletteBrowser;
 import github.thehighcruw.dimensium.editor.window.popup.SettingsModal;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportPanel;
 import github.thehighcruw.dimensium.shared.BlockSender;
+import github.thehighcruw.dimensium.shared.KeyConstants;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import github.thehighcruw.dimensium.tool.BuilderTool;
@@ -54,23 +58,73 @@ import java.util.List;
 import java.util.Map;
 import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.resources.I18n;
 import net.minecraft.client.settings.KeyBinding;
 import net.minecraft.entity.Entity;
 import net.minecraft.util.ChatComponentText;
 import org.lwjgl.input.Keyboard;
+import org.lwjgl.input.Mouse;
 
 @SideOnly(Side.CLIENT)
 public class KeyHandler {
 
     public static final KeyHandler INSTANCE = new KeyHandler();
 
-    private static boolean focusDown;
+    private static boolean focusDown, decimalDown;
     private static int heldShortcut;
 
     static boolean shortcutHeld() {
         if (heldShortcut > 0 && !Keyboard.isKeyDown(heldShortcut)) heldShortcut = 0;
-        return heldShortcut != 0 || StackPlacement.INSTANCE.typing() || MoveToolState.INSTANCE.command.active();
+        return heldShortcut != 0
+                || SidebarAction.held(currentMods())
+                || (EditorActions.canCopy()
+                        && Dimensium.actionCopy.getKeyCode() > 0
+                        && Dimensium.actionCopy.getKeyCode() < Keyboard.KEYBOARD_SIZE
+                        && Keyboard.isKeyDown(Dimensium.actionCopy.getKeyCode())
+                        && currentMods() == Dimensium.actionCopyMods)
+                || StackPlacement.INSTANCE.typing()
+                || MoveToolState.INSTANCE.command.active();
+    }
+
+    private static boolean handleClear(Tool tool, int key, int mods) {
+        SelectionState selectionNow = SelectionState.INSTANCE;
+        boolean clearing = key == SidebarAction.CLEAR.key() && mods == SidebarAction.CLEAR.mods();
+        boolean deleteKey = key == Dimensium.actionErase.getKeyCode() && mods == Dimensium.actionEraseMods;
+        boolean clearTool = mods == 0 && (key == Keyboard.KEY_X || key == Keyboard.KEY_ESCAPE);
+        if (selectionNow.pendingPos1
+                && Mouse.isButtonDown(KeyConstants.RMB)
+                && (clearing
+                        || clearTool
+                        || deleteKey
+                        || (key == Dimensium.actionCut.getKeyCode() && mods == Dimensium.actionCutMods))) return true;
+        if (!ClipboardPlacementState.INSTANCE.active && !ShapePlacementState.INSTANCE.active) {
+            if (clearing && (selectionNow.hasSelection() || selectionNow.boxConfirmed)) {
+                heldShortcut = key;
+                selectionNow.boxConfirmed = false;
+                selectionNow.clearSelection();
+                return true;
+            }
+            if ((clearTool || clearing) && tool == Tool.PATH && !PathToolState.INSTANCE.points.isEmpty()) {
+                heldShortcut = key;
+                PathToolState.INSTANCE.clearPoints();
+                return true;
+            }
+            if ((clearTool || deleteKey)
+                    && tool == Tool.MODELLING
+                    && !ModellingToolState.INSTANCE.allPoints().isEmpty()) {
+                heldShortcut = key;
+                var model = ModellingToolState.INSTANCE;
+                if (deleteKey && model.selectedPointObj() != null) model.removeSelectedPoint();
+                else model.clearDraft();
+                return true;
+            }
+            if (clearing && tool == Tool.LASSO_SELECT && !LassoSelectToolState.INSTANCE.polygonPoints.isEmpty()) {
+                heldShortcut = key;
+                LassoSelectToolState.INSTANCE.cancel();
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static boolean focusKey(int key) {
@@ -80,13 +134,18 @@ public class KeyHandler {
 
     /** Also catch a physical keypad press when the GUI input queue only delivers its character. */
     static void pollFocus() {
+        boolean raw = NumpadDecimal.pressed();
+        boolean captured = raw && !decimalDown && SettingsModal.INSTANCE.captureKeybind(Keyboard.KEY_DECIMAL);
+        decimalDown = raw;
         int key = Dimensium.actionFocus.getKeyCode();
         boolean down = key > 0
                 && key < Keyboard.KEYBOARD_SIZE
                 && (Keyboard.isKeyDown(key)
-                        || (key == Keyboard.KEY_DECIMAL && Keyboard.isKeyDown(Keyboard.KEY_NUMPADCOMMA)));
-        if (down && !focusDown && !isKeyboardCaptured() && currentMods() == Dimensium.actionFocusMods)
+                        || (key == Keyboard.KEY_DECIMAL && (raw || Keyboard.isKeyDown(Keyboard.KEY_NUMPADCOMMA))));
+        if (down && !focusDown && !captured && !isKeyboardCaptured() && currentMods() == Dimensium.actionFocusMods) {
+            if (ViewState.INSTANCE.showKeyPresses && raw) ViewState.INSTANCE.logKey("Numpad .");
             CameraTarget.focus();
+        }
         focusDown = down;
     }
 
@@ -128,7 +187,7 @@ public class KeyHandler {
                 OverlayRenderer.picker.finishPick(false);
                 return;
             }
-            if (focusKey(key)) focusDown = down;
+            if (focusKey(key) && !down) focusDown = false;
             ImGuiManager.INSTANCE.addKeyEvent(key, down);
             // Some input methods commit a character without a physical key press.
             if ((down || key == Keyboard.KEY_NONE) && ch >= 32 && ch != 127) {
@@ -200,6 +259,13 @@ public class KeyHandler {
         // ── Overlay-only bindings ─────────────────────────────────────────────
         if (DimensiumEditorMode.INSTANCE.isActive()) {
             int mods = currentMods();
+            var mirror = MirrorOrigin.editing();
+            if (mirror != null) {
+                if (key == Keyboard.KEY_ESCAPE) mirror.cancel();
+                else if (key == Keyboard.KEY_NUMPADENTER
+                        || matches(key, mods, Dimensium.actionConfirm, Dimensium.actionConfirmMods)) mirror.confirm();
+                return;
+            }
             MoveToolState moveCommandTarget = MoveToolState.INSTANCE;
             if (moveCommandTarget.active
                     && !ClipboardPlacementState.INSTANCE.active
@@ -214,7 +280,8 @@ public class KeyHandler {
 
             if (focusKey(key) && mods == Dimensium.actionFocusMods) {
                 heldShortcut = key;
-                CameraTarget.focus();
+                if (!focusDown) CameraTarget.focus();
+                focusDown = true;
                 return;
             }
 
@@ -231,18 +298,21 @@ public class KeyHandler {
                 if (key == Keyboard.KEY_ESCAPE) StackPlacement.INSTANCE.cancel();
                 else if (matches(key, mods, Dimensium.actionConfirm, Dimensium.actionConfirmMods)
                         || key == Keyboard.KEY_NUMPADENTER) StackPlacement.INSTANCE.confirm();
-                else if (mods == 0 && !Keyboard.isRepeatEvent() && StackPlacement.INSTANCE.inputKey(key))
-                    heldShortcut = key;
+                else if ((mods == 0 || mods == Dimensium.MOD_SHIFT)
+                        && !Keyboard.isRepeatEvent()
+                        && StackPlacement.INSTANCE.inputKey(key, ch)) heldShortcut = key;
                 return;
             }
 
+            if (handleClear(editor.getSelectedTool(), key, mods)) return;
             if (editor.getSelectedTool() == Tool.LASSO_SELECT
                     && !ClipboardPlacementState.INSTANCE.active
                     && LassoBrushInput.INSTANCE.key(
                             key,
                             key == Keyboard.KEY_NUMPADENTER
                                     || (key == Dimensium.actionConfirm.getKeyCode()
-                                            && mods == Dimensium.actionConfirmMods))) return;
+                                            && (mods & ~(Dimensium.MOD_SHIFT | Dimensium.MOD_CTRL))
+                                                    == Dimensium.actionConfirmMods))) return;
 
             // Confirm — box selection gizmo phase, shape placement, clipboard paste, path, or modelling.
             if (matches(key, mods, Dimensium.actionConfirm, Dimensium.actionConfirmMods)
@@ -383,14 +453,17 @@ public class KeyHandler {
             Tool switched = toolForKey(key, mods);
             if (switched != null) {
                 heldShortcut = key;
-                DimensiumEditorMode.INSTANCE.selectTool(switched);
+                if (!Keyboard.isRepeatEvent())
+                    editor.selectTool(
+                            switched == editor.getSelectedTool() ? DimensiumEditorMode.initialTool() : switched);
                 return;
             }
 
             SelectionState sel = SelectionState.INSTANCE;
 
             // Copy.
-            if (matches(key, mods, Dimensium.actionCopy, Dimensium.actionCopyMods)) {
+            if (EditorActions.canCopy() && matches(key, mods, Dimensium.actionCopy, Dimensium.actionCopyMods)) {
+                heldShortcut = key;
                 EditorActions.copy();
                 return;
             }
@@ -403,14 +476,13 @@ public class KeyHandler {
 
             // Erase — also accepts Backspace as an alias.
             if (matches(key, mods, Dimensium.actionErase, Dimensium.actionEraseMods)
-                    || key == Keyboard.KEY_BACK
                     || (mods == 0
                             && key == Keyboard.KEY_X
                             && sel.hasSelection()
                             && !ClipboardPlacementState.INSTANCE.active
                             && !ShapePlacementState.INSTANCE.active
                             && !MoveToolState.INSTANCE.active
-                            && !MoveSelectionState.INSTANCE.active
+                            && (!MoveSelectionState.INSTANCE.active || MoveSelectionState.INSTANCE.autoEdit)
                             && editor.getSelectedTool() != Tool.PATH
                             && editor.getSelectedTool() != Tool.MODELLING)) {
                 PathToolState pts = PathToolState.INSTANCE;

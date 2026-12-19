@@ -6,12 +6,13 @@ package github.thehighcruw.dimensium.editor.window.popup;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.DimensiumConfig;
+import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import imgui.ImGui;
 import imgui.flag.ImGuiKey;
 import imgui.flag.ImGuiWindowFlags;
 import imgui.type.ImBoolean;
-import net.minecraft.client.resources.I18n;
 
 /**
  * Modal popup shown when undo/redo detects that the world has changed since the
@@ -65,10 +66,10 @@ public class ConflictPopup {
 
         ImGui.setNextWindowPos(
                 ImGui.getIO().getDisplaySizeX() * 0.5f,
-                ImGui.getIO().getDisplaySizeY() * 0.5f,
+                ImGui.getIO().getDisplaySizeY() * (DimensiumConfig.centerConflict ? .5f : .1f),
                 imgui.flag.ImGuiCond.Appearing,
                 0.5f,
-                0.5f);
+                DimensiumConfig.centerConflict ? .5f : 0f);
         ImBoolean pOpen = new ImBoolean(true);
         if (ImGui.beginPopupModal(
                 I18n.format("dimensium.popup.conflict.title") + "###conflict_modal",

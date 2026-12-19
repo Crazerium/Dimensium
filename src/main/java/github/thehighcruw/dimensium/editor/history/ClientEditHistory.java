@@ -9,10 +9,14 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.DimensiumConfig;
+import github.thehighcruw.dimensium.DimensiumEditorMode;
 import github.thehighcruw.dimensium.editor.blueprint.Blueprint;
 import github.thehighcruw.dimensium.editor.blueprint.BlueprintIO;
 import github.thehighcruw.dimensium.editor.handler.EditorActions;
+import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.overlay.StatusBar;
+import github.thehighcruw.dimensium.editor.tool.Tool;
+import github.thehighcruw.dimensium.editor.tool.creating.modelling.ModellingToolState;
 import github.thehighcruw.dimensium.editor.tool.creating.path.PathToolState;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.network.PacketCancelEdit;
@@ -41,7 +45,6 @@ import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ServerData;
-import net.minecraft.client.resources.I18n;
 
 @SideOnly(Side.CLIENT)
 public class ClientEditHistory {
@@ -68,8 +71,28 @@ public class ClientEditHistory {
     private final List<Entry> entries = new ArrayList<>();
     private final java.util.Map<Entry, Runnable> paths = new java.util.WeakHashMap<>();
     private Entry restored;
+    private long restoredRevision;
+
+    private static long revision(Tool tool) {
+        return tool == Tool.MODELLING ? ModellingToolState.INSTANCE.revision() : PathToolState.INSTANCE.revision();
+    }
+
+    private final java.util.Map<Entry, Tool> draftTools = new java.util.WeakHashMap<>();
     private final java.util.Map<Entry, SelectionState.Delta> automaticSelections = new java.util.WeakHashMap<>();
     private int completingTx;
+    private final java.util.Set<Entry> paintStrokes = Collections.newSetFromMap(new java.util.WeakHashMap<>());
+
+    public void rememberPaint(int tx) {
+        if (tx != 0 && pointer >= 0 && entries.get(pointer).transaction() == tx) paintStrokes.add(entries.get(pointer));
+    }
+
+    public Entry lastPaint() {
+        for (int i = pointer; i >= 0; i--) {
+            Entry e = entries.get(i);
+            if (paintStrokes.contains(e)) return e;
+        }
+        return null;
+    }
 
     /** Keep selection changes caused by an edit in the same Undo step as its blocks. */
     public void finishEdit(int tx, int completed) {
@@ -87,10 +110,15 @@ public class ClientEditHistory {
     }
 
     public void rememberPath(int tx, Runnable restore) {
+        rememberDraft(tx, restore, Tool.PATH);
+    }
+
+    public void rememberDraft(int tx, Runnable restore, Tool tool) {
         for (int i = entries.size() - 1; i >= 0; i--) {
             Entry e = entries.get(i);
             if (e.transaction == tx) {
                 paths.put(e, restore);
+                draftTools.put(e, tool);
                 break;
             }
         }
@@ -114,9 +142,15 @@ public class ClientEditHistory {
         commitUndo();
         replaySelection(change, false);
         Runnable restore = paths.get(change);
-        if (restore != null && PathToolState.INSTANCE.points.isEmpty()) {
+        Tool tool = draftTools.get(change);
+        if (restore != null
+                && (tool == Tool.PATH
+                        ? PathToolState.INSTANCE.points.isEmpty()
+                        : ModellingToolState.INSTANCE.allPoints().isEmpty())) {
+            DimensiumEditorMode.INSTANCE.selectTool(tool);
             restore.run();
             restored = change;
+            restoredRevision = revision(tool);
         }
     }
 
@@ -126,7 +160,10 @@ public class ClientEditHistory {
         if (restored != null
                 && pointer >= 0
                 && entries.get(pointer) == restored
-                && !PathToolState.INSTANCE.hasStep(false)) PathToolState.INSTANCE.clear();
+                && restoredRevision == revision(draftTools.get(restored))) {
+            if (draftTools.get(restored) == Tool.MODELLING) ModellingToolState.INSTANCE.clear();
+            else PathToolState.INSTANCE.clear();
+        }
         restored = null;
     }
 
@@ -239,10 +276,23 @@ public class ClientEditHistory {
             automaticSelections.put(entries.get(pointer), change);
             return;
         }
-        append(new Entry(I18n.format("dimensium.ui.window.selection"), null, null, 0, change));
+        var entry = new Entry(I18n.format("dimensium.ui.window.selection"), null, null, 0, change);
+        draftTools.put(entry, DimensiumEditorMode.INSTANCE.getSelectedTool());
+        append(entry);
     }
 
     /** Selection deltas cannot be replayed safely after unrecorded selections. */
+    public boolean selectionStep(int index, Tool tool) {
+        if (index < 0 || index >= entries.size()) return false;
+        Entry entry = entries.get(index);
+        return entry.selection != null && draftTools.get(entry) == tool;
+    }
+
+    public String selectionLabel(int index) {
+        var delta = entries.get(index).selection;
+        return "+" + delta.added().length + "   −" + delta.removed().length;
+    }
+
     public void forgetSelections() {
         automaticSelections.clear();
         for (int i = entries.size() - 1; i >= 0; i--) {
@@ -375,6 +425,8 @@ public class ClientEditHistory {
         ensureLoaded();
         automaticSelections.clear();
         paths.clear();
+        draftTools.clear();
+        paintStrokes.clear();
         restored = null;
         entries.clear();
         pointer = -1;
@@ -384,6 +436,8 @@ public class ClientEditHistory {
     public void reset() {
         automaticSelections.clear();
         paths.clear();
+        draftTools.clear();
+        paintStrokes.clear();
         restored = null;
         phase = PacketEditProgress.DONE;
         undoAfterUpdates = false;

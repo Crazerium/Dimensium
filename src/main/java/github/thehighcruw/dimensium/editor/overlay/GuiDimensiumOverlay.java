@@ -30,6 +30,7 @@ import github.thehighcruw.dimensium.editor.tool.selecting.SelectedBlockState;
 import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
 import github.thehighcruw.dimensium.editor.tool.selecting.box.BoxSelectToolState;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
+import github.thehighcruw.dimensium.editor.tool.state.MirrorOrigin;
 import github.thehighcruw.dimensium.editor.window.RecentBlockHistory;
 import github.thehighcruw.dimensium.editor.window.popup.BlueprintBrowserPopup;
 import github.thehighcruw.dimensium.editor.window.popup.ConflictPopup;
@@ -59,7 +60,6 @@ import java.util.Map;
 import java.util.Set;
 import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.resources.I18n;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
@@ -100,6 +100,10 @@ public final class GuiDimensiumOverlay {
             return;
         }
         Minecraft mc = Minecraft.getMinecraft();
+        if (MirrorOrigin.editing() != null) {
+            MirrorOrigin.editing().click(mouseX, mouseY, button);
+            return;
+        }
         if (StackPlacement.INSTANCE.active()) {
             if (button == KeyConstants.LMB) StackPlacement.INSTANCE.beginDrag(mouseX, mouseY);
             return;
@@ -192,8 +196,9 @@ public final class GuiDimensiumOverlay {
                     }
                 }
             } else if (button == KeyConstants.RMB) {
+                boolean passive = mss.autoEdit;
                 mss.cancel();
-                return;
+                if (!passive) return;
             }
         }
 
@@ -262,6 +267,7 @@ public final class GuiDimensiumOverlay {
             }
             MoveSelectionState mss = MoveSelectionState.INSTANCE;
             if (mss.active) {
+                boolean apply = mss.autoEdit && mss.isAnyGizmoDragging();
                 if (mss.centerViewPlane.isDragging()) mss.centerViewPlane.endDrag();
                 if (mss.centerAxis.isDragging()) mss.centerAxis.endDrag();
                 if (mss.centerPlane.isDragging()) mss.centerPlane.endDrag();
@@ -269,6 +275,12 @@ public final class GuiDimensiumOverlay {
                 if (mss.minPlane.isDragging()) mss.minPlane.endDrag();
                 if (mss.maxAxis.isDragging()) mss.maxAxis.endDrag();
                 if (mss.maxPlane.isDragging()) mss.maxPlane.endDrag();
+                if (apply) {
+                    var current = SelectionState.INSTANCE;
+                    if (current.renderVersion == mss.capturedSelVersion) confirmMoveSelection();
+                    if (current.hasSelection()) mss.edit(current);
+                    return;
+                }
             }
             SelectionState sel = SelectionState.INSTANCE;
             if (sel.boxConfirmed) {
@@ -314,7 +326,7 @@ public final class GuiDimensiumOverlay {
                                 && (long) size.x() * size.y() * size.z() <= 1_048_576L) {
                             commitBoxSelection(sel, BoxSelectToolState.INSTANCE);
                             if (DimensiumConfig.editBoxOnRelease && sel.hasSelection())
-                                MoveSelectionState.INSTANCE.activate(sel);
+                                MoveSelectionState.INSTANCE.edit(sel);
                             return;
                         }
                         SelectionRenderer.boxPos1ViewPlaneGizmo.reset();
@@ -464,6 +476,10 @@ public final class GuiDimensiumOverlay {
     public static void confirmClipboardPlacement() {
         ClipboardPlacementState cps = ClipboardPlacementState.INSTANCE;
         if (!cps.active) return;
+        if (cps.mirrorInvalid) {
+            StatusBar.INSTANCE.showMessage("dimensium.mirror.invalid");
+            return;
+        }
         if (cps.isOutsideWorld()) {
             StatusBar.INSTANCE.showMessage("dimensium.clipboard.height");
             return;
@@ -590,7 +606,11 @@ public final class GuiDimensiumOverlay {
         boolean keepExisting = mts.pasteMode == ModellingToolState.PasteMode.KEEP_EXISTING;
         List<int[]> ops = proposalToOps(mts.preview, keepExisting);
         if (!ops.isEmpty()) {
-            BlockSender.sendChunked(ops, I18n.format("dimensium.action.modelling"));
+            Runnable restore = mts.restoreAction();
+            BlockSender.sendChunked(
+                    ops,
+                    I18n.format("dimensium.action.modelling"),
+                    (tx, done) -> ClientEditHistory.INSTANCE.rememberDraft(tx, restore, Tool.MODELLING));
         }
         mts.clear();
     }
@@ -600,6 +620,7 @@ public final class GuiDimensiumOverlay {
      * Used by TickHandler to suppress LMB camera rotation when a tool drag is active.
      */
     public static boolean anyGizmoDragging() {
+        if (MirrorOrigin.editing() != null && MirrorOrigin.editing().arrows.isDragging()) return true;
         if (StackPlacement.INSTANCE.arrows.isDragging()) return true;
         ShapePlacementState ps = ShapePlacementState.INSTANCE;
         if (ps.active && ps.isAnyGizmoDragging()) return true;
@@ -641,7 +662,15 @@ public final class GuiDimensiumOverlay {
         if (mss.isCuboid) {
             Vec3DInt newMin = mss.proposedMin.min(mss.proposedMax);
             Vec3DInt newMax = mss.proposedMin.max(mss.proposedMax);
-            sel.applyOp(SelectionState.aabbBlocks(newMin, newMax), BooleanOp.REPLACE);
+            Vec3DInt size = newMax.minus(newMin).plus(1);
+            if (mss.autoEdit
+                    && (!SelectionState.fitsCopyLimit(size)
+                            || (long) size.x() * size.y() * size.z() > 1048576L
+                            || newMin.y() < 0
+                            || newMax.y() > 255)) {
+                StatusBar.INSTANCE.showMessage("dimensium.clipboard.too_large", DimensiumConfig.maxCopyVolume);
+            } else if (!newMin.equals(mss.originalMin) || !newMax.equals(mss.originalMax))
+                sel.applyOp(SelectionState.aabbBlocks(newMin, newMax), BooleanOp.REPLACE);
         } else {
             Vec3DInt delta = mss.proposedMin.minus(mss.originalMin);
             if (!delta.equals(Vec3DInt.ZERO)) {

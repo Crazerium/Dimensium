@@ -7,13 +7,13 @@ package github.thehighcruw.dimensium.editor.tool.manipulating.extrude;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.editor.handler.ExtrudeHelper;
+import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.tool.ToolSection;
 import github.thehighcruw.dimensium.editor.tool.manipulating.extrude.ExtrudeToolState.ExtrudeMode;
 import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
 import imgui.ImGui;
 import imgui.type.ImBoolean;
 import imgui.type.ImInt;
-import net.minecraft.client.resources.I18n;
 
 @SideOnly(Side.CLIENT)
 public class ExtrudeSection implements ToolSection {

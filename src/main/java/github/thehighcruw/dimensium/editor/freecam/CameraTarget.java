@@ -56,6 +56,11 @@ public final class CameraTarget {
         double distance = previous == null
                 ? 8
                 : Math.max(1, previous.toDouble().plus(.5).minus(origin).length());
+        return pointAtDistance(eye, distance);
+    }
+
+    public static Vec3DInt pointAtDistance(EntityLivingBase eye, double distance) {
+        Vec3DDouble origin = Vec3DDouble.from(eye.posX, eye.posY + eye.getEyeHeight(), eye.posZ);
         FreecamState fs = FreecamState.INSTANCE;
         Vec3DDouble ray =
                 cursorDirection(eye, fs.cursorX, fs.cursorY, RenderUtils.scaledWidth(), RenderUtils.scaledHeight());
@@ -110,9 +115,14 @@ public final class CameraTarget {
     public static boolean fixedView(int key, boolean reverse) {
         FreecamState fs = FreecamState.INSTANCE;
         FreecamEntity cam = fs.cameraEntity;
-        if (cam == null || !fs.focusedPivot) return false;
+        if (cam == null) return false;
         float[] angles = viewAngles(key, reverse, cam.rotationYaw, cam.rotationPitch);
         if (angles == null) return false;
+        if (!fs.focusedPivot) {
+            fs.orbitDist = DimensiumConfig.directionalRadius;
+            fs.pivot = Vec3DDouble.from(cam.posX, cam.posY, cam.posZ)
+                    .plus(FreecamUtils.cameraBasis(cam.rotationYaw, cam.rotationPitch)[0].times(fs.orbitDist));
+        }
         cam.rotationYaw = angles[0];
         cam.rotationPitch = angles[1];
         fs.orbiting = false;
@@ -126,6 +136,7 @@ public final class CameraTarget {
         FreecamState fs = FreecamState.INSTANCE;
         FreecamEntity cam = fs.cameraEntity;
         if (cam == null) return;
+        fs.selectionFocus = false;
         ClipboardPlacementState paste = ClipboardPlacementState.INSTANCE;
         if (paste.active) {
             Vec3DDouble center = paste.center();
@@ -152,6 +163,7 @@ public final class CameraTarget {
             min = sel.min().min(sel.min().plus(delta));
             max = sel.max().max(sel.max().plus(delta));
         } else if (box.active) {
+            fs.selectionFocus = true;
             min = box.proposedMin.min(box.proposedMax);
             max = box.proposedMax.max(box.proposedMin);
         } else if (DimensiumEditorMode.INSTANCE.getSelectedTool() == Tool.PATH
@@ -174,6 +186,7 @@ public final class CameraTarget {
             Vec3DInt end = hit != null && hit.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK
                     ? Vec3DInt.from(hit.blockX, hit.blockY, hit.blockZ)
                     : sel.pendingPos;
+            fs.selectionFocus = true;
             BoundingBox bounds = selectionBounds(sel, end);
             min = bounds.minimum();
             max = bounds.maximum();

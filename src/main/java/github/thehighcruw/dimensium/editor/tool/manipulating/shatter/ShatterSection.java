@@ -7,6 +7,7 @@ package github.thehighcruw.dimensium.editor.tool.manipulating.shatter;
 import com.google.common.base.Objects;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.tool.ToolSection;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushSection;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushState;
@@ -18,7 +19,6 @@ import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
 import imgui.ImGui;
 import imgui.type.ImBoolean;
 import imgui.type.ImInt;
-import net.minecraft.client.resources.I18n;
 
 @SideOnly(Side.CLIENT)
 public class ShatterSection implements ToolSection {

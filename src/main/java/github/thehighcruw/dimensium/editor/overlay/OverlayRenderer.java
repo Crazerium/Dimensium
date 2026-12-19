@@ -24,6 +24,7 @@ import github.thehighcruw.dimensium.editor.tool.selecting.MoveSelectionState;
 import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
 import github.thehighcruw.dimensium.editor.tool.selecting.box.BoxSelectToolState;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
+import github.thehighcruw.dimensium.editor.tool.state.MirrorOrigin;
 import github.thehighcruw.dimensium.editor.window.AnalyzeWindow;
 import github.thehighcruw.dimensium.editor.window.AutoshadeWindow;
 import github.thehighcruw.dimensium.editor.window.BlockInfoWindow;
@@ -217,41 +218,48 @@ public class OverlayRenderer {
                     cps.viewPlaneGizmo.updateHover(mx, my, cEye, cpsCenter);
                     handleGizmoHoverWithScale(
                             cps, mx, my, cEye, cpsCenter, cps.rot, cps.translationRotation(), cps.rotationAxes());
+                    cps.getAxisTranslationGizmo().resolveOverlap(cps.viewPlaneGizmo);
                 }
 
                 MoveToolState ms = MoveToolState.INSTANCE;
                 if (!cps.active && ms.active && !ms.isAnyGizmoDragging() && mc.renderViewEntity != null) {
                     EntityLivingBase eye = mc.renderViewEntity;
                     Vec3DDouble gizmoPos = ms.gizmoPos();
-                    ms.viewPlaneGizmo.updateHover(mx, my, eye, gizmoPos);
-                    handleGizmoHoverWithScale(
-                            ms, mx, my, eye, gizmoPos, ms.rot, ms.translationRotation(), ms.rotationAxes());
+                    if (ms.command.active() && ms.command.scaling) {
+                        ms.viewPlaneGizmo.hovered = false;
+                        ms.getAxisTranslationGizmo().hoveredAxis = TranslationGizmo.Axis.NONE;
+                        ms.getPlaneTranslationGizmo().hoveredPlane = PlaneTranslationGizmo.Plane.NONE;
+                        ms.getRotationGizmo().hoveredAxis = RotationGizmo.Axis.NONE;
+                        ms.getScalingGizmo().updateHover(mx, my, eye, gizmoPos, ms.rot);
+                    } else {
+                        ms.viewPlaneGizmo.updateHover(mx, my, eye, gizmoPos);
+                        handleGizmoHoverWithScale(
+                                ms, mx, my, eye, gizmoPos, ms.rot, ms.translationRotation(), ms.rotationAxes());
+                        ms.getAxisTranslationGizmo().resolveOverlap(ms.viewPlaneGizmo);
+                    }
                 }
 
+                MirrorOrigin editing = MirrorOrigin.editing();
+                if (editing != null && !editing.arrows.isDragging() && mc.renderViewEntity != null)
+                    editing.arrows.updateHover(mx, my, mc.renderViewEntity, editing.point(), Vec3DFloat.ZERO);
                 StackPlacement stack = StackPlacement.INSTANCE;
                 if (stack.active() && !stack.arrows.isDragging() && mc.renderViewEntity != null)
-                    stack.arrows.updateHover(mx, my, mc.renderViewEntity, stack.center(), Vec3DFloat.ZERO);
+                    stack.hover(mx, my, mc.renderViewEntity);
 
                 MoveSelectionState mss = MoveSelectionState.INSTANCE;
                 if (mss.active && !mss.isAnyGizmoDragging() && mc.renderViewEntity != null) {
                     EntityLivingBase mssEye = mc.renderViewEntity;
                     Vec3DDouble center = mss.centerWorldPos();
                     mss.centerViewPlane.updateHover(mx, my, mssEye, center);
-                    if (mss.centerViewPlane.hovered) {
-                        mss.centerAxis.hoveredAxis = TranslationGizmo.Axis.NONE;
-                        mss.centerPlane.hoveredPlane = PlaneTranslationGizmo.Plane.NONE;
-                    } else {
+                    mss.centerAxis.updateHover(mx, my, mssEye, center, Vec3DFloat.ZERO);
+                    mss.centerAxis.resolveOverlap(mss.centerViewPlane);
+                    mss.centerPlane.hoveredPlane = PlaneTranslationGizmo.Plane.NONE;
+                    if (!mss.centerViewPlane.hovered && mss.centerAxis.hoveredAxis == TranslationGizmo.Axis.NONE)
                         mss.centerPlane.updateHover(mx, my, mssEye, center, Vec3DFloat.ZERO);
-                        if (mss.centerPlane.hoveredPlane != PlaneTranslationGizmo.Plane.NONE) {
-                            mss.centerAxis.hoveredAxis = TranslationGizmo.Axis.NONE;
-                        } else {
-                            mss.centerAxis.updateHover(mx, my, mssEye, center, Vec3DFloat.ZERO);
-                        }
-                    }
                     boolean centerHovered = mss.centerViewPlane.hovered
                             || mss.centerPlane.hoveredPlane != PlaneTranslationGizmo.Plane.NONE
                             || mss.centerAxis.hoveredAxis != TranslationGizmo.Axis.NONE;
-                    if (mss.isCuboid && !centerHovered) {
+                    if (mss.isCuboid && mss.cornerVisible && !centerHovered) {
                         mss.configureMinGizmoFlips();
                         mss.configureMaxGizmoFlips();
                         Vec3DDouble minPos = mss.minWorldPos();
@@ -263,7 +271,7 @@ public class OverlayRenderer {
                         }
                         boolean minHovered = mss.minPlane.hoveredPlane != PlaneTranslationGizmo.Plane.NONE
                                 || mss.minAxis.hoveredAxis != TranslationGizmo.Axis.NONE;
-                        if (!minHovered) {
+                        if (!minHovered && !mss.autoEdit) {
                             Vec3DDouble maxPos = mss.maxWorldPos();
                             mss.maxPlane.updateHover(mx, my, mssEye, maxPos, Vec3DFloat.ZERO);
                             if (mss.maxPlane.hoveredPlane != PlaneTranslationGizmo.Plane.NONE) {
@@ -353,6 +361,18 @@ public class OverlayRenderer {
                 MenuBar.INSTANCE.renderPopups();
                 StatusBar.INSTANCE.render(mc.displayWidth, mc.displayHeight);
                 renderKeyPressLog(mc.displayWidth, mc.displayHeight);
+                if (stack.active() && !stack.input().isEmpty()) {
+                    var p = stack.arrows.getProjection().project(stack.origin());
+                    float x = (p == null ? fs.cursorX : (float) p.x()) * sf + 18;
+                    float y = (p == null ? fs.cursorY : (float) p.y()) * sf + 18;
+                    String label = stack.input() + " _";
+                    ImGui.getForegroundDrawList()
+                            .addText(
+                                    Math.max(4, Math.min(x, mc.displayWidth - ImGui.calcTextSizeX(label) - 4)),
+                                    Math.max(4, Math.min(y, mc.displayHeight - ImGui.getFontSize() - 4)),
+                                    0xffffffff,
+                                    label);
+                }
                 if (ms.command.active())
                     ImGui.getForegroundDrawList()
                             .addText(fs.cursorX * sf + 18, fs.cursorY * sf + 18, 0xffffffff, ms.command.label());
@@ -395,6 +415,8 @@ public class OverlayRenderer {
     private static void updateShapeGizmoHover(
             ShapePlacementState ps, int mx, int my, EntityLivingBase eye, Vec3DDouble pos) {
         ps.viewPlaneGizmo.updateHover(mx, my, eye, pos);
+        ps.getAxisTranslationGizmo().updateHover(mx, my, eye, pos, ps.rot);
+        ps.getAxisTranslationGizmo().resolveOverlap(ps.viewPlaneGizmo);
         if (ps.viewPlaneGizmo.hovered) {
             ps.getAxisTranslationGizmo().hoveredAxis = TranslationGizmo.Axis.NONE;
             ps.getScalingGizmo().hoveredAxis = ScalingGizmo.Axis.NONE;
@@ -582,6 +604,7 @@ public class OverlayRenderer {
     static boolean resetLayoutRequested = false;
 
     public static void requestResetLayout() {
+        OperationsWindow.INSTANCE.open();
         resetLayoutRequested = true;
     }
 
@@ -637,30 +660,19 @@ public class OverlayRenderer {
         if (log.isEmpty()) return;
 
         float scale = ImGuiManager.INSTANCE.getUIScale();
-        float padH = 6f * scale;
-        float lineH = ImGui.getTextLineHeight();
-        float winW = 200f * scale;
-        float winH = log.size() * (lineH + padH) + padH;
-
-        ImGui.setNextWindowPos(sw - winW - 8f * scale, sh - winH - 8f * scale);
-        ImGui.setNextWindowSize(winW, winH);
-        ImGui.setNextWindowBgAlpha(0.55f);
-
-        int winFlags = ImGuiWindowFlags.NoDecoration
-                | ImGuiWindowFlags.NoInputs
-                | ImGuiWindowFlags.NoNav
-                | ImGuiWindowFlags.NoMove
-                | ImGuiWindowFlags.NoBringToFrontOnFocus
-                | ImGuiWindowFlags.NoFocusOnAppearing;
-
-        ImGui.begin("##key_press_log", winFlags);
+        float pad = 6f * scale;
+        float line = ImGui.getTextLineHeight() + pad;
+        float y = sh - 3 * line - log.size() * line;
+        var draw = ImGui.getForegroundDrawList();
         for (ViewState.KeyPressEntry entry : log) {
+            String label = entry.label + (entry.count > 1 ? " ×" + entry.count : "");
             float age = (now - entry.timeMs) / (float) ViewState.FADE_MS;
-            float alpha = 1.0f - age * age;
-            ImGui.pushStyleColor(ImGuiCol.Text, 1.0f, 1.0f, 1.0f, alpha);
-            ImGui.textUnformatted(entry.label + (entry.count > 1 ? " ×" + entry.count : ""));
-            ImGui.popStyleColor();
+            float alpha = Math.max(0, 1 - age * age);
+            float right = sw - pad * 2;
+            float left = Math.max(pad, right - ImGui.calcTextSizeX(label) - 2 * pad);
+            draw.addRectFilled(left, y, right, y + line, ImGui.colorConvertFloat4ToU32(.04f, .05f, .09f, .8f * alpha));
+            draw.addText(left + pad, y + pad * .5f, ImGui.colorConvertFloat4ToU32(1f, 1f, 1f, alpha), label);
+            y += line;
         }
-        ImGui.end();
     }
 }

@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.tool.manipulating.elevation;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.tool.ToolSection;
 import github.thehighcruw.dimensium.editor.tool.manipulating.elevation.ElevationToolState.ElevationApply;
 import github.thehighcruw.dimensium.editor.tool.manipulating.elevation.ElevationToolState.ElevationFalloff;
@@ -16,7 +17,6 @@ import github.thehighcruw.dimensium.editor.window.popup.HeightmapBrowserPopup;
 import imgui.ImGui;
 import imgui.ImVec2;
 import imgui.type.ImInt;
-import net.minecraft.client.resources.I18n;
 import org.lwjgl.opengl.GL11;
 
 @SideOnly(Side.CLIENT)

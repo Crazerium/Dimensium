@@ -11,6 +11,170 @@ import org.lwjgl.input.Keyboard;
 @Config(modid = Dimensium.MODID)
 public class DimensiumConfig {
 
+    @Config.Comment("Editor language code, blank to follow Minecraft. Add translations in config/dimensium/lang.")
+    public static String editorLanguage = "";
+
+    @Config.Comment("Player body follows editor camera")
+    public static boolean followCamera = false;
+
+    @Config.Comment("Remember last tool")
+    public static boolean rememberTool = true;
+
+    @Config.Comment("Center history conflicts vertically")
+    public static boolean centerConflict = false;
+
+    @Config.Comment("Show key presses")
+    public static boolean showPressedKeys = false;
+
+    @Config.Comment("Gizmo size up close")
+    @Config.RangeFloat(min = 0.1f, max = 5f)
+    public static float gizmoNear = 1f;
+
+    @Config.Comment("Gizmo size at a distance")
+    @Config.RangeFloat(min = 0.1f, max = 5f)
+    public static float gizmoFar = 1f;
+
+    @Config.Comment("Gizmo hit radius")
+    @Config.RangeFloat(min = 1f, max = 5f)
+    public static float gizmoHit = 1f;
+
+    @Config.Comment("Directional camera radius")
+    @Config.RangeInt(min = 1, max = 10000)
+    public static int directionalRadius = 20;
+
+    @Config.Comment("Confirm Stack on release")
+    public static boolean stackConfirmRelease = true;
+
+    @Config.Comment("Live preview copy limit")
+    @Config.RangeInt(min = 1, max = 1024)
+    public static int stackPreviewCopies = 32;
+
+    @Config.Comment("Manual input delay (s)")
+    @Config.RangeFloat(min = 0.1f, max = 5f)
+    public static float stackDelay = 0.5f;
+
+    @Config.Comment("Disable Ctrl + left click to subtract")
+    public static boolean blockCtrlSelect = false;
+
+    @Config.Comment("Disable Ctrl + left click to invert")
+    public static boolean blockCtrlSculpt = false;
+
+    @Config.Comment("Point distance from camera")
+    @Config.RangeInt(min = 1, max = 10000)
+    public static int pathRadius = 20;
+
+    @Config.Comment("Show hotbar above inventory")
+    public static boolean hotbarFirst = true;
+
+    @Config.Comment("Block columns")
+    @Config.RangeInt(min = 1, max = 21)
+    public static int pickerColumns = 9;
+
+    @Config.RangeInt(min = 0, max = 2)
+    public static int axisConvention = 0;
+
+    // Swap labels only. The Minecraft world and serialized coordinates always use Y up.
+    public static int mapAxis(int axis) {
+        int up = axisConvention == 1 ? 2 : axisConvention == 2 ? 0 : 1;
+        return axis == 1 ? up : axis == up ? 1 : axis;
+    }
+
+    public static void resetBindings() {
+        keyToolSelect = Keyboard.KEY_B;
+        modsToolSelect = 0;
+        keyToolDraw = Keyboard.KEY_G;
+        modsToolDraw = 0;
+        keyToolNoise = Keyboard.KEY_O;
+        modsToolNoise = 0;
+        keyToolSmooth = Keyboard.KEY_U;
+        modsToolSmooth = 0;
+        keyToolExtrude = Keyboard.KEY_Z;
+        modsToolExtrude = 0;
+        keyToolPointer = Keyboard.KEY_NONE;
+        modsToolPointer = 0;
+        keyToolMagicSelect = Keyboard.KEY_M;
+        modsToolMagicSelect = 0;
+        keyToolFreehandSelect = Keyboard.KEY_N;
+        modsToolFreehandSelect = 0;
+        keyToolLassoSelect = Keyboard.KEY_L;
+        modsToolLassoSelect = 0;
+        keyToolSculptDraw = Keyboard.KEY_NONE;
+        modsToolSculptDraw = 0;
+        keyToolShape = Keyboard.KEY_NONE;
+        modsToolShape = 0;
+        keyToolStamp = Keyboard.KEY_NONE;
+        modsToolStamp = 0;
+        keyToolFill = Keyboard.KEY_NONE;
+        modsToolFill = 0;
+        keyToolPainter = Keyboard.KEY_P;
+        modsToolPainter = 0;
+        keyToolRock = Keyboard.KEY_H;
+        modsToolRock = 0;
+        keyToolGradient = Keyboard.KEY_NONE;
+        modsToolGradient = 0;
+        keyToolMove = Keyboard.KEY_NONE;
+        modsToolMove = 0;
+        keyToolPath = Keyboard.KEY_NONE;
+        modsToolPath = 0;
+        keyToolElevation = Keyboard.KEY_E;
+        modsToolElevation = 0;
+        keyToolDistort = Keyboard.KEY_NONE;
+        modsToolDistort = 0;
+        keyToolWeld = Keyboard.KEY_J;
+        modsToolWeld = 0;
+        keyToolMelt = Keyboard.KEY_K;
+        modsToolMelt = 0;
+        keyToolRoughen = Keyboard.KEY_NONE;
+        modsToolRoughen = 0;
+        keyToolShatter = Keyboard.KEY_NONE;
+        modsToolShatter = 0;
+        keyToolRuler = Keyboard.KEY_NONE;
+        modsToolRuler = 0;
+        keyToolModelling = Keyboard.KEY_NONE;
+        modsToolModelling = 0;
+        keyToolModify = Keyboard.KEY_NONE;
+        modsToolModify = 0;
+        keyActionUndo = Keyboard.KEY_Z;
+        modsActionUndo = 1;
+        keyActionRedo = Keyboard.KEY_Y;
+        modsActionRedo = 1;
+        keyActionCopy = Keyboard.KEY_C;
+        modsActionCopy = 1;
+        keyActionCut = Keyboard.KEY_X;
+        modsActionCut = 1;
+        keyActionPaste = Keyboard.KEY_V;
+        modsActionPaste = 1;
+        keyActionFocus = Keyboard.KEY_DECIMAL;
+        modsActionFocus = 0;
+        keyActionFill = Keyboard.KEY_F;
+        modsActionFill = 1;
+        keyActionErase = Keyboard.KEY_DELETE;
+        modsActionErase = 0;
+        keyActionConfirm = Keyboard.KEY_RETURN;
+        modsActionConfirm = 0;
+        keyActionSaveBlueprint = Keyboard.KEY_P;
+        modsActionSaveBlueprint = 1;
+        keyActionBlueprintBrowser = Keyboard.KEY_B;
+        modsActionBlueprintBrowser = 1;
+        keyActionSettings = Keyboard.KEY_PERIOD;
+        modsActionSettings = 1;
+        keyGizmoNudgeForward = Keyboard.KEY_UP;
+        modsGizmoNudgeForward = 0;
+        keyGizmoNudgeBackward = Keyboard.KEY_DOWN;
+        modsGizmoNudgeBackward = 0;
+        keyGizmoNudgeRight = Keyboard.KEY_RIGHT;
+        modsGizmoNudgeRight = 0;
+        keyGizmoNudgeLeft = Keyboard.KEY_LEFT;
+        modsGizmoNudgeLeft = 0;
+        keyGizmoNudgeUp = Keyboard.KEY_PRIOR;
+        modsGizmoNudgeUp = 0;
+        keyGizmoNudgeDown = Keyboard.KEY_NEXT;
+        modsGizmoNudgeDown = 0;
+        sidebarBindings = "";
+        Dimensium.applyKeybinds();
+        save();
+    }
+
     @Config.Comment(
             "Maximum side length (per dimension) of a selection that can be copied. Sparse storage — only non-air blocks are held in memory.")
     @Config.RangeInt(min = 1, max = 1000)
@@ -91,15 +255,15 @@ public class DimensiumConfig {
     @Config.Comment("Include selections in undo history.")
     public static boolean selectionHistory = true;
 
-    @Config.Comment("Apply Stack immediately after typing a direction.")
-    public static boolean stackAutoApply = false;
+    @Config.Comment("Apply Stack after a direction and optional gap.")
+    public static boolean stackAutoApply = true;
 
     @Config.Comment("Sprint speed multiplier")
     @Config.RangeFloat(min = 1f, max = 20f)
     public static float fastMovementSpeed = 5f;
 
     @Config.Comment("Gizmo size")
-    @Config.RangeFloat(min = 0.5f, max = 2.5f)
+    @Config.RangeFloat(min = 0.5f, max = 5f)
     public static float gizmoSize = 1f;
 
     @Config.Comment("Display rotation angle while dragging")
@@ -115,10 +279,10 @@ public class DimensiumConfig {
     public static boolean expandOnRelease = true;
 
     @Config.Comment("Edit corners after adding a box")
-    public static boolean editBoxOnRelease = false;
+    public static boolean editBoxOnRelease = true;
 
     @Config.Comment("Hide single-step Expand and Shrink")
-    public static boolean compactSelection = false;
+    public static boolean compactSelection = true;
 
     @Config.Comment("Preview small stacks while dragging")
     public static boolean liveStackPreview = true;
@@ -130,7 +294,10 @@ public class DimensiumConfig {
     public static boolean reserveMovementKeys = true;
 
     @Config.Comment("Restrict brushes to the current selection.")
-    public static boolean limitBrushToSelection = false;
+    public static boolean limitBrushToSelection = true;
+
+    @Config.Comment("Brush tools that may paint outside the selection")
+    public static String unrestrictedBrushes = "";
 
     @Config.Comment("Hide living entities only while the editor is open.")
     public static boolean hideEditorEntities = false;
@@ -620,7 +787,7 @@ public class DimensiumConfig {
         save();
     }
 
-    private static void save() {
+    public static void save() {
         ConfigurationManager.save(DimensiumConfig.class);
     }
 }

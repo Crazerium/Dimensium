@@ -17,8 +17,10 @@ import github.thehighcruw.dimensium.editor.freecam.FreecamState;
 import github.thehighcruw.dimensium.editor.freecam.FreecamUtils;
 import github.thehighcruw.dimensium.editor.history.ClientEditHistory;
 import github.thehighcruw.dimensium.editor.overlay.GuiDimensiumOverlay;
+import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.overlay.MenuBar;
 import github.thehighcruw.dimensium.editor.overlay.OverlayRenderer;
+import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.tool.BrushApplicator;
 import github.thehighcruw.dimensium.editor.tool.BrushInput;
 import github.thehighcruw.dimensium.editor.tool.BrushInputRegistry;
@@ -33,9 +35,11 @@ import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMaskRegistry;
 import github.thehighcruw.dimensium.editor.tool.painting.gradient.GradientToolState;
 import github.thehighcruw.dimensium.editor.tool.painting.noise.NoiseToolState;
+import github.thehighcruw.dimensium.editor.tool.painting.painter.PainterToolState;
 import github.thehighcruw.dimensium.editor.tool.selecting.MoveSelectionState;
 import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
+import github.thehighcruw.dimensium.editor.tool.state.MirrorOrigin;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportPanel;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportRegistry;
@@ -59,7 +63,6 @@ import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiIngameMenu;
 import net.minecraft.client.gui.ScaledResolution;
-import net.minecraft.client.resources.I18n;
 import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.util.Vec3;
 import org.lwjgl.input.Keyboard;
@@ -84,6 +87,7 @@ public class TickHandler {
     // Last block position where freehand paint was sent — used to deduplicate
     // per-render-frame packets so each block gets exactly one packet per drag pass.
     private Vec3DInt lastDragBlock = null;
+    private boolean restoringPaint;
 
     private void cancelDrag() {
         ChangeProposal.cancel();
@@ -255,6 +259,8 @@ public class TickHandler {
 
         // LMB drag = rotate camera; suppress when a tool gizmo is being dragged.
         if (fs.lmbDragging && !GuiDimensiumOverlay.anyGizmoDragging()) {
+            fs.cursorX = fs.lmbPressX;
+            fs.cursorY = fs.lmbPressY;
             applyRotate(cam, rawDX, rawDY, scale);
         } else if (fs.rmbDragging) {
             applyPan(cam, rawDX, rawDY);
@@ -281,6 +287,7 @@ public class TickHandler {
                 editor.setInputSuspended(true);
                 return;
             }
+            FreecamState.INSTANCE.updateBody();
             boolean focused = Display.isActive();
             if (!focused && !DimensiumConfig.keepEditorOpenOnFocusLoss) {
                 editor.logFocus("Focus lost, closing editor and opening pause menu");
@@ -289,6 +296,8 @@ public class TickHandler {
                 return;
             }
             editor.setInputSuspended(!focused);
+            if (StackPlacement.INSTANCE.active())
+                StackPlacement.INSTANCE.tick(focused && !KeyHandler.isKeyboardCaptured());
             if (!focused) return;
             KeyHandler.pollFocus();
             if (Mouse.isButtonDown(KeyConstants.RMB)) ExtrudeHelper.INSTANCE.tickHold();
@@ -315,7 +324,7 @@ public class TickHandler {
 
         // Sync player yaw/pitch to freecam so server-side player.rayTrace() uses
         // the freecam look direction for tool application and objectMouseOver.
-        if (mc.thePlayer != null) {
+        if (DimensiumConfig.followCamera && mc.thePlayer != null) {
             mc.thePlayer.rotationYaw = cam.rotationYaw;
             mc.thePlayer.rotationPitch = cam.rotationPitch;
         }
@@ -354,14 +363,15 @@ public class TickHandler {
         }
         if (Keyboard.isKeyDown(mc.gameSettings.keyBindJump.getKeyCode())) dy += 1.0;
         int descend = InputState.descendKey(DimensiumConfig.blenderNavigation);
-        if (!InputHandler.isCtrlDown()
+        if ((!InputHandler.isCtrlDown()
+                        || (DimensiumConfig.blenderNavigation && descend == DimensiumConfig.keyBlenderDescend))
                 && descend > Keyboard.KEY_NONE
                 && descend < Keyboard.KEYBOARD_SIZE
                 && Keyboard.isKeyDown(descend)) dy -= 1.0;
 
         Vec3DDouble move = Vec3DDouble.from(dx, dy, dz);
         double len = move.length();
-        if (len > 0) fs.focusedPivot = false;
+        if (len > 0) fs.focusedPivot = false; // manual translation ends framing
         if (len > 1.0) move = move.divide(len);
 
         cam.posX += move.x() * speed;
@@ -383,6 +393,11 @@ public class TickHandler {
             lastDragBlock = null;
         }
         if (ImGuiManager.INSTANCE.anyModalOpen()) return;
+        if (MirrorOrigin.editing() != null) {
+            var cursor = FreecamState.INSTANCE;
+            MirrorOrigin.editing().update((int) cursor.cursorX, (int) cursor.cursorY);
+            return;
+        }
         StackPlacement stack = StackPlacement.INSTANCE;
         if (stack.active()) {
             if (!Mouse.isButtonDown(KeyConstants.LMB)) stack.endDrag();
@@ -390,10 +405,12 @@ public class TickHandler {
             return;
         }
         ClipboardPlacementState placement = ClipboardPlacementState.INSTANCE;
-        boolean sculptLeft = DimensiumEditorMode.INSTANCE.getSelectedTool() == Tool.SCULPT_DRAW
-                && InputHandler.isCtrlDown()
-                && Mouse.isButtonDown(KeyConstants.LMB);
-        boolean releasingStroke = lastDragBlock != null && !Mouse.isButtonDown(KeyConstants.RMB) && !sculptLeft;
+        Tool brushTool = DimensiumEditorMode.INSTANCE.getSelectedTool();
+        boolean invertedLeft =
+                (brushTool == Tool.PAINTER || (brushTool == Tool.SCULPT_DRAW && !DimensiumConfig.blockCtrlSculpt))
+                        && InputHandler.isCtrlDown()
+                        && Mouse.isButtonDown(KeyConstants.LMB);
+        boolean releasingStroke = lastDragBlock != null && !Mouse.isButtonDown(KeyConstants.RMB) && !invertedLeft;
         if (!ViewportPanel.INSTANCE.isHovered()
                 && !placement.isAnyGizmoDragging()
                 && !MoveToolState.INSTANCE.isAnyGizmoDragging()
@@ -430,7 +447,7 @@ public class TickHandler {
             if (lastDragBlock != null) cancelDrag(input, mc);
             return;
         }
-        if (!Mouse.isButtonDown(KeyConstants.RMB) && !sculptLeft) {
+        if (!Mouse.isButtonDown(KeyConstants.RMB) && !invertedLeft) {
             if (lastDragBlock != null) {
                 // RMB released after an active drag — release, flush, send.
                 PerfTrace.begin("brushRelease tool=" + tool);
@@ -438,10 +455,21 @@ public class TickHandler {
                 if (input != null) input.onBrushRelease(mc);
                 PerfTrace.pop();
                 PerfTrace.push("flush");
+                if (tool == Tool.SCULPT_DRAW
+                        && ChangeProposal.getActiveDrag() != null
+                        && !MirrorOrigin.SCULPT.expand(ChangeProposal.getActiveDrag(), mc.theWorld)) {
+                    ChangeProposal.cancel();
+                    StatusBar.INSTANCE.showMessage("dimensium.mirror.invalid");
+                }
                 List<int[]> ops = ChangeProposal.flush();
                 PerfTrace.pop();
                 PerfTrace.push("sendChunked ops=" + ops.size());
-                if (!ops.isEmpty()) BlockSender.sendChunked(ops, toolActionName(tool));
+                if (!ops.isEmpty()) {
+                    if (tool == Tool.PAINTER && !restoringPaint)
+                        BlockSender.sendChunked(
+                                ops, toolActionName(tool), (tx, done) -> ClientEditHistory.INSTANCE.rememberPaint(tx));
+                    else BlockSender.sendChunked(ops, toolActionName(tool));
+                }
                 PerfTrace.pop();
                 PerfTrace.end(5);
                 lastDragBlock = null;
@@ -458,10 +486,13 @@ public class TickHandler {
         if (mopPos.equals(lastDragBlock)) return;
 
         if (lastDragBlock == null) {
+            restoringPaint = false;
             // First stroke of a new drag — open a fresh proposal.
             ChangeProposal.startDrag(ToolMaskRegistry.INSTANCE.getActiveMask());
             if (input != null) input.onBrushDragStart(mc, mop);
         }
+        if (tool == Tool.PAINTER && (PainterToolState.INSTANCE.invert ^ InputHandler.isCtrlDown()))
+            restoringPaint = true;
         lastDragBlock = mopPos;
 
         // Let tool handle the stroke; fall back to BrushApplicator for standard brush tools.

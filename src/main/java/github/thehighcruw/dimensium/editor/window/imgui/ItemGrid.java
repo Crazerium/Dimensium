@@ -52,7 +52,7 @@ public final class ItemGrid {
         for (int i = 0; i < count; i++) {
             int col = i % cols;
             if (col != 0) ImGui.sameLine(0, gap);
-            if (i < items.size()) {
+            if (i < items.size() && items.get(i) != null) {
                 if (DeferredItemRender.placeButton(idPrefix + i, items.get(i), cellSize, i == selectedIndex)) {
                     clicked = i;
                 }

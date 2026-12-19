@@ -4,6 +4,7 @@
  */
 package github.thehighcruw.dimensium.editor.window.viewport.world;
 
+import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapeMath;
 import github.thehighcruw.dimensium.shared.math.Mat3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec2DDouble;
@@ -131,7 +132,7 @@ public class PlaneTranslationGizmo {
         Mat3DFloat R = hs.R();
 
         Plane best = Plane.NONE;
-        double bestDist = HIT_PX;
+        double bestDist = (HIT_PX * DimensiumConfig.gizmoHit);
 
         Vec3DFloat flipVec = Vec3DFloat.from(axisFlip[0], axisFlip[1], axisFlip[2]);
         for (int p = 0; p < 3; p++) {

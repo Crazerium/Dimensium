@@ -6,10 +6,11 @@ package github.thehighcruw.dimensium.editor.tool.selecting;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.tool.selecting.box.BoxSelectToolState;
+import github.thehighcruw.dimensium.shared.InputHandler;
 import imgui.ImGui;
 import imgui.type.ImInt;
-import net.minecraft.client.resources.I18n;
 
 @SideOnly(Side.CLIENT)
 public class BooleanOpSection {
@@ -20,7 +21,7 @@ public class BooleanOpSection {
         BooleanOp[] ops = BooleanOp.values();
         String[] labels = new String[ops.length];
         for (int i = 0; i < ops.length; i++) labels[i] = I18n.format(ops[i].label);
-        comboIdx.set(state.booleanOp.ordinal());
+        comboIdx.set(state.effective(InputHandler.isCtrlDown(), false).ordinal());
         if (ImGui.combo(I18n.format("dimensium.ui.boolean_op") + "##boolop", comboIdx, labels)) {
             state.booleanOp = ops[comboIdx.get()];
         }

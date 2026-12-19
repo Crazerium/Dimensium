@@ -54,7 +54,6 @@ import imgui.flag.ImGuiKey;
 import imgui.flag.ImGuiWindowFlags;
 import imgui.type.ImString;
 import java.util.List;
-import net.minecraft.client.resources.I18n;
 
 @SideOnly(Side.CLIENT)
 public final class MenuBar {
@@ -335,12 +334,6 @@ public final class MenuBar {
                 SettingsModal.INSTANCE.shortcut("dimensium.menu.view.show_selection"),
                 vs.showSelection)) {
             vs.showSelection = !vs.showSelection;
-        }
-        if (ImGui.menuItem(
-                I18n.format("dimensium.menu.view.show_key_presses"),
-                SettingsModal.INSTANCE.shortcut("dimensium.menu.view.show_key_presses"),
-                vs.showKeyPresses)) {
-            vs.showKeyPresses = !vs.showKeyPresses;
         }
         if (ImGui.menuItem(
                 I18n.format("dimensium.menu.view.flip_canvas"),

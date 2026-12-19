@@ -10,7 +10,6 @@ import imgui.flag.ImGuiDir;
 import imgui.flag.ImGuiDockNodeFlags;
 import imgui.internal.ImGui;
 import imgui.type.ImInt;
-import net.minecraft.client.resources.I18n;
 
 @SideOnly(Side.CLIENT)
 final class DockDefaultLayout {

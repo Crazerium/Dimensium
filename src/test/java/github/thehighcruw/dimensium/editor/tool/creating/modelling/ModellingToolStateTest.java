@@ -12,6 +12,29 @@ import org.junit.Test;
 public class ModellingToolStateTest {
 
     @Test
+    public void restoringAppliedModelRestoresRowsAndStepHistory() {
+        var model = new ModellingToolState();
+        model.addPoint(Vec3DInt.ZERO);
+        model.addRow();
+        model.addPoint(Vec3DInt.ONE);
+        var restore = model.restoreAction();
+        model.clear();
+        restore.run();
+        assertEquals(2, model.allPoints().size());
+        assertTrue(model.changeStep(false));
+        assertEquals(1, model.allPoints().size());
+        assertTrue(model.changeStep(false));
+        assertEquals(1, model.rows.size());
+        assertTrue(model.changeStep(true));
+        model.addPoint(Vec3DInt.from(2));
+        assertFalse(model.changeStep(true));
+        model.clearDraft();
+        assertTrue(model.allPoints().isEmpty());
+        assertTrue(model.changeStep(false));
+        assertEquals(2, model.allPoints().size());
+    }
+
+    @Test
     public void removeRowPreservesSelectionOnOtherRows() {
         ModellingToolState model = new ModellingToolState();
         model.addPoint(Vec3DInt.ZERO);

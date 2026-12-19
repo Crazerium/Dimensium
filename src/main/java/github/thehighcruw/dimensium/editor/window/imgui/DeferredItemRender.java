@@ -91,8 +91,11 @@ public final class DeferredItemRender {
         if (hovered && stack != null) {
             String name = stack.getDisplayName();
             if (name != null && !name.isEmpty()) {
-                ImGui.setNextWindowPos(pos.x + btnSize * 0.5f, pos.y - 4f, 0, 0.5f, 1.0f);
                 ImGui.beginTooltip();
+                ImGui.pushTextWrapPos(ImGui.getCursorPosX()
+                        + Math.max(
+                                1f,
+                                Math.min(32 * ImGui.getFontSize(), ImGui.getIO().getDisplaySizeX() - 32)));
                 ImGui.textUnformatted(name);
                 Block block = Block.getBlockFromItem(stack.getItem());
                 if (block != null && block != Blocks.air) {
@@ -102,6 +105,7 @@ public final class DeferredItemRender {
                             + stack.getItemDamage());
                 }
                 if (hint != null) ImGui.textUnformatted(hint);
+                ImGui.popTextWrapPos();
                 ImGui.endTooltip();
             }
         }

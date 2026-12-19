@@ -34,6 +34,41 @@ public class MoveSelectionState {
     public static final MoveSelectionState INSTANCE = new MoveSelectionState();
 
     public boolean active = false;
+    public boolean autoEdit;
+    public boolean cornerVisible;
+
+    public void edit(SelectionState sel) {
+        activate(sel);
+        if (!isCuboid) cancel();
+        else autoEdit = true;
+    }
+
+    // Orient the editable diagonal towards the corner nearest the cursor. Keep
+    // both endpoints fixed for the duration of a drag, even across the opposite face.
+    public void pickCorner(double x, double y) {
+        if (!autoEdit || isAnyGizmoDragging()) return;
+        double best = 75 * 75;
+        cornerVisible = false;
+        for (int mask = 0; mask < 8; mask++) {
+            Vec3DInt corner = corner(originalMin, originalMax, mask);
+            var pixel = centerAxis.getProjection().project(corner.toDouble().plus(.5));
+            if (pixel == null) continue;
+            double dx = pixel.x() - x, dy = pixel.y() - y, dist = dx * dx + dy * dy;
+            if (dist >= best) continue;
+            best = dist;
+            cornerVisible = true;
+            proposedMin = corner;
+            proposedMax = corner(originalMin, originalMax, 7 - mask);
+        }
+    }
+
+    static Vec3DInt corner(Vec3DInt lo, Vec3DInt hi, int mask) {
+        return Vec3DInt.from(
+                (mask & 1) == 0 ? lo.x() : hi.x(),
+                (mask & 2) == 0 ? lo.y() : hi.y(),
+                (mask & 4) == 0 ? lo.z() : hi.z());
+    }
+
     /** True when the selection was a full AABB at activation — enables per-corner gizmos. */
     public boolean isCuboid = false;
 
@@ -82,10 +117,13 @@ public class MoveSelectionState {
         capturedSelVersion = sel.renderVersion;
         resetGizmos();
         active = true;
+        autoEdit = false;
+        cornerVisible = true;
     }
 
     public void cancel() {
         active = false;
+        autoEdit = false;
         resetGizmos();
     }
 
@@ -132,12 +170,12 @@ public class MoveSelectionState {
     }
 
     public void applyMinDrag(Vec3DDouble anchor, boolean snap) {
-        Vec3DInt newMin = snap ? Vec3DInt.round(anchor) : Vec3DInt.floor(anchor);
+        Vec3DInt newMin = snap ? Vec3DInt.round(anchor.plus(-.5)) : Vec3DInt.floor(anchor);
         proposedMin = newMin;
     }
 
     public void applyMaxDrag(Vec3DDouble anchor, boolean snap) {
-        Vec3DInt newMax = snap ? Vec3DInt.round(anchor) : Vec3DInt.floor(anchor);
+        Vec3DInt newMax = snap ? Vec3DInt.round(anchor.plus(-.5)) : Vec3DInt.floor(anchor);
         proposedMax = newMax;
     }
 

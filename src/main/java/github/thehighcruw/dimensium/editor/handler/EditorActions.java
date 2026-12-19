@@ -12,8 +12,10 @@ import github.thehighcruw.dimensium.DimensiumEditorMode;
 import github.thehighcruw.dimensium.editor.freecam.CameraTarget;
 import github.thehighcruw.dimensium.editor.history.ClientEditHistory;
 import github.thehighcruw.dimensium.editor.overlay.GuiDimensiumOverlay;
+import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.tool.Tool;
+import github.thehighcruw.dimensium.editor.tool.creating.modelling.ModellingToolState;
 import github.thehighcruw.dimensium.editor.tool.creating.path.PathToolState;
 import github.thehighcruw.dimensium.editor.tool.selecting.BooleanOp;
 import github.thehighcruw.dimensium.editor.tool.selecting.SelectedBlockState;
@@ -30,7 +32,6 @@ import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.resources.I18n;
 import net.minecraft.world.World;
 
 @SideOnly(Side.CLIENT)
@@ -48,6 +49,8 @@ public final class EditorActions {
         if (preview.active) return preview.stepName(preview.currentStep() + (forward ? 1 : 0));
         if (DimensiumEditorMode.INSTANCE.getSelectedTool() == Tool.PATH && PathToolState.INSTANCE.hasStep(forward))
             return I18n.format("dimensium.tool.path");
+        if (DimensiumEditorMode.INSTANCE.getSelectedTool() == Tool.MODELLING
+                && ModellingToolState.INSTANCE.steps(forward) > 0) return I18n.format("dimensium.tool.modelling");
         ClientEditHistory history = ClientEditHistory.INSTANCE;
         if (history.busy() || EditorWork.active()) return null;
         return forward ? history.peekRedoName() : history.peekUndoName();
@@ -61,6 +64,9 @@ public final class EditorActions {
         if (DimensiumEditorMode.INSTANCE.getSelectedTool() == Tool.PATH
                 && !ClipboardPlacementState.INSTANCE.active
                 && PathToolState.INSTANCE.changeStep(false)) return;
+        if (DimensiumEditorMode.INSTANCE.getSelectedTool() == Tool.MODELLING
+                && !ClipboardPlacementState.INSTANCE.active
+                && ModellingToolState.INSTANCE.changeStep(false)) return;
         if (ClipboardPlacementState.INSTANCE.active) {
             ClipboardPlacementState.INSTANCE.changeStep(-1);
             return;
@@ -95,6 +101,9 @@ public final class EditorActions {
         if (DimensiumEditorMode.INSTANCE.getSelectedTool() == Tool.PATH
                 && !ClipboardPlacementState.INSTANCE.active
                 && PathToolState.INSTANCE.changeStep(true)) return;
+        if (DimensiumEditorMode.INSTANCE.getSelectedTool() == Tool.MODELLING
+                && !ClipboardPlacementState.INSTANCE.active
+                && ModellingToolState.INSTANCE.changeStep(true)) return;
         if (ClipboardPlacementState.INSTANCE.active) {
             ClipboardPlacementState.INSTANCE.changeStep(1);
             return;

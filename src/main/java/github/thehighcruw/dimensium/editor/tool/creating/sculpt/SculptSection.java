@@ -6,14 +6,15 @@ package github.thehighcruw.dimensium.editor.tool.creating.sculpt;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.tool.ToolSection;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushSection;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushState;
+import github.thehighcruw.dimensium.editor.tool.state.MirrorOrigin;
 import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
 import github.thehighcruw.dimensium.shared.InputHandler;
 import imgui.ImGui;
 import imgui.type.ImBoolean;
-import net.minecraft.client.resources.I18n;
 
 @SideOnly(Side.CLIENT)
 public class SculptSection implements ToolSection {
@@ -57,6 +58,7 @@ public class SculptSection implements ToolSection {
             state.sculptMaskY = maskY.get();
         }
 
+        MirrorOrigin.SCULPT.controls();
         denoise.set(state.sculptDenoise);
         if (ImGui.checkbox(I18n.format("dimensium.ui.sculpt.denoise") + "##sculpt_denoise", denoise)) {
             state.sculptDenoise = denoise.get();

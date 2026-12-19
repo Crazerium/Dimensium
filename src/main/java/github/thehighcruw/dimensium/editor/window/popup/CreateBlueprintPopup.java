@@ -10,6 +10,7 @@ import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.editor.blueprint.Blueprint;
 import github.thehighcruw.dimensium.editor.blueprint.BlueprintIO;
 import github.thehighcruw.dimensium.editor.blueprint.BlueprintRegistry;
+import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.viewport.world.ClipboardRenderer;
 import github.thehighcruw.dimensium.shared.SelectionState;
@@ -24,7 +25,6 @@ import imgui.type.ImString;
 import java.nio.file.FileAlreadyExistsException;
 import java.util.ArrayList;
 import java.util.List;
-import net.minecraft.client.resources.I18n;
 
 @SideOnly(Side.CLIENT)
 public class CreateBlueprintPopup {

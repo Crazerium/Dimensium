@@ -7,9 +7,15 @@ package github.thehighcruw.dimensium.editor.window;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.DimensiumConfig;
+import github.thehighcruw.dimensium.DimensiumEditorMode;
 import github.thehighcruw.dimensium.editor.handler.EditorActions;
 import github.thehighcruw.dimensium.editor.handler.EditorWork;
 import github.thehighcruw.dimensium.editor.history.ClientEditHistory;
+import github.thehighcruw.dimensium.editor.overlay.I18n;
+import github.thehighcruw.dimensium.editor.tool.Tool;
+import github.thehighcruw.dimensium.editor.tool.creating.modelling.ModellingToolState;
+import github.thehighcruw.dimensium.editor.tool.creating.path.PathToolState;
+import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.imgui.ToggleableWindow;
@@ -20,7 +26,6 @@ import imgui.flag.ImGuiCond;
 import imgui.flag.ImGuiWindowFlags;
 import imgui.type.ImBoolean;
 import java.util.List;
-import net.minecraft.client.resources.I18n;
 
 @SideOnly(Side.CLIENT)
 public class HistoryWindow extends ToggleableWindow {
@@ -65,32 +70,6 @@ public class HistoryWindow extends ToggleableWindow {
         }
 
         ClipboardPlacementState preview = ClipboardPlacementState.INSTANCE;
-        if (preview.active) {
-            ImGui.textColored(
-                    0.94f,
-                    0.70f,
-                    0.17f,
-                    1f,
-                    I18n.format("dimensium.preview.history", preview.currentStep(), preview.steps()));
-            if (preview.steps() > 0) {
-                ImGui.beginChild(
-                        "##paste_history",
-                        0,
-                        Math.min(4, preview.steps()) * ImGui.getTextLineHeightWithSpacing(),
-                        false);
-                for (int i = preview.steps(); i > 0; i--) {
-                    boolean redo = i > preview.currentStep();
-                    ImGui.textColored(
-                            0.85f,
-                            0.62f,
-                            0.14f,
-                            redo ? 0.5f : 1f,
-                            (i == preview.currentStep() ? "> " : "  ") + i + "  " + preview.stepName(i));
-                }
-                ImGui.endChild();
-            }
-            ImGui.separator();
-        }
         int pointer = history.pointer;
         int size = names.size();
 
@@ -124,6 +103,10 @@ public class HistoryWindow extends ToggleableWindow {
         }
         SettingsModal.INSTANCE.bindingHint("dimensium.work.cancel");
         ImGui.endDisabled();
+        if (renderDraft(history, preview)) {
+            ImGui.end();
+            return;
+        }
         if (ImGui.getContentRegionAvailX() > 270 * scale) ImGui.sameLine();
         String clearLabel = I18n.format("dimensium.ui.history.clear") + "##hist_clear";
         ImGui.pushStyleColor(ImGuiCol.Button, C_DANGER[0] * 0.4f, C_DANGER[1] * 0.4f, C_DANGER[2] * 0.4f, 0.9f);
@@ -176,6 +159,63 @@ public class HistoryWindow extends ToggleableWindow {
 
         ImGui.columns(1);
         ImGui.end();
+    }
+
+    private static boolean renderDraft(ClientEditHistory history, ClipboardPlacementState preview) {
+        var stack = StackPlacement.INSTANCE;
+        Tool tool = DimensiumEditorMode.INSTANCE.getSelectedTool();
+        if (preview.active) {
+            return steps(
+                    I18n.format("dimensium.preview.history", preview.currentStep(), preview.steps()),
+                    preview.currentStep(),
+                    preview.steps(),
+                    96L * (preview.steps() + 1),
+                    preview::stepName);
+        }
+        if (stack.active()) {
+            String title = I18n.format(stack.expanding() ? "dimensium.select.extend" : "dimensium.op.stack");
+            int count = stack.steps(true) + stack.steps(false);
+            return steps(title, stack.steps(false), count, count * 32L, i -> title);
+        }
+        if (tool == Tool.MODELLING || tool == Tool.PATH) {
+            boolean path = tool == Tool.PATH;
+            var curve = PathToolState.INSTANCE;
+            var model = ModellingToolState.INSTANCE;
+            int past = path ? curve.steps(false) : model.steps(false);
+            if (past == 0) return false;
+            int future = path ? curve.steps(true) : model.steps(true);
+            String title = I18n.format(tool.label);
+            return steps(title, past, past + future, path ? curve.historyBytes() : model.historyBytes(), i -> title);
+        }
+        if (tool != Tool.SELECT
+                && tool != Tool.MAGIC_SELECT
+                && tool != Tool.LASSO_SELECT
+                && tool != Tool.FREEHAND_SELECT) return false;
+        if (!history.selectionStep(history.pointer, tool)) return false;
+        int first = history.pointer, last = first;
+        while (history.selectionStep(first - 1, tool)) first--;
+        while (history.selectionStep(last + 1, tool)) last++;
+        long bytes = 0;
+        for (int i = first; i <= last; i++) bytes += history.entryBytes(i);
+        int base = first - 1;
+        return steps(
+                I18n.format(tool.label),
+                history.pointer - base,
+                last - base,
+                bytes,
+                i -> history.selectionLabel(i + base));
+    }
+
+    private static boolean steps(
+            String title, int current, int count, long bytes, java.util.function.IntFunction<String> label) {
+        ImGui.textColored(1, .8f, .2f, 1, I18n.format("dimensium.tool_history", title));
+        ImGui.textDisabled(I18n.format("dimensium.tool_memory", formatBytes(bytes)));
+        ImGui.beginChild("##draft", 0, 0, false);
+        for (int i = count; i > 0; i--)
+            ImGui.textColored(
+                    1f, .77f, .25f, i > current ? .45f : 1f, (i == current ? "> " : "  ") + i + "  " + label.apply(i));
+        ImGui.endChild();
+        return true;
     }
 
     private void renderRow(

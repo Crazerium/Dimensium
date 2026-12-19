@@ -4,6 +4,7 @@
  */
 package github.thehighcruw.dimensium.editor.handler;
 
+import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
 import github.thehighcruw.dimensium.editor.window.viewport.world.RotationGizmo;
 import github.thehighcruw.dimensium.shared.SelectionState;
@@ -16,10 +17,10 @@ import org.lwjgl.input.Keyboard;
 public final class MoveCommand {
 
     private boolean active;
-    public boolean rotating;
+    public boolean rotating, scaling;
     public int axis = -1;
     private String input = "";
-    private Vec3DFloat delta, rotation;
+    private Vec3DFloat delta, rotation, scale;
     private long due;
 
     public boolean active() {
@@ -27,12 +28,13 @@ public final class MoveCommand {
     }
 
     public String label() {
-        return (rotating ? "R  " : "G  ")
-                + (axis < 0 ? "X / Y / Z" : "XYZ".substring(axis, axis + 1) + "  " + input + " _");
+        return (rotating ? "R  " : scaling ? "S  " : "G  ")
+                + (axis < 0 ? "X / Y / Z" : "XYZ".charAt(DimensiumConfig.mapAxis(axis)) + "  " + input + " _");
     }
 
     public void reset() {
         active = false;
+        scaling = false;
         input = "";
         axis = -1;
         due = 0;
@@ -40,46 +42,42 @@ public final class MoveCommand {
 
     /** Signed decimals and products/quotients. Invalid or incomplete input leaves the pose unchanged. */
     static float evaluate(String text) {
-        if (text.isEmpty() || text.length() > 40) return Float.NaN;
-        double result = 1;
-        boolean divide = false;
-        int start = 0;
-        for (int i = 0; i <= text.length(); i++) {
-            if (i < text.length() && text.charAt(i) != '*' && text.charAt(i) != '/') continue;
-            String part = text.substring(start, i);
-            if (!part.matches("[+-]?(?:[0-9]+(?:[.][0-9]*)?|[.][0-9]+)")) return Float.NaN;
-            double n = Double.parseDouble(part);
-            result = divide ? result / n : result * n;
-            if (!Double.isFinite(result) || Math.abs(result) > 1000000) return Float.NaN;
-            divide = i < text.length() && text.charAt(i) == '/';
-            start = i + 1;
-        }
-        return (float) result;
+        return NumericInput.evaluate(text);
+    }
+
+    private void restore(MoveToolState move) {
+        move.delta = delta;
+        move.rot = rotation;
+        move.scale = scale;
+        move.invalidateGhost();
     }
 
     public boolean key(MoveToolState move, int key, char ch, int mods) {
         if (!active) {
-            if (mods != 0 || (key != Keyboard.KEY_G && key != Keyboard.KEY_R) || move.isAnyGizmoDragging())
-                return false;
+            if (mods != 0
+                    || (key != Keyboard.KEY_G && key != Keyboard.KEY_R && key != Keyboard.KEY_S)
+                    || move.isAnyGizmoDragging()) return false;
             active = true;
             rotating = key == Keyboard.KEY_R;
+            scaling = key == Keyboard.KEY_S;
+            scale = move.scale;
             rotation = move.rot;
             delta = move.delta;
             return true;
         }
-        if (key == Keyboard.KEY_ESCAPE) {
-            move.delta = delta;
-            move.rot = rotation;
-            move.invalidateGhost();
+        if (key == Keyboard.KEY_ESCAPE || (key == Keyboard.KEY_BACK && input.isEmpty() && axis < 0)) {
+            restore(move);
             reset();
         } else if (key == Keyboard.KEY_RETURN || key == Keyboard.KEY_NUMPADENTER) {
             if (apply(move)) reset();
         } else {
             if (key == Keyboard.KEY_X || key == Keyboard.KEY_Y || key == Keyboard.KEY_Z)
-                axis = key == Keyboard.KEY_X ? 0 : key == Keyboard.KEY_Y ? 1 : 2;
+                axis = DimensiumConfig.mapAxis(key == Keyboard.KEY_X ? 0 : key == Keyboard.KEY_Y ? 1 : 2);
+            else if (key == Keyboard.KEY_BACK && input.isEmpty()) axis = -1;
             else if (key == Keyboard.KEY_BACK && !input.isEmpty()) input = input.substring(0, input.length() - 1);
             else if (input.length() < 40 && "0123456789-+.,*/".indexOf(ch) >= 0) input += ch == ',' ? '.' : ch;
             else return true;
+            if (input.isEmpty()) restore(move);
             due = System.nanoTime() + (SelectionState.INSTANCE.size() > 5000 ? 1500000000L : 0L);
         }
         return true;
@@ -95,8 +93,16 @@ public final class MoveCommand {
     private boolean apply(MoveToolState move) {
         float amount = evaluate(input);
         if (axis < 0 || !Float.isFinite(amount)) return false;
-        move.delta = delta;
-        move.rot = rotation;
+        restore(move);
+        if (scaling) {
+            if (amount == 0) return false;
+            Vec3DFloat next = Vec3DFloat.from(
+                    scale.x() * (axis == 0 ? amount : 1),
+                    scale.y() * (axis == 1 ? amount : 1),
+                    scale.z() * (axis == 2 ? amount : 1));
+            move.resize(next);
+            return move.scale.equals(next);
+        }
         if (rotating) {
             RotationGizmo.Axis a =
                     axis == 0 ? RotationGizmo.Axis.X : axis == 1 ? RotationGizmo.Axis.Y : RotationGizmo.Axis.Z;

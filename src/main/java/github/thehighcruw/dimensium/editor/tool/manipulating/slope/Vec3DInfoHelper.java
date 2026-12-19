@@ -6,9 +6,9 @@ package github.thehighcruw.dimensium.editor.tool.manipulating.slope;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import imgui.ImGui;
-import net.minecraft.client.resources.I18n;
 
 @SideOnly(Side.CLIENT)
 class Vec3DInfoHelper {

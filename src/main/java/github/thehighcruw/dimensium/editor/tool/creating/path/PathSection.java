@@ -7,6 +7,7 @@ package github.thehighcruw.dimensium.editor.tool.creating.path;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.editor.blueprint.Blueprint;
+import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.overlay.OverlayRenderer;
 import github.thehighcruw.dimensium.editor.tool.ToolSection;
 import github.thehighcruw.dimensium.editor.tool.creating.path.PathToolState.CurveType;
@@ -19,6 +20,7 @@ import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.popup.BlueprintBrowserPopup;
 import github.thehighcruw.dimensium.editor.window.popup.PaletteBrowser;
+import github.thehighcruw.dimensium.editor.window.popup.SettingsModal;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import github.thehighcruw.dimensium.shared.util.BlockFamilyRegistry;
@@ -29,7 +31,6 @@ import imgui.type.ImBoolean;
 import imgui.type.ImInt;
 import java.util.ArrayList;
 import java.util.concurrent.ThreadLocalRandom;
-import net.minecraft.client.resources.I18n;
 
 @SideOnly(Side.CLIENT)
 public class PathSection implements ToolSection {
@@ -83,8 +84,13 @@ public class PathSection implements ToolSection {
             ImBoolean material = new ImBoolean(state.sameMaterial);
             if (ImGui.checkbox(I18n.format("dimensium.ui.path.same_material"), material))
                 state.linkMaterials(material.get());
+            if (ImGui.isItemHovered())
+                ImGui.setTooltip(I18n.format(
+                        "dimensium.path.link_hint",
+                        SettingsModal.INSTANCE.shortcut("dimensium.settings.keybind.undo")));
             ImBoolean repeat = new ImBoolean(state.repeatMaterial);
             if (ImGui.checkbox(I18n.format("dimensium.path.repeat"), repeat)) state.repeatMaterial = repeat.get();
+            if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.path.repeat_hint"));
         }
 
         if (state.curveType == CurveType.CATENARY) {

@@ -13,6 +13,7 @@ import github.thehighcruw.dimensium.editor.overlay.EditingModeScreen;
 import github.thehighcruw.dimensium.editor.overlay.GuiDimensiumOverlay;
 import github.thehighcruw.dimensium.editor.overlay.OverlayRenderer;
 import github.thehighcruw.dimensium.editor.tool.Tool;
+import github.thehighcruw.dimensium.editor.tool.creating.modelling.ModellingToolState;
 import github.thehighcruw.dimensium.editor.tool.creating.path.PathToolState;
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapePlacementState;
 import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
@@ -20,6 +21,7 @@ import github.thehighcruw.dimensium.editor.tool.painting.gradient.GradientToolSt
 import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
 import github.thehighcruw.dimensium.editor.tool.selecting.lasso.LassoSelectToolState;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
+import github.thehighcruw.dimensium.editor.tool.state.MirrorOrigin;
 import github.thehighcruw.dimensium.editor.tool.utility.ruler.RulerToolState;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.popup.BlueprintBrowserPopup;
@@ -27,7 +29,6 @@ import github.thehighcruw.dimensium.editor.window.popup.CreateBlueprintPopup;
 import github.thehighcruw.dimensium.editor.window.popup.PaletteBrowser;
 import github.thehighcruw.dimensium.editor.window.popup.SettingsModal;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportRegistry;
-import github.thehighcruw.dimensium.editor.window.viewport.ViewportState;
 import github.thehighcruw.dimensium.shared.KeyConstants;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.tool.BuilderToolState;
@@ -46,6 +47,7 @@ public class DimensiumEditorMode {
     private boolean builderToolsActive = false;
 
     private Tool selectedTool = Tool.FREEHAND_DRAW;
+    private Tool previousTool;
 
     public static Tool initialTool() {
         try {
@@ -61,6 +63,7 @@ public class DimensiumEditorMode {
 
     public void selectTool(Tool tool) {
         if (selectedTool != tool) {
+            if (MirrorOrigin.editing() != null) MirrorOrigin.editing().cancel();
             GradientToolState.INSTANCE.clearAxis();
             if (selectedTool == Tool.LASSO_SELECT) LassoSelectToolState.INSTANCE.cancel();
             if (selectedTool == Tool.RULER) RulerToolState.INSTANCE.pin();
@@ -118,7 +121,8 @@ public class DimensiumEditorMode {
 
     public void toggle() {
         active = !active;
-        if (active) selectTool(initialTool());
+        if (active) selectTool(DimensiumConfig.rememberTool && previousTool != null ? previousTool : initialTool());
+        else previousTool = selectedTool;
         SelectionState.INSTANCE.onChange = active ? ClientEditHistory.INSTANCE::recordSelection : null;
         inputSuspended = false;
         if (!active) {
@@ -130,28 +134,20 @@ public class DimensiumEditorMode {
     }
 
     /**
-     * Tears down the overlay: teleports the player to the active camera position, deactivates
+     * Tears down the overlay: restores player control, deactivates
      * freecam and in-progress placements, and clears the active flag. The caller is responsible
      * for calling {@code mc.displayGuiScreen()} with the desired follow-up screen.
      */
     public void deactivate() {
         if (!active) return;
-        Minecraft mc = Minecraft.getMinecraft();
-        ViewportState activeViewport = ViewportRegistry.INSTANCE.active();
-        if (activeViewport != null && mc.thePlayer != null) {
-            mc.thePlayer.setPosition(
-                    activeViewport.cameraEntity.posX,
-                    activeViewport.cameraEntity.posY - mc.thePlayer.getEyeHeight(),
-                    activeViewport.cameraEntity.posZ);
-            mc.thePlayer.rotationYaw = activeViewport.cameraEntity.rotationYaw;
-            mc.thePlayer.rotationPitch = activeViewport.cameraEntity.rotationPitch;
-        }
+        MirrorOrigin.reset();
         FreecamState.INSTANCE.deactivate();
         ShapePlacementState.INSTANCE.cancel();
         EditorWork.cancel();
         ClipboardPlacementState.INSTANCE.cancel();
         closeEditorPopups();
         toggle();
+        var mc = Minecraft.getMinecraft();
         if (mc.thePlayer != null) mc.thePlayer.setInvisible(false);
     }
 
@@ -182,6 +178,7 @@ public class DimensiumEditorMode {
      * client-side editor state so re-joining a world starts clean.
      */
     public void fullReset() {
+        MirrorOrigin.reset();
         MoveToolState.INSTANCE.submittedVersion = -1;
         SelectionState.INSTANCE.onChange = null;
         active = false;
@@ -194,6 +191,7 @@ public class DimensiumEditorMode {
         RulerToolState.INSTANCE.clear();
         LassoSelectToolState.INSTANCE.cancel();
         PathToolState.INSTANCE.clear();
+        ModellingToolState.INSTANCE.clear();
         ViewportRegistry.INSTANCE.clear();
         BuilderToolState.INSTANCE.resetPhase();
         SelectionState sel = SelectionState.INSTANCE;

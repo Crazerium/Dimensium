@@ -7,6 +7,11 @@ package github.thehighcruw.dimensium.editor.tool.creating.sculpt;
 import github.thehighcruw.dimensium.editor.handler.ExtrudeHelper;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushState;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushStrategy;
+import github.thehighcruw.dimensium.editor.tool.mask.ToolMaskRegistry;
+import github.thehighcruw.dimensium.editor.tool.state.MirrorOrigin;
+import github.thehighcruw.dimensium.editor.window.BrushLimits;
+import github.thehighcruw.dimensium.shared.InputHandler;
+import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec2DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
@@ -33,6 +38,47 @@ public class SculptBrush implements BrushStrategy {
 
     @Override
     public void apply(World world, MovingObjectPosition mop) {
+        compute(world, mop, ChangeProposal.getActiveDrag(), SculptToolState.INSTANCE.sculptInvert);
+    }
+
+    private static ChangeProposal lastPreview;
+    private static long refreshed;
+    private static int lastOptions;
+
+    public static ChangeProposal preview(World world, MovingObjectPosition mop) {
+        if (mop == null || mop.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK) return null;
+        SculptToolState s = SculptToolState.INSTANCE;
+        int radius = BrushState.INSTANCE.brushRadius;
+        if (radius > 48) return null;
+        boolean invert = s.sculptInvert ^ (InputHandler.isCtrlDown());
+        var mask = ToolMaskRegistry.INSTANCE.getActiveMask();
+        int options = java.util.Objects.hash(
+                world,
+                mop.blockX,
+                mop.blockY,
+                mop.blockZ,
+                mop.sideHit,
+                radius,
+                s.sculptStrength,
+                s.sculptMaskY,
+                s.sculptDenoise,
+                invert,
+                mask,
+                SelectionState.INSTANCE.renderVersion,
+                BrushLimits.restricted());
+        long now = System.nanoTime();
+        if (lastPreview == null || lastOptions != options || now - refreshed > 250_000_000L) {
+            ChangeProposal next = ChangeProposal.forPreview(mask);
+            compute(world, mop, next, invert);
+            if (!MirrorOrigin.SCULPT.expand(next, world)) return null;
+            lastPreview = next;
+            lastOptions = options;
+            refreshed = now;
+        }
+        return lastPreview;
+    }
+
+    private static void compute(World world, MovingObjectPosition mop, ChangeProposal proposal, boolean invert) {
         BrushState bs = BrushState.INSTANCE;
         SculptToolState s = SculptToolState.INSTANCE;
         Vec3DInt center = Vec3DInt.from(mop.blockX, mop.blockY, mop.blockZ);
@@ -93,7 +139,7 @@ public class SculptBrush implements BrushStrategy {
                     smoothed[idx] = cnt > 0 ? Math.round((float) sum / cnt) : 0;
                 }
             }
-            if (s.sculptInvert) smoothed[radius * dim + radius] = disp[radius * dim + radius];
+            if (invert) smoothed[radius * dim + radius] = disp[radius * dim + radius];
             disp = smoothed;
         }
 
@@ -105,7 +151,7 @@ public class SculptBrush implements BrushStrategy {
             Vec3DInt surf = findSculptSurface(world, basePos[idx], normal, searchRange);
             if (surf == null) continue;
 
-            if (!s.sculptInvert) {
+            if (!invert) {
                 Block surfBlock = WorldUtils.getBlock(world, surf);
                 int surfMeta = WorldUtils.getBlockMetadata(world, surf);
                 if (surfBlock == null || surfBlock == Blocks.air) surfBlock = Blocks.dirt;
@@ -116,12 +162,14 @@ public class SculptBrush implements BrushStrategy {
                     if (t.equals(prev)) continue;
                     prev = t;
                     if (WorldUtils.getBlock(world, t) != Blocks.air) break;
-                    ChangeProposal.write(world, t, surfBlock, surfMeta);
+                    if (proposal != null) proposal.stage(world, t, surfBlock, surfMeta);
+                    else ChangeProposal.write(world, t, surfBlock, surfMeta);
                 }
             } else {
                 carve(surf, normal, depth, t -> {
                     if (WorldUtils.getBlock(world, t) == Blocks.air) return false;
-                    ChangeProposal.write(world, t, Blocks.air, 0);
+                    if (proposal != null) proposal.stage(world, t, Blocks.air, 0);
+                    else ChangeProposal.write(world, t, Blocks.air, 0);
                     return true;
                 });
             }

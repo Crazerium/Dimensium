@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.overlay;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.DimensiumConfig;
 import java.util.ArrayDeque;
 import java.util.Deque;
 
@@ -17,7 +18,7 @@ public final class ViewState {
     private ViewState() {}
 
     public boolean showSelection = true;
-    public boolean showKeyPresses = false;
+    public boolean showKeyPresses = DimensiumConfig.showPressedKeys;
     public boolean flipCanvas = false;
 
     // Key press log for the "Show Key Presses" overlay.

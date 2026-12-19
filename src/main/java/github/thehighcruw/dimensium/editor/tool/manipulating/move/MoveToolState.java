@@ -15,6 +15,7 @@ import github.thehighcruw.dimensium.editor.tool.gizmo.WithPlaneTranslationGizmo;
 import github.thehighcruw.dimensium.editor.tool.gizmo.WithRotationGizmo;
 import github.thehighcruw.dimensium.editor.tool.gizmo.WithScalingGizmo;
 import github.thehighcruw.dimensium.editor.tool.state.GroundSnap;
+import github.thehighcruw.dimensium.editor.tool.state.MirrorOrigin;
 import github.thehighcruw.dimensium.editor.tool.state.TransformPivot;
 import github.thehighcruw.dimensium.editor.window.viewport.world.PlaneTranslationGizmo;
 import github.thehighcruw.dimensium.editor.window.viewport.world.RotationGizmo;
@@ -213,6 +214,7 @@ public class MoveToolState
     }
 
     public void cancel() {
+        MirrorOrigin.MOVE.clear();
         active = false;
         snapshot = null;
         preview = null;
@@ -349,6 +351,11 @@ public class MoveToolState
                             bd.operation(Vec3DInt.from(wx, wy, wz), rotatedMeta), tileTransform));
                 }
             }
+        }
+        if (MirrorOrigin.MOVE.enabled()) {
+            var mirrored = ChangeProposal.fromBlockList(blocks);
+            if (!MirrorOrigin.MOVE.expand(mirrored, null)) clipped = true;
+            else blocks = mirrored.toOps();
         }
         ghostBlocks = blocks;
 

@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.window.viewport.world;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.freecam.FreecamUtils;
 import github.thehighcruw.dimensium.shared.math.Vec2DDouble;
 import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
@@ -37,6 +38,7 @@ public class ViewPlaneGizmo {
     private final GizmoProjection proj = new GizmoProjection();
 
     public boolean hovered = false;
+    double hitDepth;
     private boolean dragging = false;
     private int dragStartMX, dragStartMY;
     private Vec3DDouble startAnchor = Vec3DDouble.ZERO;
@@ -137,6 +139,23 @@ public class ViewPlaneGizmo {
 
     // ── Hover ─────────────────────────────────────────────────────────────────
 
+    static double cubeDepth(GizmoProjection.Ray ray, Vec3DDouble center, double half) {
+        Vec3DDouble p = ray.origin().minus(center), d = ray.dir();
+        double[] origin = {p.x(), p.y(), p.z()}, dir = {d.x(), d.y(), d.z()};
+        double near = 0, far = Double.POSITIVE_INFINITY;
+        for (int i = 0; i < 3; i++) {
+            if (Math.abs(dir[i]) < 1e-10) {
+                if (Math.abs(origin[i]) > half) return Double.POSITIVE_INFINITY;
+                continue;
+            }
+            double a = (-half - origin[i]) / dir[i], b = (half - origin[i]) / dir[i];
+            near = Math.max(near, Math.min(a, b));
+            far = Math.min(far, Math.max(a, b));
+            if (far < near) return Double.POSITIVE_INFINITY;
+        }
+        return near;
+    }
+
     public void updateHover(int mouseX, int mouseY, EntityLivingBase player, Vec3DDouble pos) {
         Vec3DDouble eye = Vec3DDouble.from(player.posX, player.posY + player.getEyeHeight(), player.posZ);
         float scale = RotationGizmo.computeScale(pos.minus(eye));
@@ -153,11 +172,19 @@ public class ViewPlaneGizmo {
             if (s.y() < minY) minY = s.y();
             if (s.y() > maxY) maxY = s.y();
         }
+        // Compare distances in camera space. A padded near miss should never mask an arrow.
+        hitDepth = Double.POSITIVE_INFINITY;
+        if (anyValid && mouseX >= minX && mouseX <= maxX && mouseY >= minY && mouseY <= maxY) {
+            GizmoProjection.Ray ray = proj.unprojectRay(mouseX, mouseY);
+            if (ray != null)
+                hitDepth = cubeDepth(ray, pos, halfExtent)
+                        + ray.origin().minus(proj.eye()).length();
+        }
         hovered = anyValid
-                && mouseX >= minX - HIT_PX
-                && mouseX <= maxX + HIT_PX
-                && mouseY >= minY - HIT_PX
-                && mouseY <= maxY + HIT_PX;
+                && mouseX >= minX - (HIT_PX * DimensiumConfig.gizmoHit)
+                && mouseX <= maxX + (HIT_PX * DimensiumConfig.gizmoHit)
+                && mouseY >= minY - (HIT_PX * DimensiumConfig.gizmoHit)
+                && mouseY <= maxY + (HIT_PX * DimensiumConfig.gizmoHit);
     }
 
     // ── Drag ─────────────────────────────────────────────────────────────────

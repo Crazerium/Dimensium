@@ -4,12 +4,13 @@
  */
 package github.thehighcruw.dimensium.editor.tool.state;
 
+import github.thehighcruw.dimensium.DimensiumConfig;
+import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.shared.math.Mat3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import imgui.ImGui;
 import imgui.type.ImInt;
-import net.minecraft.client.resources.I18n;
 
 /** Coordinates are local block offsets from the centre of the untransformed selection. */
 public final class TransformPivot {
@@ -63,12 +64,13 @@ public final class TransformPivot {
         };
         if (ImGui.combo(I18n.format("dimensium.pivot"), selected, names)) mode = selected.get();
         if (mode == 2) ImGui.inputFloat3("XYZ", offset);
-        ImGui.text(I18n.format("dimensium.mirror"));
         for (int i = 0; i < 3; i++) {
-            ImGui.sameLine();
-            if (ImGui.button("XYZ".substring(i, i + 1) + "##mirror" + i))
-                return scale.times(Vec3DInt.ONE.withAxis(i, -1).toFloat());
+            if (ImGui.button(I18n.format("dimensium.mirror.once", "XYZ".charAt(i)) + "##mirror" + i))
+                return scale.times(
+                        Vec3DInt.ONE.withAxis(DimensiumConfig.mapAxis(i), -1).toFloat());
         }
+        var mirror = MirrorOrigin.current();
+        if (mirror != null) mirror.controls();
         return scale;
     }
 }

@@ -29,6 +29,9 @@ public final class TileSnapshots {
     private static final String PIPE = "gregtech.api.metatileentity.BaseMetaPipeEntity";
     private static final Map<UUID, TileSnapshots> sessions = new HashMap<>();
     private final Map<Integer, State> saved = new HashMap<>();
+    // An undo may remove an energized lamp only while the same tile placed by this
+    // session still exists. Unloaded tiles and replacement blocks lose this privilege.
+    private final Map<TileEntity, NBTTagCompound> placedLamps = new java.util.WeakHashMap<>();
     private int nextHistoryKey = -1;
     private int weight;
     public final PacketTileArchive.Receiver transfer = new PacketTileArchive.Receiver();
@@ -113,6 +116,14 @@ public final class TileSnapshots {
                                 || !tag.getString("owner").isEmpty()
                                 || !tag.getString("CustomName").isEmpty()))) return null;
         return fields(tag, "teDirection", "teState", "inverted", "color");
+    }
+
+    static boolean matchesLamp(NBTTagCompound current, NBTTagCompound placed) {
+        return placed != null
+                && placed.equals(fixture(current, false))
+                && current.getTagList("Items", 10).tagCount() == 0
+                && current.getString("owner").isEmpty()
+                && current.getString("CustomName").isEmpty();
     }
 
     static final class State {
@@ -207,6 +218,10 @@ public final class TileSnapshots {
     }
 
     public boolean capture(World world, int key, int x, int y, int z) {
+        return capture(world, key, x, y, z, false);
+    }
+
+    private boolean capture(World world, int key, int x, int y, int z, boolean replay) {
         if (saved.containsKey(key)
                 || saved.size() >= 16384
                 || weight >= 16 * 1024 * 1024
@@ -214,6 +229,16 @@ public final class TileSnapshots {
         try {
             TileEntity tile = world.getTileEntity(x, y, z);
             NBTTagCompound data = extract(tile, key < 0);
+            if (data == null
+                    && replay
+                    && tile != null
+                    && FLOOD.equals(tile.getClass().getName())) {
+                // This full backup is only used to roll back a failed replay. It is
+                // discarded in replay's finally block and never copied to a blueprint.
+                NBTTagCompound backup = new NBTTagCompound();
+                tile.writeToNBT(backup);
+                if (matchesLamp(backup, placedLamps.get(tile))) data = backup;
+            }
             if (data == null) return false;
             State state = new State(tile, data);
             int bytes = data.toString().length() * 2;
@@ -229,6 +254,8 @@ public final class TileSnapshots {
 
     /** Each queued edit owns its transformed data. Undo always uses the unmodified snapshot. */
     static final class Batch {
+
+        private boolean replay;
 
         final Map<int[], NBTTagCompound> transformed = new java.util.IdentityHashMap<>();
         final LittleTileLinks sources = new LittleTileLinks(), destinations = new LittleTileLinks();
@@ -321,7 +348,7 @@ public final class TileSnapshots {
                 int id = Block.getIdFromBlock(old);
                 if (old.hasTileEntity(meta)) {
                     int key = nextHistoryKey--;
-                    if (!capture(world, key, x, y, z)) return null;
+                    if (!capture(world, key, x, y, z, batch.replay)) return null;
                     before[i] = new int[] {x, y, z, id, meta, key};
                     State prior = saved.get(key);
                     if (!batch.add(before[i], prior, true)) return null;
@@ -356,6 +383,7 @@ public final class TileSnapshots {
         int initialKey = nextHistoryKey, initialWeight = weight;
         try {
             Batch batch = new Batch();
+            batch.replay = true;
             int[][] before = prepare(world, ops, batch);
             return before != null && ServerEditQueue.applyImmediately(world, this, ops, before, batch);
         } finally {
@@ -376,6 +404,7 @@ public final class TileSnapshots {
         tag.setInteger("y", op[1]);
         tag.setInteger("z", op[2]);
         tile.readFromNBT(tag);
+        if (FLOOD.equals(state.type)) placedLamps.put(tile, fixture(tag, false));
         if (LITTLE.equals(state.type) && !LittleTileLinks.matchesTileCount(tile, state.data.getInteger("tilesCount"))) {
             throw new IllegalStateException("LittleTiles could not restore all microblocks");
         }

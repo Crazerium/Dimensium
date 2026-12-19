@@ -8,6 +8,8 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.DimensiumEditorMode;
+import github.thehighcruw.dimensium.editor.freecam.FreecamState;
+import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.overlay.MenuBar;
 import github.thehighcruw.dimensium.editor.overlay.ViewState;
 import github.thehighcruw.dimensium.editor.tool.Tool;
@@ -21,7 +23,6 @@ import imgui.flag.ImGuiStyleVar;
 import imgui.flag.ImGuiTabItemFlags;
 import imgui.flag.ImGuiWindowFlags;
 import imgui.type.ImBoolean;
-import net.minecraft.client.resources.I18n;
 
 @SideOnly(Side.CLIENT)
 public final class ViewportPanel {
@@ -141,6 +142,20 @@ public final class ViewportPanel {
                             }
                             ImGui.image(texId, imgW, imgH, u0, v0, u1, v1);
                             AxisCompass.draw(vp);
+                            FreecamState fs = FreecamState.INSTANCE;
+                            if (fs.focusedPivot) {
+                                String label = I18n.format(
+                                        fs.selectionFocus ? "dimensium.focus.selection" : "dimensium.focus.point",
+                                        fs.pivot.x(),
+                                        fs.pivot.y(),
+                                        fs.pivot.z());
+                                ImGui.getWindowDrawList()
+                                        .addText(
+                                                imgX + 10,
+                                                imgY + imgH - ImGui.getTextLineHeight() - 6,
+                                                0xffffffff,
+                                                label);
+                            }
                             var smooth = SmoothBrushInput.INSTANCE;
                             if (hovered
                                     && smooth.showing

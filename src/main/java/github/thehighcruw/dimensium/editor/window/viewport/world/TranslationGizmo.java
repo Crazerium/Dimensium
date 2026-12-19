@@ -4,6 +4,7 @@
  */
 package github.thehighcruw.dimensium.editor.window.viewport.world;
 
+import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapeMath;
 import github.thehighcruw.dimensium.shared.math.Mat3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec2DDouble;
@@ -55,6 +56,14 @@ public class TranslationGizmo {
 
     // Interaction state
     public Axis hoveredAxis = Axis.NONE;
+    private double hitDepth;
+
+    public void resolveOverlap(ViewPlaneGizmo cube) {
+        if (!cube.hovered || hoveredAxis == Axis.NONE) return;
+        if (hitDepth < cube.hitDepth) cube.hovered = false;
+        else hoveredAxis = Axis.NONE;
+    }
+
     private Axis dragAxis = Axis.NONE;
     private int dragStartMX;
     private int dragStartMY;
@@ -104,7 +113,7 @@ public class TranslationGizmo {
         for (int a = 0; a < 3; a++) {
             if (onlyAxis >= 0 && a != onlyAxis) continue;
             boolean hot = hoveredAxis == AXES[a];
-            Vec3DFloat color = AXIS_COL[a];
+            Vec3DFloat color = hot && onlyAxis >= 0 ? Vec3DFloat.ONE : AXIS_COL[a];
 
             Vec3DFloat flippedDir = AXIS_DIR[a].times(axisFlip[a]);
             Vec3DFloat base = flippedDir.times(0.23f);
@@ -187,6 +196,11 @@ public class TranslationGizmo {
      * Call every frame from drawScreen (when not dragging).
      */
     public void updateHover(int mouseX, int mouseY, EntityLivingBase player, Vec3DDouble pos, Vec3DFloat rot) {
+        updateHover(mouseX, mouseY, player, pos, rot, -1);
+    }
+
+    public void updateHover(
+            int mouseX, int mouseY, EntityLivingBase player, Vec3DDouble pos, Vec3DFloat rot, int onlyAxis) {
         RotationGizmo.HoverState hs = RotationGizmo.hoverState(player, pos, rot);
         float scaledArm = (ARM_LEN + CONE_H) * hs.scale();
         Vec2DDouble origin = proj.project(pos);
@@ -197,18 +211,25 @@ public class TranslationGizmo {
 
         Mat3DFloat R = hs.R();
         Axis best = Axis.NONE;
-        double bestDist = HIT_PX;
+        double bestDist = (HIT_PX * DimensiumConfig.gizmoHit);
 
         for (int a = 0; a < 3; a++) {
+            if (onlyAxis >= 0 && a != onlyAxis) continue;
             Vec3DFloat dir = rotatedAxis(R, a);
             Vec2DDouble tip = proj.project(pos.plus(dir.toDouble().times(scaledArm)));
             if (tip == null) continue;
 
             Vec2DDouble base = proj.project(pos.plus(dir.toDouble().times(0.23f * hs.scale())));
-            if (base == null || base.minus(origin).length() < 5) continue;
+            if (base == null || tip.minus(base).length() < 0.5) continue;
             double dist = RotationGizmo.segDist(base, tip, Vec2DDouble.from(mouseX, mouseY));
             if (dist < bestDist) {
                 bestDist = dist;
+                Vec2DDouble span = tip.minus(base);
+                double t = Math.min(
+                        1,
+                        Math.max(0, Vec2DDouble.from(mouseX, mouseY).minus(base).dot(span) / span.dot(span)));
+                Vec3DDouble point = pos.plus(dir.toDouble().times(hs.scale() * (.23 + (ARM_LEN + CONE_H - .23) * t)));
+                hitDepth = point.minus(proj.eye()).length();
                 best = AXES[a];
             }
         }

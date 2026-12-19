@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.window.popup;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.pipeline.NodeRegistry;
 import github.thehighcruw.dimensium.editor.pipeline.NodeSchema;
 import github.thehighcruw.dimensium.editor.pipeline.PipelineGraph;
@@ -22,7 +23,6 @@ import imgui.flag.ImGuiWindowFlags;
 import imgui.type.ImString;
 import java.util.List;
 import java.util.function.Consumer;
-import net.minecraft.client.resources.I18n;
 
 @SideOnly(Side.CLIENT)
 public class PipelineLibraryPopup {

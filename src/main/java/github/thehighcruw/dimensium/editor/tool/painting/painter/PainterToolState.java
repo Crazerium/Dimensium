@@ -8,6 +8,7 @@ public class PainterToolState {
 
     public static final PainterToolState INSTANCE = new PainterToolState();
 
+    public boolean invert;
     public boolean usePalette;
     public boolean blend;
     public boolean blendNeighbours;

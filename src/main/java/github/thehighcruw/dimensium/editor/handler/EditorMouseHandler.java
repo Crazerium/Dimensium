@@ -20,6 +20,7 @@ import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiWindowRegistry;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportPanel;
+import github.thehighcruw.dimensium.editor.window.viewport.world.ScalingGizmo;
 import github.thehighcruw.dimensium.shared.InputHandler;
 import github.thehighcruw.dimensium.shared.KeyConstants;
 import github.thehighcruw.dimensium.shared.util.RenderUtils;
@@ -47,6 +48,13 @@ public class EditorMouseHandler {
         int mx = (int) fs.cursorX;
         int my = (int) fs.cursorY;
 
+        var target = MoveToolState.INSTANCE;
+        if (target.command.active()
+                && target.command.scaling
+                && event.buttonstate
+                && event.button == KeyConstants.LMB
+                && target.getScalingGizmo().hoveredAxis != ScalingGizmo.Axis.NONE
+                && ViewportPanel.INSTANCE.isHovered()) target.command.reset();
         if (MoveToolState.INSTANCE.command.active()) {
             event.setCanceled(true);
             return true;
@@ -103,7 +111,7 @@ public class EditorMouseHandler {
             if (event.buttonstate) {
                 fs.middleHeld = true;
                 fs.middleCursor = InputHandler.isCameraModDown() && DimensiumConfig.orbitUseCursor;
-                if (fs.middleCursor) fs.focusedPivot = false;
+                if (fs.middleCursor && fs.focusedPivot) fs.middleCursor = false;
                 fs.middlePan = Keyboard.isKeyDown(Keyboard.KEY_LSHIFT) || Keyboard.isKeyDown(Keyboard.KEY_RSHIFT);
                 fs.middleDragged = false;
                 fs.middleX = fs.cursorX;
@@ -124,17 +132,23 @@ public class EditorMouseHandler {
                         if (!DimensiumConfig.blenderNavigation && InputHandler.isCameraModDown()) {
                             fs.cameraLmbDragActive = true;
                         } else if (!FreecamState.INSTANCE.isMoving()) {
-                            fs.lmbPressing = !InputHandler.isCtrlDown();
+                            Tool current = DimensiumEditorMode.INSTANCE.getSelectedTool();
+                            fs.lmbPressing = !InputHandler.isCtrlDown()
+                                    || (current == Tool.SELECT && DimensiumConfig.blockCtrlSelect)
+                                    || (current == Tool.SCULPT_DRAW && DimensiumConfig.blockCtrlSculpt);
                             fs.lmbPressX = fs.cursorX;
                             fs.lmbPressY = fs.cursorY;
                             GuiDimensiumOverlay.handleClick(mx, my, sw, sh, event.button);
+                            if (GuiDimensiumOverlay.anyGizmoDragging()) fs.lmbPressing = false;
                         }
                     } else if (event.button == KeyConstants.RMB) {
                         Tool tool = DimensiumEditorMode.INSTANCE.getSelectedTool();
                         if (InputHandler.isCameraModDown()
+                                && tool != Tool.PATH
                                 && tool != Tool.LASSO_SELECT
                                 && tool != Tool.FREEHAND_SELECT
                                 && tool != Tool.SELECT
+                                && tool != Tool.PAINTER
                                 && tool != Tool.SCULPT_DRAW) {
                             fs.cameraRmbDragActive = true;
                             fs.rmbPressing = true;

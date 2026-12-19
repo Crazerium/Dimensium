@@ -12,6 +12,7 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.DimensiumConfig;
+import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.window.RecentBlockHistory;
 import github.thehighcruw.dimensium.editor.window.imgui.DeferredItemRender;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
@@ -42,7 +43,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.resources.I18n;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemBlock;
 import net.minecraft.item.ItemStack;
@@ -69,7 +69,11 @@ public class BlockPickerPopup {
     private final ImString searchBuf = new ImString(256);
 
     // ── Layout ────────────────────────────────────────────────────────────────
-    private static final int COLS = 10;
+    private int cols() {
+        int fit = (int) ((ImGui.getIO().getDisplaySizeX() - 50) / (itemSize() + ITEM_GAP));
+        return Math.max(1, Math.min(fit, DimensiumConfig.pickerColumns));
+    }
+
     private static final float CELL_BASE = 20f;
     private static final float ITEM_GAP = 3f;
     private static final int VIS_ROWS = 6;
@@ -84,7 +88,7 @@ public class BlockPickerPopup {
     }
 
     private float gridW() {
-        return ItemGrid.width(COLS, cell(), ITEM_GAP);
+        return ItemGrid.width(Math.max(9, cols()), cell(), ITEM_GAP);
     }
 
     // 16 = 2×windowPadding(8), 14 = scrollbar width, 4 = extra margin
@@ -93,7 +97,10 @@ public class BlockPickerPopup {
     }
 
     // ── Search / block cache ──────────────────────────────────────────────────
-    private static final int PAGE_SIZE = COLS * VIS_ROWS;
+    private int pageSize() {
+        return cols() * VIS_ROWS;
+    }
+
     private int page;
     private int selectedIndex;
     // NEI's cache is keyed by its own ItemStack instances. Match the picker's independent
@@ -200,7 +207,7 @@ public class BlockPickerPopup {
         float recentH = recentLabelH + recentChildH;
 
         float windowH = headerH + airBtnH + gridChildH + recentH + padY + frameH + 3 * spacing;
-        if (inventoryOpen) windowH += 4 * (_itemSz + spacing);
+        if (inventoryOpen) windowH += 4 * (_itemSz + spacing) + 2 * spacing;
 
         ImVec2 display = new ImVec2();
         ImGui.getIO().getDisplaySize(display);
@@ -271,7 +278,7 @@ public class BlockPickerPopup {
         }
         if (airSelected) ImGui.popStyleColor();
 
-        int pages = Math.max(1, (results.size() + PAGE_SIZE - 1) / PAGE_SIZE);
+        int pages = Math.max(1, (results.size() + pageSize() - 1) / pageSize());
         page = Math.min(page, pages - 1);
         ImGui.sameLine();
         ImGui.beginDisabled(page == 0);
@@ -287,12 +294,12 @@ public class BlockPickerPopup {
         ImGui.separator();
 
         // Only submit the visible page to the item renderer. Selection uses the index in the full result.
-        int first = page * PAGE_SIZE;
-        List<ItemStack> visible = results.subList(first, Math.min(results.size(), first + PAGE_SIZE));
+        int first = page * pageSize();
+        List<ItemStack> visible = results.subList(first, Math.min(results.size(), first + pageSize()));
         ImGui.beginChild("##bp_grid", _popupW - _padX * 2f, gridChildH, false);
         int clicked = -1;
         for (int i = 0; i < visible.size(); i++) {
-            if (i % COLS != 0) ImGui.sameLine(0, ITEM_GAP);
+            if (i % cols() != 0) ImGui.sameLine(0, ITEM_GAP);
             ItemStack stack = visible.get(i);
             int id = familyFor(groupByBlock, stack);
             List<ItemStack> family = variants.get(id);
@@ -310,7 +317,7 @@ public class BlockPickerPopup {
                 else expanded.add(id);
                 gridDirty = true;
                 // Keep the toggled group on screen even when it spanned multiple pages.
-                if (showing) page = results.indexOf(family.get(0)) / PAGE_SIZE;
+                if (showing) page = results.indexOf(family.get(0)) / pageSize();
             } else if (pick) clicked = i;
         }
         if (ImGui.isWindowHovered() && ImGui.getIO().getMouseWheel() != 0) {
@@ -329,7 +336,7 @@ public class BlockPickerPopup {
 
         // Recent blocks grid
         ImGui.beginChild("##bp_recent", _popupW - _padX * 2f, recentChildH, false);
-        int recentClicked = ItemGrid.render("##bpr_", recent, RECENT_ROWS * COLS, COLS, _cell, ITEM_GAP);
+        int recentClicked = ItemGrid.render("##bpr_", recent, RECENT_ROWS * cols(), cols(), _cell, ITEM_GAP);
         ImGui.endChild();
 
         if (recentClicked >= 0 && recentClicked < recent.size()) {
@@ -347,13 +354,19 @@ public class BlockPickerPopup {
             ImGui.closeCurrentPopup();
         }
         if (inventoryOpen) {
-            List<ItemStack> available = new ArrayList<>();
-            for (int slot = 0; slot < 36; slot++) {
-                ItemStack entry = Minecraft.getMinecraft().thePlayer.inventory.getStackInSlot(slot);
-                if (entry != null && entry.getItem() instanceof ItemBlock) available.add(entry);
+            for (int section = 0; section < 2; section++) {
+                boolean hotbar = (section == 0) == DimensiumConfig.hotbarFirst;
+                List<ItemStack> available = new ArrayList<>();
+                for (int slot = hotbar ? 0 : 9; slot < (hotbar ? 9 : 36); slot++) {
+                    ItemStack entry =
+                            Minecraft.getMinecraft().thePlayer.inventory.getStackInSlot(slot);
+                    available.add(entry != null && entry.getItem() instanceof ItemBlock ? entry : null);
+                }
+                if (section == 1) ImGui.spacing();
+                int chosen =
+                        ItemGrid.render(hotbar ? "##bph_" : "##bpi_", available, available.size(), 9, _cell, ITEM_GAP);
+                if (chosen >= 0) confirmSelection(available, chosen);
             }
-            int chosen = ItemGrid.render("##bpi_", available, 36, COLS, _cell, ITEM_GAP);
-            if (chosen >= 0 && chosen < available.size()) confirmSelection(available, chosen);
         }
         ImGui.endPopup();
     }
@@ -530,7 +543,7 @@ public class BlockPickerPopup {
         if (firstOpen && initialSelection != null && query.isEmpty()) {
             expanded.add(familyFor(groupByBlock, initialSelection));
             rebuildGrid(cachedResults);
-            if (selectedIndex >= 0) page = selectedIndex / PAGE_SIZE;
+            if (selectedIndex >= 0) page = selectedIndex / pageSize();
         }
         return cachedResults;
     }

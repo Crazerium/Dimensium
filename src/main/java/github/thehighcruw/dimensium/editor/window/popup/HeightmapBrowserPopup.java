@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.window.popup;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.tool.manipulating.elevation.HeightmapData;
 import github.thehighcruw.dimensium.editor.tool.manipulating.elevation.HeightmapRegistry;
 import github.thehighcruw.dimensium.editor.tool.manipulating.elevation.HeightmapRegistry.HeightmapEntry;
@@ -20,7 +21,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
-import net.minecraft.client.resources.I18n;
 import org.lwjgl.opengl.GL11;
 
 @SideOnly(Side.CLIENT)

@@ -24,6 +24,12 @@ public class TileSnapshotsTest {
         assertEquals(4, copy.getByte("teDirection"));
         assertFalse(copy.hasKey("storageEU"));
         assertFalse(copy.hasKey("teMode"));
+        assertTrue(TileSnapshots.matchesLamp(tag, copy));
+        tag.setString("owner", "another player");
+        assertFalse(TileSnapshots.matchesLamp(tag, copy));
+        tag.removeTag("owner");
+        tag.setByte("teDirection", (byte) 1);
+        assertFalse(TileSnapshots.matchesLamp(tag, copy));
         tag.setByte("teMode", (byte) 0);
         assertNull(TileSnapshots.fixture(tag, true));
     }

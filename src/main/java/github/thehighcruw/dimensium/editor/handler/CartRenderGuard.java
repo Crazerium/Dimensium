@@ -10,7 +10,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.entity.Render;
 import net.minecraft.client.renderer.entity.RenderManager;
 import net.minecraft.entity.Entity;
-import net.minecraft.entity.item.EntityMinecartChest;
+import net.minecraft.entity.item.EntityMinecart;
 import net.minecraft.util.ResourceLocation;
 
 /** Minecart payloads do not fire RenderLivingEvent. Suppress the cart and its cargo only for the editor frame. */
@@ -29,25 +29,28 @@ final class CartRenderGuard {
             return null;
         }
     };
-    private static Render original;
-    private static boolean installed;
+    private static final java.util.Map<Class<? extends Entity>, Render> originals = new java.util.HashMap<>();
 
     private CartRenderGuard() {}
 
     static void begin(Minecraft mc) {
-        if (!DimensiumConfig.hideEditorEntities || mc.renderViewEntity != FreecamState.INSTANCE.cameraEntity) return;
-        original = RenderManager.instance.entityRenderMap.put(EntityMinecartChest.class, HIDDEN);
-        installed = true;
+        if (!DimensiumConfig.hideEditorEntities || !FreecamState.INSTANCE.active || mc.theWorld == null) return;
+        var map = RenderManager.instance.entityRenderMap;
+        // RenderManager also caches the inherited renderer separately for each subclass.
+        for (var entry : map.entrySet()) {
+            if (EntityMinecart.class.isAssignableFrom(entry.getKey())) {
+                originals.put(entry.getKey(), entry.getValue());
+                entry.setValue(HIDDEN);
+            }
+        }
     }
 
     static void end() {
-        if (!installed) return;
+        if (originals.isEmpty()) return;
         var map = RenderManager.instance.entityRenderMap;
-        if (map.get(EntityMinecartChest.class) == HIDDEN) {
-            if (original == null) map.remove(EntityMinecartChest.class);
-            else map.put(EntityMinecartChest.class, original);
-        }
-        original = null;
-        installed = false;
+        // Drop inherited entries first resolved while the guard was installed.
+        map.entrySet().removeIf(e -> e.getValue() == HIDDEN && !originals.containsKey(e.getKey()));
+        originals.forEach((type, render) -> map.replace(type, HIDDEN, render));
+        originals.clear();
     }
 }

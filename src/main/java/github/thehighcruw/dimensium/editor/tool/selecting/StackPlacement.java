@@ -8,6 +8,8 @@ import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.freecam.FreecamState;
 import github.thehighcruw.dimensium.editor.handler.EditorActions;
 import github.thehighcruw.dimensium.editor.handler.EditorWork;
+import github.thehighcruw.dimensium.editor.handler.NumericInput;
+import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapePlacementState;
 import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
@@ -27,7 +29,7 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.resources.I18n;
+import net.minecraft.entity.EntityLivingBase;
 import org.lwjgl.input.Keyboard;
 
 /** Repeat a snapshot of the selection without replacing the clipboard or changing the original selection. */
@@ -78,7 +80,7 @@ public final class StackPlacement {
                 && EditorActions.canCopy()
                 && !ClipboardPlacementState.INSTANCE.active
                 && !ShapePlacementState.INSTANCE.active
-                && !MoveSelectionState.INSTANCE.active
+                && (!MoveSelectionState.INSTANCE.active || MoveSelectionState.INSTANCE.autoEdit)
                 && !MoveToolState.INSTANCE.active
                 && ChangeProposal.getActiveDrag() == null;
     }
@@ -89,6 +91,7 @@ public final class StackPlacement {
 
     public void start(boolean expand) {
         if (!available() || !EditorActions.prepareCopySelection()) return;
+        if (MoveSelectionState.INSTANCE.autoEdit) MoveSelectionState.INSTANCE.cancel();
         SelectionState sel = SelectionState.INSTANCE;
         List<int[]> snapshot = new ArrayList<>();
         if (!expand) {
@@ -114,7 +117,33 @@ public final class StackPlacement {
         center = sel.min().toDouble().plus(size.toDouble().times(0.5));
     }
 
+    public BoxFace face;
+
+    public void hover(int x, int y, EntityLivingBase viewer) {
+        if (!expanding) {
+            arrows.updateHover(x, y, viewer, center(), Vec3DFloat.ZERO);
+            return;
+        }
+        // Keep the handle reachable when it extends past the projected face.
+        if (face != null) {
+            arrows.updateHover(x, y, viewer, center(), Vec3DFloat.ZERO, face.axis());
+            if (arrows.hoveredAxis != TranslationGizmo.Axis.NONE) return;
+        }
+        var ray = arrows.getProjection().unprojectRay(x, y);
+        face = ray == null ? null : BoxFace.hit(ray.origin(), ray.dir(), SelectionState.INSTANCE.min(), size);
+        arrows.hoveredAxis = TranslationGizmo.Axis.NONE;
+        if (face != null) {
+            arrows.axisFlip[face.axis()] = face.sign();
+            arrows.hoveredAxis = switch (face.axis()) {
+                case 0 -> TranslationGizmo.Axis.X;
+                case 1 -> TranslationGizmo.Axis.Y;
+                default -> TranslationGizmo.Axis.Z;
+            };
+        }
+    }
+
     public Vec3DDouble center() {
+        if (expanding && face != null) return face.center().plus(offset().toDouble());
         return center.plus(offset().toDouble());
     }
 
@@ -126,8 +155,15 @@ public final class StackPlacement {
         return expanding;
     }
 
+    private String prefix = "";
+    private long due;
+
+    public Vec3DDouble origin() {
+        return center;
+    }
+
     public String input() {
-        return digits;
+        return prefix + digits;
     }
 
     public long count() {
@@ -138,22 +174,56 @@ public final class StackPlacement {
         return !digits.isEmpty();
     }
 
-    public boolean inputKey(int key) {
+    private void changed() {
+        due = directionEntered && DimensiumConfig.stackAutoApply
+                ? System.nanoTime() + (long) (1_000_000_000L * DimensiumConfig.stackDelay)
+                : 0;
+    }
+
+    public void tick(boolean accepting) {
+        if (!accepting) {
+            due = 0;
+            return;
+        }
+        if (due != 0 && System.nanoTime() >= due) {
+            due = 0;
+            confirm();
+        }
+    }
+
+    public boolean validInput() {
+        if (!typing()) return true;
+        float value = NumericInput.evaluate(digits);
+        return directionEntered && value >= 0 && value <= 4096;
+    }
+
+    public boolean inputKey(int key, char eventChar) {
         if (arrows.isDragging()) return false;
         if (key == Keyboard.KEY_BACK) {
             if (typing()) digits = digits.substring(0, digits.length() - 1);
+            else if (directionEntered) {
+                String original = prefix;
+                changeStep(false);
+                digits = original.substring(0, original.length() - 2);
+                directionEntered = false;
+                prefix = "";
+            }
+            changed();
             return true;
         }
         String name = Keyboard.getKeyName(key);
         if (name == null) return false;
         if (name.startsWith("NUMPAD")) name = name.substring(6);
-        if (name.length() != 1) return false;
-        char c = Character.toLowerCase(name.charAt(0));
-        if (c >= '0' && c <= '9') {
-            if (digits.length() < 6 && (typing() || c != '0' || directionEntered)) digits += c;
+        char c = name.length() == 1 ? Character.toLowerCase(name.charAt(0)) : 0;
+        if ("0123456789-+.,*/".indexOf(eventChar) >= 0) c = eventChar;
+        if ("0123456789-+.,*/".indexOf(c) >= 0) {
+            if (digits.length() < 40) digits += c == ',' ? '.' : c;
+            changed();
             return true;
         }
-        if (!typing() || "udlrfbnswe".indexOf(c) < 0) return false;
+        if (!typing() || directionEntered || "udlrfbnswe".indexOf(c) < 0) return false;
+        float value = NumericInput.evaluate(digits);
+        if (!Float.isFinite(value) || Math.abs(value) > 999999 || Math.round(value) == 0) return true;
         var cam = FreecamState.INSTANCE.cameraEntity;
         if (cam == null) return false;
         Vec3DInt dir = StackDirection.resolve(c, cam.rotationYaw, cam.rotationPitch);
@@ -162,13 +232,15 @@ public final class StackPlacement {
             return true;
         }
         int dim = dir.x() != 0 ? 0 : dir.y() != 0 ? 1 : 2;
-        Vec3DInt next = (expanding ? Vec3DInt.ZERO : counts).withAxis(dim, Integer.parseInt(digits) * dir.get(dim));
+        Vec3DInt next = (expanding ? Vec3DInt.ZERO : counts).withAxis(dim, Math.round(value) * dir.get(dim));
+        if (next.equals(counts)) return true;
+        prefix = expanding ? "" : digits + Character.toUpperCase(c) + " ";
         digits = "";
-        if (!next.equals(counts)) remember(counts);
+        remember(counts);
         counts = next;
         directionEntered = !expanding;
         refreshPreview();
-        if (!expanding && DimensiumConfig.stackAutoApply) confirm();
+        changed();
         return true;
     }
 
@@ -181,6 +253,9 @@ public final class StackPlacement {
         };
         if (axis < 0) return;
         digits = "";
+        due = 0;
+        directionEntered = false;
+        prefix = "";
         dragBase = counts;
         dragOrigin = center();
         arrows.startDrag(x, y, dragOrigin, dragOrigin, Vec3DFloat.ZERO);
@@ -210,7 +285,7 @@ public final class StackPlacement {
         arrows.endDrag();
         if (!counts.equals(dragBase)) {
             remember(dragBase);
-            if (expanding && DimensiumConfig.expandOnRelease) {
+            if (expanding ? DimensiumConfig.expandOnRelease : DimensiumConfig.stackConfirmRelease) {
                 confirm();
                 return;
             }
@@ -224,6 +299,10 @@ public final class StackPlacement {
         redo.clear();
     }
 
+    public int steps(boolean forward) {
+        return (forward ? redo : undo).size();
+    }
+
     public boolean hasStep(boolean forward) {
         if (typing() || arrows.isDragging()) return !forward;
         return !(forward ? redo : undo).isEmpty();
@@ -231,10 +310,13 @@ public final class StackPlacement {
 
     public void changeStep(boolean forward) {
         if (!hasStep(forward)) return;
+        due = 0;
         if (typing()) {
             digits = "";
             return;
         }
+        directionEntered = false;
+        prefix = "";
         if (arrows.isDragging()) {
             arrows.endDrag();
             if (!counts.equals(dragBase)) {
@@ -255,6 +337,7 @@ public final class StackPlacement {
         if (expanding
                 || count() == 0
                 || error() != null
+                || count() > DimensiumConfig.stackPreviewCopies
                 || count() * source.size() > Math.min(8192, DimensiumConfig.maxGhostBlocks)) return;
         preview = ChangeProposal.fromBlockList(new StackCopies(source, stride(), counts));
     }
@@ -273,8 +356,10 @@ public final class StackPlacement {
 
     public void confirm() {
         if (!active() || count() == 0) return;
+        due = 0;
+        if (!validInput()) return;
         if (typing() && directionEntered) {
-            gap(Integer.parseInt(digits));
+            gap(Math.round(NumericInput.evaluate(digits)));
             digits = "";
         }
         if (typing()) return;
@@ -306,6 +391,8 @@ public final class StackPlacement {
 
     public void cancel() {
         source = null;
+        due = 0;
+        prefix = "";
         preview = null;
         counts = Vec3DInt.ZERO;
         digits = "";
@@ -315,5 +402,7 @@ public final class StackPlacement {
         undo.clear();
         redo.clear();
         arrows.reset();
+        face = null;
+        java.util.Arrays.fill(arrows.axisFlip, 1f);
     }
 }

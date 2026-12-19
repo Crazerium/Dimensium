@@ -6,9 +6,9 @@ package github.thehighcruw.dimensium.editor.tool.selecting.box;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.freecam.FreecamState;
 import github.thehighcruw.dimensium.editor.tool.BrushInput;
-import github.thehighcruw.dimensium.editor.tool.selecting.BooleanOp;
 import github.thehighcruw.dimensium.editor.window.viewport.world.PlaneTranslationGizmo;
 import github.thehighcruw.dimensium.editor.window.viewport.world.SelectionRenderer;
 import github.thehighcruw.dimensium.editor.window.viewport.world.TranslationGizmo;
@@ -76,14 +76,12 @@ public class BoxSelectBrushInput implements BrushInput {
         if (mop == null || mop.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK) return;
 
         boolean subtract = InputHandler.isCtrlDown();
-        if (button == KeyConstants.RMB || (button == KeyConstants.LMB && subtract)) {
+        if (button == KeyConstants.RMB
+                || (button == KeyConstants.LMB && subtract && !DimensiumConfig.blockCtrlSelect)) {
             BoxSelectToolState state = BoxSelectToolState.INSTANCE;
             state.leftSubtract = button == KeyConstants.LMB;
-            state.stroke = subtract
-                    ? BooleanOp.SUBTRACT
-                    : Keyboard.isKeyDown(Keyboard.KEY_LSHIFT) || Keyboard.isKeyDown(Keyboard.KEY_RSHIFT)
-                            ? BooleanOp.ADD
-                            : null;
+            state.stroke = state.effective(
+                    subtract, Keyboard.isKeyDown(Keyboard.KEY_LSHIFT) || Keyboard.isKeyDown(Keyboard.KEY_RSHIFT));
             sel.pendingPos1 = true;
             sel.pendingPos = Vec3DInt.from(mop.blockX, mop.blockY, mop.blockZ);
         }

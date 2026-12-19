@@ -7,6 +7,7 @@ package github.thehighcruw.dimensium.editor.tool.painting.noise;
 import com.google.common.base.Objects;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.tool.ToolSection;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushSection;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushState;
@@ -17,7 +18,6 @@ import github.thehighcruw.dimensium.editor.tool.state.PaletteState;
 import github.thehighcruw.dimensium.shared.util.BlockFamilyRegistry;
 import imgui.ImGui;
 import imgui.type.ImBoolean;
-import net.minecraft.client.resources.I18n;
 import net.minecraft.item.ItemStack;
 
 @SideOnly(Side.CLIENT)

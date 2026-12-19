@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.tool.painting;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.overlay.OverlayRenderer;
 import github.thehighcruw.dimensium.editor.tool.state.PaletteState;
 import github.thehighcruw.dimensium.editor.window.imgui.DeferredItemRender;
@@ -13,7 +14,6 @@ import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.popup.PaletteBrowser;
 import imgui.ImGui;
-import net.minecraft.client.resources.I18n;
 import net.minecraft.item.ItemStack;
 
 @SideOnly(Side.CLIENT)

@@ -10,6 +10,7 @@ import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.MovingObjectPosition;
 
 public class FreecamState {
@@ -46,7 +47,7 @@ public class FreecamState {
 
     // Orbit state — CameraMod+LMB or orbit-crosshair keybinding.
     public boolean orbiting = false;
-    public boolean focusedPivot;
+    public boolean focusedPivot, selectionFocus;
     public boolean middleCursor;
     public boolean middleHeld, middlePan, middleDragged;
     public float middleX, middleY;
@@ -71,6 +72,36 @@ public class FreecamState {
         focusedPivot = false;
     }
 
+    private EntityPlayer body;
+    private boolean enabledFlight;
+
+    public void updateBody() {
+        var mc = Minecraft.getMinecraft();
+        if (!active
+                || body == null
+                || body != mc.thePlayer
+                || !body.isEntityAlive()
+                || !body.capabilities.isCreativeMode
+                || !body.capabilities.allowFlying
+                || body.isRiding()) return;
+        if (!body.capabilities.isFlying) {
+            body.capabilities.isFlying = true;
+            enabledFlight = true;
+            body.sendPlayerAbilities();
+        }
+        body.motionX = body.motionY = body.motionZ = 0;
+        body.fallDistance = 0;
+        if (!DimensiumConfig.followCamera || cameraEntity == null) return;
+        // Approach large orbit jumps gradually through ordinary player movement.
+        var cam = cameraEntity;
+        double dx = cam.posX - body.posX,
+                dy = Math.max(1, Math.min(mc.theWorld.getHeight() - 1, cam.posY - body.getEyeHeight())) - body.posY,
+                dz = cam.posZ - body.posZ;
+        double factor = 6 / Math.max(6, Math.sqrt(dx * dx + dy * dy + dz * dz));
+        if (Double.isFinite(factor) && factor > 0)
+            body.setPosition(body.posX + dx * factor, body.posY + dy * factor, body.posZ + dz * factor);
+    }
+
     public void activate() {
         Minecraft mc = Minecraft.getMinecraft();
         if (active || mc.thePlayer == null || mc.theWorld == null) return;
@@ -82,6 +113,8 @@ public class FreecamState {
 
         resetMouseDragState();
         savedViewEntity = mc.renderViewEntity;
+        body = mc.thePlayer;
+        enabledFlight = false;
 
         if (!ViewportRegistry.INSTANCE.viewports.isEmpty()) {
             // Viewports persisted from the previous session — restore camera state, then
@@ -129,6 +162,12 @@ public class FreecamState {
         if (!active) return;
 
         // Save current camera control state into the active viewport so it survives the toggle.
+        if (enabledFlight && body != null && body == mc.thePlayer && body.capabilities.allowFlying) {
+            body.capabilities.isFlying = false;
+            body.sendPlayerAbilities();
+        }
+        body = null;
+        enabledFlight = false;
         ViewportRegistry.INSTANCE.saveActive();
 
         if (savedViewEntity != null) mc.renderViewEntity = savedViewEntity;

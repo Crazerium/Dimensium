@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.tool.painting.painter;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.tool.ToolSection;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushSection;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushState;
@@ -13,11 +14,11 @@ import github.thehighcruw.dimensium.editor.tool.painting.MultiPaletteSection;
 import github.thehighcruw.dimensium.editor.tool.selecting.SelectedBlockState;
 import github.thehighcruw.dimensium.editor.tool.state.PaletteState;
 import github.thehighcruw.dimensium.editor.window.popup.PaletteBrowser;
+import github.thehighcruw.dimensium.shared.InputHandler;
 import github.thehighcruw.dimensium.shared.util.BlockFamilyRegistry;
 import imgui.ImGui;
 import imgui.type.ImBoolean;
 import net.minecraft.block.Block;
-import net.minecraft.client.resources.I18n;
 
 @SideOnly(Side.CLIENT)
 public class PainterSection implements ToolSection {
@@ -37,6 +38,13 @@ public class PainterSection implements ToolSection {
 
     @Override
     public void render() {
+        boolean ctrl = InputHandler.isCtrlDown();
+        ImGui.beginDisabled(ctrl);
+        if (ImGui.checkbox(I18n.format("dimensium.ui.sculpt.invert") + "##paint_inv", state.invert ^ ctrl))
+            state.invert = !state.invert;
+        ImGui.endDisabled();
+        if (ImGui.isItemHovered(imgui.flag.ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.setTooltip(I18n.format("dimensium.painter.restore"));
         usePalette.set(state.usePalette);
         if (ImGui.checkbox(I18n.format("dimensium.ui.painter.palette"), usePalette))
             state.usePalette = usePalette.get();

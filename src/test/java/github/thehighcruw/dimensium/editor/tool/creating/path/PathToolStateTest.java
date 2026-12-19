@@ -27,7 +27,10 @@ public class PathToolStateTest {
         assertTrue(path.looped);
         assertEquals(6, path.selectedPoint().radius);
         assertEquals(2, path.points.size());
-        assertFalse(path.hasStep(false));
+        assertTrue(path.changeStep(false));
+        assertEquals(1, path.points.size());
+        assertTrue(path.changeStep(true));
+        assertEquals(2, path.points.size());
     }
 
     @Test

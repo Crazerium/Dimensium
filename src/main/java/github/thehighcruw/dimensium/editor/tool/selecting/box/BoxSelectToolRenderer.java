@@ -82,8 +82,9 @@ public class BoxSelectToolRenderer implements ToolRenderer {
                         .times(0.5)
                         .plus(0.5);
                 SelectionRenderer.boxCenterViewPlaneGizmo.updateHover(mx, my, bxEye, boxCenter);
+                SelectionRenderer.boxCenterGizmo.updateHover(mx, my, bxEye, boxCenter, Vec3DFloat.ZERO);
+                SelectionRenderer.boxCenterGizmo.resolveOverlap(SelectionRenderer.boxCenterViewPlaneGizmo);
                 if (!SelectionRenderer.boxCenterViewPlaneGizmo.hovered) {
-                    SelectionRenderer.boxCenterGizmo.updateHover(mx, my, bxEye, boxCenter, Vec3DFloat.ZERO);
                     if (SelectionRenderer.boxCenterGizmo.hoveredAxis == TranslationGizmo.Axis.NONE) {
                         SelectionRenderer.boxCenterPlaneGizmo.updateHover(mx, my, bxEye, boxCenter, Vec3DFloat.ZERO);
                     } else {

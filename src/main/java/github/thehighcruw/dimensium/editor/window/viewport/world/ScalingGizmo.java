@@ -4,6 +4,7 @@
  */
 package github.thehighcruw.dimensium.editor.window.viewport.world;
 
+import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapeMath;
 import github.thehighcruw.dimensium.shared.math.Mat3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec2DDouble;
@@ -168,7 +169,7 @@ public class ScalingGizmo {
         Mat3DFloat R = hs.R();
 
         Axis best = Axis.NONE;
-        double bestDist = HIT_PX;
+        double bestDist = (HIT_PX * DimensiumConfig.gizmoHit);
 
         for (int a = 0; a < 3; a++) {
             Vec3DDouble wc = pos.plus(R.mul(AXIS_DIR[a]).toDouble().times(BOX_CENTER * scale));
