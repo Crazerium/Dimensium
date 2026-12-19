@@ -69,7 +69,7 @@ public class ClientProxy implements IProxy {
         MinecraftForge.EVENT_BUS.register(new ReplaceModeRenderer());
         MinecraftForge.EVENT_BUS.register(BlockColorCache.INSTANCE);
         CreativeGuiHandler.register();
-        FMLCommonHandler.instance().bus().register(new KeyHandler());
+        FMLCommonHandler.instance().bus().register(KeyHandler.INSTANCE);
         FMLCommonHandler.instance().bus().register(new TickHandler());
     }
 

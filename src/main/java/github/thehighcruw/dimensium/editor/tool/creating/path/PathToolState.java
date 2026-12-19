@@ -92,6 +92,8 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
     public int selectedIndex = -1;
     public boolean sameRadius;
     public boolean sameMaterial;
+    public boolean repeatMaterial;
+    private PathPoint previousMaterial;
     public boolean adjustStamp;
     public Vec3DInt stampOffset = Vec3DInt.ZERO;
     public Mat3DFloat firstRotation = Mat3DFloat.IDENTITY;
@@ -141,9 +143,10 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
     public void addPoint(PathPoint point) {
         remember();
         PathPoint previous = referencePoint();
+        if (previous == null && repeatMaterial) previous = previousMaterial;
         if (previous != null) {
             if (sameRadius) point.radius = previous.radius;
-            if (sameMaterial) {
+            if (sameMaterial || repeatMaterial) {
                 point.block = previous.block;
                 point.palette = previous.palette;
             }
@@ -282,7 +285,54 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
         return points.get(selectedIndex);
     }
 
+    public void finishPath() {
+        PathPoint previous = referencePoint();
+        clear();
+        if (repeatMaterial && previous != null) previousMaterial = previous.copy();
+    }
+
+    /** Keep the editable parameters with the matching world transaction for this session. */
+    public Runnable restoreAction() {
+        Snapshot saved = snapshot();
+        var type = curveType;
+        var mode = fillMode;
+        var blueprint = stampBlueprint;
+        var interpolation = interp;
+        long seed = interpSeed;
+        boolean loop = looped,
+                steps = useStairsAndSlabs,
+                ground = extendToGround,
+                keep = keepExisting,
+                yaw = orientYaw,
+                pitch = orientPitch;
+        int spacing = stampSpacing;
+        float slack = catenarySlack;
+        return () -> {
+            clear();
+            curveType = type;
+            fillMode = mode;
+            stampBlueprint = blueprint;
+            interp = interpolation;
+            interpSeed = seed;
+            looped = loop;
+            useStairsAndSlabs = steps;
+            extendToGround = ground;
+            keepExisting = keep;
+            orientYaw = yaw;
+            orientPitch = pitch;
+            stampSpacing = spacing;
+            catenarySlack = slack;
+            for (var p : saved.points()) points.add(p.copy());
+            stampOffset = saved.offset();
+            sameRadius = saved.sameRadius();
+            sameMaterial = saved.sameMaterial();
+            selectedIndex = saved.selected();
+            invalidatePath();
+        };
+    }
+
     public void clear() {
+        previousMaterial = null;
         undo.clear();
         redo.clear();
         curve.clear();

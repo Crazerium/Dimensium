@@ -9,6 +9,7 @@ import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.DimensiumEditorMode;
 import github.thehighcruw.dimensium.editor.overlay.MenuBar;
+import github.thehighcruw.dimensium.editor.tool.Tool;
 import github.thehighcruw.dimensium.editor.tool.ToolSection;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.imgui.ToggleableWindow;
@@ -52,7 +53,27 @@ public class ToolOptionsWindow extends ToggleableWindow {
             return;
         }
 
-        ToolSection section = toolWindow.sectionMap.get(DimensiumEditorMode.INSTANCE.getSelectedTool());
+        Tool tool = DimensiumEditorMode.INSTANCE.getSelectedTool();
+        switch (tool) {
+            case FREEHAND_DRAW,
+                    SCULPT_DRAW,
+                    PAINTER,
+                    SMOOTH,
+                    GRADIENT,
+                    ROUGHEN,
+                    MELT,
+                    SHATTER,
+                    DISTORT,
+                    WELD,
+                    ELEVATION -> {
+                if (ImGui.checkbox(
+                        I18n.format("dimensium.settings.general.limitBrushToSelection"),
+                        DimensiumConfig.limitBrushToSelection))
+                    DimensiumConfig.setLimitBrushToSelection(!DimensiumConfig.limitBrushToSelection);
+            }
+            default -> {}
+        }
+        ToolSection section = toolWindow.sectionMap.get(tool);
         if (section != null) {
             section.render();
         }

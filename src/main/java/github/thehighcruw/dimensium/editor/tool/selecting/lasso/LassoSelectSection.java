@@ -28,6 +28,16 @@ public class LassoSelectSection implements ToolSection {
         ImGui.separator();
         ImGui.text(I18n.format("dimensium.ui.section.lasso"));
 
+        ImBoolean poly = new ImBoolean(state.polygon);
+        if (ImGui.checkbox(I18n.format("dimensium.lasso.polygon"), poly)) {
+            state.cancel();
+            state.polygon = poly.get();
+        }
+        if (state.polygon) {
+            ImBoolean closed = new ImBoolean(state.closed);
+            if (ImGui.checkbox(I18n.format("dimensium.lasso.closed"), closed)) state.closed = closed.get();
+            ImGui.textWrapped(I18n.format("dimensium.lasso.hint"));
+        }
         depth[0] = state.lassoDepth;
         if (EditorSlider.sliderInt(I18n.format("dimensium.ui.lasso.depth") + "##lasso_depth", depth, 1, 64)) {
             state.lassoDepth = depth[0];

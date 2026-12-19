@@ -496,7 +496,7 @@ public class ToolMaskEditorWindow extends ToggleableWindow {
     private void renderChildDropTarget(LogicNode target) {
         // Invisible drop zone at bottom of children list
         ImGui.pushID("##drop_bottom_" + System.identityHashCode(target));
-        ImGui.dummy(ImGui.getContentRegionAvailX(), 4f);
+        ImGui.dummy(ImGui.getContentRegionAvailX(), ImGui.getFrameHeight());
         if (ImGui.beginDragDropTarget()) {
             byte[] nodePayload = ImGui.acceptDragDropPayload("MASK_NODE");
             if (nodePayload != null && dragNode != null && dragNode != target) {

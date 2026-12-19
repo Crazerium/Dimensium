@@ -34,6 +34,20 @@ public class ExtrudeHelper {
     public static final ExtrudeHelper INSTANCE = new ExtrudeHelper();
 
     private List<Vec3DInt> face;
+    private Vec3DInt heldStart;
+
+    public Vec3DInt hoverOrigin() {
+        return holding() ? heldStart : lastExtrudePos;
+    }
+
+    public Vec3DInt hoverNormal() {
+        return holding() ? direction : sideToOutwardDir(lastExtrudeSide);
+    }
+
+    public boolean outward() {
+        return holding() ? expanding : ExtrudeToolState.INSTANCE.extrudeMode == ExtrudeToolState.ExtrudeMode.EXPAND;
+    }
+
     private World heldWorld;
     private Block material;
     private int metadata;
@@ -59,6 +73,7 @@ public class ExtrudeHelper {
         material = WorldUtils.getBlock(world, start);
         if (material == null || material == Blocks.air) return;
         metadata = WorldUtils.getBlockMetadata(world, start);
+        heldStart = start;
         direction = sideToOutwardDir(side);
         face = floodFillFace(world, start, direction, material, metadata, s.extrudeLimit, s.extrudeCorners);
         heldWorld = world;

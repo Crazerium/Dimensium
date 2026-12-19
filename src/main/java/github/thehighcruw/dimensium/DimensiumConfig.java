@@ -85,11 +85,46 @@ public class DimensiumConfig {
     @Config.Comment("Add boxes to the selection on release.")
     public static boolean autoConfirmBox = true;
 
+    @Config.Comment("Tool selected when the editor opens")
+    public static String defaultTool = "FREEHAND_DRAW";
+
     @Config.Comment("Include selections in undo history.")
     public static boolean selectionHistory = true;
 
     @Config.Comment("Apply Stack immediately after typing a direction.")
     public static boolean stackAutoApply = false;
+
+    @Config.Comment("Sprint speed multiplier")
+    @Config.RangeFloat(min = 1f, max = 20f)
+    public static float fastMovementSpeed = 5f;
+
+    @Config.Comment("Gizmo size")
+    @Config.RangeFloat(min = 0.5f, max = 2.5f)
+    public static float gizmoSize = 1f;
+
+    @Config.Comment("Display rotation angle while dragging")
+    public static boolean showRotationDelta = true;
+
+    @Config.Comment("Select blocks after Paste")
+    public static boolean selectOnPaste = false;
+
+    @Config.Comment("Add stacked copies to the selection")
+    public static boolean selectOnStack = false;
+
+    @Config.Comment("Apply axis expansion on release")
+    public static boolean expandOnRelease = true;
+
+    @Config.Comment("Edit corners after adding a box")
+    public static boolean editBoxOnRelease = false;
+
+    @Config.Comment("Hide single-step Expand and Shrink")
+    public static boolean compactSelection = false;
+
+    @Config.Comment("Preview small stacks while dragging")
+    public static boolean liveStackPreview = true;
+
+    @Config.Comment("High-contrast selection outline")
+    public static boolean contrastSelection = true;
 
     @Config.Comment("Reserve unmodified movement and navigation keys.")
     public static boolean reserveMovementKeys = true;
@@ -577,6 +612,11 @@ public class DimensiumConfig {
 
     public static void setWindowViewportOpen(boolean v) {
         windowViewportOpen = v;
+        save();
+    }
+
+    public static void setLimitBrushToSelection(boolean value) {
+        limitBrushToSelection = value;
         save();
     }
 

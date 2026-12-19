@@ -7,11 +7,16 @@ package github.thehighcruw.dimensium.editor.handler;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.DimensiumConfig;
+import github.thehighcruw.dimensium.DimensiumEditorMode;
 import github.thehighcruw.dimensium.editor.freecam.CameraTarget;
 import github.thehighcruw.dimensium.editor.freecam.FreecamState;
 import github.thehighcruw.dimensium.editor.overlay.GuiDimensiumOverlay;
 import github.thehighcruw.dimensium.editor.overlay.MenuBar;
+import github.thehighcruw.dimensium.editor.overlay.OverlayRenderer;
+import github.thehighcruw.dimensium.editor.overlay.ViewState;
+import github.thehighcruw.dimensium.editor.tool.Tool;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushState;
+import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiWindowRegistry;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportPanel;
@@ -42,6 +47,16 @@ public class EditorMouseHandler {
         int mx = (int) fs.cursorX;
         int my = (int) fs.cursorY;
 
+        if (MoveToolState.INSTANCE.command.active()) {
+            event.setCanceled(true);
+            return true;
+        }
+        if (OverlayRenderer.picker.pickingWorld()) {
+            if (event.buttonstate && event.button >= 0)
+                OverlayRenderer.picker.finishPick(event.button == KeyConstants.LMB);
+            event.setCanceled(true);
+            return true;
+        }
         float pmx = fs.cursorX * sf;
         float pmy = fs.cursorY * sf;
         boolean onPanel = ImGuiManager.INSTANCE.anyModalOpen()
@@ -49,6 +64,19 @@ public class EditorMouseHandler {
                 || MenuBar.INSTANCE.containsMouse(pmx, pmy, mc.displayWidth)
                 || ImGuiWindowRegistry.INSTANCE.anyContainsMouse(pmx, pmy);
 
+        if (ViewState.INSTANCE.showKeyPresses && (event.buttonstate || event.dwheel != 0)) {
+            String label = event.dwheel != 0
+                    ? (event.dwheel > 0 ? "Wheel ↑" : "Wheel ↓")
+                    : switch (event.button) {
+                        case 0 -> "LMB";
+                        case 1 -> "RMB";
+                        case 2 -> "MMB";
+                        default -> "Mouse " + (event.button + 1);
+                    };
+            ViewState.INSTANCE.logKey((InputHandler.isCtrlDown() ? "Ctrl+" : "")
+                    + (Keyboard.isKeyDown(Keyboard.KEY_LSHIFT) ? "Shift+" : "")
+                    + label);
+        }
         if (event.dwheel != 0) {
             if (onPanel) {
                 ImGuiManager.INSTANCE.addMouseWheel(uiWheelSteps(event.dwheel) * DimensiumConfig.uiScrollSpeedModifier);
@@ -74,6 +102,8 @@ public class EditorMouseHandler {
         if (event.button == 2 && (fs.middleHeld || (DimensiumConfig.blenderNavigation && !onPanel))) {
             if (event.buttonstate) {
                 fs.middleHeld = true;
+                fs.middleCursor = InputHandler.isCameraModDown() && DimensiumConfig.orbitUseCursor;
+                if (fs.middleCursor) fs.focusedPivot = false;
                 fs.middlePan = Keyboard.isKeyDown(Keyboard.KEY_LSHIFT) || Keyboard.isKeyDown(Keyboard.KEY_RSHIFT);
                 fs.middleDragged = false;
                 fs.middleX = fs.cursorX;
@@ -91,16 +121,21 @@ public class EditorMouseHandler {
             if (event.buttonstate) {
                 if (!onPanel) {
                     if (event.button == KeyConstants.LMB) {
-                        if (InputHandler.isCameraModDown()) {
+                        if (!DimensiumConfig.blenderNavigation && InputHandler.isCameraModDown()) {
                             fs.cameraLmbDragActive = true;
                         } else if (!FreecamState.INSTANCE.isMoving()) {
-                            fs.lmbPressing = true;
+                            fs.lmbPressing = !InputHandler.isCtrlDown();
                             fs.lmbPressX = fs.cursorX;
                             fs.lmbPressY = fs.cursorY;
                             GuiDimensiumOverlay.handleClick(mx, my, sw, sh, event.button);
                         }
                     } else if (event.button == KeyConstants.RMB) {
-                        if (InputHandler.isCameraModDown()) {
+                        Tool tool = DimensiumEditorMode.INSTANCE.getSelectedTool();
+                        if (InputHandler.isCameraModDown()
+                                && tool != Tool.LASSO_SELECT
+                                && tool != Tool.FREEHAND_SELECT
+                                && tool != Tool.SELECT
+                                && tool != Tool.SCULPT_DRAW) {
                             fs.cameraRmbDragActive = true;
                             fs.rmbPressing = true;
                             fs.rmbPressX = fs.cursorX;

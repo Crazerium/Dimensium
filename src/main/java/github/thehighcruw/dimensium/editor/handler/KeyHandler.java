@@ -29,6 +29,7 @@ import github.thehighcruw.dimensium.editor.tool.selecting.MoveSelectionState;
 import github.thehighcruw.dimensium.editor.tool.selecting.SelectedBlockState;
 import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
 import github.thehighcruw.dimensium.editor.tool.selecting.box.BoxSelectToolState;
+import github.thehighcruw.dimensium.editor.tool.selecting.lasso.LassoBrushInput;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.tool.utility.ruler.RulerToolState;
 import github.thehighcruw.dimensium.editor.window.SidebarAction;
@@ -38,6 +39,7 @@ import github.thehighcruw.dimensium.editor.window.popup.ConflictPopup;
 import github.thehighcruw.dimensium.editor.window.popup.CreateBlueprintPopup;
 import github.thehighcruw.dimensium.editor.window.popup.PaletteBrowser;
 import github.thehighcruw.dimensium.editor.window.popup.SettingsModal;
+import github.thehighcruw.dimensium.editor.window.viewport.ViewportPanel;
 import github.thehighcruw.dimensium.shared.BlockSender;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
@@ -61,12 +63,14 @@ import org.lwjgl.input.Keyboard;
 @SideOnly(Side.CLIENT)
 public class KeyHandler {
 
+    public static final KeyHandler INSTANCE = new KeyHandler();
+
     private static boolean focusDown;
     private static int heldShortcut;
 
     static boolean shortcutHeld() {
         if (heldShortcut > 0 && !Keyboard.isKeyDown(heldShortcut)) heldShortcut = 0;
-        return heldShortcut != 0 || StackPlacement.INSTANCE.typing();
+        return heldShortcut != 0 || StackPlacement.INSTANCE.typing() || MoveToolState.INSTANCE.command.active();
     }
 
     private static boolean focusKey(int key) {
@@ -88,8 +92,12 @@ public class KeyHandler {
 
     // The popup flags also cover the tick between open() and the next ImGui frame.
     static boolean isKeyboardCaptured() {
-        return ImGuiManager.INSTANCE.wantCaptureKeyboard()
+        return ImGuiManager.INSTANCE.editingText()
+                || (ImGuiManager.INSTANCE.wantCaptureKeyboard()
+                        && !ViewportPanel.INSTANCE.isHovered()
+                        && !GuiDimensiumOverlay.anyGizmoDragging())
                 || ImGuiManager.INSTANCE.anyModalOpen()
+                || ConflictPopup.INSTANCE.isOpen()
                 || SettingsModal.INSTANCE.isOpen()
                 || PaletteBrowser.INSTANCE.isOpen()
                 || BlueprintBrowserPopup.INSTANCE.isOpen()
@@ -99,6 +107,10 @@ public class KeyHandler {
 
     @SubscribeEvent
     public void onKeyInput(InputEvent.KeyInputEvent event) {
+        if (!DimensiumEditorMode.INSTANCE.isActive()) handleKey();
+    }
+
+    public void handleKey() {
         int key = Keyboard.getEventKey();
         boolean down = Keyboard.getEventKeyState();
         char ch = Keyboard.getEventCharacter();
@@ -111,6 +123,11 @@ public class KeyHandler {
         // ImGui only advances while the editor is open. Its last frame may still claim
         // the keyboard after focus loss or disconnect, blocking the key that reopens it.
         if (editor.isActive()) {
+            if (Keyboard.isRepeatEvent() && key == Keyboard.KEY_ESCAPE) return;
+            if (OverlayRenderer.picker.pickingWorld() && key == Keyboard.KEY_ESCAPE && down) {
+                OverlayRenderer.picker.finishPick(false);
+                return;
+            }
             if (focusKey(key)) focusDown = down;
             ImGuiManager.INSTANCE.addKeyEvent(key, down);
             // Some input methods commit a character without a physical key press.
@@ -183,6 +200,17 @@ public class KeyHandler {
         // ── Overlay-only bindings ─────────────────────────────────────────────
         if (DimensiumEditorMode.INSTANCE.isActive()) {
             int mods = currentMods();
+            MoveToolState moveCommandTarget = MoveToolState.INSTANCE;
+            if (moveCommandTarget.active
+                    && !ClipboardPlacementState.INSTANCE.active
+                    && !StackPlacement.INSTANCE.active()
+                    && moveCommandTarget.command.key(moveCommandTarget, key, ch, mods)) return;
+
+            if (DimensiumConfig.blenderNavigation
+                    && !StackPlacement.INSTANCE.active()
+                    && (mods == 0 || mods == Dimensium.MOD_CTRL)
+                    && !focusKey(key)
+                    && CameraTarget.fixedView(key, mods != 0)) return;
 
             if (focusKey(key) && mods == Dimensium.actionFocusMods) {
                 heldShortcut = key;
@@ -207,6 +235,14 @@ public class KeyHandler {
                     heldShortcut = key;
                 return;
             }
+
+            if (editor.getSelectedTool() == Tool.LASSO_SELECT
+                    && !ClipboardPlacementState.INSTANCE.active
+                    && LassoBrushInput.INSTANCE.key(
+                            key,
+                            key == Keyboard.KEY_NUMPADENTER
+                                    || (key == Dimensium.actionConfirm.getKeyCode()
+                                            && mods == Dimensium.actionConfirmMods))) return;
 
             // Confirm — box selection gizmo phase, shape placement, clipboard paste, path, or modelling.
             if (matches(key, mods, Dimensium.actionConfirm, Dimensium.actionConfirmMods)
@@ -266,12 +302,6 @@ public class KeyHandler {
                     return;
                 }
             }
-            // Escape — close conflict popup first if open.
-            if (key == Keyboard.KEY_ESCAPE && ConflictPopup.INSTANCE.isOpen()) {
-                ConflictPopup.INSTANCE.close();
-                return;
-            }
-
             if (key == Keyboard.KEY_ESCAPE && EditorWork.active()) {
                 EditorWork.cancel();
                 return;
@@ -309,6 +339,13 @@ public class KeyHandler {
                     editor.selectTool(Tool.POINTER);
                     return;
                 }
+                if (editor.getSelectedTool() == Tool.PATH
+                        && PathToolState.INSTANCE.fillMode == PathToolState.PathFillMode.STAMP) {
+                    PathToolState.INSTANCE.fillMode = PathToolState.PathFillMode.BLOCKS;
+                    PathToolState.INSTANCE.stampBlueprint = null;
+                    PathToolState.INSTANCE.invalidatePath();
+                    return;
+                }
                 if (editor.getSelectedTool() == Tool.SLOPE && SlopeToolState.INSTANCE.hasPos1) {
                     SlopeToolState.INSTANCE.hasPos1 = false;
                     SlopeToolState.INSTANCE.hasPos2 = false;
@@ -316,6 +353,15 @@ public class KeyHandler {
                 }
                 if (editor.getSelectedTool() == Tool.GRADIENT && GradientToolState.INSTANCE.gradientHasPos1) {
                     GradientToolState.INSTANCE.clearAxis();
+                    return;
+                }
+                Tool selected = editor.getSelectedTool();
+                if (selection.hasSelection()
+                        && (selected == Tool.SELECT
+                                || selected == Tool.LASSO_SELECT
+                                || selected == Tool.MAGIC_SELECT
+                                || selected == Tool.FREEHAND_SELECT)) {
+                    selection.clearSelection();
                     return;
                 }
                 if (DimensiumConfig.escapeClosesEditor) {
@@ -326,6 +372,8 @@ public class KeyHandler {
             }
 
             // Undo.
+            // Holding a movement key before pressing Ctrl must not turn a repeat into a shortcut.
+            if (Keyboard.isRepeatEvent() && mods != 0) return;
             if (SidebarAction.dispatch(key, mods, Keyboard.isRepeatEvent())) {
                 heldShortcut = key;
                 return;
@@ -354,7 +402,17 @@ public class KeyHandler {
             }
 
             // Erase — also accepts Backspace as an alias.
-            if (matches(key, mods, Dimensium.actionErase, Dimensium.actionEraseMods) || key == Keyboard.KEY_BACK) {
+            if (matches(key, mods, Dimensium.actionErase, Dimensium.actionEraseMods)
+                    || key == Keyboard.KEY_BACK
+                    || (mods == 0
+                            && key == Keyboard.KEY_X
+                            && sel.hasSelection()
+                            && !ClipboardPlacementState.INSTANCE.active
+                            && !ShapePlacementState.INSTANCE.active
+                            && !MoveToolState.INSTANCE.active
+                            && !MoveSelectionState.INSTANCE.active
+                            && editor.getSelectedTool() != Tool.PATH
+                            && editor.getSelectedTool() != Tool.MODELLING)) {
                 PathToolState pts = PathToolState.INSTANCE;
                 if (DimensiumEditorMode.INSTANCE.getSelectedTool() == Tool.PATH
                         && pts.selectedIndex >= 0
@@ -369,14 +427,23 @@ public class KeyHandler {
                     return;
                 }
                 if (sel.hasSelection()) {
-                    BlockSender.sendChunked(SelectionOps.selectionToAirOps(sel), I18n.format("dimensium.action.erase"));
-                    sel.clearSelection();
+                    EditorActions.erase();
                 }
                 return;
             }
 
             // Paste.
             if (matches(key, mods, Dimensium.actionPaste, Dimensium.actionPasteMods)) {
+                if (editor.getSelectedTool() == Tool.PATH
+                        && !ClipboardPlacementState.INSTANCE.active
+                        && sel.clipboard != null
+                        && !sel.clipboard.isEmpty()) {
+                    var path = PathToolState.INSTANCE;
+                    path.fillMode = PathToolState.PathFillMode.STAMP;
+                    path.stampBlueprint = null;
+                    path.invalidatePath();
+                    return;
+                }
                 EditorActions.paste();
                 return;
             }

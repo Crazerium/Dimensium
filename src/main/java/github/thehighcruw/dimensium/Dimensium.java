@@ -14,6 +14,7 @@ import cpw.mods.fml.common.event.FMLInitializationEvent;
 import cpw.mods.fml.common.event.FMLPostInitializationEvent;
 import cpw.mods.fml.common.event.FMLPreInitializationEvent;
 import cpw.mods.fml.common.network.NetworkRegistry;
+import github.thehighcruw.dimensium.editor.handler.PlayerHistoryEventHandler;
 import github.thehighcruw.dimensium.editor.history.ServerCaptureQueue;
 import github.thehighcruw.dimensium.editor.history.ServerEditQueue;
 import github.thehighcruw.dimensium.editor.tool.Tool;
@@ -213,6 +214,7 @@ public class Dimensium {
         PacketHandler.init();
         // Register on the common bus so draining fires on both integrated and dedicated server.
         FMLCommonHandler.instance().bus().register(ServerEditQueue.INSTANCE);
+        FMLCommonHandler.instance().bus().register(new PlayerHistoryEventHandler());
         FMLCommonHandler.instance().bus().register(ServerCaptureQueue.INSTANCE);
         proxy.init();
     }

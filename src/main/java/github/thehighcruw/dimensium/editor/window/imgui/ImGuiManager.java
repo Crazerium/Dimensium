@@ -179,7 +179,8 @@ public final class ImGuiManager {
         boolean macosCtrlClick = trackedCtrl && rmb && !lmb;
         io.setMouseDown(0, lmb || macosCtrlClick);
         io.setMouseDown(1, rmb && !macosCtrlClick);
-        io.setMouseDown(2, acceptInput && Mouse.isButtonDown(2));
+        // The middle button is reserved for viewport navigation, including over dock tabs.
+        io.setMouseDown(2, false);
         io.setMouseWheel(pendingWheel);
         pendingWheel = 0f;
 
@@ -231,13 +232,16 @@ public final class ImGuiManager {
         GL11.glPushMatrix();
         GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
 
-        glRenderer.renderDrawData(ImGui.getDrawData());
+        try {
+            glRenderer.renderDrawData(ImGui.getDrawData());
+        } finally {
 
-        GL11.glPopAttrib();
-        GL11.glMatrixMode(GL11.GL_PROJECTION);
-        GL11.glPopMatrix();
-        GL11.glMatrixMode(GL11.GL_MODELVIEW);
-        GL11.glPopMatrix();
+            GL11.glPopAttrib();
+            GL11.glMatrixMode(GL11.GL_PROJECTION);
+            GL11.glPopMatrix();
+            GL11.glMatrixMode(GL11.GL_MODELVIEW);
+            GL11.glPopMatrix();
+        }
     }
 
     public void addChar(char c) {
@@ -287,6 +291,10 @@ public final class ImGuiManager {
 
     public boolean wantCaptureMouse() {
         return initialized && ImGui.getIO().getWantCaptureMouse();
+    }
+
+    public boolean editingText() {
+        return initialized && ImGui.getIO().getWantTextInput();
     }
 
     public boolean wantCaptureKeyboard() {

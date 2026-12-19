@@ -27,7 +27,8 @@ public final class ViewState {
     public static final class KeyPressEntry {
 
         public final String label;
-        public final long timeMs;
+        public long timeMs;
+        public int count = 1;
 
         KeyPressEntry(String label, long timeMs) {
             this.label = label;
@@ -38,6 +39,13 @@ public final class ViewState {
     private final Deque<KeyPressEntry> keyLog = new ArrayDeque<>();
 
     public void logKey(String label) {
+        KeyPressEntry previous = keyLog.peekLast();
+        long now = System.currentTimeMillis();
+        if (previous != null && label.equals(previous.label) && now - previous.timeMs < 800) {
+            previous.count++;
+            previous.timeMs = now;
+            return;
+        }
         if (keyLog.size() >= MAX_LOG) keyLog.pollFirst();
         keyLog.addLast(new KeyPressEntry(label, System.currentTimeMillis()));
     }

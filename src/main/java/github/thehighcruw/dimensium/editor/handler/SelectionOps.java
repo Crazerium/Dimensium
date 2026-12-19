@@ -220,6 +220,12 @@ public class SelectionOps {
 
     // ── Colour Field ──────────────────────────────────────────────────────────
 
+    /** Older settings can still request the tile category. Never emit a stateful block by raw ID. */
+    static boolean colourAllowed(int category, int includeMask) {
+        int excludeMask = ~includeMask | BlockColorCache.CAT_TILE_ENTITY;
+        return (category & includeMask) != 0 && (category & excludeMask) == 0;
+    }
+
     public static List<int[]> generateColourFieldOps(SelectionState sel, int includeMask) {
         if (!sel.hasSelection()) return new ArrayList<>();
 
@@ -241,10 +247,7 @@ public class SelectionOps {
         // If that position is unselected or already claimed by another block, the block is skipped.
         for (int[] candidate : candidates) {
             int blockId = candidate[0], meta = candidate[1], rgb = candidate[2], category = candidate[3];
-            // Block must have at least one included flag AND no excluded flags.
-            int excludeMask = ~includeMask;
-            if ((category & includeMask) == 0) continue;
-            if ((category & excludeMask) != 0) continue;
+            if (!colourAllowed(category, includeMask)) continue;
 
             double[] lab = BlockColorCache.rgbToLab(rgb);
             double tX = lab[0] / 100.0;

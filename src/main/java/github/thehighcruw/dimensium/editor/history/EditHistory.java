@@ -82,7 +82,7 @@ public class EditHistory {
         if (blk == null) blk = Blocks.air;
         // Tile-entity blocks must go through world.setBlock so the TE receives a world
         // reference before any constructor logic (e.g. IC2 energy-net registration) fires.
-        if (blk.hasTileEntity(meta) || (meta > 15 && world instanceof WorldServer)) {
+        if (meta > 15 || blk.hasTileEntity(meta)) {
             applyBlock(world, pos, blk, meta);
             return;
         }
@@ -167,24 +167,16 @@ public class EditHistory {
      */
     public static void record(
             World world, String action, List<int[]> ops, EntityPlayerMP player, int txId, int[][] after) {
-        int[][] before = new int[ops.size()][5];
-        for (int i = 0; i < ops.size(); i++) {
-            int[] op = ops.get(i);
-            Vec3DInt pos = Vec3DInt.from(op[0], op[1], op[2]);
-            before[i] = new int[] {
-                op[0], op[1], op[2], Block.getIdFromBlock(WorldUtils.getBlock(world, pos)), getEffectiveMeta(world, pos)
-            };
+        TileSnapshots tiles = TileSnapshots.forPlayer(player);
+        int[][] before = tiles.prepare(world, ops);
+        if (before == null) {
+            ServerEditQueue.reject(player, txId, false);
+            return;
         }
-
-        applyBlocks(world, ops);
-
+        if (!ServerEditQueue.applyImmediately(world, tiles, ops, before)) {
+            ServerEditQueue.reject(player, txId, false);
+            return;
+        }
         PacketHistoryEntry.sendChunked(player, txId, action, before, after);
-    }
-
-    /** Applies a block list to the world without recording history (undo/redo replay). */
-    public static void applyBlocks(World world, List<int[]> ops) {
-        for (int[] op : ops) {
-            applyBlock(world, Vec3DInt.from(op[0], op[1], op[2]), Block.getBlockById(op[3]), op[4]);
-        }
     }
 }

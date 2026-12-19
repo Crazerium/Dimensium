@@ -14,8 +14,10 @@ import github.thehighcruw.dimensium.editor.overlay.OverlayRenderer;
 import github.thehighcruw.dimensium.editor.tool.Tool;
 import github.thehighcruw.dimensium.editor.tool.creating.path.PathToolState;
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapePlacementState;
+import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
 import github.thehighcruw.dimensium.editor.tool.painting.gradient.GradientToolState;
 import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
+import github.thehighcruw.dimensium.editor.tool.selecting.lasso.LassoSelectToolState;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.tool.utility.ruler.RulerToolState;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
@@ -44,6 +46,14 @@ public class DimensiumEditorMode {
 
     private Tool selectedTool = Tool.FREEHAND_DRAW;
 
+    public static Tool initialTool() {
+        try {
+            return Tool.valueOf(DimensiumConfig.defaultTool);
+        } catch (IllegalArgumentException ex) {
+            return Tool.FREEHAND_DRAW;
+        }
+    }
+
     public Tool getSelectedTool() {
         return selectedTool;
     }
@@ -51,6 +61,7 @@ public class DimensiumEditorMode {
     public void selectTool(Tool tool) {
         if (selectedTool != tool) {
             GradientToolState.INSTANCE.clearAxis();
+            if (selectedTool == Tool.LASSO_SELECT) LassoSelectToolState.INSTANCE.cancel();
             if (selectedTool == Tool.RULER) RulerToolState.INSTANCE.pin();
             StackPlacement.INSTANCE.cancel();
             ExtrudeHelper.INSTANCE.cancelHold();
@@ -106,6 +117,7 @@ public class DimensiumEditorMode {
 
     public void toggle() {
         active = !active;
+        if (active) selectTool(initialTool());
         SelectionState.INSTANCE.onChange = active ? ClientEditHistory.INSTANCE::recordSelection : null;
         inputSuspended = false;
         if (!active) {
@@ -142,6 +154,7 @@ public class DimensiumEditorMode {
     }
 
     private void closeEditorPopups() {
+        MoveToolState.INSTANCE.cancel();
         StackPlacement.INSTANCE.cancel();
         ExtrudeHelper.INSTANCE.cancelHold();
         OverlayRenderer.picker.close();
@@ -167,6 +180,7 @@ public class DimensiumEditorMode {
      * client-side editor state so re-joining a world starts clean.
      */
     public void fullReset() {
+        MoveToolState.INSTANCE.submittedVersion = -1;
         SelectionState.INSTANCE.onChange = null;
         active = false;
         inputSuspended = false;
@@ -176,6 +190,7 @@ public class DimensiumEditorMode {
         FreecamState.INSTANCE.deactivate();
         GradientToolState.INSTANCE.clearAxis();
         RulerToolState.INSTANCE.clear();
+        LassoSelectToolState.INSTANCE.cancel();
         PathToolState.INSTANCE.clear();
         ViewportRegistry.INSTANCE.clear();
         BuilderToolState.INSTANCE.resetPhase();

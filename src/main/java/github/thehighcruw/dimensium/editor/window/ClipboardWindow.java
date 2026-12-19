@@ -109,12 +109,20 @@ public class ClipboardWindow extends ToggleableWindow {
 
             ClipboardPlacementState preview = ClipboardPlacementState.INSTANCE;
             if (preview.active) {
+                var mirror = preview.pivot.controls(preview.scale);
+                if (!mirror.equals(preview.scale)) {
+                    preview.resize(mirror);
+                    preview.recordPose();
+                }
                 ImBoolean worldAxes = new ImBoolean(preview.worldAxes);
                 if (ImGui.checkbox(I18n.format("dimensium.preview.world_axes"), worldAxes))
                     preview.worldAxes = worldAxes.get();
                 ImBoolean rotate = new ImBoolean(preview.worldRotation);
                 if (ImGui.checkbox(I18n.format("dimensium.preview.world_rotation"), rotate))
                     preview.worldRotation = rotate.get();
+                ImBoolean select = new ImBoolean(DimensiumConfig.selectOnPaste);
+                if (ImGui.checkbox(I18n.format("dimensium.settings.general.selectOnPaste"), select))
+                    DimensiumConfig.selectOnPaste = select.get();
                 ImBoolean snap = new ImBoolean(preview.snapToGround);
                 if (ImGui.checkbox(I18n.format("dimensium.preview.snap_ground"), snap)) {
                     preview.snapToGround = snap.get();

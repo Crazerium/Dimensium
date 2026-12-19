@@ -63,6 +63,12 @@ public class ConflictPopup {
             pendingOpen = false;
         }
 
+        ImGui.setNextWindowPos(
+                ImGui.getIO().getDisplaySizeX() * 0.5f,
+                ImGui.getIO().getDisplaySizeY() * 0.5f,
+                imgui.flag.ImGuiCond.Appearing,
+                0.5f,
+                0.5f);
         ImBoolean pOpen = new ImBoolean(true);
         if (ImGui.beginPopupModal(
                 I18n.format("dimensium.popup.conflict.title") + "###conflict_modal",
@@ -80,7 +86,9 @@ public class ConflictPopup {
             ImGui.textWrapped(I18n.format("dimensium.popup.conflict.explain"));
             ImGui.separator();
 
-            if (ImGui.button(I18n.format("dimensium.popup.conflict.apply") + "##conflict_apply")) {
+            if (ImGui.button(I18n.format("dimensium.popup.conflict.apply") + "##conflict_apply")
+                    || ImGui.isKeyPressed(ImGuiKey.Enter, false)
+                    || ImGui.isKeyPressed(ImGuiKey.KeypadEnter, false)) {
                 Runnable cb = onApply;
                 close();
                 if (cb != null) cb.run();

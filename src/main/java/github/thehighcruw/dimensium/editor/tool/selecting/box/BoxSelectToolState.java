@@ -10,5 +10,7 @@ public class BoxSelectToolState {
 
     public static final BoxSelectToolState INSTANCE = new BoxSelectToolState();
 
+    public boolean leftSubtract;
+    public BooleanOp stroke;
     public BooleanOp booleanOp = BooleanOp.ADD;
 }

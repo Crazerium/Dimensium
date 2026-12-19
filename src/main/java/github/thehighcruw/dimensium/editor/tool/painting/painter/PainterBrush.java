@@ -10,6 +10,7 @@ import github.thehighcruw.dimensium.editor.tool.brushes.BrushUtil;
 import github.thehighcruw.dimensium.editor.tool.creating.path.PathMath;
 import github.thehighcruw.dimensium.editor.tool.selecting.SelectedBlockState;
 import github.thehighcruw.dimensium.editor.tool.state.PaletteState;
+import github.thehighcruw.dimensium.shared.BlockColorCache;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import github.thehighcruw.dimensium.shared.util.BlockFamilyRegistry;
 import github.thehighcruw.dimensium.shared.util.WorldUtils;
@@ -31,13 +32,35 @@ public class PainterBrush implements BrushStrategy {
         PaletteState palette = PaletteState.INSTANCE;
         int total = s.usePalette ? palette.totalPaletteWeight() : 0;
         if (s.usePalette && total == 0) return;
-        PainterBlend blend = s.blend ? new PainterBlend(s.usePalette ? palette : null) : null;
+        if (s.blend) BlockColorCache.INSTANCE.init();
+        PainterBlend blend = s.blend && s.blendNeighbours ? new PainterBlend(s.usePalette ? palette : null) : null;
         BrushUtil.forBrush(bs, offset -> {
             Vec3DInt pos = coord.plus(offset);
             if (!ChangeProposal.withinSelection(pos)) return;
             Block existing = WorldUtils.getBlock(world, pos);
             if (existing == Blocks.air) return;
             if (s.painterMaskSurface && BrushUtil.hasSolidNeighbor(world, pos)) return;
+            if (s.blend && !s.blendNeighbours) {
+                Block target = paint;
+                int targetMeta = meta;
+                if (s.usePalette) {
+                    var item = palette.samplePaletteAt(Math.floorMod(pos.hashCode(), total));
+                    if (item == null) return;
+                    target = Block.getBlockFromItem(item.getItem());
+                    targetMeta = item.getItemDamage();
+                }
+                if (target == null || target == Blocks.air) return;
+                BlockColorCache cache = BlockColorCache.INSTANCE;
+                int from = cache.blockColor(Block.getIdFromBlock(existing), WorldUtils.getBlockMetadata(world, pos));
+                int to = cache.blockColor(Block.getIdFromBlock(target), targetMeta);
+                double radius = Math.max(1, bs.brushRadius + 1);
+                int step =
+                        Math.max(1, (int) Math.round(4 * (1 - offset.toDouble().length() / radius)));
+                int[] match = cache.blend(from, to, step);
+                if (match != null)
+                    paint(world, pos, existing, Block.getBlockById(match[0]), match[1], s.painterTypeReplace);
+                return;
+            }
             if (blend != null) {
                 blend.apply(world, pos, existing, s.painterTypeReplace);
                 return;

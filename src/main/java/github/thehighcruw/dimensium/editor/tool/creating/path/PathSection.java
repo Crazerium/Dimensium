@@ -83,6 +83,8 @@ public class PathSection implements ToolSection {
             ImBoolean material = new ImBoolean(state.sameMaterial);
             if (ImGui.checkbox(I18n.format("dimensium.ui.path.same_material"), material))
                 state.linkMaterials(material.get());
+            ImBoolean repeat = new ImBoolean(state.repeatMaterial);
+            if (ImGui.checkbox(I18n.format("dimensium.path.repeat"), repeat)) state.repeatMaterial = repeat.get();
         }
 
         if (state.curveType == CurveType.CATENARY) {

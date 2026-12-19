@@ -15,6 +15,15 @@ import org.junit.Test;
 
 public class StackCopiesTest {
 
+    @Test
+    public void spacingAndTileHandleArePreserved() {
+        int[] from = {2, 12, 16, 42, 1, 123};
+        StackCopies grid = new StackCopies(
+                java.util.Collections.singletonList(from), Vec3DInt.from(4, 4, 4), Vec3DInt.from(-2, 0, 0));
+        org.junit.Assert.assertArrayEquals(new int[] {-6, 12, 16, 42, 1, 123}, grid.get(1));
+        org.junit.Assert.assertEquals(2, from[0]);
+    }
+
     private final List<int[]> source = Arrays.asList(new int[] {10, 20, 30, 35, 3}, new int[] {12, 21, 30, 1, 0});
 
     @Test

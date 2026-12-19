@@ -7,7 +7,7 @@ package github.thehighcruw.dimensium.editor.window;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.DimensiumConfig;
-import github.thehighcruw.dimensium.editor.handler.SelectionOps;
+import github.thehighcruw.dimensium.editor.handler.EditorActions;
 import github.thehighcruw.dimensium.editor.tool.selecting.SelectedBlockState;
 import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
 import github.thehighcruw.dimensium.editor.window.imgui.ToggleableWindow;
@@ -46,6 +46,13 @@ public class OperationsWindow extends ToggleableWindow {
         ImGui.text(I18n.format(
                 stack.expanding() ? "dimensium.select.extend_amount" : "dimensium.stack.copies", stack.count()));
         if (stack.typing()) ImGui.text(stack.input() + " _");
+        if (!stack.expanding()) {
+            imgui.type.ImInt gap = new imgui.type.ImInt(stack.gap());
+            if (ImGui.inputInt(I18n.format("dimensium.stack.gap"), gap)) stack.gap(gap.get());
+            ImBoolean select = new ImBoolean(DimensiumConfig.selectOnStack);
+            if (ImGui.checkbox(I18n.format("dimensium.settings.general.selectOnStack"), select))
+                DimensiumConfig.selectOnStack = select.get();
+        }
         if (stack.error() != null) ImGui.textWrapped(I18n.format(stack.error(), DimensiumConfig.maxStackBlocks));
         ImGui.beginDisabled(stack.count() == 0 || stack.typing() || stack.error() != null);
         if (ImGui.button(I18n.format(stack.expanding() ? "dimensium.select.extend" : "dimensium.stack.place"), w, 0))
@@ -81,7 +88,7 @@ public class OperationsWindow extends ToggleableWindow {
 
             if (ImGui.button(I18n.format("dimensium.ui.op.delete"), w, 0)) {
                 SelectionState _sel = SelectionState.INSTANCE;
-                BlockSender.sendChunked(SelectionOps.selectionToAirOps(_sel), I18n.format("dimensium.action.erase"));
+                EditorActions.erase();
             }
             SettingsModal.INSTANCE.bindingHint("dimensium.settings.keybind.erase");
             if (ImGui.button(I18n.format("dimensium.ui.op.fill"), w, 0)) {

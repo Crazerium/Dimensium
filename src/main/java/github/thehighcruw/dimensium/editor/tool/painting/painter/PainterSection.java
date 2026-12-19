@@ -53,7 +53,12 @@ public class PainterSection implements ToolSection {
 
         blend.set(state.blend);
         if (ImGui.checkbox(I18n.format("dimensium.ui.painter.blend"), blend)) state.blend = blend.get();
-        if (state.blend) ImGui.textWrapped(I18n.format("dimensium.ui.painter.blend_hint"));
+        if (state.blend) {
+            ImBoolean local = new ImBoolean(state.blendNeighbours);
+            if (ImGui.checkbox(I18n.format("dimensium.blend.neighbours"), local)) state.blendNeighbours = local.get();
+            ImGui.textWrapped(I18n.format(
+                    state.blendNeighbours ? "dimensium.ui.painter.blend_hint" : "dimensium.blend.gradient"));
+        }
         maskSurface.set(state.painterMaskSurface);
         if (ImGui.checkbox(I18n.format("dimensium.ui.painter.mask_surface") + "##paint_mask", maskSurface)) {
             state.painterMaskSurface = maskSurface.get();

@@ -183,7 +183,10 @@ public class OverlayRenderer {
         Minecraft mc = Minecraft.getMinecraft();
         // Restore hideGUI set in RenderTickEvent.START to suppress the first-person arm.
         // renderHand already fired at this point, so restoration is safe.
-        if (FreecamState.INSTANCE.active) mc.gameSettings.hideGUI = false;
+        if (FreecamState.INSTANCE.active) {
+            mc.gameSettings.hideGUI = false;
+            if (!(mc.currentScreen instanceof EditingModeScreen)) return;
+        }
         EntityPlayer player = mc.thePlayer;
         if (player == null) return;
 
@@ -347,6 +350,23 @@ public class OverlayRenderer {
             MenuBar.INSTANCE.renderPopups();
             StatusBar.INSTANCE.render(mc.displayWidth, mc.displayHeight);
             renderKeyPressLog(mc.displayWidth, mc.displayHeight);
+            if (ms.command.active())
+                ImGui.getForegroundDrawList()
+                        .addText(fs.cursorX * sf + 18, fs.cursorY * sf + 18, 0xffffffff, ms.command.label());
+            if (DimensiumConfig.showRotationDelta) {
+                RotationGizmo rot = ClipboardPlacementState.INSTANCE.active
+                        ? ClipboardPlacementState.INSTANCE.getRotationGizmo()
+                        : MoveToolState.INSTANCE.active
+                                ? MoveToolState.INSTANCE.getRotationGizmo()
+                                : ShapePlacementState.INSTANCE.getRotationGizmo();
+                if (rot.isDragging())
+                    ImGui.getForegroundDrawList()
+                            .addText(
+                                    fs.cursorX * sf + 18,
+                                    fs.cursorY * sf + 18,
+                                    0xffffffff,
+                                    String.format(java.util.Locale.ROOT, "%+.2f°", rot.lastDegrees));
+            }
             renderCursor(fs.cursorX * sf, fs.cursorY * sf, sf);
             ImGuiManager.INSTANCE.endFrame();
 
@@ -632,7 +652,7 @@ public class OverlayRenderer {
             float age = (now - entry.timeMs) / (float) ViewState.FADE_MS;
             float alpha = 1.0f - age * age;
             ImGui.pushStyleColor(ImGuiCol.Text, 1.0f, 1.0f, 1.0f, alpha);
-            ImGui.text(entry.label);
+            ImGui.textUnformatted(entry.label + (entry.count > 1 ? " ×" + entry.count : ""));
             ImGui.popStyleColor();
         }
         ImGui.end();

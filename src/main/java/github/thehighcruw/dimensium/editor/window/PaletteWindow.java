@@ -8,6 +8,7 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.overlay.OverlayRenderer;
+import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.tool.painting.painter.PainterToolState;
 import github.thehighcruw.dimensium.editor.tool.selecting.SelectedBlockState;
 import github.thehighcruw.dimensium.editor.tool.state.PaletteRegistry;
@@ -26,8 +27,10 @@ import imgui.type.ImBoolean;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import net.minecraft.block.Block;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.init.Blocks;
+import net.minecraft.item.ItemBlock;
 import net.minecraft.item.ItemStack;
 
 @SideOnly(Side.CLIENT)
@@ -70,6 +73,27 @@ public class PaletteWindow extends ToggleableWindow {
         }
 
         renderActiveBlock(scale);
+        if (ImGui.button(I18n.format("dimensium.palette.hotbar"), -1, 0)) {
+            PaletteState source = new PaletteState();
+            for (int i = 0; i < 9; i++) {
+                ItemStack stack = Minecraft.getMinecraft().thePlayer.inventory.getStackInSlot(i);
+                if (stack != null && stack.getItem() instanceof ItemBlock) {
+                    ItemStack copy = stack.copy();
+                    copy.stackSize = 1;
+                    source.palette.add(copy);
+                }
+            }
+            PaletteRegistry registry = PaletteRegistry.INSTANCE;
+            String name = I18n.format("dimensium.palette.hotbar_name") + " "
+                    + (registry.getCategories().size() + 1);
+            if (registry.storePalette(name, source)) {
+                registry.getCategories()
+                        .get(registry.getCategories().size() - 1)
+                        .applyTo(PaletteState.INSTANCE);
+                PainterToolState.INSTANCE.usePalette = true;
+                StatusBar.INSTANCE.showMessage("dimensium.palette.imported", name);
+            } else StatusBar.INSTANCE.showMessage("dimensium.palette.no_hotbar");
+        }
         if (ImGui.button(I18n.format("dimensium.palette.browse") + "##palette_library", -1, 0))
             PaletteBrowser.INSTANCE.openForPainter();
         if (PainterToolState.INSTANCE.usePalette && !PaletteState.INSTANCE.palette.isEmpty()) {

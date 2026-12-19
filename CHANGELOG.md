@@ -5,6 +5,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com). Run `scripts/rele
 
 ## [Unreleased]
 ### Added
+- Added English and Russian GuideNH pages, hotbar palettes, multi-word block search, inventory picks and a world eyedropper.
+- Added fixed NumPad camera views, adjustable sprint speed, polygon lasso and numeric Move commands. Use G or R, an axis and a value.
+- Added Stack gaps, live previews, optional selection after Stack and Paste, and adjustable transform pivots.
+- Added server-side snapshots for standalone LittleTiles blocks, ArchitectureCraft shapes, GregTech cables and electric floodlight settings. Use matching client and server builds. These snapshots are session-only. Cut and blueprint saving reject them.
 - Drag multiple Stack axes for a grid, or type a count and direction such as `20 U`. Use `Ctrl+Z` to undo a drag. Automatic placement after typing is optional.
 - Expand selections along an axis. Use `Ctrl+D` to deselect and the History buttons to undo or redo edits. Box confirmation on release and selection history are enabled by default.
 - Load palettes in Autoshade and Path. Path previews the curve, supports linked point settings and local undo, and centers stamps with an adjustable offset.
@@ -12,7 +16,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com). Run `scripts/rele
 - Added options under Settings → General to keep the editor open on Alt+Tab and log editor focus changes.
 
 ### Changed
-- Stack shows bounds while dragging. Flood Fill starts at 1,000 blocks.
+- Stack can display copies while dragging and falls back to bounds for large previews. Flood Fill starts at 1,000 blocks.
 - Main builds increment the minor version for each new first-parent commit.
 
 ### Deprecated
@@ -20,6 +24,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com). Run `scripts/rele
 ### Removed
 
 ### Fixed
+- Excluded tile entities from Generate Color Field and added server validation before bulk edits. Move writes destinations before clearing vacated source positions.
+- Small edits notify clients immediately. Undo and redo wait for a server response before advancing history.
+- Routed editor keyboard input directly to Dimensium to avoid sending shortcuts to unrelated Forge listeners.
 - Fixed inverted Sculpt skipping the surface, shortcuts moving the camera and focus ignoring the combined selection.
 - Allow cancellation before the first block is written and queue an undo during chunk updates when the edit is still current.
 - Fixed the editor shortcut becoming unresponsive after Alt+Tab or rejoining a world while a text field or popup had keyboard focus.

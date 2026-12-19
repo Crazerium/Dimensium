@@ -10,8 +10,11 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.DimensiumConfig;
+import github.thehighcruw.dimensium.DimensiumEditorMode;
 import github.thehighcruw.dimensium.editor.handler.InputState;
 import github.thehighcruw.dimensium.editor.history.ClientEditHistory;
+import github.thehighcruw.dimensium.editor.overlay.LayoutPresetRegistry;
+import github.thehighcruw.dimensium.editor.overlay.OverlayRenderer;
 import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.tool.Tool;
 import github.thehighcruw.dimensium.editor.window.SidebarAction;
@@ -49,6 +52,17 @@ public class SettingsModal {
     private final ImBoolean pendingEscapeClose = new ImBoolean();
     private final ImBoolean pendingAutoConfirmBox = new ImBoolean();
     private final ImBoolean pendingSelectionHistory = new ImBoolean();
+    private final float[] pendingFastMovementSpeed = {5f};
+    private final float[] pendingGizmoSize = {1f};
+    private final ImBoolean pendingShowRotationDelta = new ImBoolean();
+    private final ImBoolean pendingSelectOnPaste = new ImBoolean();
+    private final ImBoolean pendingSelectOnStack = new ImBoolean();
+    private final ImBoolean pendingExpandOnRelease = new ImBoolean();
+    private final ImBoolean pendingEditBoxOnRelease = new ImBoolean();
+    private final ImBoolean pendingCompactSelection = new ImBoolean();
+    private final ImBoolean pendingLiveStackPreview = new ImBoolean();
+    private final ImBoolean pendingContrastSelection = new ImBoolean();
+    private Tool initialTool;
     private final ImBoolean pendingStackAutoApply = new ImBoolean();
     private final ImBoolean pendingReserveMovementKeys = new ImBoolean();
     private final ImBoolean pendingLimitBrushToSelection = new ImBoolean();
@@ -304,7 +318,12 @@ public class SettingsModal {
 
     public void bindingHint(String label) {
         if (!ImGui.isItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) return;
-        ImGui.setTooltip(I18n.format("dimensium.settings.keybind.hint", shortcut(label)));
+        String keys = shortcut(label);
+        if (label.equals("dimensium.settings.keybind.redo")) keys += " / Ctrl+Shift+Z";
+        String hint = I18n.format("dimensium.settings.keybind.hint", keys);
+        if (label.equals("dimensium.select.extend") || label.equals("dimensium.op.stack"))
+            hint += "\n" + I18n.format("dimensium.stack.directions");
+        ImGui.setTooltip(hint);
         if (!ImGui.isMouseClicked(1)) return;
         for (int i = 0; i < ACTIONS.size(); i++) {
             if (ACTIONS.get(i).label.equals(label)) {
@@ -334,6 +353,17 @@ public class SettingsModal {
         pendingEscapeClose.set(DimensiumConfig.escapeClosesEditor);
         pendingAutoConfirmBox.set(DimensiumConfig.autoConfirmBox);
         pendingSelectionHistory.set(DimensiumConfig.selectionHistory);
+        pendingFastMovementSpeed[0] = DimensiumConfig.fastMovementSpeed;
+        pendingGizmoSize[0] = DimensiumConfig.gizmoSize;
+        pendingShowRotationDelta.set(DimensiumConfig.showRotationDelta);
+        pendingSelectOnPaste.set(DimensiumConfig.selectOnPaste);
+        pendingSelectOnStack.set(DimensiumConfig.selectOnStack);
+        pendingExpandOnRelease.set(DimensiumConfig.expandOnRelease);
+        pendingEditBoxOnRelease.set(DimensiumConfig.editBoxOnRelease);
+        pendingCompactSelection.set(DimensiumConfig.compactSelection);
+        pendingLiveStackPreview.set(DimensiumConfig.liveStackPreview);
+        pendingContrastSelection.set(DimensiumConfig.contrastSelection);
+        initialTool = DimensiumEditorMode.initialTool();
         pendingStackAutoApply.set(DimensiumConfig.stackAutoApply);
         pendingReserveMovementKeys.set(DimensiumConfig.reserveMovementKeys);
         pendingLimitBrushToSelection.set(DimensiumConfig.limitBrushToSelection);
@@ -657,6 +687,17 @@ public class SettingsModal {
                     || pendingEscapeClose.get() != DimensiumConfig.escapeClosesEditor
                     || pendingAutoConfirmBox.get() != DimensiumConfig.autoConfirmBox
                     || pendingSelectionHistory.get() != DimensiumConfig.selectionHistory
+                    || pendingFastMovementSpeed[0] != DimensiumConfig.fastMovementSpeed
+                    || pendingGizmoSize[0] != DimensiumConfig.gizmoSize
+                    || pendingShowRotationDelta.get() != DimensiumConfig.showRotationDelta
+                    || pendingSelectOnPaste.get() != DimensiumConfig.selectOnPaste
+                    || pendingSelectOnStack.get() != DimensiumConfig.selectOnStack
+                    || pendingExpandOnRelease.get() != DimensiumConfig.expandOnRelease
+                    || pendingEditBoxOnRelease.get() != DimensiumConfig.editBoxOnRelease
+                    || pendingCompactSelection.get() != DimensiumConfig.compactSelection
+                    || pendingLiveStackPreview.get() != DimensiumConfig.liveStackPreview
+                    || pendingContrastSelection.get() != DimensiumConfig.contrastSelection
+                    || initialTool != DimensiumEditorMode.initialTool()
                     || pendingStackAutoApply.get() != DimensiumConfig.stackAutoApply
                     || pendingReserveMovementKeys.get() != DimensiumConfig.reserveMovementKeys
                     || pendingLimitBrushToSelection.get() != DimensiumConfig.limitBrushToSelection
@@ -685,6 +726,17 @@ public class SettingsModal {
                 if (DimensiumConfig.selectionHistory && !pendingSelectionHistory.get())
                     ClientEditHistory.INSTANCE.forgetSelections();
                 DimensiumConfig.selectionHistory = pendingSelectionHistory.get();
+                DimensiumConfig.fastMovementSpeed = pendingFastMovementSpeed[0];
+                DimensiumConfig.gizmoSize = pendingGizmoSize[0];
+                DimensiumConfig.showRotationDelta = pendingShowRotationDelta.get();
+                DimensiumConfig.selectOnPaste = pendingSelectOnPaste.get();
+                DimensiumConfig.selectOnStack = pendingSelectOnStack.get();
+                DimensiumConfig.expandOnRelease = pendingExpandOnRelease.get();
+                DimensiumConfig.editBoxOnRelease = pendingEditBoxOnRelease.get();
+                DimensiumConfig.compactSelection = pendingCompactSelection.get();
+                DimensiumConfig.liveStackPreview = pendingLiveStackPreview.get();
+                DimensiumConfig.contrastSelection = pendingContrastSelection.get();
+                DimensiumConfig.defaultTool = initialTool.name();
                 DimensiumConfig.stackAutoApply = pendingStackAutoApply.get();
                 DimensiumConfig.reserveMovementKeys = pendingReserveMovementKeys.get();
                 DimensiumConfig.limitBrushToSelection = pendingLimitBrushToSelection.get();
@@ -712,10 +764,29 @@ public class SettingsModal {
     }
 
     private void renderGeneralSettings(float width) {
+        if (ImGui.beginCombo(I18n.format("dimensium.settings.general.initial"), I18n.format(initialTool.label))) {
+            for (Tool t : Tool.values()) if (ImGui.selectable(I18n.format(t.label), t == initialTool)) initialTool = t;
+            ImGui.endCombo();
+        }
+        if (ImGui.button(I18n.format("dimensium.menu.window.reset_layout"))) {
+            LayoutPresetRegistry.INSTANCE.clearActive();
+            LayoutPresetRegistry.INSTANCE.resetToDefaults();
+            OverlayRenderer.requestResetLayout();
+        }
         ImGui.checkbox(I18n.format("dimensium.settings.general.escape_close"), pendingEscapeClose);
         ImGui.checkbox(I18n.format("dimensium.settings.general.autoConfirmBox"), pendingAutoConfirmBox);
         ImGui.checkbox(I18n.format("dimensium.settings.general.selectionHistory"), pendingSelectionHistory);
         ImGui.checkbox(I18n.format("dimensium.settings.general.stackAutoApply"), pendingStackAutoApply);
+        ImGui.checkbox(I18n.format("dimensium.settings.general.contrastSelection"), pendingContrastSelection);
+        ImGui.checkbox(I18n.format("dimensium.settings.general.liveStackPreview"), pendingLiveStackPreview);
+        ImGui.checkbox(I18n.format("dimensium.settings.general.compactSelection"), pendingCompactSelection);
+        ImGui.checkbox(I18n.format("dimensium.settings.general.editBoxOnRelease"), pendingEditBoxOnRelease);
+        ImGui.checkbox(I18n.format("dimensium.settings.general.expandOnRelease"), pendingExpandOnRelease);
+        ImGui.checkbox(I18n.format("dimensium.settings.general.selectOnStack"), pendingSelectOnStack);
+        ImGui.checkbox(I18n.format("dimensium.settings.general.selectOnPaste"), pendingSelectOnPaste);
+        ImGui.checkbox(I18n.format("dimensium.settings.general.showRotationDelta"), pendingShowRotationDelta);
+        ImGui.text(I18n.format("dimensium.settings.general.gizmoSize"));
+        EditorSlider.sliderFloat("##gizmoSize", pendingGizmoSize, 0.5f, 2.5f, "%.2fx");
         ImGui.checkbox(I18n.format("dimensium.settings.general.reserveMovementKeys"), pendingReserveMovementKeys);
         ImGui.checkbox(I18n.format("dimensium.settings.general.limitBrushToSelection"), pendingLimitBrushToSelection);
         // A focus change can close this dialog before Apply is clicked.
@@ -766,6 +837,8 @@ public class SettingsModal {
         ImGui.text(I18n.format("dimensium.settings.navigation.movement_speed"));
         ImGui.setNextItemWidth(width - 4f);
         EditorSlider.sliderFloat("##movement_speed_slider", pendingMovementSpeed, 0.1f, 20.0f, "%.1fx");
+        ImGui.text(I18n.format("dimensium.settings.general.fastMovementSpeed"));
+        EditorSlider.sliderFloat("##fastMovementSpeed", pendingFastMovementSpeed, 1f, 20f, "%.2fx");
 
         ImGui.spacing();
         ImGui.checkbox(
@@ -777,6 +850,27 @@ public class SettingsModal {
         ImGui.textWrapped(I18n.format(
                 "dimensium.settings.navigation.blender.hint",
                 UIUtils.getKeyShortcutName(InputState.descendKey(true), 0)));
+    }
+
+    private String sharedKey(int key, String ownLabel) {
+        if (key == Keyboard.KEY_NONE) return "";
+        StringBuilder others = new StringBuilder();
+        for (Tool tool : Tool.values()) {
+            if (!tool.label.equals(ownLabel) && Dimensium.toolKeybinds.get(tool).getKeyCode() == key) {
+                others.append(I18n.format(tool.label))
+                        .append("  ")
+                        .append(buttonName(key, Dimensium.toolKeybindMods.getOrDefault(tool, 0)))
+                        .append('\n');
+            }
+        }
+        for (ActionBind action : ACTIONS) {
+            if (!action.label.equals(ownLabel) && action.getKey() == key)
+                others.append(I18n.format(action.label))
+                        .append("  ")
+                        .append(buttonName(key, action.getMods()))
+                        .append('\n');
+        }
+        return others.toString().trim();
     }
 
     private void renderKeybindSettings(float width) {
@@ -812,6 +906,8 @@ public class SettingsModal {
             ImGui.sameLine(labelW);
 
             boolean listening = capturingTool == tool;
+            String shared = listening ? "" : sharedKey(kb.getKeyCode(), tool.label);
+            if (!shared.isEmpty()) ImGui.pushStyleColor(ImGuiCol.Text, 1f, 0.83f, 0.35f, 1f);
             String btnLabel = (listening
                             ? I18n.format("dimensium.settings.keybind.press_key_short")
                             : buttonName(kb.getKeyCode(), mods))
@@ -827,6 +923,10 @@ public class SettingsModal {
                 capturingTool = null;
             }
             if (listening) ImGui.popStyleColor();
+            if (!shared.isEmpty()) {
+                ImGui.popStyleColor();
+                if (ImGui.isItemHovered()) ImGui.setTooltip(shared);
+            }
         }
 
         // ── Action keybinds ───────────────────────────────────────────────────
@@ -844,6 +944,8 @@ public class SettingsModal {
             ImGui.sameLine(labelW);
 
             boolean listening = capturingActionIndex == i;
+            String shared = listening ? "" : sharedKey(action.getKey(), action.label);
+            if (!shared.isEmpty()) ImGui.pushStyleColor(ImGuiCol.Text, 1f, 0.83f, 0.35f, 1f);
             String btnLabel = (listening
                             ? I18n.format("dimensium.settings.keybind.press_key_short")
                             : buttonName(action.getKey(), action.getMods()))
@@ -860,6 +962,10 @@ public class SettingsModal {
                 capturingActionIndex = -1;
             }
             if (listening) ImGui.popStyleColor();
+            if (!shared.isEmpty()) {
+                ImGui.popStyleColor();
+                if (ImGui.isItemHovered()) ImGui.setTooltip(shared);
+            }
         }
         ImGui.endChild();
     }

@@ -10,6 +10,7 @@ import github.thehighcruw.dimensium.editor.freecam.CameraTarget;
 import github.thehighcruw.dimensium.editor.freecam.FreecamState;
 import github.thehighcruw.dimensium.editor.handler.ExtrudeHelper;
 import github.thehighcruw.dimensium.editor.handler.SelectionOps;
+import github.thehighcruw.dimensium.editor.history.ClientEditHistory;
 import github.thehighcruw.dimensium.editor.tool.BrushInput;
 import github.thehighcruw.dimensium.editor.tool.BrushInputRegistry;
 import github.thehighcruw.dimensium.editor.tool.Tool;
@@ -21,6 +22,7 @@ import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapePlacementSta
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapeToolState;
 import github.thehighcruw.dimensium.editor.tool.manipulating.modify.ModifyToolState;
 import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
+import github.thehighcruw.dimensium.editor.tool.mask.ToolMaskRegistry;
 import github.thehighcruw.dimensium.editor.tool.painting.painter.PainterToolState;
 import github.thehighcruw.dimensium.editor.tool.selecting.BooleanOp;
 import github.thehighcruw.dimensium.editor.tool.selecting.MoveSelectionState;
@@ -121,7 +123,9 @@ public final class GuiDimensiumOverlay {
                 Vec3DDouble cpsCenter = cps.center();
                 Vec3DDouble anchor = cps.anchorF.toDouble();
                 Vec3DFloat rot = cps.rot;
-                if (eye != null && cps.viewPlaneGizmo.hovered) {
+                if (eye != null
+                        && cps.viewPlaneGizmo.hovered
+                        && cps.getAxisTranslationGizmo().hoveredAxis == TranslationGizmo.Axis.NONE) {
                     cps.viewPlaneGizmo.startDrag(mouseX, mouseY, eye, cpsCenter, anchor);
                 } else if (eye != null && cps.getAxisTranslationGizmo().hoveredAxis != TranslationGizmo.Axis.NONE) {
                     cps.getAxisTranslationGizmo()
@@ -204,6 +208,10 @@ public final class GuiDimensiumOverlay {
     }
 
     public static void handleRelease(int button) {
+        if (button == KeyConstants.LMB && BoxSelectToolState.INSTANCE.leftSubtract) {
+            BoxSelectToolState.INSTANCE.leftSubtract = false;
+            button = KeyConstants.RMB;
+        }
         if (button == KeyConstants.LMB && StackPlacement.INSTANCE.arrows.isDragging()) {
             StackPlacement.INSTANCE.endDrag();
             return;
@@ -305,6 +313,8 @@ public final class GuiDimensiumOverlay {
                                 && SelectionState.fitsCopyLimit(size)
                                 && (long) size.x() * size.y() * size.z() <= 1_048_576L) {
                             commitBoxSelection(sel, BoxSelectToolState.INSTANCE);
+                            if (DimensiumConfig.editBoxOnRelease && sel.hasSelection())
+                                MoveSelectionState.INSTANCE.activate(sel);
                             return;
                         }
                         SelectionRenderer.boxPos1ViewPlaneGizmo.reset();
@@ -325,15 +335,25 @@ public final class GuiDimensiumOverlay {
     public static void confirmMove() {
         MoveToolState ms = MoveToolState.INSTANCE;
         SelectionState sel = SelectionState.INSTANCE;
-        if (!ms.active || ms.ghostBlocks == null || ms.ghostBlocks.isEmpty() || !sel.hasSelection()) return;
-
-        // Erase originals and place at new positions as a single history entry
-        List<int[]> moveOps = new ArrayList<>();
-        moveOps.addAll(SelectionOps.selectionToAirOps(sel));
-        moveOps.addAll(ms.ghostBlocks);
-        BlockSender.sendChunked(moveOps, I18n.format("dimensium.action.move"));
-
-        sel.clearSelection();
+        if (!ms.active || !sel.hasSelection() || ms.capturedSelVersion != sel.renderVersion) return;
+        ms.rebuildIfNeeded();
+        if (!ms.validMove(Minecraft.getMinecraft().theWorld)) {
+            StatusBar.INSTANCE.showMessage("dimensium.move.invalid");
+            return;
+        }
+        List<int[]> moveOps = ms.plannedMove();
+        List<Vec3DInt> coords = new ArrayList<>(moveOps.size());
+        for (int[] op : moveOps) coords.add(Vec3DInt.from(op[0], op[1], op[2]));
+        if (ToolMaskRegistry.INSTANCE.filter(coords).size() != coords.size()) {
+            StatusBar.INSTANCE.showMessage("dimensium.move.masked");
+            return;
+        }
+        long version = sel.renderVersion;
+        ms.submittedVersion = version;
+        BlockSender.sendMove(moveOps, I18n.format("dimensium.action.move"), success -> {
+            if (ms.submittedVersion == version) ms.submittedVersion = -1;
+            if (success && sel.renderVersion == version) sel.clearSelection();
+        });
         ms.cancel();
     }
 
@@ -448,7 +468,11 @@ public final class GuiDimensiumOverlay {
             StatusBar.INSTANCE.showMessage("dimensium.clipboard.height");
             return;
         }
-        BlockSender.sendChunkedUnmasked(cps.toOps(), I18n.format("dimensium.action.paste"));
+        List<int[]> placing = cps.toOps();
+        BlockSender.sendChunkedLazy(
+                () -> placing,
+                I18n.format("dimensium.action.paste"),
+                DimensiumConfig.selectOnPaste ? BlockSender.selectAfter(false) : null);
         StatusBar.INSTANCE.showMessage("dimensium.clipboard.queued");
         cps.cancel();
     }
@@ -501,8 +525,9 @@ public final class GuiDimensiumOverlay {
         String pathAction = I18n.format("dimensium.action.path", I18n.format(pts.curveType.labelKey));
         List<int[]> ops = proposalToOps(p, pts.keepExisting);
         if (ops.isEmpty()) return;
-        BlockSender.sendChunked(ops, pathAction);
-        pts.clear();
+        Runnable restore = pts.restoreAction();
+        BlockSender.sendChunked(ops, pathAction, (tx, done) -> ClientEditHistory.INSTANCE.rememberPath(tx, restore));
+        pts.finishPath();
     }
 
     public static void confirmModify() {
@@ -536,7 +561,10 @@ public final class GuiDimensiumOverlay {
         ModellingToolState mts = ModellingToolState.INSTANCE;
         SelectedBlockState sbs = SelectedBlockState.INSTANCE;
         mts.rebuildIfNeeded(sbs.selectedBlock);
-        if (mts.preview == null || mts.preview.proposed.isEmpty()) return;
+        if (mts.preview == null || mts.preview.proposed.isEmpty()) {
+            StatusBar.INSTANCE.showMessage("dimensium.model.empty");
+            return;
+        }
 
         boolean keepExisting = mts.pasteMode == ModellingToolState.PasteMode.KEEP_EXISTING;
         List<int[]> ops = proposalToOps(mts.preview, keepExisting);
@@ -609,7 +637,10 @@ public final class GuiDimensiumOverlay {
 
     /** Commits the pending box selection (boxConfirmed state) and clears gizmo state. */
     public static void commitBoxSelection(SelectionState sel, BoxSelectToolState ts) {
-        sel.applyOp(SelectionState.aabbBlocks(sel.pendingPos, sel.pendingPos2), ts.booleanOp);
+        sel.applyOp(
+                SelectionState.aabbBlocks(sel.pendingPos, sel.pendingPos2),
+                ts.stroke == null ? ts.booleanOp : ts.stroke);
+        ts.stroke = null;
         sel.boxConfirmed = false;
         SelectionRenderer.boxPos1ViewPlaneGizmo.reset();
         SelectionRenderer.boxPos1PlaneGizmo.reset();

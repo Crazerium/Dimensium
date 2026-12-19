@@ -10,6 +10,7 @@ import github.thehighcruw.dimensium.editor.tool.ToolSection;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushSection;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushState;
 import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
+import github.thehighcruw.dimensium.shared.InputHandler;
 import imgui.ImGui;
 import imgui.type.ImBoolean;
 import net.minecraft.client.resources.I18n;
@@ -42,10 +43,14 @@ public class SculptSection implements ToolSection {
             state.sculptStrength = strength[0];
         }
 
-        invert.set(state.sculptInvert);
+        boolean temporaryInvert = InputHandler.isCtrlDown();
+        ImGui.beginDisabled(temporaryInvert);
+        invert.set(state.sculptInvert ^ temporaryInvert);
         if (ImGui.checkbox(I18n.format("dimensium.ui.sculpt.invert") + "##sculpt_inv", invert)) {
             state.sculptInvert = invert.get();
         }
+
+        ImGui.endDisabled();
 
         maskY.set(state.sculptMaskY);
         if (ImGui.checkbox(I18n.format("dimensium.ui.sculpt.mask_y") + "##sculpt_masky", maskY)) {

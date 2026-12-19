@@ -4,9 +4,8 @@
  */
 package github.thehighcruw.dimensium.editor.overlay;
 
-import cpw.mods.fml.common.FMLCommonHandler;
-import cpw.mods.fml.common.gameevent.InputEvent;
 import github.thehighcruw.dimensium.DimensiumEditorMode;
+import github.thehighcruw.dimensium.editor.handler.KeyHandler;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraftforge.client.event.MouseEvent;
 import net.minecraftforge.common.MinecraftForge;
@@ -19,8 +18,7 @@ import net.minecraftforge.common.MinecraftForge;
  *
  * Side-effect: the GuiScreen drains the Keyboard/Mouse event queues via
  * handleKeyboardInput() / handleMouseInput() BEFORE Forge's own handlers
- * get to fire InputEvent.KeyInputEvent and MouseEvent. We fix this by
- * re-firing those events ourselves from inside the overridden methods.
+ * get to fire InputEvent.KeyInputEvent and MouseEvent. Keep key events local to the editor.
  *
  * Mouse is re-grabbed in initGui() so raw delta reads (getDX/getDY) still
  * work for the freecam software cursor.
@@ -54,10 +52,8 @@ public class EditingModeScreen extends GuiScreen {
     @Override
     public void handleKeyboardInput() {
         if (DimensiumEditorMode.INSTANCE.isInputSuspended()) return;
-        // Re-fire FML's KeyInputEvent so KeyHandler.onKeyInput still runs.
-        // Keyboard.getEventKey() / getEventKeyState() are valid here — we're
-        // inside the keyboard event loop, just routed through the screen path.
-        FMLCommonHandler.instance().bus().post(new InputEvent.KeyInputEvent());
+        // Broadcasting this to FML also fires other mods' gameplay shortcuts behind our modal windows.
+        KeyHandler.INSTANCE.handleKey();
         // Do NOT call super — that would invoke keyTyped() which could trigger
         // vanilla actions (e.g. GuiScreen default ESC = close screen bypassing
         // our deactivate() cleanup).

@@ -7,8 +7,11 @@ package github.thehighcruw.dimensium.editor.window.viewport;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.DimensiumConfig;
+import github.thehighcruw.dimensium.DimensiumEditorMode;
 import github.thehighcruw.dimensium.editor.overlay.MenuBar;
 import github.thehighcruw.dimensium.editor.overlay.ViewState;
+import github.thehighcruw.dimensium.editor.tool.Tool;
+import github.thehighcruw.dimensium.editor.tool.manipulating.smooth.SmoothBrushInput;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import imgui.ImGui;
 import imgui.flag.ImGuiCol;
@@ -138,6 +141,21 @@ public final class ViewportPanel {
                             }
                             ImGui.image(texId, imgW, imgH, u0, v0, u1, v1);
                             AxisCompass.draw(vp);
+                            var smooth = SmoothBrushInput.INSTANCE;
+                            if (hovered
+                                    && smooth.showing
+                                    && DimensiumEditorMode.INSTANCE.getSelectedTool() == Tool.SMOOTH) {
+                                var draw = ImGui.getWindowDrawList();
+                                String label =
+                                        I18n.format("dimensium.smooth.preview", smooth.additions, smooth.removals);
+                                draw.addRectFilled(
+                                        imgX + 6,
+                                        imgY + 6,
+                                        imgX + 22 + ImGui.calcTextSizeX(label),
+                                        imgY + 17 + ImGui.getTextLineHeight(),
+                                        0xcc16161c);
+                                draw.addText(imgX + 14, imgY + 11, 0xffffffff, label);
+                            }
                         }
 
                         ImGui.endChild();

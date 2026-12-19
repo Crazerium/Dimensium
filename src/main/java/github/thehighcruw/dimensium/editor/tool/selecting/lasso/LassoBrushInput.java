@@ -10,12 +10,14 @@ import github.thehighcruw.dimensium.editor.freecam.FreecamState;
 import github.thehighcruw.dimensium.editor.tool.BrushInput;
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMaskRegistry;
 import github.thehighcruw.dimensium.editor.tool.selecting.BooleanOp;
+import github.thehighcruw.dimensium.shared.InputHandler;
 import github.thehighcruw.dimensium.shared.KeyConstants;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec2DFloat;
 import github.thehighcruw.dimensium.shared.util.RenderUtils;
 import java.util.Set;
 import net.minecraft.client.Minecraft;
+import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
 
 @SideOnly(Side.CLIENT)
@@ -25,11 +27,57 @@ public class LassoBrushInput implements BrushInput {
 
     private LassoBrushInput() {}
 
+    private BooleanOp stroke = BooleanOp.REPLACE;
+
+    private static BooleanOp operation() {
+        if (InputHandler.isCtrlDown()) return BooleanOp.SUBTRACT;
+        if (Keyboard.isKeyDown(Keyboard.KEY_LSHIFT) || Keyboard.isKeyDown(Keyboard.KEY_RSHIFT)) return BooleanOp.ADD;
+        return BooleanOp.REPLACE;
+    }
+
+    @Override
+    public void onMouseClick(int button, Minecraft mc, net.minecraft.util.MovingObjectPosition hit) {
+        var lasso = LassoSelectToolState.INSTANCE;
+        if (!lasso.polygon || button != KeyConstants.RMB) return;
+        if (lasso.polygonPoints.isEmpty()) stroke = operation();
+        var fs = FreecamState.INSTANCE;
+        lasso.polygonPoints.add(new float[] {fs.cursorX, fs.cursorY});
+        lasso.dragging = true;
+    }
+
+    public boolean key(int key, boolean confirm) {
+        var lasso = LassoSelectToolState.INSTANCE;
+        if (!lasso.polygon || lasso.polygonPoints.isEmpty()) return false;
+        if (key == Keyboard.KEY_ESCAPE) lasso.cancel();
+        else if (key == Keyboard.KEY_BACK) {
+            lasso.polygonPoints.remove(lasso.polygonPoints.size() - 1);
+            if (lasso.polygonPoints.isEmpty()) lasso.cancel();
+        } else if (confirm) {
+            if (lasso.polygonPoints.size() >= (lasso.closed ? 3 : 2)) {
+                Set<Long> blocks = LassoComputer.compute(
+                        Minecraft.getMinecraft(),
+                        lasso.polygonPoints,
+                        lasso.lassoDepth,
+                        lasso.lassoIncludeNonSolid,
+                        RenderUtils.scaledWidth(),
+                        RenderUtils.scaledHeight(),
+                        lasso.closed);
+                SelectionState.INSTANCE.applyOp(ToolMaskRegistry.INSTANCE.filterSelection(blocks), stroke);
+                lasso.cancel();
+            }
+        } else return false;
+        return true;
+    }
+
     @Override
     public boolean onDragTick(Minecraft mc, int sw, int sh) {
         FreecamState fs = FreecamState.INSTANCE;
         LassoSelectToolState lasso = LassoSelectToolState.INSTANCE;
-        if (Mouse.isButtonDown(KeyConstants.RMB) && !fs.isMoving()) {
+        if (lasso.polygon) return true;
+        if ((Mouse.isButtonDown(KeyConstants.RMB)
+                        || (InputHandler.isCtrlDown() && Mouse.isButtonDown(KeyConstants.LMB)))
+                && !fs.isMoving()) {
+            if (!lasso.dragging) stroke = operation();
             lasso.dragging = true;
             float cx = fs.cursorX, cy = fs.cursorY;
             if (lasso.polygonPoints.isEmpty()) {
@@ -50,7 +98,7 @@ public class LassoBrushInput implements BrushInput {
                         lasso.lassoIncludeNonSolid,
                         RenderUtils.scaledWidth(),
                         RenderUtils.scaledHeight());
-                SelectionState.INSTANCE.applyOp(ToolMaskRegistry.INSTANCE.filterSelection(blocks), BooleanOp.REPLACE);
+                SelectionState.INSTANCE.applyOp(ToolMaskRegistry.INSTANCE.filterSelection(blocks), stroke);
             }
             lasso.polygonPoints.clear();
         }

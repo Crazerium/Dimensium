@@ -28,7 +28,7 @@ import net.minecraft.network.PacketBuffer;
  */
 public class PacketHistoryEntry implements IPacket {
 
-    private static final int CHUNK_SIZE = 750; // block-slots per packet (~25 KB with both arrays)
+    private static final int CHUNK_SIZE = 680; // two sets of extended rows fit below 32 KiB
 
     // ── Fields (per packet) ───────────────────────────────────────────────────
 

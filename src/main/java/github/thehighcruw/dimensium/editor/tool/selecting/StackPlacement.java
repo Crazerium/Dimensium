@@ -5,12 +5,10 @@
 package github.thehighcruw.dimensium.editor.tool.selecting;
 
 import github.thehighcruw.dimensium.DimensiumConfig;
-import github.thehighcruw.dimensium.DimensiumEditorMode;
 import github.thehighcruw.dimensium.editor.freecam.FreecamState;
 import github.thehighcruw.dimensium.editor.handler.EditorActions;
 import github.thehighcruw.dimensium.editor.handler.EditorWork;
 import github.thehighcruw.dimensium.editor.overlay.StatusBar;
-import github.thehighcruw.dimensium.editor.tool.Tool;
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapePlacementState;
 import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMask;
@@ -28,7 +26,6 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
-import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.I18n;
 import org.lwjgl.input.Keyboard;
@@ -42,6 +39,23 @@ public final class StackPlacement {
     private long version;
     private Vec3DDouble center;
     private Vec3DInt size;
+    private int gap;
+    private boolean directionEntered;
+    private Vec3DDouble dragOrigin;
+
+    public int gap() {
+        return gap;
+    }
+
+    public void gap(int amount) {
+        gap = Math.max(0, Math.min(4096, amount));
+        refreshPreview();
+    }
+
+    private Vec3DInt stride() {
+        return size.plus(gap);
+    }
+
     private Vec3DInt counts = Vec3DInt.ZERO;
     private Vec3DInt dragBase;
     private int axis;
@@ -79,10 +93,10 @@ public final class StackPlacement {
         List<int[]> snapshot = new ArrayList<>();
         if (!expand) {
             SelectionState.CaptureResult result = sel.readSelection(
-                    Minecraft.getMinecraft().theWorld,
-                    (pos, data) -> snapshot.add(pos.toBlockOp(Block.getIdFromBlock(data.block()), data.meta())));
+                    Minecraft.getMinecraft().theWorld, (pos, data) -> snapshot.add(data.operation(pos, data.meta())));
             if (result != SelectionState.CaptureResult.SUCCESS) {
                 switch (result) {
+                    case UNSUPPORTED -> StatusBar.INSTANCE.showMessage("dimensium.work.unsupported");
                     case UNLOADED -> StatusBar.INSTANCE.showMessage("dimensium.clipboard.unloaded");
                     case TOO_LARGE ->
                         StatusBar.INSTANCE.showMessage("dimensium.clipboard.too_large", DimensiumConfig.maxCopyVolume);
@@ -91,7 +105,7 @@ public final class StackPlacement {
                 return;
             }
         }
-        DimensiumEditorMode.INSTANCE.selectTool(Tool.POINTER);
+        // Keep the tool selected. Stack owns input until confirmation or cancellation.
         cancel();
         expanding = expand;
         source = snapshot;
@@ -101,11 +115,11 @@ public final class StackPlacement {
     }
 
     public Vec3DDouble center() {
-        return center;
+        return center.plus(offset().toDouble());
     }
 
     public Vec3DInt offset() {
-        return expanding ? counts : counts.times(size);
+        return expanding ? counts : counts.times(stride());
     }
 
     public boolean expanding() {
@@ -136,7 +150,7 @@ public final class StackPlacement {
         if (name.length() != 1) return false;
         char c = Character.toLowerCase(name.charAt(0));
         if (c >= '0' && c <= '9') {
-            if (digits.length() < 6 && (typing() || c != '0')) digits += c;
+            if (digits.length() < 6 && (typing() || c != '0' || directionEntered)) digits += c;
             return true;
         }
         if (!typing() || "udlrfbnswe".indexOf(c) < 0) return false;
@@ -152,6 +166,7 @@ public final class StackPlacement {
         digits = "";
         if (!next.equals(counts)) remember(counts);
         counts = next;
+        directionEntered = !expanding;
         refreshPreview();
         if (!expanding && DimensiumConfig.stackAutoApply) confirm();
         return true;
@@ -167,28 +182,39 @@ public final class StackPlacement {
         if (axis < 0) return;
         digits = "";
         dragBase = counts;
-        arrows.startDrag(x, y, center, center, Vec3DFloat.ZERO);
+        dragOrigin = center();
+        arrows.startDrag(x, y, dragOrigin, dragOrigin, Vec3DFloat.ZERO);
     }
 
     public void drag(int x, int y) {
         if (!arrows.isDragging()) return;
         Vec3DDouble pos = arrows.updateDrag(x, y);
         if (pos == null) return;
-        double distance = pos.minus(center).dot(Vec3DInt.ZERO.withAxis(axis, 1).toDouble());
+        double distance =
+                pos.minus(dragOrigin).dot(Vec3DInt.ZERO.withAxis(axis, 1).toDouble());
         int delta = Math.abs(distance) < 0.1
                 ? 0
                 : (int) Math.copySign(
-                        Math.min(999999, Math.ceil(Math.abs(distance) / (expanding ? 1 : size.get(axis)))), distance);
+                        Math.min(999999, Math.ceil(Math.abs(distance) / (expanding ? 1 : stride().get(axis)))),
+                        distance);
         int n = Math.max(-999999, Math.min(999999, dragBase.get(axis) + delta));
-        counts = delta == 0 ? dragBase : (expanding ? Vec3DInt.ZERO : dragBase).withAxis(axis, n);
-        // Only the bounds change during a drag. Rebuilding every ghost block per frame stalls large stacks.
-        preview = null;
+        Vec3DInt next = delta == 0 ? dragBase : (expanding ? Vec3DInt.ZERO : dragBase).withAxis(axis, n);
+        if (next.equals(counts)) return;
+        counts = next;
+        if (DimensiumConfig.liveStackPreview) refreshPreview();
+        else preview = null;
     }
 
     public void endDrag() {
         if (!arrows.isDragging()) return;
         arrows.endDrag();
-        if (!counts.equals(dragBase)) remember(dragBase);
+        if (!counts.equals(dragBase)) {
+            remember(dragBase);
+            if (expanding && DimensiumConfig.expandOnRelease) {
+                confirm();
+                return;
+            }
+        }
         refreshPreview();
     }
 
@@ -230,10 +256,13 @@ public final class StackPlacement {
                 || count() == 0
                 || error() != null
                 || count() * source.size() > Math.min(8192, DimensiumConfig.maxGhostBlocks)) return;
-        preview = ChangeProposal.fromBlockList(new StackCopies(source, size, counts));
+        preview = ChangeProposal.fromBlockList(new StackCopies(source, stride(), counts));
     }
 
     public String error() {
+        if (!expanding)
+            for (int a = 0; a < 3; a++)
+                if (Math.abs((long) counts.get(a) * stride().get(a)) > 29999999) return "dimensium.stack.limit";
         if (!expanding && count() > DimensiumConfig.maxStackBlocks / Math.max(1, source.size()))
             return "dimensium.stack.limit";
         SelectionState sel = SelectionState.INSTANCE;
@@ -243,7 +272,12 @@ public final class StackPlacement {
     }
 
     public void confirm() {
-        if (!active() || count() == 0 || typing()) return;
+        if (!active() || count() == 0) return;
+        if (typing() && directionEntered) {
+            gap(Integer.parseInt(digits));
+            digits = "";
+        }
+        if (typing()) return;
         if (error() != null) {
             StatusBar.INSTANCE.showMessage(error(), DimensiumConfig.maxStackBlocks);
             return;
@@ -260,11 +294,13 @@ public final class StackPlacement {
             sel.applyOp(extra, BooleanOp.ADD);
             return;
         }
-        StackCopies copies = new StackCopies(source, size, counts);
+        StackCopies copies = new StackCopies(source, stride(), counts);
         String action = I18n.format("dimensium.op.stack");
         ToolMask mask = ToolMaskRegistry.INSTANCE.getActiveMask();
-        if (mask != null && mask.getRole().appliesToDestination()) EditorWork.place(copies.size(), copies::get, action);
-        else BlockSender.sendChunkedLazy(() -> new ArrayList<>(copies), action);
+        var select = DimensiumConfig.selectOnStack ? BlockSender.selectAfter(true) : null;
+        if (mask != null && mask.getRole().appliesToDestination())
+            EditorWork.place(copies.size(), copies::get, action, select);
+        else BlockSender.sendChunkedLazy(() -> new ArrayList<>(copies), action, select);
         cancel();
     }
 
@@ -274,6 +310,8 @@ public final class StackPlacement {
         counts = Vec3DInt.ZERO;
         digits = "";
         expanding = false;
+        gap = 0;
+        directionEntered = false;
         undo.clear();
         redo.clear();
         arrows.reset();

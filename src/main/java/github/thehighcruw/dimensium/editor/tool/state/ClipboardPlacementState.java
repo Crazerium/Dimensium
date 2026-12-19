@@ -47,6 +47,25 @@ public class ClipboardPlacementState
     /** Per-axis scale factors for resampling the clipboard on commit. */
     public Vec3DFloat scale = Vec3DFloat.ONE;
 
+    public final TransformPivot pivot = new TransformPivot();
+
+    public void resize(Vec3DFloat next) {
+        Vec3DFloat oldSize = TransformPivot.dimensions(clipDim, scale);
+        Vec3DFloat newSize = TransformPivot.dimensions(clipDim, next);
+        if (newSize.max() > 4096 || newSize.x() * newSize.y() * newSize.z() > 16777216) return;
+        anchorF = anchorF.plus(oldSize.minus(newSize).times(.5f)).plus(pivot.shift(clipDim, scale, next, rot));
+        anchor = anchorF.floor();
+        scale = next;
+        rebuildPreview();
+    }
+
+    public void rotate(Vec3DFloat next) {
+        anchorF = anchorF.plus(pivot.rotate(rot, next, scale));
+        anchor = anchorF.floor();
+        rot = next;
+        rebuildPreview();
+    }
+
     public List<ClipboardBlock> offsets = null;
 
     /** Discrete block preview rebuilt whenever anchor or rotation changes. */
@@ -130,9 +149,9 @@ public class ClipboardPlacementState
     public Vec3DDouble center() {
         return anchorF.toDouble()
                 .plus(Vec3DDouble.from(
-                                Math.max(1, Math.round(clipDim.x() * scale.x())),
-                                Math.max(1, Math.round(clipDim.y() * scale.y())),
-                                Math.max(1, Math.round(clipDim.z() * scale.z())))
+                                Math.max(1, Math.round(clipDim.x() * Math.abs(scale.x()))),
+                                Math.max(1, Math.round(clipDim.y() * Math.abs(scale.y()))),
+                                Math.max(1, Math.round(clipDim.z() * Math.abs(scale.z()))))
                         .times(0.5));
     }
 
@@ -208,7 +227,7 @@ public class ClipboardPlacementState
             for (ClipboardBlock o : offsets) {
                 Block block = Block.getBlockFromName(o.registryName());
                 if (block == null) continue;
-                addBlock(p, anchor.plus(o.offset()), new int[] {Block.getIdFromBlock(block), o.meta()});
+                addBlock(p, anchor.plus(o.offset()), o.blockData(Block.getIdFromBlock(block)));
             }
             preview = p;
             return;
@@ -219,13 +238,13 @@ public class ClipboardPlacementState
         for (ClipboardBlock o : offsets) {
             Block block = Block.getBlockFromName(o.registryName());
             if (block == null) continue;
-            clipLookup.put(ChangeProposal.packKey(o.offset()), new int[] {Block.getIdFromBlock(block), o.meta()});
+            clipLookup.put(ChangeProposal.packKey(o.offset()), o.blockData(Block.getIdFromBlock(block)));
         }
 
         Mat3DFloat R = rot.equals(Vec3DFloat.ZERO) ? null : ShapeMath.buildRotationMatrix(rot.x(), rot.y(), rot.z());
-        int scaledW = Math.max(1, Math.round(clipDim.x() * scale.x()));
-        int scaledH = Math.max(1, Math.round(clipDim.y() * scale.y()));
-        int scaledD = Math.max(1, Math.round(clipDim.z() * scale.z()));
+        int scaledW = Math.max(1, Math.round(clipDim.x() * Math.abs(scale.x())));
+        int scaledH = Math.max(1, Math.round(clipDim.y() * Math.abs(scale.y())));
+        int scaledD = Math.max(1, Math.round(clipDim.z() * Math.abs(scale.z())));
         Vec3DFloat scaledCenter = Vec3DFloat.from(scaledW, scaledH, scaledD).divide(2f);
 
         if (R == null) {
@@ -233,9 +252,9 @@ public class ClipboardPlacementState
             for (int sx = 0; sx < scaledW; sx++) {
                 for (int sy = 0; sy < scaledH; sy++) {
                     for (int sz = 0; sz < scaledD; sz++) {
-                        int cx = Math.min((int) (sx / scale.x()), clipDim.x() - 1);
-                        int cy = Math.min((int) (sy / scale.y()), clipDim.y() - 1);
-                        int cz = Math.min((int) (sz / scale.z()), clipDim.z() - 1);
+                        int cx = TransformPivot.sourceIndex(sx, scale.x(), clipDim.x());
+                        int cy = TransformPivot.sourceIndex(sy, scale.y(), clipDim.y());
+                        int cz = TransformPivot.sourceIndex(sz, scale.z(), clipDim.z());
                         int[] blockData = clipLookup.get(ChangeProposal.packKey(cx, cy, cz));
                         if (blockData == null) continue;
                         addBlock(p, anchor.plus(Vec3DInt.from(sx, sy, sz)), blockData);
@@ -296,13 +315,15 @@ public class ClipboardPlacementState
                         int sy = (int) Math.floor(loy);
                         int sz = (int) Math.floor(loz);
                         if (sx < 0 || sy < 0 || sz < 0 || sx >= scaledW || sy >= scaledH || sz >= scaledD) continue;
-                        int cx = Math.min((int) (sx / scaleX), clipDimX - 1);
-                        int cy = Math.min((int) (sy / scaleY), clipDimY - 1);
-                        int cz = Math.min((int) (sz / scaleZ), clipDimZ - 1);
+                        int cx = TransformPivot.sourceIndex(sx, scaleX, clipDimX);
+                        int cy = TransformPivot.sourceIndex(sy, scaleY, clipDimY);
+                        int cz = TransformPivot.sourceIndex(sz, scaleZ, clipDimZ);
                         int[] blockData = clipLookup.get(ChangeProposal.packKey(cx, cy, cz));
                         if (blockData == null) continue;
                         Block blk = Block.getBlockById(blockData[0]);
-                        int rotatedMeta = BlockMetaRotator.rotateOrKeep(blk, blockData[1], R);
+                        int rotatedMeta = blockData.length > 2
+                                ? blockData[1]
+                                : BlockMetaRotator.rotateOrKeep(blk, blockData[1], R);
                         int[] placedData =
                                 rotatedMeta == blockData[1] ? blockData : new int[] {blockData[0], rotatedMeta};
                         addBlock(p, Vec3DInt.from(wx, wy, wz), placedData);
@@ -338,7 +359,7 @@ public class ClipboardPlacementState
             Vec3DInt world = anchor.plus(o.offset());
             Block block = Block.getBlockFromName(o.registryName());
             if (block == null) continue;
-            ops.add(world.toBlockOp(Block.getIdFromBlock(block), o.meta()));
+            ops.add(new SelectionState.BlockData(block, o.meta(), o.snapshot()).operation(world, o.meta()));
         }
         return ops;
     }

@@ -8,6 +8,7 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMaskRegistry;
+import github.thehighcruw.dimensium.editor.tool.selecting.BooleanOp;
 import github.thehighcruw.dimensium.network.PacketBlockList;
 import github.thehighcruw.dimensium.network.PacketHandler;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
@@ -36,16 +37,27 @@ public class BlockSender {
 
     static final class Session {
 
+        final Map<Integer, java.util.function.BiConsumer<Integer, List<int[]>>> onApplied = new ConcurrentHashMap<>();
+        final Map<Integer, List<int[]>> awaitingCompletion = new ConcurrentHashMap<>();
+        final Map<Integer, java.util.function.Consumer<Boolean>> moves = new ConcurrentHashMap<>();
+        final Map<Integer, Runnable> replayed = new ConcurrentHashMap<>();
         final Map<Integer, List<int[]>> pendingAfterOps = new ConcurrentHashMap<>();
         final ConcurrentLinkedQueue<PacketBlockList> packets = new ConcurrentLinkedQueue<>();
 
         void stageChunks(List<int[]> ops, String action, int txId, boolean skipHistory) {
             if (ops.isEmpty()) return;
             if (!skipHistory) pendingAfterOps.put(txId, ops);
-            for (int start = 0; start < ops.size(); start += CHUNK_SIZE) {
+            for (int start = 0; start < ops.size(); ) {
                 int end = Math.min(start + CHUNK_SIZE, ops.size());
+                // 1,400 extended rows occupy at most 30,800 bytes.
+                for (int i = start; i < end; i++)
+                    if (ops.get(i).length > 5) {
+                        end = Math.min(end, start + 1400);
+                        break;
+                    }
                 packets.add(new PacketBlockList(
                         new ArrayList<>(ops.subList(start, end)), action, txId, end == ops.size(), skipHistory));
+                start = end;
             }
         }
     }
@@ -55,7 +67,10 @@ public class BlockSender {
     }
 
     public static List<int[]> takeAfterOps(int txId) {
-        return session.pendingAfterOps.remove(txId);
+        List<int[]> ops = session.pendingAfterOps.remove(txId);
+        if (ops != null && (session.onApplied.containsKey(txId) || session.moves.containsKey(txId)))
+            session.awaitingCompletion.put(txId, ops);
+        return ops;
     }
 
     // Background thread builds and stages PacketBlockList objects.
@@ -79,6 +94,11 @@ public class BlockSender {
     }
 
     public static void sendChunked(final List<int[]> ops, final String action) {
+        sendChunked(ops, action, null);
+    }
+
+    public static void sendChunked(
+            final List<int[]> ops, final String action, java.util.function.BiConsumer<Integer, List<int[]>> onApplied) {
         long t0 = System.nanoTime();
         List<Vec3DInt> coords = new ArrayList<>(ops.size());
         for (int[] op : ops) coords.add(Vec3DInt.from(op[0], op[1], op[2]));
@@ -90,14 +110,14 @@ public class BlockSender {
         if (filteredCoords.isEmpty()) return;
         // Rebuild filtered ops list preserving block data
         if (filteredCoords.size() == ops.size()) {
-            sendChunkedUnmasked(ops, action);
+            sendChunkedLazy(() -> ops, action, onApplied);
         } else {
             Set<Long> keep = new HashSet<>(filteredCoords.size());
             for (Vec3DInt c : filteredCoords) keep.add(ChangeProposal.packKey(c));
             List<int[]> filtered = new ArrayList<>(filteredCoords.size());
             for (int[] op : ops)
                 if (keep.contains(ChangeProposal.packKey(Vec3DInt.from(op[0], op[1], op[2])))) filtered.add(op);
-            sendChunkedUnmasked(filtered, action);
+            sendChunkedLazy(() -> filtered, action, onApplied);
         }
     }
 
@@ -107,10 +127,21 @@ public class BlockSender {
      * Callers must snapshot any mutable state as finals before calling.
      */
     public static void sendChunkedLazy(final Supplier<List<int[]>> opsBuilder, final String action) {
+        sendChunkedLazy(opsBuilder, action, null);
+    }
+
+    public static void sendChunkedLazy(
+            final Supplier<List<int[]>> opsBuilder,
+            final String action,
+            java.util.function.BiConsumer<Integer, List<int[]>> onApplied) {
         final int txId = TRANSACTION_ID_GEN.incrementAndGet();
         Session target = session;
         SEND_EXECUTOR.submit(() -> {
-            if (target == session) target.stageChunks(opsBuilder.get(), action, txId, false);
+            if (target != session) return;
+            List<int[]> ops = opsBuilder.get();
+            if (ops.isEmpty()) return;
+            if (onApplied != null) target.onApplied.put(txId, onApplied);
+            target.stageChunks(ops, action, txId, false);
         });
     }
 
@@ -126,10 +157,49 @@ public class BlockSender {
     /**
      * Sends blocks to server for undo/redo replay — no history entry is created.
      */
-    public static void sendChunkedSkipHistory(final List<int[]> ops) {
+    public static java.util.function.BiConsumer<Integer, List<int[]>> selectAfter(boolean add) {
+        SelectionState sel = SelectionState.INSTANCE;
+        long version = sel.renderVersion;
+        return (tx, ops) -> {
+            if (sel.renderVersion != version) return;
+            Set<Long> keys = new HashSet<>();
+            for (int[] op : ops) if (op[3] != 0) keys.add(SelectionState.pack(Vec3DInt.from(op[0], op[1], op[2])));
+            if (!keys.isEmpty()) sel.applyOp(keys, add ? BooleanOp.ADD : BooleanOp.REPLACE);
+        };
+    }
+
+    /** A masked Move must be accepted in full, including the source removals. */
+    public static void sendMove(List<int[]> ops, String action, java.util.function.Consumer<Boolean> finished) {
+        int txId = TRANSACTION_ID_GEN.incrementAndGet();
+        Session target = session;
+        target.moves.put(txId, finished);
+        SEND_EXECUTOR.submit(() -> target.stageChunks(ops, action, txId, false));
+    }
+
+    public static void applied(int txId, int count) {
+        var callback = session.onApplied.remove(txId);
+        var ops = session.awaitingCompletion.remove(txId);
+        var move = session.moves.remove(txId);
+        if (move != null) move.accept(ops != null && count == ops.size());
+        else if (callback != null && ops != null && count == ops.size()) callback.accept(txId, ops);
+    }
+
+    public static void complete(int txId, boolean accepted) {
+        applied(txId, 0);
+        session.pendingAfterOps.remove(txId);
+        Runnable callback = session.replayed.remove(txId);
+        if (accepted && callback != null) callback.run();
+    }
+
+    public static boolean replayPending() {
+        return !session.replayed.isEmpty();
+    }
+
+    public static void sendChunkedSkipHistory(final List<int[]> ops, Runnable onSuccess) {
         if (ops.isEmpty()) return;
         final int txId = TRANSACTION_ID_GEN.incrementAndGet();
         Session target = session;
+        target.replayed.put(txId, onSuccess);
         SEND_EXECUTOR.submit(() -> target.stageChunks(ops, "", txId, true));
     }
 }

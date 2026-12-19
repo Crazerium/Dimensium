@@ -48,6 +48,30 @@ public class BlockColorCache {
     // Populated during init(): blockId*16+meta → avgRgb
     private final Map<Integer, Integer> colorByKey = new HashMap<>();
     private final Map<Integer, String> nameByBlock = new HashMap<>();
+    private final Map<Long, int[]> blends = new java.util.LinkedHashMap<>();
+
+    /** Find a solid, state-free block at a quantized point along the CIE Lab gradient. */
+    public int[] blend(int from, int to, int step) {
+        if (from < 0 || to < 0) return null;
+        long key = (((long) from & 0xffffffL) << 32) | (((long) to & 0xffffffL) << 8) | step;
+        if (blends.containsKey(key)) return blends.get(key);
+        double[] a = rgbToLab(from), b = rgbToLab(to);
+        for (int i = 0; i < 3; i++) a[i] = (a[i] + (b[i] - a[i]) * step / 8d) * 100;
+        double best = Double.POSITIVE_INFINITY;
+        int[] match = null;
+        for (int[] candidate : colourFieldCandidates) {
+            if (candidate[3] != CAT_SOLID) continue;
+            double distance = sq(candidate[5] - a[0]) + sq(candidate[6] - a[1]) + sq(candidate[7] - a[2]);
+            if (distance < best) {
+                best = distance;
+                match = candidate;
+            }
+        }
+        if (blends.size() >= 4096) blends.clear();
+        blends.put(key, match);
+        return match;
+    }
+
     private final List<int[]> colourFieldCandidates = new ArrayList<>();
     // All placeable blocks with colour data: int[] { blockId, meta, avgRgb, catBits }
     private final List<int[]> allEntriesWithCat = new ArrayList<>();
@@ -70,6 +94,7 @@ public class BlockColorCache {
         colorByKey.clear();
         nameByBlock.clear();
         colourFieldCandidates.clear();
+        blends.clear();
         allEntriesWithCat.clear();
         LOG.info("BlockColorCache: block atlas stitched, will scan on next init() call");
     }

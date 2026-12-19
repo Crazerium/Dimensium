@@ -68,7 +68,9 @@ public class ChangeProposal {
     public static ChangeProposal fromBlockList(List<int[]> blocks) {
         ChangeProposal p = forPreview();
         for (int[] b : blocks) {
-            p.proposed.put(packKey(Vec3DInt.from(b[0], b[1], b[2])), new int[] {b[3], b[4]});
+            p.proposed.put(
+                    packKey(Vec3DInt.from(b[0], b[1], b[2])),
+                    b.length > 5 ? new int[] {b[3], b[4], b[5]} : new int[] {b[3], b[4]});
         }
         return p;
     }
@@ -88,7 +90,10 @@ public class ChangeProposal {
         for (Map.Entry<Long, int[]> e : map.entrySet()) {
             long key = e.getKey();
             int[] bm = e.getValue();
-            ops.add(new int[] {unpackX(key), unpackY(key), unpackZ(key), bm[0], bm[1]});
+            ops.add(
+                    bm.length == 3
+                            ? new int[] {unpackX(key), unpackY(key), unpackZ(key), bm[0], bm[1], bm[2]}
+                            : new int[] {unpackX(key), unpackY(key), unpackZ(key), bm[0], bm[1]});
         }
         return ops;
     }
@@ -98,6 +103,9 @@ public class ChangeProposal {
         ChangeProposal drag = ActiveDragState.INSTANCE.activeDrag;
         ActiveDragState.INSTANCE.activeDrag = null;
         if (drag == null) return new ArrayList<>();
+        // Some tools add whole preview lists directly, bypassing stage().
+        if (DimensiumConfig.limitBrushToSelection && SelectionState.INSTANCE.hasSelection())
+            drag.proposed.keySet().retainAll(SelectionState.INSTANCE.getSelectedBlocks());
         return drag.toOps();
     }
 

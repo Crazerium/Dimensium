@@ -14,6 +14,23 @@ import org.junit.Test;
 public class PathToolStateTest {
 
     @Test
+    public void appliedCurveRetainsEditablePointsAndParameters() {
+        PathToolState path = new PathToolState();
+        path.addPoint(new PathToolState.PathPoint(Vec3DInt.ZERO, 4, null));
+        path.addPoint(new PathToolState.PathPoint(Vec3DInt.ONE, 6, null));
+        path.looped = true;
+        Runnable restore = path.restoreAction();
+        path.finishPath();
+        assertTrue(path.points.isEmpty());
+        path.looped = false;
+        restore.run();
+        assertTrue(path.looped);
+        assertEquals(6, path.selectedPoint().radius);
+        assertEquals(2, path.points.size());
+        assertFalse(path.hasStep(false));
+    }
+
+    @Test
     public void undoRedoRestoresPointsAndBranchingDropsRedo() {
         PathToolState path = new PathToolState();
         assertFalse(path.changeStep(false));

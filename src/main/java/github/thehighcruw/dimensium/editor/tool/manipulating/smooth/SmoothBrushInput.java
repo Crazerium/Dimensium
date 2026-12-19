@@ -32,12 +32,16 @@ public class SmoothBrushInput implements BrushInput {
     }
 
     private ChangeProposal hover;
+    public int additions, removals;
+    public boolean showing;
     private Vec3DInt lastHover;
     private long refreshed;
     private int options;
 
     public ChangeProposal hoverPreview(Minecraft mc, MovingObjectPosition mop) {
+        showing = false;
         if (mop == null || mop.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK) return null;
+        showing = true;
         Vec3DInt pos = Vec3DInt.from(mop.blockX, mop.blockY, mop.blockZ);
         BrushState brush = BrushState.INSTANCE;
         SmoothToolState smooth = SmoothToolState.INSTANCE;
@@ -57,6 +61,10 @@ public class SmoothBrushInput implements BrushInput {
             ChangeProposal next = ChangeProposal.forPreview(mask);
             SmoothBrush.compute(mc.theWorld, mop, next);
             hover = next;
+            additions = removals = 0;
+            for (int[] data : hover.proposed.values())
+                if (data[0] == 0) removals++;
+                else additions++;
             lastHover = pos;
             options = key;
             refreshed = now;
@@ -67,6 +75,7 @@ public class SmoothBrushInput implements BrushInput {
     @Override
     public void onBrushDragStart(Minecraft mc, MovingObjectPosition mop) {
         hover = null;
+        showing = false;
         dragPositions.clear();
     }
 

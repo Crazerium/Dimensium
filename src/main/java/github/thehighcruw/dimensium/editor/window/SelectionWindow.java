@@ -80,8 +80,10 @@ public class SelectionWindow extends ToggleableWindow {
             if (StackPlacement.INSTANCE.active() && StackPlacement.INSTANCE.expanding()) {
                 OperationsWindow.drawPlacement(StackPlacement.INSTANCE, w);
             } else SidebarAction.EXTEND.button(w);
-            SidebarAction.EXPAND.button(w);
-            SidebarAction.SHRINK.button(w);
+            if (!DimensiumConfig.compactSelection) {
+                SidebarAction.EXPAND.button(w);
+                SidebarAction.SHRINK.button(w);
+            }
 
             ImGui.separator();
 

@@ -16,6 +16,8 @@ import github.thehighcruw.dimensium.editor.window.imgui.DeferredItemRender;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.imgui.ItemGrid;
 import github.thehighcruw.dimensium.shared.util.BlockUtils;
+import github.thehighcruw.dimensium.shared.util.RenderUtils;
+import github.thehighcruw.dimensium.shared.util.WorldUtils;
 import imgui.ImGui;
 import imgui.ImVec2;
 import imgui.flag.ImGuiCol;
@@ -38,8 +40,10 @@ import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import net.minecraft.block.Block;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.item.Item;
+import net.minecraft.item.ItemBlock;
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.oredict.OreDictionary;
 
@@ -50,6 +54,12 @@ public class BlockPickerPopup {
 
     // ── State ─────────────────────────────────────────────────────────────────
     private boolean open = false;
+    private boolean inventoryOpen, pickingWorld;
+    private int indexing;
+    private int searchCursor;
+    private String indexedLanguage;
+    private WeakReference<List<ItemStack>> catalogItems = new WeakReference<>(null);
+    private final Map<Integer, String> searchNames = new HashMap<>();
     private boolean pendingOpen = false;
     private Consumer<ItemStack> callback = null;
     private ItemStack initialSelection = null;
@@ -122,7 +132,7 @@ public class BlockPickerPopup {
         searchBuf.set("");
         searchChanged = 0;
         page = 0;
-        blocks = null;
+        searchCursor = 0;
         cachedQuery = null;
         cachedResults = Collections.emptyList();
     }
@@ -135,13 +145,15 @@ public class BlockPickerPopup {
 
     public void close() {
         open = false;
+        pickingWorld = false;
+        if (!ItemList.loadFinished) blocks = null;
         variants.clear();
         grid = Collections.emptyList();
         pendingOpen = false;
         callback = null;
         initialSelection = null;
         initialIsAir = false;
-        blocks = null;
+        searchCursor = 0;
         cachedQuery = null;
         cachedResults = Collections.emptyList();
     }
@@ -159,7 +171,7 @@ public class BlockPickerPopup {
             pendingOpen = false;
         }
 
-        if (!open) return;
+        if (!open || pickingWorld) return;
 
         List<ItemStack> recent = RecentBlockHistory.get();
 
@@ -185,18 +197,16 @@ public class BlockPickerPopup {
         float recentLabelH = sepH + spacing + ImGui.getTextLineHeight() + spacing;
         float recentH = recentLabelH + recentChildH;
 
-        float windowH = headerH + airBtnH + gridChildH + recentH + padY;
+        float windowH = headerH + airBtnH + gridChildH + recentH + padY + frameH + 3 * spacing;
+        if (inventoryOpen) windowH += 4 * (_itemSz + spacing);
 
         ImVec2 display = new ImVec2();
         ImGui.getIO().getDisplaySize(display);
+        windowH = Math.min(windowH, display.y - 10);
         ImGui.setNextWindowPos((display.x - _popupW) * 0.5f, (display.y - windowH) * 0.5f, ImGuiCond.Always);
         ImGui.setNextWindowSize(_popupW, windowH, ImGuiCond.Always);
 
-        int flags = ImGuiWindowFlags.NoTitleBar
-                | ImGuiWindowFlags.NoResize
-                | ImGuiWindowFlags.NoMove
-                | ImGuiWindowFlags.NoScrollbar
-                | ImGuiWindowFlags.NoScrollWithMouse;
+        int flags = ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove;
 
         if (!ImGui.beginPopupModal(POPUP_ID, flags)) {
             // ImGui closed it (e.g. ESC)
@@ -212,7 +222,15 @@ public class BlockPickerPopup {
         }
 
         // Search field
-        indexGroups();
+        String language = Minecraft.getMinecraft().gameSettings.language;
+        if (!language.equals(indexedLanguage) || catalogItems.get() != ItemList.items) {
+            indexedLanguage = language;
+            catalogItems = new WeakReference<>(ItemList.items);
+            blocks = null;
+            cachedQuery = null;
+            searchNames.clear();
+        }
+        if (grouping.get()) indexGroups();
         float lineWidth = _popupW - _padX * 2f;
         String groupToggle = I18n.format("dimensium.ui.block_picker.groups");
         ImGui.setNextItemWidth(Math.max(60, lineWidth - ImGui.calcTextSizeX(groupToggle) - frameH - 20));
@@ -262,7 +280,8 @@ public class BlockPickerPopup {
         if (ImGui.button(">##bp_next", btnSz, btnSz)) page++;
         ImGui.endDisabled();
         ImGui.sameLine();
-        ImGui.textDisabled(I18n.format("dimensium.ui.block_picker.page", page + 1, pages, matches.size()));
+        ImGui.textDisabled(I18n.format("dimensium.ui.block_picker.page", page + 1, pages, matches.size())
+                + (blocks != null && searchCursor < blocks.size() ? " …" : ""));
         ImGui.separator();
 
         // Only submit the visible page to the item renderer. Selection uses the index in the full result.
@@ -317,7 +336,44 @@ public class BlockPickerPopup {
             return;
         }
 
+        ImGui.separator();
+        if (ImGui.button((inventoryOpen ? "- " : "+ ") + I18n.format("dimensium.ui.block_picker.inventory")))
+            inventoryOpen = !inventoryOpen;
+        ImGui.sameLine();
+        if (ImGui.button(I18n.format("dimensium.ui.block_picker.pick"))) {
+            pickingWorld = true;
+            ImGui.closeCurrentPopup();
+        }
+        if (inventoryOpen) {
+            List<ItemStack> available = new ArrayList<>();
+            for (int slot = 0; slot < 36; slot++) {
+                ItemStack entry = Minecraft.getMinecraft().thePlayer.inventory.getStackInSlot(slot);
+                if (entry != null && entry.getItem() instanceof ItemBlock) available.add(entry);
+            }
+            int chosen = ItemGrid.render("##bpi_", available, 36, COLS, _cell, ITEM_GAP);
+            if (chosen >= 0 && chosen < available.size()) confirmSelection(available, chosen);
+        }
         ImGui.endPopup();
+    }
+
+    public boolean pickingWorld() {
+        return pickingWorld;
+    }
+
+    public void finishPick(boolean accept) {
+        if (!pickingWorld) return;
+        pickingWorld = false;
+        ItemStack picked = accept
+                ? WorldUtils.blockStackFromMop(Minecraft.getMinecraft().theWorld, RenderUtils.raycastAtCursor())
+                : null;
+        if (picked == null) {
+            pendingOpen = true;
+            return;
+        }
+        var cb = callback;
+        close();
+        RecentBlockHistory.add(picked);
+        if (cb != null) cb.accept(picked);
     }
 
     private void confirmSelection(List<ItemStack> results, int clicked) {
@@ -373,31 +429,43 @@ public class BlockPickerPopup {
             return;
         }
         // Reopening the picker should not rescan the entire modpack. NEI replaces the list on reload.
-        if (indexedItems.get() == items) return;
-        indexedItems = new WeakReference<>(items);
-        groupByBlock.clear();
-
-        for (ItemStack stack : items) {
-            if (stack == null || !(stack.getItem() instanceof net.minecraft.item.ItemBlock)) continue;
-            int id = CollapsibleItems.getGroupIndex(stack);
-            if (id < 0) continue;
-            groupByBlock.put(blockKey(stack), id);
+        if (indexedItems.get() != items) {
+            indexedItems = new WeakReference<>(items);
+            groupByBlock.clear();
+            indexing = 0;
+            gridDirty = true;
         }
-        gridDirty = true;
+        if (indexing >= items.size()) return;
+
+        long deadline = System.nanoTime() + 1500000L;
+        while (indexing < items.size()) {
+            ItemStack stack = items.get(indexing++);
+            if (stack != null && stack.getItem() instanceof ItemBlock) {
+                int id = CollapsibleItems.getGroupIndex(stack);
+                if (id >= 0) groupByBlock.put(blockKey(stack), id);
+            }
+            if ((indexing & 127) == 0 && System.nanoTime() >= deadline) break;
+        }
+        // Avoid rebuilding a full modpack grid for every indexing slice.
+        if (indexing >= items.size()) gridDirty = true;
     }
 
     List<ItemStack> getPickerResults() {
         String query = searchBuf.get();
         if (!query.equals(cachedQuery)) gridDirty = true;
-        if (query.equals(cachedQuery)) return cachedResults;
+        if (query.equals(cachedQuery) && blocks != null && searchCursor >= blocks.size()) return cachedResults;
         if (!query.isEmpty()
                 && searchChanged != 0
                 && System.nanoTime() - searchChanged < DimensiumConfig.blockSearchDelayMs * 1_000_000L) {
             return Collections.emptyList();
         }
         boolean firstOpen = cachedQuery == null;
-        cachedQuery = query;
-        cachedResults = new ArrayList<>();
+        if (!query.equals(cachedQuery)) {
+            cachedQuery = query;
+            cachedResults = new ArrayList<>();
+            searchCursor = 0;
+        }
+        gridDirty = true;
         String q = query.toLowerCase(Locale.ROOT).trim();
         String mod = "";
         if (q.startsWith("@")) {
@@ -415,11 +483,18 @@ public class BlockPickerPopup {
             }
         }
         Matcher matcher = ID_QUERY.matcher(q);
+        String[] terms = q.split("\\s+");
         String id = matcher.matches() ? matcher.group(1) : null;
         String meta = id == null ? null : matcher.group(2);
         if (blocks == null) blocks = BlockUtils.collectPlaceableBlocks();
         selectedIndex = -1;
-        for (ItemStack stack : blocks) {
+        // Modded names and ore dictionary entries are expensive and must be read on the client thread.
+        long deadline = System.nanoTime() + 2_000_000L;
+        int start = searchCursor;
+        while (searchCursor < blocks.size()) {
+            if (!query.isEmpty() && searchCursor != start && (searchCursor & 63) == 0 && System.nanoTime() >= deadline)
+                break;
+            ItemStack stack = blocks.get(searchCursor++);
             if (!mod.isEmpty()) {
                 String name = Block.blockRegistry.getNameForObject(Block.getBlockFromItem(stack.getItem()));
                 if (name == null) continue;
@@ -439,7 +514,7 @@ public class BlockPickerPopup {
                     if (name == null || !name.toLowerCase(Locale.ROOT).contains(id)) continue;
                 }
             }
-            if (id != null || q.isEmpty() || matchesStack(stack, q)) {
+            if (id != null || q.isEmpty() || matchesStack(stack, terms)) {
                 cachedResults.add(stack);
             }
         }
@@ -457,13 +532,19 @@ public class BlockPickerPopup {
         return a.getItemDamage() == b.getItemDamage();
     }
 
-    private static boolean matchesStack(ItemStack stack, String q) {
-        if (stack.getDisplayName().toLowerCase(Locale.ROOT).contains(q)) return true;
-        Block b = Block.getBlockFromItem(stack.getItem());
-        if (b != null && b.getUnlocalizedName().toLowerCase(Locale.ROOT).contains(q)) return true;
-        for (int oreId : OreDictionary.getOreIDs(stack)) {
-            if (OreDictionary.getOreName(oreId).toLowerCase(Locale.ROOT).contains(q)) return true;
-        }
-        return false;
+    static boolean containsTerms(String name, String[] terms) {
+        for (String term : terms) if (!name.contains(term)) return false;
+        return true;
+    }
+
+    private boolean matchesStack(ItemStack stack, String[] terms) {
+        String searchable = searchNames.computeIfAbsent(blockKey(stack), ignored -> {
+            StringBuilder name = new StringBuilder(stack.getDisplayName());
+            Block block = Block.getBlockFromItem(stack.getItem());
+            if (block != null) name.append(' ').append(block.getUnlocalizedName());
+            for (int ore : OreDictionary.getOreIDs(stack)) name.append(' ').append(OreDictionary.getOreName(ore));
+            return name.toString().toLowerCase(Locale.ROOT);
+        });
+        return containsTerms(searchable, terms);
     }
 }

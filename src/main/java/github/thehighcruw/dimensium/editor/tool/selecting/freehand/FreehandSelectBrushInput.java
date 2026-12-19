@@ -13,6 +13,7 @@ import github.thehighcruw.dimensium.editor.tool.brushes.BrushUtil;
 import github.thehighcruw.dimensium.editor.tool.creating.freehand.FreehandToolState;
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMaskRegistry;
 import github.thehighcruw.dimensium.editor.tool.selecting.BooleanOp;
+import github.thehighcruw.dimensium.shared.InputHandler;
 import github.thehighcruw.dimensium.shared.KeyConstants;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
@@ -35,7 +36,9 @@ public class FreehandSelectBrushInput implements BrushInput {
     public boolean onDragTick(Minecraft mc, int sw, int sh) {
         FreecamState fs = FreecamState.INSTANCE;
         int heldButton = -1;
-        if (Mouse.isButtonDown(KeyConstants.RMB) && !fs.isMoving()) {
+        if ((Mouse.isButtonDown(KeyConstants.RMB)
+                        || (InputHandler.isCtrlDown() && Mouse.isButtonDown(KeyConstants.LMB)))
+                && !fs.isMoving()) {
             heldButton = KeyConstants.RMB;
         }
         if (heldButton >= 0) {
@@ -77,6 +80,8 @@ public class FreehandSelectBrushInput implements BrushInput {
                 blocks.add(SelectionState.pack(wc));
             }
         });
-        SelectionState.INSTANCE.applyOp(ToolMaskRegistry.INSTANCE.filterSelection(blocks), BooleanOp.ADD);
+        SelectionState.INSTANCE.applyOp(
+                ToolMaskRegistry.INSTANCE.filterSelection(blocks),
+                InputHandler.isCtrlDown() ? BooleanOp.SUBTRACT : BooleanOp.ADD);
     }
 }

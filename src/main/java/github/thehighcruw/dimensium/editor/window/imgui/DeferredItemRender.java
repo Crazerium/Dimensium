@@ -8,6 +8,8 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import imgui.ImGui;
 import imgui.ImVec2;
+import net.minecraft.block.Block;
+import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
 
 /**
@@ -92,6 +94,13 @@ public final class DeferredItemRender {
                 ImGui.setNextWindowPos(pos.x + btnSize * 0.5f, pos.y - 4f, 0, 0.5f, 1.0f);
                 ImGui.beginTooltip();
                 ImGui.textUnformatted(name);
+                Block block = Block.getBlockFromItem(stack.getItem());
+                if (block != null && block != Blocks.air) {
+                    ImGui.textDisabled(Block.blockRegistry.getNameForObject(block) + "   "
+                            + Block.getIdFromBlock(block)
+                            + ":"
+                            + stack.getItemDamage());
+                }
                 if (hint != null) ImGui.textUnformatted(hint);
                 ImGui.endTooltip();
             }

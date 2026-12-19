@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.tool.creating.modelling;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.editor.freecam.CameraTarget;
 import github.thehighcruw.dimensium.editor.freecam.FreecamState;
 import github.thehighcruw.dimensium.editor.handler.AnchorSnap;
 import github.thehighcruw.dimensium.editor.handler.ExtrudeHelper;
@@ -38,9 +39,18 @@ public class ModellingBrushInput implements BrushInput {
         ModellingToolState mts = ModellingToolState.INSTANCE;
 
         if (button == KeyConstants.RMB) {
-            if (mop == null || mop.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK) return;
-            Vec3DInt p = Vec3DInt.from(mop.blockX, mop.blockY, mop.blockZ);
-            if (mts.offsetTargetPoint) {
+            if (mc.renderViewEntity == null) return;
+            boolean air = mop == null
+                    || mop.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK
+                    || Keyboard.isKeyDown(Keyboard.KEY_LMENU);
+            Vec3DInt p = air
+                    ? CameraTarget.pointInAir(
+                            mc.renderViewEntity,
+                            mts.selectedPointObj() == null
+                                    ? null
+                                    : mts.selectedPointObj().pos())
+                    : Vec3DInt.from(mop.blockX, mop.blockY, mop.blockZ);
+            if (!air && mts.offsetTargetPoint) {
                 p = p.plus(ExtrudeHelper.sideToOutwardDir(mop.sideHit));
             }
             if (Keyboard.isKeyDown(Keyboard.KEY_LSHIFT) && mts.mode.usesRows()) {

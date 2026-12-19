@@ -208,10 +208,16 @@ public class ScalingGizmo {
      * Returns float[1] {newScale} or null if not dragging.
      */
     public float[] updateDrag(int mouseX, int mouseY) {
+        return updateDrag(mouseX, mouseY, false);
+    }
+
+    public float[] updateDrag(int mouseX, int mouseY, boolean allowMirror) {
         if (dragAxis == Axis.NONE) return null;
         double proj =
                 Vec2DDouble.from(mouseX - dragStartMX, mouseY - dragStartMY).dot(screenDir);
-        float newScale = Math.max(0.1f, startScale + (float) (proj / pixelsPerUnit) * SCALE_SENSITIVITY);
+        if (pixelsPerUnit < 1e-5) return null;
+        float value = startScale + (float) (proj / pixelsPerUnit) * SCALE_SENSITIVITY;
+        float newScale = allowMirror ? Math.copySign(Math.max(.05f, Math.abs(value)), value) : Math.max(.1f, value);
         return new float[] {newScale};
     }
 

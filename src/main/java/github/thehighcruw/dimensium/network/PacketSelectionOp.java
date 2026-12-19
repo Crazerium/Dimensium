@@ -5,19 +5,13 @@
 package github.thehighcruw.dimensium.network;
 
 import com.gtnewhorizon.gtnhlib.network.base.IPacket;
-import github.thehighcruw.dimensium.editor.history.EditHistory;
+import github.thehighcruw.dimensium.editor.history.ServerEditQueue;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
-import github.thehighcruw.dimensium.shared.util.WorldUtils;
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
-import net.minecraft.block.Block;
-import net.minecraft.init.Blocks;
 import net.minecraft.network.NetHandlerPlayServer;
 import net.minecraft.network.PacketBuffer;
-import net.minecraft.world.World;
 
 public class PacketSelectionOp implements IPacket {
 
@@ -54,24 +48,14 @@ public class PacketSelectionOp implements IPacket {
     @Override
     public IPacket executeServer(NetHandlerPlayServer handler) {
         if (!PacketUtils.requireCreative(handler, "PacketSelectionOp")) return null;
-        World world = handler.playerEntity.worldObj;
         Vec3DInt mn = p1.min(p2), mx = p1.max(p2);
         if (!PacketUtils.checkVolume(handler, "PacketSelectionOp", mn, mx)) return null;
 
-        Block block = op == Op.DELETE ? Blocks.air : Block.getBlockById(blockId);
-        if (block == null) block = Blocks.air;
+        int id = op == Op.DELETE ? 0 : blockId;
         int meta = op == Op.DELETE ? 0 : blockMeta;
-
-        final Block blk = block;
-        final int m = meta;
-        Set<Long> affectedChunks = new HashSet<>();
         List<int[]> ops = new ArrayList<>();
-        Vec3DInt.forEachInclusive(mn, mx, coord -> {
-            EditHistory.applyBlockFast(world, coord, blk, m);
-            affectedChunks.add(WorldUtils.chunkKeyForBlock(coord));
-            ops.add(new int[] {coord.x(), coord.y(), coord.z()});
-        });
-        EditHistory.finalizeChunks(world, affectedChunks, ops);
+        Vec3DInt.forEachInclusive(mn, mx, coord -> ops.add(coord.toBlockOp(id, meta)));
+        if (!ServerEditQueue.replay(handler.playerEntity, ops)) ServerEditQueue.reject(handler.playerEntity, 0, false);
 
         return null;
     }

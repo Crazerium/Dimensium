@@ -21,7 +21,8 @@ public final class ClipboardUtils {
             Vec3DInt p = SelectionState.decodeClipboardKey(e.getKey());
             SelectionState.BlockData bd = e.getValue();
             String registryName = (String) Block.blockRegistry.getNameForObject(bd.block());
-            offsets.add(new ClipboardBlock(p, registryName != null ? registryName : "minecraft:air", bd.meta()));
+            offsets.add(new ClipboardBlock(
+                    p, registryName != null ? registryName : "minecraft:air", bd.meta(), bd.snapshot()));
         }
         return offsets;
     }

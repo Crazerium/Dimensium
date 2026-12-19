@@ -60,6 +60,25 @@ public class ClientEditHistoryTest {
     }
 
     @Test
+    public void sessionTileHandlesAreNeverWrittenToTheWorldHistory() throws IOException {
+        int[][] stone = {{1, 2, 3, 1, 0}};
+        int[][] tile = {{1, 2, 3, 124, 3, 12}};
+        List<ClientEditHistory.Entry> entries = Arrays.asList(
+                new ClientEditHistory.Entry("Paste", stone, tile),
+                new ClientEditHistory.Entry("Remove", tile, stone),
+                new ClientEditHistory.Entry("Fill", stone, stone));
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        ClientEditHistory.writeHistory(bytes, entries, 1);
+        try (DataInputStream in =
+                new DataInputStream(new GZIPInputStream(new ByteArrayInputStream(bytes.toByteArray())))) {
+            assertEquals(-1, in.readInt());
+            assertEquals(1, in.readInt());
+            assertEquals(4, in.readInt());
+            assertEquals('F', in.readUnsignedByte());
+        }
+    }
+
+    @Test
     public void savedHistoryExcludesSelectionStepsAndKeepsWorldRedoPointer() throws IOException {
         ClientEditHistory.Entry selection = new ClientEditHistory.Entry(
                 "Select", null, null, 0, new SelectionState.Delta(new long[0], new long[] {42L}));

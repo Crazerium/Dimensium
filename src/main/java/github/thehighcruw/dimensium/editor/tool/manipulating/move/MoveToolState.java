@@ -4,12 +4,17 @@
  */
 package github.thehighcruw.dimensium.editor.tool.manipulating.move;
 
+import github.thehighcruw.dimensium.DimensiumEditorMode;
+import github.thehighcruw.dimensium.editor.handler.MoveCommand;
+import github.thehighcruw.dimensium.editor.overlay.StatusBar;
+import github.thehighcruw.dimensium.editor.tool.Tool;
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapeMath;
 import github.thehighcruw.dimensium.editor.tool.gizmo.WithAxisTranslationGizmo;
 import github.thehighcruw.dimensium.editor.tool.gizmo.WithPlaneTranslationGizmo;
 import github.thehighcruw.dimensium.editor.tool.gizmo.WithRotationGizmo;
 import github.thehighcruw.dimensium.editor.tool.gizmo.WithScalingGizmo;
 import github.thehighcruw.dimensium.editor.tool.state.GroundSnap;
+import github.thehighcruw.dimensium.editor.tool.state.TransformPivot;
 import github.thehighcruw.dimensium.editor.window.viewport.world.PlaneTranslationGizmo;
 import github.thehighcruw.dimensium.editor.window.viewport.world.RotationGizmo;
 import github.thehighcruw.dimensium.editor.window.viewport.world.ScalingGizmo;
@@ -21,14 +26,11 @@ import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
 import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import github.thehighcruw.dimensium.shared.util.BlockMetaRotator;
-import github.thehighcruw.dimensium.shared.util.WorldUtils;
 import github.thehighcruw.dimensium.tool.ChangeProposal;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import net.minecraft.block.Block;
-import net.minecraft.init.Blocks;
 import net.minecraft.world.World;
 
 /**
@@ -41,6 +43,7 @@ public class MoveToolState
     public static final MoveToolState INSTANCE = new MoveToolState();
 
     public boolean active = false;
+    public final MoveCommand command = new MoveCommand();
     public boolean worldAxes;
     public boolean worldRotation;
 
@@ -83,6 +86,24 @@ public class MoveToolState
 
     /** Per-axis scale factors — resamples the selection via nearest-neighbour into a scaled bounding box. */
     public Vec3DFloat scale = Vec3DFloat.ONE;
+
+    public final TransformPivot pivot = new TransformPivot();
+
+    public void resize(Vec3DFloat next) {
+        SelectionState sel = SelectionState.INSTANCE;
+        Vec3DInt dim = Vec3DInt.from(sel.width(), sel.height(), sel.depth());
+        Vec3DFloat size = TransformPivot.dimensions(dim, next);
+        if (size.max() > 4096 || size.x() * size.y() * size.z() > 16777216) return;
+        delta = delta.plus(pivot.shift(dim, scale, next, rot));
+        scale = next;
+        invalidateGhost();
+    }
+
+    public void rotate(Vec3DFloat next) {
+        delta = delta.plus(pivot.rotate(rot, next, scale));
+        rot = next;
+        invalidateGhost();
+    }
 
     /**
      * Own snapshot of blocks being moved: world-packed key → BlockData.
@@ -135,14 +156,63 @@ public class MoveToolState
     public void activate(SelectionState sel, World world) {
         if (!sel.hasSelection()) return;
         computeCoM(sel);
-        captureSnapshot(sel, world);
+        snapshot = new HashMap<>();
+        var result = sel.readSelection(world, (pos, data) -> snapshot.put(SelectionState.pack(pos), data));
+        if (result != SelectionState.CaptureResult.SUCCESS) {
+            cancel();
+            DimensiumEditorMode.INSTANCE.selectTool(Tool.POINTER);
+            StatusBar.INSTANCE.showMessage(
+                    result == SelectionState.CaptureResult.UNSUPPORTED
+                            ? "dimensium.work.unsupported"
+                            : result == SelectionState.CaptureResult.TOO_LARGE
+                                    ? "dimensium.clipboard.too_large"
+                                    : result == SelectionState.CaptureResult.EMPTY
+                                            ? "dimensium.clipboard.empty"
+                                            : "dimensium.clipboard.unloaded",
+                    github.thehighcruw.dimensium.DimensiumConfig.maxCopyVolume);
+            return;
+        }
+        currentSnapshotVersion++;
         reset();
         capturedSelVersion = sel.renderVersion;
         active = true;
     }
 
+    public long submittedVersion = -1;
+    private boolean clipped;
+
+    /** Reject a stale preview or a transform that drops special block data. */
+    public boolean validMove(World world) {
+        if (clipped || snapshot == null || ghostBlocks == null || ghostBlocks.isEmpty()) return false;
+        java.util.Set<Integer> handles = new java.util.HashSet<>();
+        for (var entry : snapshot.entrySet()) {
+            Vec3DInt pos = SelectionState.unpack(entry.getKey());
+            var source = entry.getValue();
+            if (world.getBlock(pos.x(), pos.y(), pos.z()) != source.block()
+                    || world.getBlockMetadata(pos.x(), pos.y(), pos.z()) != source.meta()) return false;
+            if (source.snapshot() != 0) handles.add(source.snapshot());
+        }
+        for (int[] op : ghostBlocks) if (op.length > 5 && !handles.remove(op[5])) return false;
+        return handles.isEmpty();
+    }
+
+    /** Place first. Overlapping positions must have only one before/after pair for Undo. */
+    static List<int[]> plan(java.util.Set<Long> sources, List<int[]> destinations) {
+        java.util.Set<Long> remaining = new java.util.HashSet<>(sources);
+        for (int[] op : destinations) remaining.remove(SelectionState.pack(Vec3DInt.from(op[0], op[1], op[2])));
+        List<int[]> ops = new ArrayList<>(destinations.size() + remaining.size());
+        ops.addAll(destinations);
+        for (long key : remaining) ops.add(SelectionState.unpack(key).toBlockOp(0, 0));
+        return ops;
+    }
+
+    public List<int[]> plannedMove() {
+        return plan(snapshot.keySet(), ghostBlocks);
+    }
+
     public void cancel() {
         active = false;
+        snapshot = null;
         preview = null;
         reset();
     }
@@ -201,9 +271,9 @@ public class MoveToolState
         int bboxW = lMaxX - lMinX + 1;
         int bboxH = lMaxY - lMinY + 1;
         int bboxD = lMaxZ - lMinZ + 1;
-        int scaledW = Math.max(1, Math.round(bboxW * scale.x()));
-        int scaledH = Math.max(1, Math.round(bboxH * scale.y()));
-        int scaledD = Math.max(1, Math.round(bboxD * scale.z()));
+        int scaledW = Math.max(1, Math.round(bboxW * Math.abs(scale.x())));
+        int scaledH = Math.max(1, Math.round(bboxH * Math.abs(scale.y())));
+        int scaledD = Math.max(1, Math.round(bboxD * Math.abs(scale.z())));
         // Use exact float min/max to preserve correct world positions under nearest-neighbour resampling.
         Vec3DFloat bboxFloatCenter = Vec3DFloat.from((fMinX + fMaxX) / 2f, (fMinY + fMaxY) / 2f, (fMinZ + fMaxZ) / 2f);
         Vec3DFloat scaledCenter = Vec3DFloat.from(scaledW, scaledH, scaledD).divide(2f);
@@ -231,6 +301,7 @@ public class MoveToolState
                 }
             }
         }
+        clipped = dMinY < -0.001f || dMaxY > 256.001f;
         int wMinX = (int) Math.floor(dMinX);
         int wMinY = Math.max(0, (int) Math.floor(dMinY));
         int wMinZ = (int) Math.floor(dMinZ);
@@ -263,14 +334,14 @@ public class MoveToolState
                     int sz = (int) Math.floor(loz);
                     if (sx < 0 || sy < 0 || sz < 0 || sx >= scaledW || sy >= scaledH || sz >= scaledD) continue;
                     // Nearest-neighbour reverse-map into local bbox space.
-                    int srcX = Math.min((int) (sx / scaleX), bboxW - 1);
-                    int srcY = Math.min((int) (sy / scaleY), bboxH - 1);
-                    int srcZ = Math.min((int) (sz / scaleZ), bboxD - 1);
+                    int srcX = TransformPivot.sourceIndex(sx, scaleX, bboxW);
+                    int srcY = TransformPivot.sourceIndex(sy, scaleY, bboxH);
+                    int srcZ = TransformPivot.sourceIndex(sz, scaleZ, bboxD);
                     SelectionState.BlockData bd =
                             localLookup.get(ChangeProposal.packKey(lMinX + srcX, lMinY + srcY, lMinZ + srcZ));
                     if (bd == null) continue;
                     int rotatedMeta = BlockMetaRotator.rotateOrKeep(bd.block(), bd.meta(), R);
-                    blocks.add(Vec3DInt.from(wx, wy, wz).toBlockOp(Block.getIdFromBlock(bd.block()), rotatedMeta));
+                    blocks.add(bd.operation(Vec3DInt.from(wx, wy, wz), rotatedMeta));
                 }
             }
         }
@@ -300,20 +371,8 @@ public class MoveToolState
         cm = sum.divide(cnt).toFloat();
     }
 
-    private void captureSnapshot(SelectionState sel, World world) {
-        snapshot = new HashMap<>(sel.size());
-        currentSnapshotVersion++;
-        for (long key : sel.getSelectedBlocks()) {
-            Vec3DInt bv = SelectionState.unpack(key);
-            Block blk = WorldUtils.getBlock(world, bv);
-            if (blk != null && blk != Blocks.air) {
-                int meta = WorldUtils.getBlockMetadata(world, bv);
-                snapshot.put(key, new SelectionState.BlockData(blk, meta));
-            }
-        }
-    }
-
     private void reset() {
+        command.reset();
         delta = Vec3DFloat.ZERO;
         rot = Vec3DFloat.ZERO;
         scale = Vec3DFloat.ONE;

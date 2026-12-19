@@ -78,10 +78,15 @@ public class RotationGizmo {
     // ── Render ────────────────────────────────────────────────────────────────
 
     public void render(Vec3DDouble pos, Vec3DDouble camPos, Vec3DFloat rot) {
+        render(pos, camPos, rot, -1);
+    }
+
+    public void render(Vec3DDouble pos, Vec3DDouble camPos, Vec3DFloat rot, int onlyAxis) {
         beginRender(proj, pos, camPos, rot);
         Tessellator wt = Tessellator.instance;
 
         for (int a = 0; a < 3; a++) {
+            if (onlyAxis >= 0 && a != onlyAxis) continue;
             boolean hot = hoveredAxis == AXES[a];
             Vec3DFloat col = AXIS_COL[a];
             Vec3DFloat p1 = ARC_P1[a], p2 = ARC_P2[a];
@@ -197,6 +202,7 @@ public class RotationGizmo {
         }
 
         Vec2DDouble mouseDelta = Vec2DDouble.from(mouseX - centerScr.x(), mouseY - centerScr.y());
+        lastDegrees = 0;
         startAngle = Math.atan2(mouseDelta.dot(arcBasis2), mouseDelta.dot(arcBasis1));
     }
 
@@ -211,10 +217,15 @@ public class RotationGizmo {
         while (delta > Math.PI) delta -= 2 * Math.PI;
         while (delta < -Math.PI) delta += 2 * Math.PI;
         double degrees = dragSign * Math.toDegrees(delta);
-        float snap = DimensiumConfig.rotationSnapDegrees;
+        float snap = github.thehighcruw.dimensium.shared.InputHandler.isCtrlDown()
+                ? 90f
+                : DimensiumConfig.rotationSnapDegrees;
         if (snap > 0f) degrees = Math.round(degrees / snap) * snap;
-        return (float) degrees;
+        lastDegrees = (float) degrees;
+        return lastDegrees;
     }
+
+    public float lastDegrees;
 
     public void endDrag() {
         dragAxis = Axis.NONE;
@@ -239,7 +250,7 @@ public class RotationGizmo {
     }
 
     static float computeScale(Vec3DDouble delta) {
-        return (float) (delta.length() / GIZMO_REFERENCE_DIST);
+        return (float) (delta.length() / GIZMO_REFERENCE_DIST) * DimensiumConfig.gizmoSize;
     }
 
     static void setupGizmoMatrix(Vec3DDouble pos, Vec3DDouble camPos, Vec3DFloat rot, float scale) {

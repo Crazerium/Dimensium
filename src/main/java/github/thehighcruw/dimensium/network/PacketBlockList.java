@@ -6,7 +6,6 @@ package github.thehighcruw.dimensium.network;
 
 import com.gtnewhorizon.gtnhlib.network.base.IPacket;
 import github.thehighcruw.dimensium.Dimensium;
-import github.thehighcruw.dimensium.editor.history.EditHistory;
 import github.thehighcruw.dimensium.editor.history.ServerEditQueue;
 import github.thehighcruw.dimensium.shared.util.PerfTrace;
 import java.io.IOException;
@@ -71,7 +70,7 @@ public class PacketBlockList implements IPacket {
         buf.writeBoolean(skipHistory);
         encodeBlocks(buf, blocks);
         // Only report progress to clients advertising support on the final chunk.
-        if (isFinalChunk && !skipHistory) buf.writeBoolean(supportsProgress);
+        if (isFinalChunk) buf.writeBoolean(supportsProgress);
     }
 
     @Override
@@ -90,16 +89,24 @@ public class PacketBlockList implements IPacket {
             buf.writeInt(b[0]);
             buf.writeInt(b[1]);
             buf.writeInt(b[2]);
-            buf.writeInt(b[3]);
+            // Negative wire IDs flag an additional server-side snapshot handle.
+            buf.writeInt(b.length > 5 ? ~b[3] : b[3]);
             buf.writeShort(b[4]);
+            if (b.length > 5) buf.writeInt(b[5]);
         }
     }
 
     static List<int[]> decodeBlocks(PacketBuffer buf) throws IOException {
         int count = buf.readInt();
+        if (count < 0 || count > buf.readableBytes() / 18) throw new IOException("Invalid block count");
         List<int[]> list = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
-            list.add(new int[] {buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readShort() & 0xFFFF});
+            int x = buf.readInt(),
+                    y = buf.readInt(),
+                    z = buf.readInt(),
+                    id = buf.readInt(),
+                    meta = buf.readUnsignedShort();
+            list.add(id < 0 ? new int[] {x, y, z, ~id, meta, buf.readInt()} : new int[] {x, y, z, id, meta});
         }
         return list;
     }
@@ -149,7 +156,11 @@ public class PacketBlockList implements IPacket {
             ServerEditQueue.drainPlayer(pid);
             PerfTrace.pop();
             PerfTrace.push("applyBlocks");
-            EditHistory.applyBlocks(handler.playerEntity.worldObj, accumulated);
+            if (!ServerEditQueue.replay(handler.playerEntity, accumulated))
+                ServerEditQueue.reject(handler.playerEntity, transactionId, supportsProgress);
+            else if (supportsProgress)
+                PacketHandler.CHANNEL.sendTo(
+                        new PacketEditProgress(transactionId, PacketEditProgress.REPLAYED, 0, 0), handler.playerEntity);
         } else {
             // Enqueue for deferred processing — no world access here so executeServer()
             // returns immediately without stalling the main thread.

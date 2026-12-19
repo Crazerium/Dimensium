@@ -17,6 +17,17 @@ import org.junit.Test;
 public class CameraTargetTest {
 
     @Test
+    public void fixedViewsReverseAndTurnWhileLookingDown() {
+        assertArrayEquals(
+                new float[] {90, 90}, CameraTarget.viewAngles(org.lwjgl.input.Keyboard.KEY_NUMPAD7, false, 80, 40), 0);
+        assertArrayEquals(
+                new float[] {180, 90}, CameraTarget.viewAngles(org.lwjgl.input.Keyboard.KEY_NUMPAD6, false, 90, 90), 0);
+        assertArrayEquals(
+                new float[] {180, 0}, CameraTarget.viewAngles(org.lwjgl.input.Keyboard.KEY_NUMPAD1, true, 90, 90), 0);
+        assertNull(CameraTarget.viewAngles(org.lwjgl.input.Keyboard.KEY_D, false, 90, 90));
+    }
+
+    @Test
     public void pasteTouchesTheTargetFaceWithoutOverwritingIt() {
         Vec3DInt block = Vec3DInt.from(-7, 42, 0), size = Vec3DInt.from(4, 3, 5);
         assertEquals(Vec3DInt.from(-9, 39, -2), CameraTarget.againstFace(block, size, 0));

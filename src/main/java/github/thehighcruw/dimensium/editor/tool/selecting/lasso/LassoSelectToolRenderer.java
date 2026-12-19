@@ -47,16 +47,20 @@ public class LassoSelectToolRenderer implements ToolRenderer {
 
         // Drop shadow
         GL11.glColor4f(0f, 0f, 0f, 0.5f);
-        t.startDrawing(GL11.GL_LINE_LOOP);
+        t.startDrawing(lasso.polygon && !lasso.closed ? GL11.GL_LINE_STRIP : GL11.GL_LINE_LOOP);
         for (float[] p : lasso.polygonPoints) t.addVertex(p[0] + 1, p[1] + 1, 0);
         t.draw();
 
         // Lasso outline in cyan-white
         GL11.glColor4f(0.4f, 0.9f, 0.8f, 0.9f);
-        t.startDrawing(GL11.GL_LINE_LOOP);
+        t.startDrawing(lasso.polygon && !lasso.closed ? GL11.GL_LINE_STRIP : GL11.GL_LINE_LOOP);
         for (float[] p : lasso.polygonPoints) t.addVertex(p[0], p[1], 0);
         t.draw();
 
+        if (lasso.polygon && !lasso.closed) {
+            GL11.glPopAttrib();
+            return;
+        }
         // Fill tint
         GL11.glColor4f(0.4f, 0.9f, 0.8f, 0.07f);
         t.startDrawingQuads();

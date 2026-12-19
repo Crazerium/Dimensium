@@ -17,6 +17,29 @@ import org.junit.Test;
 public class BlockSenderTest {
 
     @Test
+    public void tileHandlesSurviveChunkingAndWireRoundTrip() throws Exception {
+        BlockSender.Session session = new BlockSender.Session();
+        List<int[]> ops = new ArrayList<>();
+        for (int i = 0; i < 3200; i++) ops.add(new int[] {i, 60, 8, 121, 3, i + 1});
+        session.stageChunks(ops, "Move", 33, false);
+        int n = 0;
+        for (PacketBlockList packet : session.packets) {
+            ByteBuf buf = Unpooled.buffer();
+            try {
+                packet.toBytes(buf);
+                assertTrue(buf.readableBytes() + 1 < 32767);
+                PacketBlockList decoded = new PacketBlockList();
+                decoded.fromBytes(buf);
+                for (int[] row : decoded.blocks) assertArrayEquals(ops.get(n++), row);
+                assertEquals(n == ops.size(), decoded.isFinalChunk);
+            } finally {
+                buf.release();
+            }
+        }
+        assertEquals(3200, n);
+    }
+
+    @Test
     public void largePasteFitsMinecraftPayloadsAndKeepsOneTransaction() {
         BlockSender.Session session = new BlockSender.Session();
         List<int[]> ops = new ArrayList<>();

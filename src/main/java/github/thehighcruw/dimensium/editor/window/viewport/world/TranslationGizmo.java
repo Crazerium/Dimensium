@@ -94,14 +94,20 @@ public class TranslationGizmo {
      * @param rx/ry/rz interpolated player eye position (for glTranslated offset)
      */
     public void render(Vec3DDouble pos, Vec3DDouble camPos, Vec3DFloat rot) {
+        render(pos, camPos, rot, -1);
+    }
+
+    public void render(Vec3DDouble pos, Vec3DDouble camPos, Vec3DFloat rot, int onlyAxis) {
         RotationGizmo.beginRender(proj, pos, camPos, rot);
         Tessellator tessellator = Tessellator.instance;
 
         for (int a = 0; a < 3; a++) {
+            if (onlyAxis >= 0 && a != onlyAxis) continue;
             boolean hot = hoveredAxis == AXES[a];
             Vec3DFloat color = AXIS_COL[a];
 
             Vec3DFloat flippedDir = AXIS_DIR[a].times(axisFlip[a]);
+            Vec3DFloat base = flippedDir.times(0.23f);
             Vec3DFloat shaft = flippedDir.times(ARM_LEN);
             Vec3DFloat tip = shaft.plus(flippedDir.times(CONE_H));
             Vec3DFloat p1 = CONE_P1[a], p2 = CONE_P2[a];
@@ -111,7 +117,8 @@ public class TranslationGizmo {
                 GL11.glColor4f(1.0f, 1.0f, 1.0f, 0.25f);
                 WorldLines.prepareSegmentBatch();
                 tessellator.startDrawingQuads();
-                WorldLines.addSegment(tessellator, 0, 0, 0, shaft.x(), shaft.y(), shaft.z(), WorldLines.W_HOT);
+                WorldLines.addSegment(
+                        tessellator, base.x(), base.y(), base.z(), shaft.x(), shaft.y(), shaft.z(), WorldLines.W_HOT);
                 tessellator.draw();
             }
 
@@ -120,7 +127,14 @@ public class TranslationGizmo {
             WorldLines.prepareSegmentBatch();
             tessellator.startDrawingQuads();
             WorldLines.addSegment(
-                    tessellator, 0, 0, 0, shaft.x(), shaft.y(), shaft.z(), hot ? WorldLines.W_GIZMO : WorldLines.W_SEL);
+                    tessellator,
+                    base.x(),
+                    base.y(),
+                    base.z(),
+                    shaft.x(),
+                    shaft.y(),
+                    shaft.z(),
+                    hot ? WorldLines.W_GIZMO : WorldLines.W_SEL);
             tessellator.draw();
 
             // Cone tip
@@ -190,7 +204,9 @@ public class TranslationGizmo {
             Vec2DDouble tip = proj.project(pos.plus(dir.toDouble().times(scaledArm)));
             if (tip == null) continue;
 
-            double dist = RotationGizmo.segDist(origin, tip, Vec2DDouble.from(mouseX, mouseY));
+            Vec2DDouble base = proj.project(pos.plus(dir.toDouble().times(0.23f * hs.scale())));
+            if (base == null || base.minus(origin).length() < 5) continue;
+            double dist = RotationGizmo.segDist(base, tip, Vec2DDouble.from(mouseX, mouseY));
             if (dist < bestDist) {
                 bestDist = dist;
                 best = AXES[a];

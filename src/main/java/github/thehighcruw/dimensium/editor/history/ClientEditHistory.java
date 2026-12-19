@@ -13,10 +13,12 @@ import github.thehighcruw.dimensium.editor.blueprint.Blueprint;
 import github.thehighcruw.dimensium.editor.blueprint.BlueprintIO;
 import github.thehighcruw.dimensium.editor.handler.EditorActions;
 import github.thehighcruw.dimensium.editor.overlay.StatusBar;
+import github.thehighcruw.dimensium.editor.tool.creating.path.PathToolState;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.network.PacketCancelEdit;
 import github.thehighcruw.dimensium.network.PacketEditProgress;
 import github.thehighcruw.dimensium.network.PacketHandler;
+import github.thehighcruw.dimensium.shared.BlockSender;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
@@ -64,6 +66,70 @@ public class ClientEditHistory {
     }
 
     private final List<Entry> entries = new ArrayList<>();
+    private final java.util.Map<Entry, Runnable> paths = new java.util.WeakHashMap<>();
+    private Entry restored;
+    private final java.util.Map<Entry, SelectionState.Delta> automaticSelections = new java.util.WeakHashMap<>();
+    private int completingTx;
+
+    /** Keep selection changes caused by an edit in the same Undo step as its blocks. */
+    public void finishEdit(int tx, int completed) {
+        completingTx = tx;
+        try {
+            BlockSender.applied(tx, completed);
+        } finally {
+            completingTx = 0;
+        }
+    }
+
+    private void replaySelection(Entry entry, boolean forward) {
+        SelectionState.Delta change = automaticSelections.get(entry);
+        if (change != null) change.apply(SelectionState.INSTANCE, forward);
+    }
+
+    public void rememberPath(int tx, Runnable restore) {
+        for (int i = entries.size() - 1; i >= 0; i--) {
+            Entry e = entries.get(i);
+            if (e.transaction == tx) {
+                paths.put(e, restore);
+                break;
+            }
+        }
+    }
+
+    /** A selection change can arrive while a server replay is in flight. Never advance an unrelated entry. */
+    public Runnable onReplay(boolean redo) {
+        int index = redo ? pointer + 1 : pointer;
+        Entry expected = entries.get(index);
+        return () -> {
+            int current = redo ? pointer + 1 : pointer;
+            if (current < 0 || current >= entries.size() || entries.get(current) != expected) return;
+            if (redo) afterRedo();
+            else afterUndo();
+        };
+    }
+
+    private void afterUndo() {
+        if (pointer < 0) return;
+        Entry change = entries.get(pointer);
+        commitUndo();
+        replaySelection(change, false);
+        Runnable restore = paths.get(change);
+        if (restore != null && PathToolState.INSTANCE.points.isEmpty()) {
+            restore.run();
+            restored = change;
+        }
+    }
+
+    private void afterRedo() {
+        commitRedo();
+        replaySelection(entries.get(pointer), true);
+        if (restored != null
+                && pointer >= 0
+                && entries.get(pointer) == restored
+                && !PathToolState.INSTANCE.hasStep(false)) PathToolState.INSTANCE.clear();
+        restored = null;
+    }
+
     public int pointer = -1;
     private boolean loaded = false;
 
@@ -78,7 +144,7 @@ public class ClientEditHistory {
     }
 
     public boolean busy() {
-        return phase != PacketEditProgress.DONE;
+        return phase != PacketEditProgress.DONE || BlockSender.replayPending();
     }
 
     public boolean canCancel() {
@@ -169,11 +235,16 @@ public class ClientEditHistory {
     }
 
     public void recordSelection(SelectionState.Delta change) {
+        if (currentTransaction(completingTx)) {
+            automaticSelections.put(entries.get(pointer), change);
+            return;
+        }
         append(new Entry(I18n.format("dimensium.ui.window.selection"), null, null, 0, change));
     }
 
     /** Selection deltas cannot be replayed safely after unrecorded selections. */
     public void forgetSelections() {
+        automaticSelections.clear();
         for (int i = entries.size() - 1; i >= 0; i--) {
             if (entries.get(i).selection == null) continue;
             entries.remove(i);
@@ -285,7 +356,9 @@ public class ClientEditHistory {
 
     private long entryByteSize(Entry e) {
         if (e.selection != null) return 80L + 8L * (e.selection.removed().length + e.selection.added().length);
-        return (long) (e.before.length + e.after.length) * 20 + e.action.length() * 2L;
+        SelectionState.Delta auto = automaticSelections.get(e);
+        long autoBytes = auto == null ? 0 : 8L * (auto.removed().length + auto.added().length);
+        return (long) (e.before.length + e.after.length) * 20 + e.action.length() * 2L + autoBytes;
     }
 
     public long totalBytes() {
@@ -300,12 +373,18 @@ public class ClientEditHistory {
 
     public void clear() {
         ensureLoaded();
+        automaticSelections.clear();
+        paths.clear();
+        restored = null;
         entries.clear();
         pointer = -1;
         save();
     }
 
     public void reset() {
+        automaticSelections.clear();
+        paths.clear();
+        restored = null;
         phase = PacketEditProgress.DONE;
         undoAfterUpdates = false;
         cancelling = false;
@@ -411,20 +490,27 @@ public class ClientEditHistory {
         }
     }
 
+    private static boolean persistent(Entry e) {
+        if (e.selection != null) return false;
+        for (int[] row : e.before) if (row.length > 5) return false;
+        for (int[] row : e.after) if (row.length > 5) return false;
+        return true;
+    }
+
     static void writeHistory(OutputStream stream, List<Entry> entries, int pointer) throws IOException {
         try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new GZIPOutputStream(stream)))) {
             // Selection deltas only apply to this editor session. Keep the disk format world-only.
             int diskPointer = -1;
             int diskSize = 0;
             for (int i = 0; i < entries.size(); i++) {
-                if (entries.get(i).selection != null) continue;
+                if (!persistent(entries.get(i))) continue;
                 diskSize++;
                 if (i <= pointer) diskPointer++;
             }
             out.writeInt(diskPointer);
             out.writeInt(diskSize);
             for (Entry e : entries) {
-                if (e.selection != null) continue;
+                if (!persistent(e)) continue;
                 byte[] nameBytes = e.action.getBytes(StandardCharsets.UTF_8);
                 out.writeInt(nameBytes.length);
                 out.write(nameBytes);

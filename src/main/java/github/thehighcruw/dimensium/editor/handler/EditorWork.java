@@ -88,6 +88,14 @@ public final class EditorWork {
 
     /** Build large world-dependent edits in cancellable slices, preserving a single undo entry. */
     public static void place(int total, IntFunction<int[]> operation, String action) {
+        place(total, operation, action, null);
+    }
+
+    public static void place(
+            int total,
+            IntFunction<int[]> operation,
+            String action,
+            java.util.function.BiConsumer<Integer, List<int[]>> onApplied) {
         World world = Minecraft.getMinecraft().theWorld;
         ToolMask mask = ToolMaskRegistry.INSTANCE.getActiveMask();
         boolean filter = mask != null && mask.getRole().appliesToDestination();
@@ -100,7 +108,7 @@ public final class EditorWork {
                     if (op == null) return;
                     if (!filter || mask.test(world, Vec3DInt.from(op[0], op[1], op[2]))) result.add(op);
                 },
-                () -> BlockSender.sendChunkedUnmasked(result, action),
+                () -> BlockSender.sendChunkedLazy(() -> result, action, onApplied),
                 result::clear);
     }
 

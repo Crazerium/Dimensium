@@ -10,6 +10,7 @@ public class PainterToolState {
 
     public boolean usePalette;
     public boolean blend;
+    public boolean blendNeighbours;
     public boolean painterMaskSurface = false;
     public boolean painterTypeReplace = false;
 }

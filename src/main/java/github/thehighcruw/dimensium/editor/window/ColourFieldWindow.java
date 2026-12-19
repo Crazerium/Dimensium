@@ -22,7 +22,6 @@ public class ColourFieldWindow extends ToggleableWindow {
 
     private final ImBoolean includeSolid = new ImBoolean(true);
     private final ImBoolean includeTranslucent = new ImBoolean(false);
-    private final ImBoolean includeTileEntities = new ImBoolean(false);
 
     private static final String WINDOW_ID = "###colour_field_window";
 
@@ -50,7 +49,7 @@ public class ColourFieldWindow extends ToggleableWindow {
         captureBounds();
 
         if (visible) {
-            boolean canApply = includeSolid.get() || includeTranslucent.get() || includeTileEntities.get();
+            boolean canApply = includeSolid.get() || includeTranslucent.get();
 
             float windowW = ImGui.getWindowWidth();
             float btnW = 70f * uiScale;
@@ -62,7 +61,7 @@ public class ColourFieldWindow extends ToggleableWindow {
 
             ImGui.checkbox(I18n.format("dimensium.op.colour_field.solid") + "##cf_solid", includeSolid);
             ImGui.checkbox(I18n.format("dimensium.op.colour_field.translucent") + "##cf_trans", includeTranslucent);
-            ImGui.checkbox(I18n.format("dimensium.op.colour_field.tile_entities") + "##cf_te", includeTileEntities);
+            ImGui.textWrapped(I18n.format("dimensium.op.colour_field.safe"));
 
             ImGui.endChild();
 
@@ -73,7 +72,6 @@ public class ColourFieldWindow extends ToggleableWindow {
                 int mask = 0;
                 if (includeSolid.get()) mask |= BlockColorCache.CAT_SOLID;
                 if (includeTranslucent.get()) mask |= BlockColorCache.CAT_TRANSLUCENT;
-                if (includeTileEntities.get()) mask |= BlockColorCache.CAT_TILE_ENTITY;
                 EditorActions.generateColourField(mask);
                 close();
             }

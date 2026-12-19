@@ -118,27 +118,32 @@ public class WorldLines {
      * Handles tessellator setup/teardown.
      */
     public static void drawBox(float x1, float y1, float z1, float x2, float y2, float z2) {
+        drawBox(x1, y1, z1, x2, y2, z2, W_SEL);
+    }
+
+    public static void drawBox(float x1, float y1, float z1, float x2, float y2, float z2, float width) {
         GL11.glDisable(GL11.GL_CULL_FACE);
         Tessellator t = Tessellator.instance;
         t.startDrawingQuads();
-        addHorizontalRing(t, x1, y1, z1, x2, z2);
-        addHorizontalRing(t, x1, y2, z1, x2, z2);
-        addVerticalEdges(t, x1, y1, z1, x2, y2, z2);
+        addHorizontalRing(t, x1, y1, z1, x2, z2, width);
+        addHorizontalRing(t, x1, y2, z1, x2, z2, width);
+        addVerticalEdges(t, x1, y1, z1, x2, y2, z2, width);
         t.draw();
     }
 
-    private static void addHorizontalRing(Tessellator t, float x1, float y, float z1, float x2, float z2) {
-        addSegment(t, x1, y, z1, x2, y, z1, WorldLines.W_SEL);
-        addSegment(t, x2, y, z1, x2, y, z2, WorldLines.W_SEL);
-        addSegment(t, x2, y, z2, x1, y, z2, WorldLines.W_SEL);
-        addSegment(t, x1, y, z2, x1, y, z1, WorldLines.W_SEL);
+    private static void addHorizontalRing(Tessellator t, float x1, float y, float z1, float x2, float z2, float width) {
+        addSegment(t, x1, y, z1, x2, y, z1, width);
+        addSegment(t, x2, y, z1, x2, y, z2, width);
+        addSegment(t, x2, y, z2, x1, y, z2, width);
+        addSegment(t, x1, y, z2, x1, y, z1, width);
     }
 
-    private static void addVerticalEdges(Tessellator t, float x1, float y1, float z1, float x2, float y2, float z2) {
-        addSegment(t, x1, y1, z1, x1, y2, z1, WorldLines.W_SEL);
-        addSegment(t, x2, y1, z1, x2, y2, z1, WorldLines.W_SEL);
-        addSegment(t, x2, y1, z2, x2, y2, z2, WorldLines.W_SEL);
-        addSegment(t, x1, y1, z2, x1, y2, z2, WorldLines.W_SEL);
+    private static void addVerticalEdges(
+            Tessellator t, float x1, float y1, float z1, float x2, float y2, float z2, float width) {
+        addSegment(t, x1, y1, z1, x1, y2, z1, width);
+        addSegment(t, x2, y1, z1, x2, y2, z1, width);
+        addSegment(t, x2, y1, z2, x2, y2, z2, width);
+        addSegment(t, x1, y1, z2, x1, y2, z2, width);
     }
 
     /**

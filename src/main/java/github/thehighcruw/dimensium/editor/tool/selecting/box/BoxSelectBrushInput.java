@@ -8,9 +8,11 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.editor.freecam.FreecamState;
 import github.thehighcruw.dimensium.editor.tool.BrushInput;
+import github.thehighcruw.dimensium.editor.tool.selecting.BooleanOp;
 import github.thehighcruw.dimensium.editor.window.viewport.world.PlaneTranslationGizmo;
 import github.thehighcruw.dimensium.editor.window.viewport.world.SelectionRenderer;
 import github.thehighcruw.dimensium.editor.window.viewport.world.TranslationGizmo;
+import github.thehighcruw.dimensium.shared.InputHandler;
 import github.thehighcruw.dimensium.shared.KeyConstants;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
@@ -19,6 +21,7 @@ import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import net.minecraft.client.Minecraft;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.util.MovingObjectPosition;
+import org.lwjgl.input.Keyboard;
 
 @SideOnly(Side.CLIENT)
 public class BoxSelectBrushInput implements BrushInput {
@@ -72,7 +75,15 @@ public class BoxSelectBrushInput implements BrushInput {
 
         if (mop == null || mop.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK) return;
 
-        if (button == KeyConstants.RMB) {
+        boolean subtract = InputHandler.isCtrlDown();
+        if (button == KeyConstants.RMB || (button == KeyConstants.LMB && subtract)) {
+            BoxSelectToolState state = BoxSelectToolState.INSTANCE;
+            state.leftSubtract = button == KeyConstants.LMB;
+            state.stroke = subtract
+                    ? BooleanOp.SUBTRACT
+                    : Keyboard.isKeyDown(Keyboard.KEY_LSHIFT) || Keyboard.isKeyDown(Keyboard.KEY_RSHIFT)
+                            ? BooleanOp.ADD
+                            : null;
             sel.pendingPos1 = true;
             sel.pendingPos = Vec3DInt.from(mop.blockX, mop.blockY, mop.blockZ);
         }

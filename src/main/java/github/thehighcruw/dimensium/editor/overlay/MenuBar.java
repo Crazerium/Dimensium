@@ -70,7 +70,16 @@ public final class MenuBar {
     private boolean openSaveAsPopup = false;
     private boolean openChanges;
     private static final String[] CHANGE_SECTIONS = {
-        "selection", "path", "editing", "controls", "tools", "palettes", "clipboard", "blueprints"
+        "transforms",
+        "safety",
+        "selection",
+        "path",
+        "editing",
+        "controls",
+        "tools",
+        "palettes",
+        "clipboard",
+        "blueprints"
     };
 
     public boolean containsMouse(float mx, float my, float screenW) {
@@ -117,6 +126,12 @@ public final class MenuBar {
                 if (ImGui.menuItem(
                         I18n.format("dimensium.menu.window.tool_panel"), null, OverlayRenderer.TOOL_WINDOW.isOpen())) {
                     OverlayRenderer.TOOL_WINDOW.setOpen(!OverlayRenderer.TOOL_WINDOW.isOpen());
+                }
+                if (ImGui.menuItem(
+                        I18n.format("dimensium.ui.panel.tool_options"),
+                        null,
+                        OverlayRenderer.TOOL_OPTIONS_WINDOW.isOpen())) {
+                    OverlayRenderer.TOOL_OPTIONS_WINDOW.setOpen(!OverlayRenderer.TOOL_OPTIONS_WINDOW.isOpen());
                 }
                 if (ImGui.menuItem(
                         I18n.format("dimensium.menu.window.tool_mask_list"),

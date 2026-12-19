@@ -18,6 +18,13 @@ public class LassoSelectToolState {
     public final List<float[]> polygonPoints = new ArrayList<>();
 
     public boolean dragging = false;
+    public boolean polygon;
+    public boolean closed = true;
+
+    public void cancel() {
+        dragging = false;
+        polygonPoints.clear();
+    }
 
     private LassoSelectToolState() {}
 }

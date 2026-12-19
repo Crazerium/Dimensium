@@ -42,8 +42,19 @@ public final class LassoComputer {
      */
     public static Set<Long> compute(
             Minecraft mc, List<float[]> polygon, int lassoDepth, boolean includeNonSolid, int sw, int sh) {
+        return compute(mc, polygon, lassoDepth, includeNonSolid, sw, sh, true);
+    }
+
+    public static Set<Long> compute(
+            Minecraft mc,
+            List<float[]> polygon,
+            int lassoDepth,
+            boolean includeNonSolid,
+            int sw,
+            int sh,
+            boolean closed) {
         Set<Long> result = new HashSet<>();
-        if (mc.theWorld == null || mc.renderViewEntity == null || polygon.size() < 3) return result;
+        if (mc.theWorld == null || mc.renderViewEntity == null || polygon.size() < (closed ? 3 : 2)) return result;
 
         EntityLivingBase eye = mc.renderViewEntity;
         Vec3DDouble eyePos = Vec3DDouble.from(eye.posX, eye.posY + eye.getEyeHeight(), eye.posZ);
@@ -114,7 +125,7 @@ public final class LassoComputer {
                     int isy = Math.round(sy);
                     if (isx < 0 || isy < 0 || isx >= sw || isy >= sh) continue;
 
-                    if (!pointInPolygon(sx, sy, polygon)) continue;
+                    if (closed ? !pointInPolygon(sx, sy, polygon) : !nearLine(sx, sy, polygon)) continue;
 
                     long colKey = (long) isx * sh + isy;
                     long blockKey = SelectionState.pack(Vec3DInt.from(bx, by, bz));
@@ -136,6 +147,18 @@ public final class LassoComputer {
         }
 
         return result;
+    }
+
+    static boolean nearLine(double x, double y, List<float[]> points) {
+        for (int i = 1; i < points.size(); i++) {
+            float[] a = points.get(i - 1), b = points.get(i);
+            double dx = b[0] - a[0], dy = b[1] - a[1];
+            double t =
+                    Math.min(1, Math.max(0, ((x - a[0]) * dx + (y - a[1]) * dy) / Math.max(1e-8, dx * dx + dy * dy)));
+            double u = x - a[0] - dx * t, v = y - a[1] - dy * t;
+            if (u * u + v * v <= 16) return true;
+        }
+        return false;
     }
 
     private static boolean pointInPolygon(double px, double py, List<float[]> polygon) {

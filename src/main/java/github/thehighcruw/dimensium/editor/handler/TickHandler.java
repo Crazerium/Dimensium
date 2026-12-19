@@ -24,6 +24,7 @@ import github.thehighcruw.dimensium.editor.tool.BrushInput;
 import github.thehighcruw.dimensium.editor.tool.BrushInputRegistry;
 import github.thehighcruw.dimensium.editor.tool.Tool;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushState;
+import github.thehighcruw.dimensium.editor.tool.creating.sculpt.SculptToolState;
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapePlacementState;
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapeToolState;
 import github.thehighcruw.dimensium.editor.tool.manipulating.elevation.ElevationBrushInput;
@@ -132,6 +133,7 @@ public class TickHandler {
 
     @SubscribeEvent
     public void onRenderTick(TickEvent.RenderTickEvent event) {
+        CartRenderGuard.end();
         if (event.phase != TickEvent.Phase.START) return;
 
         FreecamState fs = FreecamState.INSTANCE;
@@ -141,7 +143,12 @@ public class TickHandler {
         // renderHand checks hideGUI and skips the arm render entirely when true.
         // We already cancel all vanilla HUD elements via onHudPre, so this has no other visual effect.
         // Restore happens in OverlayRenderer.onRenderOverlay (ALL event) after renderHand.
-        if (fs.active) mc.gameSettings.hideGUI = true;
+        if (fs.active && !(mc.currentScreen instanceof github.thehighcruw.dimensium.editor.overlay.EditingModeScreen))
+            return;
+        if (fs.active) {
+            mc.gameSettings.hideGUI = true;
+            CartRenderGuard.begin(mc);
+        }
 
         if (!fs.active || fs.cameraEntity == null) return;
         if (DimensiumEditorMode.INSTANCE.isInputSuspended() || !Display.isActive()) return;
@@ -227,7 +234,7 @@ public class TickHandler {
             fs.middleDragged = true;
             if (fs.middlePan) applyPan(cam, rawDX, rawDY);
             else {
-                if (!fs.orbiting) startOrbit(fs, cam, mc, false);
+                if (!fs.orbiting) startOrbit(fs, cam, mc, fs.middleCursor);
                 applyOrbit(fs, cam, rawDX, rawDY, scale);
             }
             return;
@@ -266,6 +273,13 @@ public class TickHandler {
 
         DimensiumEditorMode editor = DimensiumEditorMode.INSTANCE;
         if (editor.isActive()) {
+            Minecraft game = Minecraft.getMinecraft();
+            if (game.currentScreen == null && game.thePlayer != null && game.thePlayer.isEntityAlive())
+                game.displayGuiScreen(new github.thehighcruw.dimensium.editor.overlay.EditingModeScreen());
+            if (!(game.currentScreen instanceof github.thehighcruw.dimensium.editor.overlay.EditingModeScreen)) {
+                editor.setInputSuspended(true);
+                return;
+            }
             boolean focused = Display.isActive();
             if (!focused && !DimensiumConfig.keepEditorOpenOnFocusLoss) {
                 editor.logFocus("Focus lost, closing editor and opening pause menu");
@@ -310,7 +324,7 @@ public class TickHandler {
         if (KeyHandler.isKeyboardCaptured() || KeyHandler.shortcutHeld()) return;
 
         float speed = BASE_MOVEMENT_SPEED * DimensiumConfig.movementSpeedMultiplier;
-        if (isSprinting(mc)) speed *= 5.0f;
+        if (isSprinting(mc)) speed *= DimensiumConfig.fastMovementSpeed;
 
         double yaw = Math.toRadians(cam.rotationYaw);
         // Flat XZ forward — W/S move horizontally regardless of pitch.
@@ -361,7 +375,7 @@ public class TickHandler {
     // Block-position dedup ensures each block gets one packet per drag pass even at 60+ fps.
     private void applyPaintIfHeld(Minecraft mc, int sw, int sh) {
         if (!DimensiumEditorMode.INSTANCE.isActive()) return;
-        if (EditorWork.active()) return;
+        if (EditorWork.active() || OverlayRenderer.picker.pickingWorld()) return;
         if (lastDragBlock != null && ChangeProposal.getActiveDrag() == null) {
             // A cancelled stroke must not restart while its original button is still down.
             if (Mouse.isButtonDown(KeyConstants.RMB)) return;
@@ -375,7 +389,10 @@ public class TickHandler {
             return;
         }
         ClipboardPlacementState placement = ClipboardPlacementState.INSTANCE;
-        boolean releasingStroke = lastDragBlock != null && !Mouse.isButtonDown(KeyConstants.RMB);
+        boolean sculptLeft = DimensiumEditorMode.INSTANCE.getSelectedTool() == Tool.SCULPT_DRAW
+                && InputHandler.isCtrlDown()
+                && Mouse.isButtonDown(KeyConstants.LMB);
+        boolean releasingStroke = lastDragBlock != null && !Mouse.isButtonDown(KeyConstants.RMB) && !sculptLeft;
         if (!ViewportPanel.INSTANCE.isHovered()
                 && !placement.isAnyGizmoDragging()
                 && !MoveToolState.INSTANCE.isAnyGizmoDragging()
@@ -412,7 +429,7 @@ public class TickHandler {
             if (lastDragBlock != null) cancelDrag(input, mc);
             return;
         }
-        if (!Mouse.isButtonDown(KeyConstants.RMB)) {
+        if (!Mouse.isButtonDown(KeyConstants.RMB) && !sculptLeft) {
             if (lastDragBlock != null) {
                 // RMB released after an active drag — release, flush, send.
                 PerfTrace.begin("brushRelease tool=" + tool);
@@ -450,7 +467,14 @@ public class TickHandler {
         PerfTrace.begin("brushStroke tool=" + tool);
         PerfTrace.push("onBrushHeld/applyTool");
         if (input == null || !input.onBrushHeld(mc, mop)) {
-            BrushApplicator.applyTool(mc.theWorld, WorldUtils.mopToCoord(mop));
+            if (tool == Tool.SCULPT_DRAW && InputHandler.isCtrlDown()) {
+                SculptToolState.INSTANCE.sculptInvert = !SculptToolState.INSTANCE.sculptInvert;
+                try {
+                    BrushApplicator.applyTool(mc.theWorld, WorldUtils.mopToCoord(mop));
+                } finally {
+                    SculptToolState.INSTANCE.sculptInvert = !SculptToolState.INSTANCE.sculptInvert;
+                }
+            } else BrushApplicator.applyTool(mc.theWorld, WorldUtils.mopToCoord(mop));
         }
         PerfTrace.pop();
         PerfTrace.end(16);
@@ -477,21 +501,19 @@ public class TickHandler {
             Vec3DFloat next =
                     AnchorSnap.applyRotGizmo(cps.getRotationGizmo(), cps.rotDragBase, mx, my, cps.worldRotation);
             if (!next.equals(cps.rot)) {
-                cps.rot = next;
-                cps.rebuildPreview();
+                cps.rotate(next);
             }
         } else if (cps.getScalingGizmo().isDragging()) {
-            float[] result = cps.getScalingGizmo().updateDrag(mx, my);
+            float[] result = cps.getScalingGizmo().updateDrag(mx, my, true);
             if (result == null) return;
             ScalingGizmo.Axis axis = cps.getScalingGizmo().getDragAxis();
-            float size = Math.max(0.1f, result[0]);
+            float size = result[0];
             Vec3DFloat next = Vec3DFloat.from(
                     axis == ScalingGizmo.Axis.X ? size : cps.scale.x(),
                     axis == ScalingGizmo.Axis.Y ? size : cps.scale.y(),
                     axis == ScalingGizmo.Axis.Z ? size : cps.scale.z());
             if (!next.equals(cps.scale)) {
-                cps.scale = next;
-                cps.rebuildPreview();
+                cps.resize(next);
             }
         }
     }
@@ -566,18 +588,16 @@ public class TickHandler {
                 Vec3DFloat angles =
                         AnchorSnap.applyRotGizmo(ms.getRotationGizmo(), ms.rotDragBase, mx, my, ms.worldRotation);
                 if (angles.minus(ms.rot).abs().max() >= 0.5f) {
-                    ms.rot = angles;
-                    ms.invalidateGhost();
+                    ms.rotate(angles);
                 }
             } else if (ms.getScalingGizmo().isDragging()) {
-                float[] result = ms.getScalingGizmo().updateDrag(mx, my);
+                float[] result = ms.getScalingGizmo().updateDrag(mx, my, true);
                 if (result != null) {
                     ScalingGizmo.Axis axis = ms.getScalingGizmo().getDragAxis();
-                    if (axis == ScalingGizmo.Axis.X) ms.scale = Vec3DFloat.from(result[0], ms.scale.y(), ms.scale.z());
-                    else if (axis == ScalingGizmo.Axis.Y)
-                        ms.scale = Vec3DFloat.from(ms.scale.x(), result[0], ms.scale.z());
-                    else ms.scale = Vec3DFloat.from(ms.scale.x(), ms.scale.y(), result[0]);
-                    ms.invalidateGhost();
+                    ms.resize(Vec3DFloat.from(
+                            axis == ScalingGizmo.Axis.X ? result[0] : ms.scale.x(),
+                            axis == ScalingGizmo.Axis.Y ? result[0] : ms.scale.y(),
+                            axis == ScalingGizmo.Axis.Z ? result[0] : ms.scale.z()));
                 }
             }
         }

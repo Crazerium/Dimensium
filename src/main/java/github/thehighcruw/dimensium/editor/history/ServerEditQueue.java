@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.history;
 
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
+import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.network.PacketEditProgress;
 import github.thehighcruw.dimensium.network.PacketHandler;
 import github.thehighcruw.dimensium.network.PacketHistoryEntry;
@@ -56,6 +57,7 @@ public class ServerEditQueue {
 
     private static final class PendingEdit {
 
+        final TileSnapshots tiles;
         final World world;
         final EntityPlayerMP player;
         final int txId;
@@ -64,15 +66,19 @@ public class ServerEditQueue {
         final int[][] after;
         List<int[]> ops;
         final boolean report;
+        final boolean supportsProgress;
         boolean cancelRequested;
         int notified, notifyTicks;
 
         void report(int phase, int completed) {
-            if (report)
+            if (report
+                    || (supportsProgress
+                            && (phase == PacketEditProgress.DONE || phase == PacketEditProgress.CANCELLED)))
                 PacketHandler.CHANNEL.sendTo(new PacketEditProgress(txId, phase, completed, ops.size()), player);
         }
 
         boolean capturedBefore = false;
+        int[][] before;
         int cursor = 0;
         // Chunk columns touched during drain; populated lazily via WorldUtils.packChunkKey.
         final Set<Long> affectedChunks = new HashSet<>();
@@ -87,12 +93,14 @@ public class ServerEditQueue {
                 String action,
                 List<int[]> ops,
                 boolean supportsProgress) {
+            this.tiles = TileSnapshots.forPlayer(player);
             this.world = world;
             this.player = player;
             this.txId = txId;
             this.action = action;
             this.after = null;
             this.ops = ops;
+            this.supportsProgress = supportsProgress;
             this.report = supportsProgress && ops.size() > BLOCKS_PER_TICK;
         }
     }
@@ -110,8 +118,9 @@ public class ServerEditQueue {
             List<int[]> ops,
             boolean supportsProgress) {
         if (ops.isEmpty()) return;
-        queues.computeIfAbsent(playerId, k -> new LinkedList<>())
-                .add(new PendingEdit(world, player, txId, action, ops, supportsProgress));
+        Queue<PendingEdit> queue = queues.computeIfAbsent(playerId, k -> new LinkedList<>());
+        PendingEdit edit = new PendingEdit(world, player, txId, action, ops, supportsProgress);
+        queue.add(edit);
     }
 
     /** Stop only the sender's active transaction and only while there are still blocks left to write. */
@@ -145,11 +154,10 @@ public class ServerEditQueue {
         Queue<PendingEdit> q = queues.remove(playerId);
         if (q == null) return;
         for (PendingEdit edit : q) {
-            if (!edit.capturedBefore) captureAndSend(edit);
+            if (!edit.capturedBefore && !captureAndSend(edit)) continue;
             stopAtCursor(edit);
             while (edit.cursor < edit.ops.size()) {
-                applyOpFast(edit.world, edit.ops.get(edit.cursor), edit.affectedChunks);
-                edit.cursor++;
+                if (!applyNext(edit)) break;
             }
             // Synchronous finalize: sky light + notifications all at once (undo/redo path, player-triggered).
             EditHistory.finalizeChunks(edit.world, edit.affectedChunks, edit.ops);
@@ -173,9 +181,24 @@ public class ServerEditQueue {
             if (!edit.capturedBefore) {
                 PerfTrace.begin("[SERVER] captureAndSend ops=" + edit.ops.size());
                 PerfTrace.push("captureBeforeState");
-                captureAndSend(edit);
+                boolean ready = captureAndSend(edit);
                 PerfTrace.pop();
                 PerfTrace.end(0);
+                if (!ready) {
+                    q.poll();
+                    continue;
+                }
+                // Small edits should reach the authoritative world and its watchers this tick.
+                if (edit.ops.size() <= BLOCKS_PER_TICK) {
+                    boolean ok = applyImmediately(edit.world, edit.tiles, edit.ops, edit.before);
+                    if (!ok) {
+                        edit.report(PacketEditProgress.CANCELLED, 0);
+                        reject(edit.player, edit.txId, edit.supportsProgress);
+                    }
+                    edit.report(PacketEditProgress.DONE, ok ? edit.ops.size() : 0);
+                    q.poll();
+                    continue;
+                }
                 continue;
             }
 
@@ -192,8 +215,7 @@ public class ServerEditQueue {
                 int applied = 0;
                 PerfTrace.push("applyBlocks");
                 while (edit.cursor < edit.ops.size() && applied < BLOCKS_PER_TICK) {
-                    applyOpFast(edit.world, edit.ops.get(edit.cursor), edit.affectedChunks);
-                    edit.cursor++;
+                    if (!applyNext(edit)) break;
                     applied++;
                 }
                 PerfTrace.pop();
@@ -204,6 +226,13 @@ public class ServerEditQueue {
                 // When drain completes, do skylight + light recalc in the same tick
                 // (cheap), then build pendingNotify for the throttled notify phase.
                 if (edit.cursor >= edit.ops.size()) {
+                    edit.before = null;
+                    if (edit.ops.isEmpty()) {
+                        edit.report(PacketEditProgress.DONE, 0);
+                        q.poll();
+                        PerfTrace.end(10);
+                        continue;
+                    }
                     PerfTrace.push("skylightAndLightRecalc chunks=" + edit.affectedChunks.size());
                     EditHistory.skylightAndLightRecalc(edit.world, edit.affectedChunks, edit.ops);
                     PerfTrace.pop();
@@ -255,26 +284,67 @@ public class ServerEditQueue {
         }
     }
 
-    private static void captureAndSend(PendingEdit edit) {
-        int[][] before = new int[edit.ops.size()][5];
-        for (int i = 0; i < edit.ops.size(); i++) {
-            int[] op = edit.ops.get(i);
-            Vec3DInt pos = Vec3DInt.from(op[0], op[1], op[2]);
-            before[i] = new int[] {
-                op[0],
-                op[1],
-                op[2],
-                Block.getIdFromBlock(WorldUtils.getBlock(edit.world, pos)),
-                EditHistory.getEffectiveMeta(edit.world, pos)
-            };
+    private static boolean captureAndSend(PendingEdit edit) {
+        int[][] before = edit.tiles.prepare(edit.world, edit.ops);
+        if (before == null) {
+            reject(edit.player, edit.txId, edit.supportsProgress);
+            return false;
         }
         PacketHistoryEntry.sendChunked(edit.player, edit.txId, edit.action, before, edit.after);
+        edit.before = before;
         edit.capturedBefore = true;
         edit.report(PacketEditProgress.WRITING, 0);
+        return true;
     }
 
-    private static void applyOpFast(World world, int[] op, Set<Long> affectedChunks) {
-        affectedChunks.add(WorldUtils.packChunkKey(op[0] >> 4, op[2] >> 4));
-        EditHistory.applyBlockFast(world, Vec3DInt.from(op[0], op[1], op[2]), Block.getBlockById(op[3]), op[4]);
+    public static void reject(EntityPlayerMP player, int txId, boolean supportsProgress) {
+        if (supportsProgress)
+            PacketHandler.CHANNEL.sendTo(new PacketEditProgress(txId, PacketEditProgress.REJECTED, 0, 0), player);
+        else
+            player.addChatMessage(
+                    new net.minecraft.util.ChatComponentText("Dimensium: unsupported block data. Edit cancelled."));
+    }
+
+    static boolean applyImmediately(World world, TileSnapshots tiles, List<int[]> ops, int[][] before) {
+        for (int i = 0; i < ops.size(); i++) {
+            if (write(world, tiles, ops.get(i), false)) continue;
+            // Small edits and replays are synchronous. Nothing else can interleave here.
+            for (int j = i; j >= 0; j--) write(world, tiles, before[j], false);
+            return false;
+        }
+        return true;
+    }
+
+    public static boolean replay(EntityPlayerMP player, List<int[]> ops) {
+        return TileSnapshots.forPlayer(player).replay(player.worldObj, ops);
+    }
+
+    private static boolean write(World world, TileSnapshots tiles, int[] op, boolean fast) {
+        try {
+            Vec3DInt pos = Vec3DInt.from(op[0], op[1], op[2]);
+            Block block = Block.getBlockById(op[3]);
+            if (fast) EditHistory.applyBlockFast(world, pos, block, op[4]);
+            else EditHistory.applyBlock(world, pos, block, op[4]);
+            if (op.length > 5) tiles.restore(world, op);
+            if (!fast) world.markBlockForUpdate(op[0], op[1], op[2]);
+            return true;
+        } catch (RuntimeException e) {
+            Dimensium.logger.error("Edit failed at {}, {}, {} for block {}", op[0], op[1], op[2], op[3], e);
+            return false;
+        }
+    }
+
+    private static boolean applyNext(PendingEdit edit) {
+        int[] op = edit.ops.get(edit.cursor);
+        edit.affectedChunks.add(WorldUtils.packChunkKey(op[0] >> 4, op[2] >> 4));
+        if (!write(edit.world, edit.tiles, op, true)) {
+            // Previous ticks may already be visible. Retain the completed prefix in history.
+            write(edit.world, edit.tiles, edit.before[edit.cursor], false);
+            edit.cancelRequested = true;
+            stopAtCursor(edit);
+            return false;
+        }
+        edit.cursor++;
+        return true;
     }
 }

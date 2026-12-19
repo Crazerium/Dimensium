@@ -39,7 +39,7 @@ public class MoveBrushInput implements BrushInput {
         if (button == KeyConstants.LMB) {
             Vec3DDouble gizmoPos = ms.gizmoPos();
             Vec3DFloat rot = ms.rot;
-            if (ms.viewPlaneGizmo.hovered) {
+            if (ms.viewPlaneGizmo.hovered && ms.getAxisTranslationGizmo().hoveredAxis == TranslationGizmo.Axis.NONE) {
                 ms.viewPlaneGizmo.startDrag(mouseX, mouseY, eye, gizmoPos, gizmoPos);
             } else if (ms.getAxisTranslationGizmo().hoveredAxis != TranslationGizmo.Axis.NONE) {
                 ms.getAxisTranslationGizmo().startDrag(mouseX, mouseY, gizmoPos, gizmoPos, ms.translationRotation());

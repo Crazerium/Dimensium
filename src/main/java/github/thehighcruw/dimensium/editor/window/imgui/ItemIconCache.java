@@ -99,38 +99,41 @@ public final class ItemIconCache {
         GL11.glMatrixMode(GL11.GL_MODELVIEW);
         GL11.glPushMatrix();
 
-        GL11.glViewport(0, 0, FBO_SIZE, FBO_SIZE);
-        GL11.glMatrixMode(GL11.GL_PROJECTION);
-        GL11.glLoadIdentity();
-        // Y-down to match MC GUI convention. FBO row 0 ends up at the bottom,
-        // so callers must pass uv0Y=1 / uv1Y=0 to addImage to un-flip.
-        GL11.glOrtho(0, 16, 16, 0, -2000, 2000);
-        GL11.glMatrixMode(GL11.GL_MODELVIEW);
-        GL11.glLoadIdentity();
-        GL11.glTranslatef(0f, 0f, -2000f);
+        try {
+            GL11.glViewport(0, 0, FBO_SIZE, FBO_SIZE);
+            GL11.glMatrixMode(GL11.GL_PROJECTION);
+            GL11.glLoadIdentity();
+            // Y-down to match MC GUI convention. FBO row 0 ends up at the bottom,
+            // so callers must pass uv0Y=1 / uv1Y=0 to addImage to un-flip.
+            GL11.glOrtho(0, 16, 16, 0, -2000, 2000);
+            GL11.glMatrixMode(GL11.GL_MODELVIEW);
+            GL11.glLoadIdentity();
+            GL11.glTranslatef(0f, 0f, -2000f);
 
-        GL11.glDisable(GL11.GL_SCISSOR_TEST);
-        GL11.glClearColor(0f, 0f, 0f, 0f);
-        GL11.glClear(GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT);
-        GL11.glEnable(GL11.GL_BLEND);
-        GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
-        GL11.glEnable(GL11.GL_DEPTH_TEST);
-        GL11.glEnable(GL11.GL_TEXTURE_2D);
-        RenderHelper.enableGUIStandardItemLighting();
-        GL11.glEnable(GL12.GL_RESCALE_NORMAL);
+            GL11.glDisable(GL11.GL_SCISSOR_TEST);
+            GL11.glClearColor(0f, 0f, 0f, 0f);
+            GL11.glClear(GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT);
+            GL11.glEnable(GL11.GL_BLEND);
+            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+            GL11.glEnable(GL11.GL_DEPTH_TEST);
+            GL11.glEnable(GL11.GL_TEXTURE_2D);
+            RenderHelper.enableGUIStandardItemLighting();
+            GL11.glEnable(GL12.GL_RESCALE_NORMAL);
 
-        RENDER_ITEM.renderItemAndEffectIntoGUI(mc.fontRenderer, mc.renderEngine, stack, 0, 0);
-        RENDER_ITEM.renderItemOverlayIntoGUI(mc.fontRenderer, mc.renderEngine, stack, 0, 0);
+            RENDER_ITEM.renderItemAndEffectIntoGUI(mc.fontRenderer, mc.renderEngine, stack, 0, 0);
+            RENDER_ITEM.renderItemOverlayIntoGUI(mc.fontRenderer, mc.renderEngine, stack, 0, 0);
 
-        RenderHelper.disableStandardItemLighting();
+        } finally {
+            RenderHelper.disableStandardItemLighting();
 
-        GL11.glMatrixMode(GL11.GL_PROJECTION);
-        GL11.glPopMatrix();
-        GL11.glMatrixMode(GL11.GL_MODELVIEW);
-        GL11.glPopMatrix();
-        GL11.glPopAttrib();
+            GL11.glMatrixMode(GL11.GL_PROJECTION);
+            GL11.glPopMatrix();
+            GL11.glMatrixMode(GL11.GL_MODELVIEW);
+            GL11.glPopMatrix();
+            GL11.glPopAttrib();
 
-        GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, prevFBO);
+            GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, prevFBO);
+        }
 
         cache.put(key, texId);
         return texId;

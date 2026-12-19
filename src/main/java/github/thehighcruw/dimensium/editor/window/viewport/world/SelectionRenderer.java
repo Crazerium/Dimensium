@@ -242,8 +242,10 @@ public class SelectionRenderer {
         if (DimensiumEditorMode.INSTANCE.isActive()) {
             Tool tool = DimensiumEditorMode.INSTANCE.getSelectedTool();
             BuilderToolState bts0 = BuilderToolState.INSTANCE;
-            if (tool == Tool.EXTRUDE) ExtrudeHelper.INSTANCE.buildExtrudeProposal(mc);
-            else {
+            if (tool == Tool.EXTRUDE) {
+                ExtrudeHelper.INSTANCE.buildExtrudeProposal(mc);
+                if (_cursorOnViewport && !_anyModal) drawExtrudeDirection(camPos);
+            } else {
                 bts0.extrudePreview = null;
                 ExtrudeHelper.INSTANCE.resetExtrudeDedup();
             }
@@ -403,7 +405,18 @@ public class SelectionRenderer {
             GL11.glPushMatrix();
             GL11.glTranslated(selOutlineTrans.x(), selOutlineTrans.y(), selOutlineTrans.z());
             WorldLines.setEyeForTranslation(selOutlineTrans);
-            GL11.glColor4f(1.0f, 1.0f, 1.0f, pulse * 0.4f);
+            if (DimensiumConfig.contrastSelection) {
+                GL11.glColor4f(0, 0, 0, 0.8f);
+                WorldLines.drawBox(
+                        -0.01f,
+                        -0.01f,
+                        -0.01f,
+                        sel.width() + 0.01f,
+                        sel.height() + 0.01f,
+                        sel.depth() + 0.01f,
+                        WorldLines.W_HOT);
+            }
+            GL11.glColor4f(1.0f, 1.0f, 1.0f, DimensiumConfig.contrastSelection ? 0.95f : pulse * 0.4f);
             drawBox(-0.01f, -0.01f, -0.01f, sel.width() + 0.01f, sel.height() + 0.01f, sel.depth() + 0.01f);
             GL11.glPopMatrix();
         }
@@ -556,45 +569,7 @@ public class SelectionRenderer {
             }
         }
 
-        // ── Move tool ghost + gizmos ──────────────────────────────────────────
-        MoveToolState ms = MoveToolState.INSTANCE;
-        if (!cps.active
-                && DimensiumEditorMode.INSTANCE.isActive()
-                && DimensiumEditorMode.INSTANCE.getSelectedTool() == Tool.MOVE) {
-            if (sel.hasSelection()) {
-                if (!ms.active || ms.capturedSelVersion != sel.renderVersion) {
-                    ms.activate(sel, mc.theWorld);
-                }
-                ms.rebuildIfNeeded();
-                if (ms.preview != null) {
-                    renderProposalPreview(mc, camPos, ms.preview);
-                }
-                float movePulse = 0.5f + 0.5f * (float) Math.sin(System.currentTimeMillis() / 400.0);
-                GL11.glPushMatrix();
-                GL11.glTranslated(sel.minX() - camPos.x(), sel.minY() - camPos.y(), sel.minZ() - camPos.z());
-                GL11.glColor4f(1.0f, 0.15f, 0.15f, 0.10f + movePulse * 0.06f);
-                drawFilledBox(sel.width(), sel.height(), sel.depth());
-                GL11.glColor4f(1.0f, 0.2f, 0.2f, 0.85f);
-                GL11.glLineWidth(2.0f);
-                drawBox(0, 0, 0, sel.width(), sel.height(), sel.depth());
-                GL11.glColor4f(1.0f, 1.0f, 1.0f, movePulse * 0.25f);
-                GL11.glLineWidth(1.0f);
-                drawBox(-0.02f, -0.02f, -0.02f, sel.width() + 0.02f, sel.height() + 0.02f, sel.depth() + 0.02f);
-                GL11.glPopMatrix();
-                if (!cameraMoving || gizmoDragging) {
-                    Vec3DDouble gizmoPos = ms.gizmoPos();
-                    ms.viewPlaneGizmo.render(gizmoPos, camPos);
-                    ms.getPlaneTranslationGizmo().render(gizmoPos, camPos, ms.translationRotation());
-                    ms.getAxisTranslationGizmo().render(gizmoPos, camPos, ms.translationRotation());
-                    ms.getScalingGizmo().render(gizmoPos, camPos, ms.rot);
-                    ms.getRotationGizmo().render(gizmoPos, camPos, ms.rotationAxes());
-                }
-            } else if (ms.active) {
-                ms.cancel();
-            }
-        } else if (ms.active) {
-            ms.cancel();
-        }
+        renderMove(mc, sel, camPos, cameraMoving, gizmoDragging);
 
         renderStack(sel, camPos, cameraMoving, gizmoDragging);
 
@@ -754,6 +729,55 @@ public class SelectionRenderer {
 
         GL11.glPopAttrib();
         PerfTrace.end(16);
+    }
+
+    private static void renderMove(
+            Minecraft mc, SelectionState sel, Vec3DDouble camPos, boolean cameraMoving, boolean gizmoDragging) {
+        MoveToolState ms = MoveToolState.INSTANCE;
+        if (ClipboardPlacementState.INSTANCE.active
+                || !DimensiumEditorMode.INSTANCE.isActive()
+                || DimensiumEditorMode.INSTANCE.getSelectedTool() != Tool.MOVE
+                || !sel.hasSelection()
+                || ms.submittedVersion == sel.renderVersion) {
+            if (ms.active) ms.cancel();
+            return;
+        }
+        if (!ms.active || ms.capturedSelVersion != sel.renderVersion) ms.activate(sel, mc.theWorld);
+        if (!ms.active) return;
+        ms.command.update(ms);
+        ms.rebuildIfNeeded();
+        if (ms.preview != null) {
+            renderProposalPreview(mc, camPos, ms.preview);
+        }
+        float movePulse = 0.5f + 0.5f * (float) Math.sin(System.currentTimeMillis() / 400.0);
+        GL11.glPushMatrix();
+        try {
+            GL11.glTranslated(sel.minX() - camPos.x(), sel.minY() - camPos.y(), sel.minZ() - camPos.z());
+            GL11.glColor4f(1.0f, 0.15f, 0.15f, 0.10f + movePulse * 0.06f);
+            drawFilledBox(sel.width(), sel.height(), sel.depth());
+            GL11.glColor4f(1.0f, 0.2f, 0.2f, 0.85f);
+            GL11.glLineWidth(2.0f);
+            drawBox(0, 0, 0, sel.width(), sel.height(), sel.depth());
+            GL11.glColor4f(1.0f, 1.0f, 1.0f, movePulse * 0.25f);
+            GL11.glLineWidth(1.0f);
+            drawBox(-0.02f, -0.02f, -0.02f, sel.width() + 0.02f, sel.height() + 0.02f, sel.depth() + 0.02f);
+        } finally {
+            GL11.glPopMatrix();
+        }
+        if (!cameraMoving || gizmoDragging) {
+            Vec3DDouble gizmoPos = ms.gizmoPos();
+            if (ms.command.active()) {
+                if (ms.command.rotating)
+                    ms.getRotationGizmo().render(gizmoPos, camPos, ms.rotationAxes(), ms.command.axis);
+                else ms.getAxisTranslationGizmo().render(gizmoPos, camPos, ms.translationRotation(), ms.command.axis);
+            } else {
+                ms.viewPlaneGizmo.render(gizmoPos, camPos);
+                ms.getPlaneTranslationGizmo().render(gizmoPos, camPos, ms.translationRotation());
+                ms.getAxisTranslationGizmo().render(gizmoPos, camPos, ms.translationRotation());
+                ms.getScalingGizmo().render(gizmoPos, camPos, ms.rot);
+                ms.getRotationGizmo().render(gizmoPos, camPos, ms.rotationAxes());
+            }
+        }
     }
 
     private static void renderOrbitPivot(Vec3DDouble pivot, Vec3DDouble camPos) {
@@ -1043,6 +1067,50 @@ public class SelectionRenderer {
             }
             if (!cameraMoving || gizmoDragging) stack.arrows.render(stack.center(), camPos, Vec3DFloat.ZERO);
         }
+    }
+
+    private static void drawExtrudeDirection(Vec3DDouble camera) {
+        ExtrudeHelper extrude = ExtrudeHelper.INSTANCE;
+        Vec3DInt pos = extrude.hoverOrigin();
+        if (pos == null) return;
+        Vec3DInt normal = extrude.hoverNormal();
+        Vec3DInt[] axes = ExtrudeHelper.perpAxes(normal);
+        Vec3DDouble origin =
+                pos.toDouble().plus(.5).plus(normal.toDouble().times(.503)).minus(camera);
+        Vec3DDouble u = axes[0].toDouble(), v = axes[1].toDouble();
+        GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_CURRENT_BIT | GL11.GL_LINE_BIT);
+        try {
+            GL11.glDisable(GL11.GL_TEXTURE_2D);
+            GL11.glDisable(GL11.GL_DEPTH_TEST);
+            GL11.glDisable(GL11.GL_CULL_FACE);
+            GL11.glEnable(GL11.GL_BLEND);
+            float pulse = (float) (.27 + .16 * Math.sin(System.nanoTime() / 210000000d));
+            GL11.glColor4f(1, 1, 1, pulse);
+            GL11.glBegin(GL11.GL_QUADS);
+            for (int i = 0; i < 4; i++)
+                vertex(origin.plus(u.times(i == 0 || i == 3 ? -.5 : .5)).plus(v.times(i < 2 ? -.5 : .5)));
+            GL11.glEnd();
+            Vec3DDouble d = normal.toDouble().times(extrude.outward() ? 1 : -1);
+            Vec3DDouble tip = origin.plus(d.times(1.25)), base = origin.plus(d.times(.93));
+            GL11.glLineWidth(2.5f);
+            GL11.glColor4f(1, extrude.outward() ? 1 : .45f, extrude.outward() ? 1 : .15f, 1);
+            GL11.glBegin(GL11.GL_LINES);
+            vertex(origin);
+            vertex(tip);
+            for (Vec3DInt axis : axes) {
+                vertex(tip);
+                vertex(base.plus(axis.toDouble().times(.18)));
+                vertex(tip);
+                vertex(base.minus(axis.toDouble().times(.18)));
+            }
+            GL11.glEnd();
+        } finally {
+            GL11.glPopAttrib();
+        }
+    }
+
+    private static void vertex(Vec3DDouble v) {
+        GL11.glVertex3d(v.x(), v.y(), v.z());
     }
 
     static void drawBox(float x1, float y1, float z1, float x2, float y2, float z2) {

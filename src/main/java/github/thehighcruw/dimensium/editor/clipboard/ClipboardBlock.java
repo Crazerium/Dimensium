@@ -8,4 +8,13 @@ import com.github.bsideup.jabel.Desugar;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 
 @Desugar
-public record ClipboardBlock(Vec3DInt offset, String registryName, int meta) {}
+public record ClipboardBlock(Vec3DInt offset, String registryName, int meta, int snapshot) {
+
+    public ClipboardBlock(Vec3DInt offset, String registryName, int meta) {
+        this(offset, registryName, meta, 0);
+    }
+
+    public int[] blockData(int id) {
+        return snapshot == 0 ? new int[] {id, meta} : new int[] {id, meta, snapshot};
+    }
+}

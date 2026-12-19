@@ -6,21 +6,16 @@ package github.thehighcruw.dimensium.network;
 
 import com.gtnewhorizon.gtnhlib.network.base.IPacket;
 import github.thehighcruw.dimensium.Dimensium;
-import github.thehighcruw.dimensium.editor.history.EditHistory;
+import github.thehighcruw.dimensium.editor.history.ServerEditQueue;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
-import github.thehighcruw.dimensium.shared.util.WorldUtils;
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import net.minecraft.block.Block;
-import net.minecraft.init.Blocks;
 import net.minecraft.network.NetHandlerPlayServer;
 import net.minecraft.network.PacketBuffer;
-import net.minecraft.world.World;
 
 public class PacketPaste implements IPacket {
 
@@ -72,7 +67,8 @@ public class PacketPaste implements IPacket {
         int w = buf.readInt(), h = buf.readInt(), d = buf.readInt();
         dim = Vec3DInt.from(w, h, d);
         long countL = (long) w * h * d;
-        if (countL > 1_000_000L || countL < 0) throw new IOException("PacketPaste volume " + countL + " exceeds limit");
+        if (w <= 0 || h <= 0 || d <= 0 || (long) w * h > 1_000_000L || countL > 1_000_000L || countL < 0)
+            throw new IOException("PacketPaste volume " + countL + " exceeds limit");
         int count = (int) countL;
         blockIds = new int[count];
         blockMetas = new short[count];
@@ -88,19 +84,12 @@ public class PacketPaste implements IPacket {
                     handler.playerEntity.getCommandSenderName());
             return null;
         }
-        World world = handler.playerEntity.worldObj;
-        Set<Long> affectedChunks = new HashSet<>();
         List<int[]> ops = new ArrayList<>(dim.product());
         dim.forEach(pos -> {
             int i = pos.toIndex(dim);
-            Block blk = Block.getBlockById(blockIds[i]);
-            Vec3DInt coord = origin.plus(pos);
-            int meta = blockMetas[i] & 0xFFFF;
-            EditHistory.applyBlockFast(world, coord, blk != null ? blk : Blocks.air, meta);
-            affectedChunks.add(WorldUtils.chunkKeyForBlock(coord));
-            ops.add(new int[] {coord.x(), coord.y(), coord.z()});
+            ops.add(origin.plus(pos).toBlockOp(blockIds[i], blockMetas[i] & 0xFFFF));
         });
-        EditHistory.finalizeChunks(world, affectedChunks, ops);
+        if (!ServerEditQueue.replay(handler.playerEntity, ops)) ServerEditQueue.reject(handler.playerEntity, 0, false);
         return null;
     }
 }

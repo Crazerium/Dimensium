@@ -27,6 +27,8 @@ public class MoveSection implements ToolSection {
         } else {
             ImGui.textDisabled(I18n.format("dimensium.ui.move.hint"));
             MoveToolState move = MoveToolState.INSTANCE;
+            var mirror = move.pivot.controls(move.scale);
+            if (!mirror.equals(move.scale)) move.resize(mirror);
             ImBoolean axes = new ImBoolean(move.worldAxes);
             if (ImGui.checkbox(I18n.format("dimensium.preview.world_axes"), axes)) move.worldAxes = axes.get();
             ImBoolean rotate = new ImBoolean(move.worldRotation);

@@ -79,13 +79,11 @@ public final class EditorActions {
             ConflictPopup.INSTANCE.show(
                     mismatches,
                     () -> {
-                        history.commitUndo();
-                        BlockSender.sendChunkedSkipHistory(before);
+                        BlockSender.sendChunkedSkipHistory(before, history.onReplay(false));
                     },
                     history::commitUndo);
         } else {
-            history.commitUndo();
-            BlockSender.sendChunkedSkipHistory(before);
+            BlockSender.sendChunkedSkipHistory(before, history.onReplay(false));
         }
     }
 
@@ -111,13 +109,11 @@ public final class EditorActions {
             ConflictPopup.INSTANCE.show(
                     mismatches,
                     () -> {
-                        history.commitRedo();
-                        BlockSender.sendChunkedSkipHistory(after);
+                        BlockSender.sendChunkedSkipHistory(after, history.onReplay(true));
                     },
                     history::commitRedo);
         } else {
-            history.commitRedo();
-            BlockSender.sendChunkedSkipHistory(after);
+            BlockSender.sendChunkedSkipHistory(after, history.onReplay(true));
         }
     }
 
@@ -162,6 +158,9 @@ public final class EditorActions {
             case TOO_LARGE:
                 StatusBar.INSTANCE.showMessage("dimensium.clipboard.too_large", DimensiumConfig.maxCopyVolume);
                 break;
+            case UNSUPPORTED:
+                StatusBar.INSTANCE.showMessage("dimensium.work.unsupported");
+                break;
             case UNLOADED:
                 StatusBar.INSTANCE.showMessage("dimensium.clipboard.unloaded");
                 break;
@@ -172,8 +171,22 @@ public final class EditorActions {
         return false;
     }
 
+    public static void erase() {
+        SelectionState sel = SelectionState.INSTANCE;
+        if (!sel.hasSelection()) return;
+        long version = sel.renderVersion;
+        BlockSender.sendChunked(
+                SelectionOps.selectionToAirOps(sel), I18n.format("dimensium.action.erase"), (tx, done) -> {
+                    if (sel.renderVersion == version) sel.clearSelection();
+                });
+    }
+
     public static void cut() {
         if (!copy()) return;
+        if (SelectionState.INSTANCE.clipboard.values().stream().anyMatch(data -> data.snapshot() != 0)) {
+            StatusBar.INSTANCE.showMessage("dimensium.clipboard.cut_tile");
+            return;
+        }
         SelectionState sel = SelectionState.INSTANCE;
         try {
             ClientEditHistory.INSTANCE.backupCut(sel);
@@ -188,9 +201,11 @@ public final class EditorActions {
         for (long key : sel.clipboard.keySet()) {
             removals.add(origin.plus(SelectionState.decodeClipboardKey(key)).toBlockOp(0, 0));
         }
-        BlockSender.sendChunked(removals, I18n.format("dimensium.action.cut"));
-        StatusBar.INSTANCE.showMessage("dimensium.clipboard.cut_saved");
-        sel.clearSelection();
+        long version = sel.renderVersion;
+        BlockSender.sendChunked(removals, I18n.format("dimensium.action.cut"), (tx, done) -> {
+            if (sel.renderVersion == version) sel.clearSelection();
+            StatusBar.INSTANCE.showMessage("dimensium.clipboard.cut_saved");
+        });
     }
 
     public static void paste() {

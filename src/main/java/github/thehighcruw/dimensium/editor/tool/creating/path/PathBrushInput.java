@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.tool.creating.path;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.editor.freecam.CameraTarget;
 import github.thehighcruw.dimensium.editor.freecam.FreecamState;
 import github.thehighcruw.dimensium.editor.handler.AnchorSnap;
 import github.thehighcruw.dimensium.editor.handler.ExtrudeHelper;
@@ -41,9 +42,14 @@ public class PathBrushInput implements BrushInput {
         PathToolState pathToolState = PathToolState.INSTANCE;
 
         if (button == KeyConstants.RMB && !InputHandler.isCtrlDown()) {
-            if (mop != null && mop.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK) {
-                Vec3DInt position = Vec3DInt.from(mop.blockX, mop.blockY, mop.blockZ)
-                        .plus(ExtrudeHelper.sideToOutwardDir(mop.sideHit));
+            if (mc.renderViewEntity != null) {
+                var previous = pathToolState.referencePoint();
+                Vec3DInt position = mop != null
+                                && mop.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK
+                                && !InputHandler.isAltDown()
+                        ? Vec3DInt.from(mop.blockX, mop.blockY, mop.blockZ)
+                                .plus(ExtrudeHelper.sideToOutwardDir(mop.sideHit))
+                        : CameraTarget.pointInAir(mc.renderViewEntity, previous == null ? null : previous.pos);
                 ItemStack block = SelectedBlockState.INSTANCE.selectedBlock;
                 if (block != null) block = block.copy();
                 PathToolState.PathPoint point = new PathToolState.PathPoint(position, 0, block);

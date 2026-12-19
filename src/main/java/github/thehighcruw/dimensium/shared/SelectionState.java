@@ -6,8 +6,10 @@ package github.thehighcruw.dimensium.shared;
 
 import com.github.bsideup.jabel.Desugar;
 import github.thehighcruw.dimensium.DimensiumConfig;
+import github.thehighcruw.dimensium.editor.history.TileSnapshots;
 import github.thehighcruw.dimensium.editor.tool.selecting.BooleanOp;
 import github.thehighcruw.dimensium.editor.tool.selecting.magic.MagicSelectToolState;
+import github.thehighcruw.dimensium.network.PacketTileCapture;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import github.thehighcruw.dimensium.shared.util.BlockUtils;
 import github.thehighcruw.dimensium.shared.util.WorldUtils;
@@ -381,6 +383,7 @@ public class SelectionState {
         SUCCESS,
         EMPTY,
         TOO_LARGE,
+        UNSUPPORTED,
         UNLOADED
     }
 
@@ -408,6 +411,7 @@ public class SelectionState {
         if (!fitsCopyLimit(size)) return CaptureResult.TOO_LARGE;
         if (world == null) return CaptureResult.UNLOADED;
         boolean empty = true;
+        PacketTileCapture captures = new PacketTileCapture();
         for (long key : selectedBlocks) {
             Vec3DInt pos = unpack(key);
             // ChunkProviderClient.chunkExists always returns true, even for its blank placeholder.
@@ -417,10 +421,18 @@ public class SelectionState {
             Block block = WorldUtils.getBlock(world, pos);
             if (block == null) return CaptureResult.UNLOADED;
             if (block != Blocks.air) {
-                sink.accept(pos, new BlockData(block, WorldUtils.getBlockMetadata(world, pos)));
+                int meta = WorldUtils.getBlockMetadata(world, pos);
+                int snapshot = 0;
+                if (block.hasTileEntity(meta)) {
+                    if (!TileSnapshots.supported(world.getTileEntity(pos.x(), pos.y(), pos.z())))
+                        return CaptureResult.UNSUPPORTED;
+                    snapshot = captures.add(pos);
+                }
+                sink.accept(pos, new BlockData(block, meta, snapshot));
                 empty = false;
             }
         }
+        captures.send();
         return empty ? CaptureResult.EMPTY : CaptureResult.SUCCESS;
     }
 
@@ -489,7 +501,18 @@ public class SelectionState {
     // ── Inner types ───────────────────────────────────────────────────────────
 
     @Desugar
-    public record BlockData(Block block, int meta) {
+    public record BlockData(Block block, int meta, int snapshot) {
+
+        public BlockData(Block block, int meta) {
+            this(block, meta, 0);
+        }
+
+        public int[] operation(Vec3DInt pos, int transformedMeta) {
+            int id = Block.getIdFromBlock(block);
+            return snapshot == 0
+                    ? pos.toBlockOp(id, transformedMeta)
+                    : new int[] {pos.x(), pos.y(), pos.z(), id, meta, snapshot};
+        }
 
         public static final BlockData AIR = new BlockData(Blocks.air, 0);
     }

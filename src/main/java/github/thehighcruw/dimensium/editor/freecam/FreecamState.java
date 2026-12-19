@@ -47,6 +47,7 @@ public class FreecamState {
     // Orbit state — CameraMod+LMB or orbit-crosshair keybinding.
     public boolean orbiting = false;
     public boolean focusedPivot;
+    public boolean middleCursor;
     public boolean middleHeld, middlePan, middleDragged;
     public float middleX, middleY;
     public Vec3DDouble pivot = Vec3DDouble.ZERO;
@@ -65,7 +66,7 @@ public class FreecamState {
         rmbDragging = false;
         cameraLmbDragActive = false;
         cameraRmbDragActive = false;
-        middleHeld = middleDragged = middlePan = false;
+        middleHeld = middleDragged = middlePan = middleCursor = false;
         orbiting = false;
         focusedPivot = false;
     }

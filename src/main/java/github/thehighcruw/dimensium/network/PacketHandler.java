@@ -22,5 +22,6 @@ public class PacketHandler {
         CHANNEL.toClient(new PacketCaptureResponse());
         CHANNEL.toServer(new PacketCancelEdit());
         CHANNEL.toClient(new PacketEditProgress());
+        CHANNEL.toServer(new PacketTileCapture());
     }
 }

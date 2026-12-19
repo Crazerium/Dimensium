@@ -5,6 +5,9 @@
 package github.thehighcruw.dimensium.editor.freecam;
 
 import github.thehighcruw.dimensium.DimensiumConfig;
+import github.thehighcruw.dimensium.DimensiumEditorMode;
+import github.thehighcruw.dimensium.editor.tool.Tool;
+import github.thehighcruw.dimensium.editor.tool.creating.path.PathToolState;
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapePlacementState;
 import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
 import github.thehighcruw.dimensium.editor.tool.selecting.MoveSelectionState;
@@ -24,6 +27,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.util.Vec3;
+import org.lwjgl.input.Keyboard;
 
 public final class CameraTarget {
 
@@ -45,6 +49,18 @@ public final class CameraTarget {
         return basis[0].plus(basis[1].times(ndcX * fs.projTanHX))
                 .plus(basis[2].times(ndcY * fs.projTanHY))
                 .normalize();
+    }
+
+    public static Vec3DInt pointInAir(EntityLivingBase eye, Vec3DInt previous) {
+        Vec3DDouble origin = Vec3DDouble.from(eye.posX, eye.posY + eye.getEyeHeight(), eye.posZ);
+        double distance = previous == null
+                ? 8
+                : Math.max(1, previous.toDouble().plus(.5).minus(origin).length());
+        FreecamState fs = FreecamState.INSTANCE;
+        Vec3DDouble ray =
+                cursorDirection(eye, fs.cursorX, fs.cursorY, RenderUtils.scaledWidth(), RenderUtils.scaledHeight());
+        Vec3DInt result = Vec3DInt.floor(origin.plus(ray.times(distance)));
+        return result.withAxis(1, Math.max(0, Math.min(255, result.y())));
     }
 
     public static MovingObjectPosition raycast(EntityLivingBase eye, Vec3DDouble ray) {
@@ -78,6 +94,34 @@ public final class CameraTarget {
         return block.plus(Vec3DInt.from(x, y, z));
     }
 
+    static float[] viewAngles(int key, boolean reverse, float yaw, float pitch) {
+        return switch (key) {
+            case Keyboard.KEY_NUMPAD1 -> new float[] {reverse ? 180 : 0, 0};
+            case Keyboard.KEY_NUMPAD3 -> new float[] {reverse ? -90 : 90, 0};
+            case Keyboard.KEY_NUMPAD7 -> new float[] {Math.round(yaw / 90f) * 90f, reverse ? -90 : 90};
+            case Keyboard.KEY_NUMPAD4, Keyboard.KEY_NUMPAD6 ->
+                new float[] {yaw + (key == Keyboard.KEY_NUMPAD4 ? -90 : 90), pitch};
+            case Keyboard.KEY_NUMPAD2, Keyboard.KEY_NUMPAD8 ->
+                new float[] {yaw, Math.max(-90, Math.min(90, pitch + (key == Keyboard.KEY_NUMPAD2 ? 90 : -90)))};
+            default -> null;
+        };
+    }
+
+    public static boolean fixedView(int key, boolean reverse) {
+        FreecamState fs = FreecamState.INSTANCE;
+        FreecamEntity cam = fs.cameraEntity;
+        if (cam == null || !fs.focusedPivot) return false;
+        float[] angles = viewAngles(key, reverse, cam.rotationYaw, cam.rotationPitch);
+        if (angles == null) return false;
+        cam.rotationYaw = angles[0];
+        cam.rotationPitch = angles[1];
+        fs.orbiting = false;
+        Vec3DDouble p = fs.pivot.minus(FreecamUtils.cameraBasis(angles[0], angles[1])[0].times(fs.orbitDist));
+        cam.setPosition(p.x(), p.y(), p.z());
+        FreecamState.copyPosition(cam, cam);
+        return true;
+    }
+
     public static void focus() {
         FreecamState fs = FreecamState.INSTANCE;
         FreecamEntity cam = fs.cameraEntity;
@@ -85,7 +129,11 @@ public final class CameraTarget {
         ClipboardPlacementState paste = ClipboardPlacementState.INSTANCE;
         if (paste.active) {
             Vec3DDouble center = paste.center();
-            frame(fs, cam, center, center.minus(paste.anchorF.toDouble()), paste.rot);
+            Vec3DDouble origin =
+                    center.plus(paste.pivot.worldOffset(paste.scale, paste.rot).toDouble());
+            Vec3DDouble extent = center.minus(paste.anchorF.toDouble())
+                    .plus(paste.pivot.localOffset(paste.scale).toDouble().abs());
+            frame(fs, cam, origin, extent, paste.rot);
             return;
         }
         ShapePlacementState shape = ShapePlacementState.INSTANCE;
@@ -104,8 +152,15 @@ public final class CameraTarget {
             min = sel.min().min(sel.min().plus(delta));
             max = sel.max().max(sel.max().plus(delta));
         } else if (box.active) {
-            min = box.proposedMin;
-            max = box.proposedMax;
+            min = box.proposedMin.min(box.proposedMax);
+            max = box.proposedMax.max(box.proposedMin);
+        } else if (DimensiumEditorMode.INSTANCE.getSelectedTool() == Tool.PATH
+                && !PathToolState.INSTANCE.points.isEmpty()) {
+            min = max = PathToolState.INSTANCE.points.get(0).pos;
+            for (var point : PathToolState.INSTANCE.points) {
+                min = min.min(point.pos);
+                max = max.max(point.pos);
+            }
         } else if (move.active && move.ghostBlocks != null && !move.ghostBlocks.isEmpty()) {
             min = Vec3DInt.from(Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE);
             max = Vec3DInt.from(Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE);
@@ -128,7 +183,14 @@ public final class CameraTarget {
             min = max = Vec3DInt.from(hit.blockX, hit.blockY, hit.blockZ);
         }
         Vec3DDouble half = max.minus(min).plus(1).toDouble().times(0.5);
-        frame(fs, cam, min.toDouble().plus(half), half, Vec3DFloat.ZERO);
+        Vec3DDouble center = min.toDouble().plus(half);
+        if (move.active && !box.active && move.pivot.custom()) {
+            Vec3DDouble origin = move.gizmoPos()
+                    .plus(move.pivot.worldOffset(move.scale, move.rot).toDouble());
+            half = half.plus(origin.minus(center).abs());
+            center = origin;
+        }
+        frame(fs, cam, center, half, Vec3DFloat.ZERO);
     }
 
     static BoundingBox selectionBounds(SelectionState sel, Vec3DInt cursor) {

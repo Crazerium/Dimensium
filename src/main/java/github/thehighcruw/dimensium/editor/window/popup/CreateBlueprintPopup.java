@@ -234,6 +234,10 @@ public class CreateBlueprintPopup {
             return;
         }
 
+        if (sel.clipboard.values().stream().anyMatch(data -> data.snapshot() != 0)) {
+            statusMsg = I18n.format("dimensium.blueprint.create.error.tile");
+            return;
+        }
         byte[] thumbnail = null;
         if (clipRenderer != null) {
             clipRenderer.capturePng();
