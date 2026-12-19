@@ -168,12 +168,13 @@ public class EditHistory {
     public static void record(
             World world, String action, List<int[]> ops, EntityPlayerMP player, int txId, int[][] after) {
         TileSnapshots tiles = TileSnapshots.forPlayer(player);
-        int[][] before = tiles.prepare(world, ops);
+        TileSnapshots.Batch batch = new TileSnapshots.Batch();
+        int[][] before = tiles.prepare(world, ops, batch);
         if (before == null) {
             ServerEditQueue.reject(player, txId, false);
             return;
         }
-        if (!ServerEditQueue.applyImmediately(world, tiles, ops, before)) {
+        if (!ServerEditQueue.applyImmediately(world, tiles, ops, before, batch)) {
             ServerEditQueue.reject(player, txId, false);
             return;
         }

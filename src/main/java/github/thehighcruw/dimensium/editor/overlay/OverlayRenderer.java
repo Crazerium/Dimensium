@@ -197,189 +197,195 @@ public class OverlayRenderer {
         int sh = sr.getScaledHeight();
 
         if (DimensiumEditorMode.INSTANCE.isActive()) {
-            // Use software cursor position (tracked in TickHandler from mouse delta).
-            FreecamState fs = FreecamState.INSTANCE;
-            int mx = (int) fs.cursorX;
-            int my = (int) fs.cursorY;
+            int depth = EditorMatrices.mark();
+            try {
+                // Use software cursor position (tracked in TickHandler from mouse delta).
+                FreecamState fs = FreecamState.INSTANCE;
+                int mx = (int) fs.cursorX;
+                int my = (int) fs.cursorY;
 
-            ShapePlacementState ps = ShapePlacementState.INSTANCE;
-            if (ps.active && !ps.isAnyGizmoDragging() && mc.renderViewEntity != null) {
-                Vec3DDouble psCenter = ps.center();
-                updateShapeGizmoHover(ps, mx, my, mc.renderViewEntity, psCenter);
-            }
-
-            ClipboardPlacementState cps = ClipboardPlacementState.INSTANCE;
-            if (cps.active && !cps.isAnyGizmoDragging() && mc.renderViewEntity != null) {
-                EntityLivingBase cEye = mc.renderViewEntity;
-                Vec3DDouble cpsCenter = cps.center();
-                cps.viewPlaneGizmo.updateHover(mx, my, cEye, cpsCenter);
-                handleGizmoHoverWithScale(
-                        cps, mx, my, cEye, cpsCenter, cps.rot, cps.translationRotation(), cps.rotationAxes());
-            }
-
-            MoveToolState ms = MoveToolState.INSTANCE;
-            if (!cps.active && ms.active && !ms.isAnyGizmoDragging() && mc.renderViewEntity != null) {
-                EntityLivingBase eye = mc.renderViewEntity;
-                Vec3DDouble gizmoPos = ms.gizmoPos();
-                ms.viewPlaneGizmo.updateHover(mx, my, eye, gizmoPos);
-                handleGizmoHoverWithScale(
-                        ms, mx, my, eye, gizmoPos, ms.rot, ms.translationRotation(), ms.rotationAxes());
-            }
-
-            StackPlacement stack = StackPlacement.INSTANCE;
-            if (stack.active() && !stack.arrows.isDragging() && mc.renderViewEntity != null)
-                stack.arrows.updateHover(mx, my, mc.renderViewEntity, stack.center(), Vec3DFloat.ZERO);
-
-            MoveSelectionState mss = MoveSelectionState.INSTANCE;
-            if (mss.active && !mss.isAnyGizmoDragging() && mc.renderViewEntity != null) {
-                EntityLivingBase mssEye = mc.renderViewEntity;
-                Vec3DDouble center = mss.centerWorldPos();
-                mss.centerViewPlane.updateHover(mx, my, mssEye, center);
-                if (mss.centerViewPlane.hovered) {
-                    mss.centerAxis.hoveredAxis = TranslationGizmo.Axis.NONE;
-                    mss.centerPlane.hoveredPlane = PlaneTranslationGizmo.Plane.NONE;
-                } else {
-                    mss.centerPlane.updateHover(mx, my, mssEye, center, Vec3DFloat.ZERO);
-                    if (mss.centerPlane.hoveredPlane != PlaneTranslationGizmo.Plane.NONE) {
-                        mss.centerAxis.hoveredAxis = TranslationGizmo.Axis.NONE;
-                    } else {
-                        mss.centerAxis.updateHover(mx, my, mssEye, center, Vec3DFloat.ZERO);
-                    }
+                ShapePlacementState ps = ShapePlacementState.INSTANCE;
+                if (ps.active && !ps.isAnyGizmoDragging() && mc.renderViewEntity != null) {
+                    Vec3DDouble psCenter = ps.center();
+                    updateShapeGizmoHover(ps, mx, my, mc.renderViewEntity, psCenter);
                 }
-                boolean centerHovered = mss.centerViewPlane.hovered
-                        || mss.centerPlane.hoveredPlane != PlaneTranslationGizmo.Plane.NONE
-                        || mss.centerAxis.hoveredAxis != TranslationGizmo.Axis.NONE;
-                if (mss.isCuboid && !centerHovered) {
-                    mss.configureMinGizmoFlips();
-                    mss.configureMaxGizmoFlips();
-                    Vec3DDouble minPos = mss.minWorldPos();
-                    mss.minPlane.updateHover(mx, my, mssEye, minPos, Vec3DFloat.ZERO);
-                    if (mss.minPlane.hoveredPlane != PlaneTranslationGizmo.Plane.NONE) {
-                        mss.minAxis.hoveredAxis = TranslationGizmo.Axis.NONE;
+
+                ClipboardPlacementState cps = ClipboardPlacementState.INSTANCE;
+                if (cps.active && !cps.isAnyGizmoDragging() && mc.renderViewEntity != null) {
+                    EntityLivingBase cEye = mc.renderViewEntity;
+                    Vec3DDouble cpsCenter = cps.center();
+                    cps.viewPlaneGizmo.updateHover(mx, my, cEye, cpsCenter);
+                    handleGizmoHoverWithScale(
+                            cps, mx, my, cEye, cpsCenter, cps.rot, cps.translationRotation(), cps.rotationAxes());
+                }
+
+                MoveToolState ms = MoveToolState.INSTANCE;
+                if (!cps.active && ms.active && !ms.isAnyGizmoDragging() && mc.renderViewEntity != null) {
+                    EntityLivingBase eye = mc.renderViewEntity;
+                    Vec3DDouble gizmoPos = ms.gizmoPos();
+                    ms.viewPlaneGizmo.updateHover(mx, my, eye, gizmoPos);
+                    handleGizmoHoverWithScale(
+                            ms, mx, my, eye, gizmoPos, ms.rot, ms.translationRotation(), ms.rotationAxes());
+                }
+
+                StackPlacement stack = StackPlacement.INSTANCE;
+                if (stack.active() && !stack.arrows.isDragging() && mc.renderViewEntity != null)
+                    stack.arrows.updateHover(mx, my, mc.renderViewEntity, stack.center(), Vec3DFloat.ZERO);
+
+                MoveSelectionState mss = MoveSelectionState.INSTANCE;
+                if (mss.active && !mss.isAnyGizmoDragging() && mc.renderViewEntity != null) {
+                    EntityLivingBase mssEye = mc.renderViewEntity;
+                    Vec3DDouble center = mss.centerWorldPos();
+                    mss.centerViewPlane.updateHover(mx, my, mssEye, center);
+                    if (mss.centerViewPlane.hovered) {
+                        mss.centerAxis.hoveredAxis = TranslationGizmo.Axis.NONE;
+                        mss.centerPlane.hoveredPlane = PlaneTranslationGizmo.Plane.NONE;
                     } else {
-                        mss.minAxis.updateHover(mx, my, mssEye, minPos, Vec3DFloat.ZERO);
-                    }
-                    boolean minHovered = mss.minPlane.hoveredPlane != PlaneTranslationGizmo.Plane.NONE
-                            || mss.minAxis.hoveredAxis != TranslationGizmo.Axis.NONE;
-                    if (!minHovered) {
-                        Vec3DDouble maxPos = mss.maxWorldPos();
-                        mss.maxPlane.updateHover(mx, my, mssEye, maxPos, Vec3DFloat.ZERO);
-                        if (mss.maxPlane.hoveredPlane != PlaneTranslationGizmo.Plane.NONE) {
-                            mss.maxAxis.hoveredAxis = TranslationGizmo.Axis.NONE;
+                        mss.centerPlane.updateHover(mx, my, mssEye, center, Vec3DFloat.ZERO);
+                        if (mss.centerPlane.hoveredPlane != PlaneTranslationGizmo.Plane.NONE) {
+                            mss.centerAxis.hoveredAxis = TranslationGizmo.Axis.NONE;
                         } else {
-                            mss.maxAxis.updateHover(mx, my, mssEye, maxPos, Vec3DFloat.ZERO);
+                            mss.centerAxis.updateHover(mx, my, mssEye, center, Vec3DFloat.ZERO);
+                        }
+                    }
+                    boolean centerHovered = mss.centerViewPlane.hovered
+                            || mss.centerPlane.hoveredPlane != PlaneTranslationGizmo.Plane.NONE
+                            || mss.centerAxis.hoveredAxis != TranslationGizmo.Axis.NONE;
+                    if (mss.isCuboid && !centerHovered) {
+                        mss.configureMinGizmoFlips();
+                        mss.configureMaxGizmoFlips();
+                        Vec3DDouble minPos = mss.minWorldPos();
+                        mss.minPlane.updateHover(mx, my, mssEye, minPos, Vec3DFloat.ZERO);
+                        if (mss.minPlane.hoveredPlane != PlaneTranslationGizmo.Plane.NONE) {
+                            mss.minAxis.hoveredAxis = TranslationGizmo.Axis.NONE;
+                        } else {
+                            mss.minAxis.updateHover(mx, my, mssEye, minPos, Vec3DFloat.ZERO);
+                        }
+                        boolean minHovered = mss.minPlane.hoveredPlane != PlaneTranslationGizmo.Plane.NONE
+                                || mss.minAxis.hoveredAxis != TranslationGizmo.Axis.NONE;
+                        if (!minHovered) {
+                            Vec3DDouble maxPos = mss.maxWorldPos();
+                            mss.maxPlane.updateHover(mx, my, mssEye, maxPos, Vec3DFloat.ZERO);
+                            if (mss.maxPlane.hoveredPlane != PlaneTranslationGizmo.Plane.NONE) {
+                                mss.maxAxis.hoveredAxis = TranslationGizmo.Axis.NONE;
+                            } else {
+                                mss.maxAxis.updateHover(mx, my, mssEye, maxPos, Vec3DFloat.ZERO);
+                            }
+                        } else {
+                            mss.maxPlane.hoveredPlane = PlaneTranslationGizmo.Plane.NONE;
+                            mss.maxAxis.hoveredAxis = TranslationGizmo.Axis.NONE;
                         }
                     } else {
+                        mss.minPlane.hoveredPlane = PlaneTranslationGizmo.Plane.NONE;
+                        mss.minAxis.hoveredAxis = TranslationGizmo.Axis.NONE;
                         mss.maxPlane.hoveredPlane = PlaneTranslationGizmo.Plane.NONE;
                         mss.maxAxis.hoveredAxis = TranslationGizmo.Axis.NONE;
                     }
-                } else {
-                    mss.minPlane.hoveredPlane = PlaneTranslationGizmo.Plane.NONE;
-                    mss.minAxis.hoveredAxis = TranslationGizmo.Axis.NONE;
-                    mss.maxPlane.hoveredPlane = PlaneTranslationGizmo.Plane.NONE;
-                    mss.maxAxis.hoveredAxis = TranslationGizmo.Axis.NONE;
                 }
-            }
 
-            ModifyToolState mods = ModifyToolState.INSTANCE;
-            if (mods.mode == ModifyToolState.ModifyMode.REVOLVE
-                    && mods.revolveCenter != null
-                    && !mods.getAxisTranslationGizmo().isDragging()
-                    && !mods.getPlaneTranslationGizmo().isDragging()
-                    && mc.renderViewEntity != null) {
-                Vec3DDouble centerWorld = mods.revolveCenter.toDouble().plus(0.5);
-                mods.getPlaneTranslationGizmo().updateHover(mx, my, mc.renderViewEntity, centerWorld, Vec3DFloat.ZERO);
-                if (mods.getPlaneTranslationGizmo().hoveredPlane != PlaneTranslationGizmo.Plane.NONE) {
-                    mods.getAxisTranslationGizmo().hoveredAxis = TranslationGizmo.Axis.NONE;
-                } else {
-                    mods.getAxisTranslationGizmo()
+                ModifyToolState mods = ModifyToolState.INSTANCE;
+                if (mods.mode == ModifyToolState.ModifyMode.REVOLVE
+                        && mods.revolveCenter != null
+                        && !mods.getAxisTranslationGizmo().isDragging()
+                        && !mods.getPlaneTranslationGizmo().isDragging()
+                        && mc.renderViewEntity != null) {
+                    Vec3DDouble centerWorld = mods.revolveCenter.toDouble().plus(0.5);
+                    mods.getPlaneTranslationGizmo()
                             .updateHover(mx, my, mc.renderViewEntity, centerWorld, Vec3DFloat.ZERO);
+                    if (mods.getPlaneTranslationGizmo().hoveredPlane != PlaneTranslationGizmo.Plane.NONE) {
+                        mods.getAxisTranslationGizmo().hoveredAxis = TranslationGizmo.Axis.NONE;
+                    } else {
+                        mods.getAxisTranslationGizmo()
+                                .updateHover(mx, my, mc.renderViewEntity, centerWorld, Vec3DFloat.ZERO);
+                    }
                 }
-            }
 
-            // ── Box-select commit on tool change ─────────────────────────────
-            SelectionState bxSel = SelectionState.INSTANCE;
-            if (bxSel.boxConfirmed && DimensiumEditorMode.INSTANCE.getSelectedTool() != Tool.SELECT) {
-                GuiDimensiumOverlay.commitBoxSelection(bxSel, BoxSelectToolState.INSTANCE);
-            }
+                // ── Box-select commit on tool change ─────────────────────────────
+                SelectionState bxSel = SelectionState.INSTANCE;
+                if (bxSel.boxConfirmed && DimensiumEditorMode.INSTANCE.getSelectedTool() != Tool.SELECT) {
+                    GuiDimensiumOverlay.commitBoxSelection(bxSel, BoxSelectToolState.INSTANCE);
+                }
 
-            ViewportRegistry.INSTANCE.flushPendingDeletions();
+                ViewportRegistry.INSTANCE.flushPendingDeletions();
 
-            // Capture world render into the active viewport's texture before ImGui overdraw.
-            // Inactive viewports keep their last captured frame — only the active tab renders.
-            ViewportState activeVp = ViewportRegistry.INSTANCE.active();
-            if (activeVp != null) ViewportCapture.capture(activeVp, mc.displayWidth, mc.displayHeight);
+                // Capture world render into the active viewport's texture before ImGui overdraw.
+                // Inactive viewports keep their last captured frame — only the active tab renders.
+                ViewportState activeVp = ViewportRegistry.INSTANCE.active();
+                if (activeVp != null) ViewportCapture.capture(activeVp, mc.displayWidth, mc.displayHeight);
 
-            // ImGui display space = physical pixels. Panels sized in physical px.
-            int sf = sr.getScaleFactor();
-            ImGuiManager.INSTANCE.newFrame(mc.displayWidth, mc.displayHeight, sf, fs.cursorX, fs.cursorY);
-            MenuBar.INSTANCE.render();
-            renderDockSpace(mc.displayWidth, mc.displayHeight);
-            ViewportPanel.INSTANCE.render(mc.displayWidth, mc.displayHeight);
-            TOOL_WINDOW.render(mc.displayHeight);
-            TOOL_OPTIONS_WINDOW.render(mc.displayHeight);
-            picker.renderImGui();
-            ConflictPopup.INSTANCE.renderImGui();
-            CreateBlueprintPopup.INSTANCE.renderImGui();
-            BlueprintBrowserPopup.INSTANCE.renderImGui();
-            PaletteBrowser.INSTANCE.renderImGui();
-            PipelineLibraryPopup.INSTANCE.renderImGui();
-            HeightmapBrowserPopup.INSTANCE.renderImGui();
-            SettingsModal.INSTANCE.renderImGui();
-            FilterSelectionWindow.INSTANCE.renderImGui();
-            DistortSelectionWindow.INSTANCE.renderImGui();
-            SmoothSelectionWindow.INSTANCE.renderImGui();
-            FillSelectionWindow.INSTANCE.renderImGui();
-            ReplaceSelectionWindow.INSTANCE.renderImGui();
-            TypeReplaceSelectionWindow.INSTANCE.renderImGui();
-            ColourFieldWindow.INSTANCE.renderImGui();
-            AnalyzeWindow.INSTANCE.renderImGui();
-            AutoshadeWindow.INSTANCE.renderImGui();
-            BlockInfoWindow.INSTANCE.renderImGui();
-            SelectionWindow.INSTANCE.renderImGui();
-            OperationsWindow.INSTANCE.renderImGui();
-            ClipboardWindow.INSTANCE.renderImGui();
-            ToolMaskListWindow.INSTANCE.renderImGui();
-            ToolMaskEditorWindow.INSTANCE.renderImGui();
-            PaletteWindow.INSTANCE.renderImGui();
-            PaletteEditorWindow.INSTANCE.renderImGui();
-            PipelineManageWindow.INSTANCE.renderImGui();
-            PipelineEditorWindow.INSTANCE.renderImGui();
-            HistoryWindow.INSTANCE.renderImGui();
-            LayoutPresetManageWindow.INSTANCE.renderImGui();
-            MenuBar.INSTANCE.renderPopups();
-            StatusBar.INSTANCE.render(mc.displayWidth, mc.displayHeight);
-            renderKeyPressLog(mc.displayWidth, mc.displayHeight);
-            if (ms.command.active())
-                ImGui.getForegroundDrawList()
-                        .addText(fs.cursorX * sf + 18, fs.cursorY * sf + 18, 0xffffffff, ms.command.label());
-            if (DimensiumConfig.showRotationDelta) {
-                RotationGizmo rot = ClipboardPlacementState.INSTANCE.active
-                        ? ClipboardPlacementState.INSTANCE.getRotationGizmo()
-                        : MoveToolState.INSTANCE.active
-                                ? MoveToolState.INSTANCE.getRotationGizmo()
-                                : ShapePlacementState.INSTANCE.getRotationGizmo();
-                if (rot.isDragging())
+                // ImGui display space = physical pixels. Panels sized in physical px.
+                int sf = sr.getScaleFactor();
+                ImGuiManager.INSTANCE.newFrame(mc.displayWidth, mc.displayHeight, sf, fs.cursorX, fs.cursorY);
+                MenuBar.INSTANCE.render();
+                renderDockSpace(mc.displayWidth, mc.displayHeight);
+                ViewportPanel.INSTANCE.render(mc.displayWidth, mc.displayHeight);
+                TOOL_WINDOW.render(mc.displayHeight);
+                TOOL_OPTIONS_WINDOW.render(mc.displayHeight);
+                picker.renderImGui();
+                ConflictPopup.INSTANCE.renderImGui();
+                CreateBlueprintPopup.INSTANCE.renderImGui();
+                BlueprintBrowserPopup.INSTANCE.renderImGui();
+                PaletteBrowser.INSTANCE.renderImGui();
+                PipelineLibraryPopup.INSTANCE.renderImGui();
+                HeightmapBrowserPopup.INSTANCE.renderImGui();
+                SettingsModal.INSTANCE.renderImGui();
+                FilterSelectionWindow.INSTANCE.renderImGui();
+                DistortSelectionWindow.INSTANCE.renderImGui();
+                SmoothSelectionWindow.INSTANCE.renderImGui();
+                FillSelectionWindow.INSTANCE.renderImGui();
+                ReplaceSelectionWindow.INSTANCE.renderImGui();
+                TypeReplaceSelectionWindow.INSTANCE.renderImGui();
+                ColourFieldWindow.INSTANCE.renderImGui();
+                AnalyzeWindow.INSTANCE.renderImGui();
+                AutoshadeWindow.INSTANCE.renderImGui();
+                BlockInfoWindow.INSTANCE.renderImGui();
+                SelectionWindow.INSTANCE.renderImGui();
+                OperationsWindow.INSTANCE.renderImGui();
+                ClipboardWindow.INSTANCE.renderImGui();
+                ToolMaskListWindow.INSTANCE.renderImGui();
+                ToolMaskEditorWindow.INSTANCE.renderImGui();
+                PaletteWindow.INSTANCE.renderImGui();
+                PaletteEditorWindow.INSTANCE.renderImGui();
+                PipelineManageWindow.INSTANCE.renderImGui();
+                PipelineEditorWindow.INSTANCE.renderImGui();
+                HistoryWindow.INSTANCE.renderImGui();
+                LayoutPresetManageWindow.INSTANCE.renderImGui();
+                MenuBar.INSTANCE.renderPopups();
+                StatusBar.INSTANCE.render(mc.displayWidth, mc.displayHeight);
+                renderKeyPressLog(mc.displayWidth, mc.displayHeight);
+                if (ms.command.active())
                     ImGui.getForegroundDrawList()
-                            .addText(
-                                    fs.cursorX * sf + 18,
-                                    fs.cursorY * sf + 18,
-                                    0xffffffff,
-                                    String.format(java.util.Locale.ROOT, "%+.2f°", rot.lastDegrees));
+                            .addText(fs.cursorX * sf + 18, fs.cursorY * sf + 18, 0xffffffff, ms.command.label());
+                if (DimensiumConfig.showRotationDelta) {
+                    RotationGizmo rot = ClipboardPlacementState.INSTANCE.active
+                            ? ClipboardPlacementState.INSTANCE.getRotationGizmo()
+                            : MoveToolState.INSTANCE.active
+                                    ? MoveToolState.INSTANCE.getRotationGizmo()
+                                    : ShapePlacementState.INSTANCE.getRotationGizmo();
+                    if (rot.isDragging())
+                        ImGui.getForegroundDrawList()
+                                .addText(
+                                        fs.cursorX * sf + 18,
+                                        fs.cursorY * sf + 18,
+                                        0xffffffff,
+                                        String.format(java.util.Locale.ROOT, "%+.2f°", rot.lastDegrees));
+                }
+                renderCursor(fs.cursorX * sf, fs.cursorY * sf, sf);
+                ImGuiManager.INSTANCE.endFrame();
+
+                // Rebake clipboard FBO after ImGui has rendered — result used next frame.
+                // Running before endFrame() risks corrupting GL state that renderDrawData() needs.
+                ClipboardWindow.INSTANCE.prebake();
+                PipelinePreviewWindow.INSTANCE.prebake();
+
+                // ── Per-tool overlay (gizmos, 2D overlays) ────────────────────────
+                // Rendered after ImGui so the overlay is not captured into the viewport texture.
+                Tool activeTool = DimensiumEditorMode.INSTANCE.getSelectedTool();
+                ToolRenderer toolRenderer = ToolRegistry.toolRenderer(activeTool);
+                toolRenderer.renderOverlay(mc, mx, my, mx, my);
+            } finally {
+                EditorMatrices.restore(depth, "editor UI");
             }
-            renderCursor(fs.cursorX * sf, fs.cursorY * sf, sf);
-            ImGuiManager.INSTANCE.endFrame();
-
-            // Rebake clipboard FBO after ImGui has rendered — result used next frame.
-            // Running before endFrame() risks corrupting GL state that renderDrawData() needs.
-            ClipboardWindow.INSTANCE.prebake();
-            PipelinePreviewWindow.INSTANCE.prebake();
-
-            // ── Per-tool overlay (gizmos, 2D overlays) ────────────────────────
-            // Rendered after ImGui so the overlay is not captured into the viewport texture.
-            Tool activeTool = DimensiumEditorMode.INSTANCE.getSelectedTool();
-            ToolRenderer toolRenderer = ToolRegistry.toolRenderer(activeTool);
-            toolRenderer.renderOverlay(mc, mx, my, mx, my);
         }
 
         // 10th slot is hidden while the editor overlay is active (viewport owns the screen).

@@ -68,9 +68,7 @@ public class ChangeProposal {
     public static ChangeProposal fromBlockList(List<int[]> blocks) {
         ChangeProposal p = forPreview();
         for (int[] b : blocks) {
-            p.proposed.put(
-                    packKey(Vec3DInt.from(b[0], b[1], b[2])),
-                    b.length > 5 ? new int[] {b[3], b[4], b[5]} : new int[] {b[3], b[4]});
+            p.proposed.put(packKey(Vec3DInt.from(b[0], b[1], b[2])), java.util.Arrays.copyOfRange(b, 3, b.length));
         }
         return p;
     }
@@ -84,16 +82,21 @@ public class ChangeProposal {
         return mapToOps(proposed);
     }
 
-    /** Converts a packed-key map to [x, y, z, blockId, meta] op rows. */
+    /** Restore the coordinates without discarding the optional tile handle and transform. */
+    public static int[] toOperation(long key, int[] data) {
+        int[] op = new int[data.length + 3];
+        op[0] = unpackX(key);
+        op[1] = unpackY(key);
+        op[2] = unpackZ(key);
+        System.arraycopy(data, 0, op, 3, data.length);
+        return op;
+    }
+
     public static List<int[]> mapToOps(Map<Long, int[]> map) {
         List<int[]> ops = new ArrayList<>(map.size());
         for (Map.Entry<Long, int[]> e : map.entrySet()) {
             long key = e.getKey();
-            int[] bm = e.getValue();
-            ops.add(
-                    bm.length == 3
-                            ? new int[] {unpackX(key), unpackY(key), unpackZ(key), bm[0], bm[1], bm[2]}
-                            : new int[] {unpackX(key), unpackY(key), unpackZ(key), bm[0], bm[1]});
+            ops.add(toOperation(key, e.getValue()));
         }
         return ops;
     }

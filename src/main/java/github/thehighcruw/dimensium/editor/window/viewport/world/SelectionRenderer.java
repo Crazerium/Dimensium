@@ -15,6 +15,8 @@ import github.thehighcruw.dimensium.editor.freecam.FreecamUtils;
 import github.thehighcruw.dimensium.editor.handler.EditorWork;
 import github.thehighcruw.dimensium.editor.handler.ExtrudeHelper;
 import github.thehighcruw.dimensium.editor.handler.TickHandler;
+import github.thehighcruw.dimensium.editor.overlay.EditingModeScreen;
+import github.thehighcruw.dimensium.editor.overlay.EditorMatrices;
 import github.thehighcruw.dimensium.editor.overlay.GuiDimensiumOverlay;
 import github.thehighcruw.dimensium.editor.overlay.MenuBar;
 import github.thehighcruw.dimensium.editor.overlay.OverlayRenderer;
@@ -49,7 +51,6 @@ import github.thehighcruw.dimensium.editor.window.FilterSelectionWindow;
 import github.thehighcruw.dimensium.editor.window.SmoothSelectionWindow;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportPanel;
-import github.thehighcruw.dimensium.shared.BlockColorCache;
 import github.thehighcruw.dimensium.shared.KeyConstants;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Mat3DFloat;
@@ -119,13 +120,27 @@ public class SelectionRenderer {
 
     @SubscribeEvent
     public void onRenderWorldLast(RenderWorldLastEvent event) {
+        Minecraft client = Minecraft.getMinecraft();
+        boolean active = DimensiumEditorMode.INSTANCE.isActive();
+        if (client.thePlayer == null
+                || (client.currentScreen != null && !(client.currentScreen instanceof EditingModeScreen))) return;
+        if (!active && !DimensiumEditorMode.INSTANCE.isBuilderToolsActive() && !SelectionState.INSTANCE.hasSelection())
+            return;
+        int depth = active ? EditorMatrices.mark() : -1;
+        GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
+        try {
+            renderWorld(event);
+        } finally {
+            GL11.glPopAttrib();
+            EditorMatrices.restore(depth, "world overlay");
+        }
+    }
+
+    private void renderWorld(RenderWorldLastEvent event) {
         boolean cameraMoving = FreecamState.INSTANCE.isMoving();
         boolean gizmoDragging = GuiDimensiumOverlay.anyGizmoDragging();
 
         PerfTrace.begin("onRenderWorldLast");
-        PerfTrace.push("BlockColorCache.init");
-        BlockColorCache.INSTANCE.init();
-        PerfTrace.pop();
         PROJ_BUF.clear();
         GL11.glGetFloat(GL11.GL_PROJECTION_MATRIX, PROJ_BUF);
         float m0 = PROJ_BUF.get(0), m5 = PROJ_BUF.get(5);
@@ -145,7 +160,6 @@ public class SelectionRenderer {
                 cam.lastTickPosY + (cam.posY - cam.lastTickPosY) * pt,
                 cam.lastTickPosZ + (cam.posZ - cam.lastTickPosZ) * pt);
 
-        GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
         GL11.glDisable(GL11.GL_DEPTH_TEST);
         GL11.glDisable(GL11.GL_CULL_FACE);
         GL11.glDisable(GL11.GL_TEXTURE_2D);
@@ -397,28 +411,25 @@ public class SelectionRenderer {
                 GL11.glColor4f(1.0f, 1.0f, 1.0f, 0.06f + pulse * 0.04f);
                 drawFilledBox(sel.width(), sel.height(), sel.depth());
                 GL11.glColor4f(1.0f, 1.0f, 1.0f, 0.85f);
-                drawBox(0, 0, 0, sel.width(), sel.height(), sel.depth());
+                if (!DimensiumConfig.contrastSelection) drawBox(0, 0, 0, sel.width(), sel.height(), sel.depth());
                 GL11.glPopMatrix();
             }
 
-            Vec3DDouble selOutlineTrans = sel.min().toDouble().minus(camPos);
-            GL11.glPushMatrix();
-            GL11.glTranslated(selOutlineTrans.x(), selOutlineTrans.y(), selOutlineTrans.z());
-            WorldLines.setEyeForTranslation(selOutlineTrans);
-            if (DimensiumConfig.contrastSelection) {
-                GL11.glColor4f(0, 0, 0, 0.8f);
-                WorldLines.drawBox(
-                        -0.01f,
-                        -0.01f,
-                        -0.01f,
-                        sel.width() + 0.01f,
-                        sel.height() + 0.01f,
-                        sel.depth() + 0.01f,
-                        WorldLines.W_HOT);
+            // Inverting the same edge twice would restore the original background.
+            boolean outlinedBox = DimensiumConfig.contrastSelection
+                    && DimensiumEditorMode.INSTANCE.isActive()
+                    && count <= DimensiumConfig.maxSelectionRenderBlocks
+                    && (long) sel.width() * sel.height() * sel.depth() == count;
+            if (!outlinedBox) {
+                Vec3DDouble selOutlineTrans = sel.min().toDouble().minus(camPos);
+                GL11.glPushMatrix();
+                GL11.glTranslated(selOutlineTrans.x(), selOutlineTrans.y(), selOutlineTrans.z());
+                WorldLines.setEyeForTranslation(selOutlineTrans);
+                // Contrast is applied once per outline by WorldLines.
+                GL11.glColor4f(1.0f, 1.0f, 1.0f, DimensiumConfig.contrastSelection ? 0.95f : pulse * 0.4f);
+                drawBox(-0.01f, -0.01f, -0.01f, sel.width() + 0.01f, sel.height() + 0.01f, sel.depth() + 0.01f);
+                GL11.glPopMatrix();
             }
-            GL11.glColor4f(1.0f, 1.0f, 1.0f, DimensiumConfig.contrastSelection ? 0.95f : pulse * 0.4f);
-            drawBox(-0.01f, -0.01f, -0.01f, sel.width() + 0.01f, sel.height() + 0.01f, sel.depth() + 0.01f);
-            GL11.glPopMatrix();
         }
 
         // ── Live drag preview: pos1 anchor + AABB to cursor ──────────────────
@@ -727,7 +738,6 @@ public class SelectionRenderer {
             renderOrbitPivot(FreecamState.INSTANCE.pivot, camPos);
         }
 
-        GL11.glPopAttrib();
         PerfTrace.end(16);
     }
 
@@ -1251,18 +1261,15 @@ public class SelectionRenderer {
                 double topY = elevPreviewTopY(mc, column) + 1.002; // slightly above block top
 
                 float alpha = (held ? 0.15f + pulse : 0.08f) + 0.18f * weight;
-                // Green with weight-based brightness
-                float cr = 0.30f + 0.20f * weight;
-                float cg = 0.65f + 0.15f * weight;
-                float cb = 0.25f;
+                // White fill with the falloff encoded in alpha.
 
-                t.setColorRGBA_F(cr, cg, cb, alpha);
+                t.setColorRGBA_F(1f, 1f, 1f, alpha);
                 t.addVertex(column.x() - camPos.x(), topY - camPos.y(), column.y() - camPos.z());
-                t.setColorRGBA_F(cr, cg, cb, alpha);
+                t.setColorRGBA_F(1f, 1f, 1f, alpha);
                 t.addVertex(column.x() + 1 - camPos.x(), topY - camPos.y(), column.y() - camPos.z());
-                t.setColorRGBA_F(cr, cg, cb, alpha);
+                t.setColorRGBA_F(1f, 1f, 1f, alpha);
                 t.addVertex(column.x() + 1 - camPos.x(), topY - camPos.y(), column.y() + 1 - camPos.z());
-                t.setColorRGBA_F(cr, cg, cb, alpha);
+                t.setColorRGBA_F(1f, 1f, 1f, alpha);
                 t.addVertex(column.x() - camPos.x(), topY - camPos.y(), column.y() + 1 - camPos.z());
             }
         }
@@ -1271,7 +1278,7 @@ public class SelectionRenderer {
         // ── Ring: boundary edges where the circle meets outside ───────────────
         // Vertices are camera-relative (no active glTranslated) → eye = origin.
         WorldLines.setEye(Vec3DDouble.ZERO);
-        GL11.glColor4f(0.45f, 0.88f, 0.32f, 0.95f);
+        GL11.glColor4f(1f, 1f, 1f, 0.95f);
         WorldLines.prepareSegmentBatch();
         t.startDrawingQuads();
         for (int dx = -radius; dx <= radius; dx++) {

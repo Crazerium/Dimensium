@@ -6,9 +6,11 @@ package github.thehighcruw.dimensium.shared;
 
 import com.github.bsideup.jabel.Desugar;
 import github.thehighcruw.dimensium.DimensiumConfig;
+import github.thehighcruw.dimensium.editor.history.TileArchive;
 import github.thehighcruw.dimensium.editor.history.TileSnapshots;
 import github.thehighcruw.dimensium.editor.tool.selecting.BooleanOp;
 import github.thehighcruw.dimensium.editor.tool.selecting.magic.MagicSelectToolState;
+import github.thehighcruw.dimensium.network.PacketTileArchive;
 import github.thehighcruw.dimensium.network.PacketTileCapture;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import github.thehighcruw.dimensium.shared.util.BlockUtils;
@@ -92,6 +94,26 @@ public class SelectionState {
      * Incremented when the clipboard content changes; renderers use this to cache hologram wireframes.
      */
     public int clipboardVersion = 0;
+
+    public int firstTile, tileCount;
+    public byte[] tileArchive;
+    public PacketTileArchive.Receiver tileReceiver = new PacketTileArchive.Receiver();
+    public Runnable onArchive;
+
+    public void beginArchive(int first, int count, byte[] archive) {
+        firstTile = first;
+        tileCount = count;
+        tileArchive = archive;
+        onArchive = null;
+        tileReceiver = new PacketTileArchive.Receiver();
+    }
+
+    public void completeArchive(byte[] archive) {
+        tileArchive = archive;
+        Runnable pending = onArchive;
+        onArchive = null;
+        if (archive.length > 0 && pending != null) pending.run();
+    }
 
     // ── Box-select pending state ──────────────────────────────────────────────
     // Drag phase (pendingPos1=true): RMB held, pos1 anchored, preview follows cursor.
@@ -396,7 +418,8 @@ public class SelectionState {
     public CaptureResult captureFromWorld(World world) {
         Map<Long, BlockData> map = new HashMap<>();
         Vec3DInt origin = min();
-        CaptureResult result = readSelection(world, (pos, data) -> map.put(clipboardKey(pos.minus(origin)), data));
+        CaptureResult result =
+                readSelection(world, (pos, data) -> map.put(clipboardKey(pos.minus(origin)), data), true);
         if (result != CaptureResult.SUCCESS) return result;
         clipDim = Vec3DInt.from(width(), height(), depth());
         clipboard = map;
@@ -406,6 +429,11 @@ public class SelectionState {
 
     /** Readonly snapshot for clipboard and stack. Callers discard partial results on failure. */
     public CaptureResult readSelection(World world, java.util.function.BiConsumer<Vec3DInt, BlockData> sink) {
+        return readSelection(world, sink, false);
+    }
+
+    private CaptureResult readSelection(
+            World world, java.util.function.BiConsumer<Vec3DInt, BlockData> sink, boolean archive) {
         if (!hasSelection()) return CaptureResult.EMPTY;
         Vec3DInt size = Vec3DInt.from(width(), height(), depth());
         if (!fitsCopyLimit(size)) return CaptureResult.TOO_LARGE;
@@ -426,13 +454,15 @@ public class SelectionState {
                 if (block.hasTileEntity(meta)) {
                     if (!TileSnapshots.supported(world.getTileEntity(pos.x(), pos.y(), pos.z())))
                         return CaptureResult.UNSUPPORTED;
+                    if (captures.size() >= TileArchive.MAX_TILES) return CaptureResult.TOO_LARGE;
                     snapshot = captures.add(pos);
                 }
                 sink.accept(pos, new BlockData(block, meta, snapshot));
                 empty = false;
             }
         }
-        captures.send();
+        if (archive && !empty) beginArchive(captures.first(), captures.size(), null);
+        captures.send(archive);
         return empty ? CaptureResult.EMPTY : CaptureResult.SUCCESS;
     }
 

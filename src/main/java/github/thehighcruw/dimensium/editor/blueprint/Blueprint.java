@@ -7,6 +7,8 @@ package github.thehighcruw.dimensium.editor.blueprint;
 import com.github.bsideup.jabel.Desugar;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardBlock;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardUtils;
+import github.thehighcruw.dimensium.network.PacketTileArchive;
+import github.thehighcruw.dimensium.network.PacketTileCapture;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import java.util.HashMap;
@@ -17,7 +19,44 @@ import net.minecraft.init.Blocks;
 
 @Desugar
 public record Blueprint(
-        String name, List<String> tags, Vec3DInt clipDim, List<ClipboardBlock> offsets, byte[] thumbnailPng) {
+        String name,
+        List<String> tags,
+        Vec3DInt clipDim,
+        List<ClipboardBlock> offsets,
+        byte[] thumbnailPng,
+        byte[] tileArchive) {
+
+    public Blueprint(
+            String name, List<String> tags, Vec3DInt clipDim, List<ClipboardBlock> offsets, byte[] thumbnailPng) {
+        this(name, tags, clipDim, offsets, thumbnailPng, null);
+    }
+
+    // Each loaded archive is imported at most once per connection, even across many Stamp strokes.
+    private static final Map<byte[], Integer> handles = new java.util.WeakHashMap<>();
+
+    public static void clearHandles() {
+        handles.clear();
+    }
+
+    public int firstHandle() {
+        if (tileArchive != null) {
+            Integer cached = handles.get(tileArchive);
+            if (cached != null) return cached;
+        }
+        int count = tileCount();
+        if (count == 0) return 0;
+        if (tileArchive == null || tileArchive.length == 0) return -1;
+        int first = PacketTileCapture.reserve(count);
+        PacketTileArchive.upload(first, count, tileArchive);
+        handles.put(tileArchive, first);
+        return first;
+    }
+
+    public int tileCount() {
+        int n = 0;
+        for (ClipboardBlock offset : offsets) if (offset.snapshot() != 0) n++;
+        return n;
+    }
 
     public static Blueprint fromClipboard(
             String name,
@@ -26,17 +65,33 @@ public record Blueprint(
             Vec3DInt clipDim,
             byte[] thumbnailPng) {
         List<ClipboardBlock> offsets = ClipboardUtils.toOffsets(clipboard);
-        return new Blueprint(name, tags, clipDim, offsets, thumbnailPng);
+        SelectionState sel = SelectionState.INSTANCE;
+        if (clipboard != sel.clipboard || sel.tileCount == 0)
+            return new Blueprint(name, tags, clipDim, offsets, thumbnailPng);
+        // File references are one-based indices, never live session handles.
+        offsets.replaceAll(o -> o.snapshot() == 0
+                ? o
+                : new ClipboardBlock(o.offset(), o.registryName(), o.meta(), o.snapshot() - sel.firstTile + 1));
+        if (sel.tileArchive != null && sel.tileArchive.length > 0) handles.put(sel.tileArchive, sel.firstTile);
+        return new Blueprint(name, tags, clipDim, offsets, thumbnailPng, sel.tileArchive);
     }
 
     public boolean copyToClipboard(SelectionState sel) {
+        int count = tileCount();
+        int first = firstHandle();
+        if (first < 0) return false;
         Map<Long, SelectionState.BlockData> clipboard = new HashMap<>(offsets.size());
         for (ClipboardBlock o : offsets) {
             Block block = Block.getBlockFromName(o.registryName());
-            if (block == null || block == Blocks.air) continue;
-            clipboard.put(SelectionState.clipboardKey(o.offset()), new SelectionState.BlockData(block, o.meta()));
+            if (block == null || block == Blocks.air) {
+                if (count > 0) return false;
+                continue;
+            }
+            int key = o.snapshot() == 0 ? 0 : first + o.snapshot() - 1;
+            clipboard.put(SelectionState.clipboardKey(o.offset()), new SelectionState.BlockData(block, o.meta(), key));
         }
         if (clipboard.isEmpty()) return false;
+        sel.beginArchive(first, count, tileArchive);
         sel.clipboard = clipboard;
         sel.clipDim = clipDim;
         sel.clipboardVersion++;

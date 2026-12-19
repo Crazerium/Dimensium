@@ -91,6 +91,7 @@ public class GuiGradientHelper extends AbstractFsotGuiContainer {
     @Override
     protected void drawGuiContainerBackgroundLayer(float partialTicks, int mouseX, int mouseY) {
         checkInputChanged();
+        if (dirty) BlockColorCache.INSTANCE.init();
         if (dirty && BlockColorCache.INSTANCE.isInitialized()) {
             recompute();
             dirty = false;

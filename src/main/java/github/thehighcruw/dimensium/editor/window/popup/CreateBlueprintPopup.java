@@ -234,7 +234,7 @@ public class CreateBlueprintPopup {
             return;
         }
 
-        if (sel.clipboard.values().stream().anyMatch(data -> data.snapshot() != 0)) {
+        if (sel.tileCount > 0 && (sel.tileArchive == null || sel.tileArchive.length == 0)) {
             statusMsg = I18n.format("dimensium.blueprint.create.error.tile");
             return;
         }

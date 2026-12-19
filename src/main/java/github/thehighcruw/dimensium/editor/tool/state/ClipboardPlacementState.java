@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.tool.state;
 
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardBlock;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardUtils;
+import github.thehighcruw.dimensium.editor.history.TileTransform;
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapeMath;
 import github.thehighcruw.dimensium.editor.tool.gizmo.WithAxisTranslationGizmo;
 import github.thehighcruw.dimensium.editor.tool.gizmo.WithPlaneTranslationGizmo;
@@ -344,6 +345,16 @@ public class ClipboardPlacementState
         proposal.proposed.put(ChangeProposal.packKey(pos), data);
     }
 
+    public boolean validTilePlacement(List<int[]> ops) {
+        if (offsets == null) return true;
+        java.util.Set<Integer> handles = new java.util.HashSet<>();
+        for (ClipboardBlock offset : offsets) if (offset.snapshot() != 0) handles.add(offset.snapshot());
+        for (int[] op : ops) {
+            if (op.length > 5 && (!handles.remove(op[5]) || (op.length > 6 && op[6] >= 48))) return false;
+        }
+        return handles.isEmpty();
+    }
+
     public boolean isOutsideWorld() {
         return outsideWorld;
     }
@@ -351,7 +362,10 @@ public class ClipboardPlacementState
     /** Returns ops ready for BlockSender.sendChunked, with rotation and scale applied. */
     public List<int[]> toOps() {
         if (preview != null) {
-            return ChangeProposal.mapToOps(preview.proposed);
+            List<int[]> blocks = ChangeProposal.mapToOps(preview.proposed);
+            int transform = TileTransform.encode(ShapeMath.buildRotationMatrix(rot.x(), rot.y(), rot.z()), scale);
+            if (transform != 0) blocks.replaceAll(op -> TileTransform.operation(op, transform));
+            return blocks;
         }
         // Fallback: no scale/rotation, direct placement.
         List<int[]> ops = new ArrayList<>(offsets.size());

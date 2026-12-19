@@ -23,5 +23,7 @@ public class PacketHandler {
         CHANNEL.toServer(new PacketCancelEdit());
         CHANNEL.toClient(new PacketEditProgress());
         CHANNEL.toServer(new PacketTileCapture());
+        CHANNEL.toClient(new PacketTileArchive.Download());
+        CHANNEL.toServer(new PacketTileArchive.Upload());
     }
 }

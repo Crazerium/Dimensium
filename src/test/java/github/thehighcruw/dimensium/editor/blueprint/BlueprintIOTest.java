@@ -33,6 +33,40 @@ public class BlueprintIOTest {
     }
 
     @Test
+    public void tileArchiveSurvivesTagEditsAndKeepsIndexOrder() throws Exception {
+        byte[] archive = {4, 2, 1};
+        Blueprint original = new Blueprint(
+                "Tiles",
+                Collections.emptyList(),
+                Vec3DInt.from(3, 1, 1),
+                Arrays.asList(
+                        new ClipboardBlock(Vec3DInt.ZERO, "mod:tile", 1, 2),
+                        new ClipboardBlock(Vec3DInt.from(1, 0, 0), "minecraft:stone", 0),
+                        new ClipboardBlock(Vec3DInt.from(2, 0, 0), "mod:tile", 2, 1)),
+                null,
+                archive);
+        BlueprintIO.save(original, folder.getRoot());
+        File file = new File(folder.getRoot(), "Tiles.dblueprint");
+        BlueprintIO.updateTags(file, Collections.singletonList("перенос"));
+        Blueprint loaded = BlueprintIO.load(file);
+        assertArrayEquals(archive, loaded.tileArchive());
+        assertEquals(original.offsets(), loaded.offsets());
+        assertEquals(2, loaded.tileCount());
+    }
+
+    @Test(expected = java.io.IOException.class)
+    public void refusingSessionHandleWithoutArchive() throws Exception {
+        BlueprintIO.save(
+                new Blueprint(
+                        "Broken",
+                        Collections.emptyList(),
+                        Vec3DInt.ONE,
+                        Collections.singletonList(new ClipboardBlock(Vec3DInt.ZERO, "mod:tile", 1, 77)),
+                        null),
+                folder.getRoot());
+    }
+
+    @Test
     public void editingAndClearingTagsOnlyChangesTheHeader() throws Exception {
         File dir = folder.getRoot();
         BlueprintIO.save(blueprint("Дом", 6), dir);

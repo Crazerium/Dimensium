@@ -10,6 +10,7 @@ import cpw.mods.fml.common.Loader;
 import cpw.mods.fml.common.ModContainer;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.window.RecentBlockHistory;
 import github.thehighcruw.dimensium.editor.window.imgui.DeferredItemRender;
@@ -57,6 +58,7 @@ public class BlockPickerPopup {
     private boolean inventoryOpen, pickingWorld;
     private int indexing;
     private int searchCursor;
+    private long searchNanos;
     private String indexedLanguage;
     private WeakReference<List<ItemStack>> catalogItems = new WeakReference<>(null);
     private final Map<Integer, String> searchNames = new HashMap<>();
@@ -462,6 +464,7 @@ public class BlockPickerPopup {
         boolean firstOpen = cachedQuery == null;
         if (!query.equals(cachedQuery)) {
             cachedQuery = query;
+            searchNanos = 0;
             cachedResults = new ArrayList<>();
             searchCursor = 0;
         }
@@ -489,7 +492,8 @@ public class BlockPickerPopup {
         if (blocks == null) blocks = BlockUtils.collectPlaceableBlocks();
         selectedIndex = -1;
         // Modded names and ore dictionary entries are expensive and must be read on the client thread.
-        long deadline = System.nanoTime() + 2_000_000L;
+        long started = System.nanoTime();
+        long deadline = started + 2_000_000L;
         int start = searchCursor;
         while (searchCursor < blocks.size()) {
             if (!query.isEmpty() && searchCursor != start && (searchCursor & 63) == 0 && System.nanoTime() >= deadline)
@@ -517,6 +521,11 @@ public class BlockPickerPopup {
             if (id != null || q.isEmpty() || matchesStack(stack, terms)) {
                 cachedResults.add(stack);
             }
+        }
+        searchNanos += System.nanoTime() - started;
+        if (searchCursor == blocks.size() && searchNanos > 150_000_000L) {
+            Dimensium.logger.info(
+                    "Dimensium picker filter took {} ms over {} variants", searchNanos / 1_000_000L, blocks.size());
         }
         if (firstOpen && initialSelection != null && query.isEmpty()) {
             expanded.add(familyFor(groupByBlock, initialSelection));

@@ -138,6 +138,7 @@ public class GuiColourPicker extends AbstractFsotGuiContainer {
 
     @Override
     protected void drawGuiContainerBackgroundLayer(float partialTicks, int mouseX, int mouseY) {
+        if (dirty) BlockColorCache.INSTANCE.init();
         if (dirty && BlockColorCache.INSTANCE.isInitialized()) {
             results = BlockColorCache.INSTANCE.findSimilarBlocks(
                     hsbToRgb(hue, sat, bri), filterFullCube, filterSolid, filterOpaque, filterSameTexture, 40);

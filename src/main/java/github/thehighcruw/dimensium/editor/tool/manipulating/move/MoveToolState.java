@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.tool.manipulating.move;
 
 import github.thehighcruw.dimensium.DimensiumEditorMode;
 import github.thehighcruw.dimensium.editor.handler.MoveCommand;
+import github.thehighcruw.dimensium.editor.history.TileTransform;
 import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.tool.Tool;
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapeMath;
@@ -192,7 +193,8 @@ public class MoveToolState
                     || world.getBlockMetadata(pos.x(), pos.y(), pos.z()) != source.meta()) return false;
             if (source.snapshot() != 0) handles.add(source.snapshot());
         }
-        for (int[] op : ghostBlocks) if (op.length > 5 && !handles.remove(op[5])) return false;
+        for (int[] op : ghostBlocks)
+            if (op.length > 5 && (!handles.remove(op[5]) || (op.length > 6 && op[6] >= 48))) return false;
         return handles.isEmpty();
     }
 
@@ -279,6 +281,7 @@ public class MoveToolState
         Vec3DFloat scaledCenter = Vec3DFloat.from(scaledW, scaledH, scaledD).divide(2f);
 
         Mat3DFloat R = ShapeMath.buildRotationMatrix(rot.x(), rot.y(), rot.z());
+        int tileTransform = TileTransform.encode(R, scale);
         Mat3DFloat Rinv = R.transpose();
         Vec3DFloat gizmoPos = cm.plus(delta);
 
@@ -340,8 +343,10 @@ public class MoveToolState
                     SelectionState.BlockData bd =
                             localLookup.get(ChangeProposal.packKey(lMinX + srcX, lMinY + srcY, lMinZ + srcZ));
                     if (bd == null) continue;
-                    int rotatedMeta = BlockMetaRotator.rotateOrKeep(bd.block(), bd.meta(), R);
-                    blocks.add(bd.operation(Vec3DInt.from(wx, wy, wz), rotatedMeta));
+                    int rotatedMeta =
+                            bd.snapshot() != 0 ? bd.meta() : BlockMetaRotator.rotateOrKeep(bd.block(), bd.meta(), R);
+                    blocks.add(TileTransform.operation(
+                            bd.operation(Vec3DInt.from(wx, wy, wz), rotatedMeta), tileTransform));
                 }
             }
         }

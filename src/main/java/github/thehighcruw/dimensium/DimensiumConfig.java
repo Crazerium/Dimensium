@@ -123,7 +123,7 @@ public class DimensiumConfig {
     @Config.Comment("Preview small stacks while dragging")
     public static boolean liveStackPreview = true;
 
-    @Config.Comment("High-contrast selection outline")
+    @Config.Comment("Invert the background under selection outlines")
     public static boolean contrastSelection = true;
 
     @Config.Comment("Reserve unmodified movement and navigation keys.")

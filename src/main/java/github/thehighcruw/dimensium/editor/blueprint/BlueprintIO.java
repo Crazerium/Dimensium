@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.blueprint;
 
 import com.google.common.io.ByteStreams;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardBlock;
+import github.thehighcruw.dimensium.editor.history.TileArchive;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -49,7 +50,7 @@ import net.minecraft.nbt.NBTTagString;
 public class BlueprintIO {
 
     private static final int MAGIC = 0x444D4250; // "DMBP"
-    private static final int FORMAT_VERSION = 2;
+    private static final int FORMAT_VERSION = 3;
 
     public static File getBlueprintsDir() {
         File dir = new File(Minecraft.getMinecraft().mcDataDir, "dimensium/blueprints");
@@ -84,7 +85,8 @@ public class BlueprintIO {
     public static void write(Blueprint bp, OutputStream stream) throws IOException {
         NBTTagCompound headerTag = new NBTTagCompound();
         headerTag.setString("name", bp.name());
-        headerTag.setInteger("version", FORMAT_VERSION);
+        int tiles = bp.tileCount();
+        headerTag.setInteger("version", tiles == 0 ? 2 : FORMAT_VERSION);
         writeTags(headerTag, bp.tags());
         headerTag.setInteger("clipW", bp.clipDim().x());
         headerTag.setInteger("clipH", bp.clipDim().y());
@@ -106,8 +108,22 @@ public class BlueprintIO {
         bodyTag.setTag("palette", paletteTag);
         int n = bp.offsets().size();
         int[] flat = new int[n * 5];
+        int[] refs = new int[tiles];
+        if (tiles > 0) {
+            if (tiles > TileArchive.MAX_TILES
+                    || bp.tileArchive() == null
+                    || bp.tileArchive().length == 0
+                    || bp.tileArchive().length > TileArchive.MAX_BYTES)
+                throw new IOException("Missing or invalid server tile archive");
+            bodyTag.setByteArray("archive", bp.tileArchive());
+        }
         for (int i = 0; i < n; i++) {
             ClipboardBlock o = bp.offsets().get(i);
+            if (o.snapshot() != 0) {
+                int index = o.snapshot() - 1;
+                if (index < 0 || index >= tiles || refs[index] != 0) throw new IOException("Invalid tile reference");
+                refs[index] = i + 1;
+            }
             flat[i * 5] = o.offset().x();
             flat[i * 5 + 1] = o.offset().y();
             flat[i * 5 + 2] = o.offset().z();
@@ -115,6 +131,7 @@ public class BlueprintIO {
             flat[i * 5 + 4] = o.meta();
         }
         bodyTag.setIntArray("offsets", flat);
+        if (tiles > 0) bodyTag.setIntArray("tileRefs", refs);
 
         DataOutputStream out = new DataOutputStream(stream);
         writeHeader(headerTag, out);
@@ -212,10 +229,29 @@ public class BlueprintIO {
             Blueprint header = fromHeaderTag(headerTag);
             int version = headerTag.getInteger("version");
             NBTTagCompound bodyTag = CompressedStreamTools.readCompressed(in);
-            List<ClipboardBlock> offsets = version >= FORMAT_VERSION
-                    ? decodeOffsets(bodyTag)
-                    : decodeOffsetLegacy(bodyTag.getIntArray("offsets"));
-            return new Blueprint(header.name(), header.tags(), header.clipDim(), offsets, null);
+            if (version > FORMAT_VERSION) throw new IOException("Newer blueprint format");
+            List<ClipboardBlock> offsets =
+                    version >= 2 ? decodeOffsets(bodyTag) : decodeOffsetLegacy(bodyTag.getIntArray("offsets"));
+            byte[] archive = null;
+            if (version == FORMAT_VERSION) {
+                archive = bodyTag.getByteArray("archive");
+                int[] refs = bodyTag.getIntArray("tileRefs");
+                if (refs.length < 1
+                        || refs.length > TileArchive.MAX_TILES
+                        || archive.length < 1
+                        || archive.length > TileArchive.MAX_BYTES
+                        || offsets.size() * 5 != bodyTag.getIntArray("offsets").length)
+                    throw new IOException("Invalid blueprint tile archive");
+                for (int i = 0; i < refs.length; i++) {
+                    int index = refs[i] - 1;
+                    if (index < 0
+                            || index >= offsets.size()
+                            || offsets.get(index).snapshot() != 0) throw new IOException("Invalid tile index");
+                    ClipboardBlock o = offsets.get(index);
+                    offsets.set(index, new ClipboardBlock(o.offset(), o.registryName(), o.meta(), i + 1));
+                }
+            }
+            return new Blueprint(header.name(), header.tags(), header.clipDim(), offsets, null, archive);
         }
     }
 

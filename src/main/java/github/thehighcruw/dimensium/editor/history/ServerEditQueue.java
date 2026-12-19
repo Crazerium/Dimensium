@@ -26,6 +26,7 @@ import java.util.Set;
 import java.util.UUID;
 import net.minecraft.block.Block;
 import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.init.Blocks;
 import net.minecraft.world.World;
 
 /**
@@ -58,12 +59,12 @@ public class ServerEditQueue {
     private static final class PendingEdit {
 
         final TileSnapshots tiles;
+        TileSnapshots.Batch batch = new TileSnapshots.Batch();
         final World world;
         final EntityPlayerMP player;
         final int txId;
         final String action;
-        // null for client-originated ops (client holds after-state via pendingAfterOps)
-        final int[][] after;
+        int linkedCount;
         List<int[]> ops;
         final boolean report;
         final boolean supportsProgress;
@@ -98,7 +99,6 @@ public class ServerEditQueue {
             this.player = player;
             this.txId = txId;
             this.action = action;
-            this.after = null;
             this.ops = ops;
             this.supportsProgress = supportsProgress;
             this.report = supportsProgress && ops.size() > BLOCKS_PER_TICK;
@@ -190,7 +190,7 @@ public class ServerEditQueue {
                 }
                 // Small edits should reach the authoritative world and its watchers this tick.
                 if (edit.ops.size() <= BLOCKS_PER_TICK) {
-                    boolean ok = applyImmediately(edit.world, edit.tiles, edit.ops, edit.before);
+                    boolean ok = applyImmediately(edit.world, edit.tiles, edit.ops, edit.before, edit.batch);
                     if (!ok) {
                         edit.report(PacketEditProgress.CANCELLED, 0);
                         reject(edit.player, edit.txId, edit.supportsProgress);
@@ -212,11 +212,10 @@ public class ServerEditQueue {
             if (edit.cursor < edit.ops.size()) {
                 PerfTrace.begin("[SERVER] drainEdit cursor=" + edit.cursor + "/" + edit.ops.size());
                 stopAtCursor(edit);
-                int applied = 0;
                 PerfTrace.push("applyBlocks");
-                while (edit.cursor < edit.ops.size() && applied < BLOCKS_PER_TICK) {
+                int start = edit.cursor;
+                while (edit.cursor < edit.ops.size() && edit.cursor - start < BLOCKS_PER_TICK) {
                     if (!applyNext(edit)) break;
-                    applied++;
                 }
                 PerfTrace.pop();
                 if (edit.cursor < edit.ops.size()
@@ -227,6 +226,7 @@ public class ServerEditQueue {
                 // (cheap), then build pendingNotify for the throttled notify phase.
                 if (edit.cursor >= edit.ops.size()) {
                     edit.before = null;
+                    edit.batch = null;
                     if (edit.ops.isEmpty()) {
                         edit.report(PacketEditProgress.DONE, 0);
                         q.poll();
@@ -285,12 +285,18 @@ public class ServerEditQueue {
     }
 
     private static boolean captureAndSend(PendingEdit edit) {
-        int[][] before = edit.tiles.prepare(edit.world, edit.ops);
+        int[][] before = edit.tiles.prepare(edit.world, edit.ops, edit.batch);
         if (before == null) {
             reject(edit.player, edit.txId, edit.supportsProgress);
             return false;
         }
-        PacketHistoryEntry.sendChunked(edit.player, edit.txId, edit.action, before, edit.after);
+        if (edit.ops.size() > BLOCKS_PER_TICK && edit.batch.linked()) {
+            edit.linkedCount = edit.batch.groupLinked(edit.ops, before);
+            PacketHistoryEntry.sendReordered(
+                    edit.player, edit.txId, edit.action, before, edit.ops.toArray(new int[0][]));
+        } else {
+            PacketHistoryEntry.sendChunked(edit.player, edit.txId, edit.action, before, null);
+        }
         edit.before = before;
         edit.capturedBefore = true;
         edit.report(PacketEditProgress.WRITING, 0);
@@ -305,12 +311,43 @@ public class ServerEditQueue {
                     new net.minecraft.util.ChatComponentText("Dimensium: unsupported block data. Edit cancelled."));
     }
 
-    static boolean applyImmediately(World world, TileSnapshots tiles, List<int[]> ops, int[][] before) {
-        for (int i = 0; i < ops.size(); i++) {
-            if (write(world, tiles, ops.get(i), false)) continue;
-            // Small edits and replays are synchronous. Nothing else can interleave here.
-            for (int j = i; j >= 0; j--) write(world, tiles, before[j], false);
-            return false;
+    static boolean applyImmediately(
+            World world, TileSnapshots tiles, List<int[]> ops, int[][] before, TileSnapshots.Batch batch) {
+        // BlockTile.breakBlock removes the other members of the old structure. Finish that
+        // cascade before placing any new member (especially for an overlapping move).
+        int last = -1;
+        if (clearStructures(world, ops, batch.sources)) {
+            for (int i = 0; i < ops.size(); i++) {
+                last = i;
+                if (!write(world, tiles, ops.get(i), false, batch)) break;
+                if (i == ops.size() - 1) return true;
+            }
+            if (ops.isEmpty()) return true;
+        }
+        // A single break can have changed source rows beyond the cursor as well.
+        if (last >= 0) clearStructures(world, ops.subList(0, last + 1), batch.destinations);
+        for (int i = ops.size() - 1; i >= 0; i--) {
+            int[] old = before[i];
+            if (i <= last
+                    || (batch.sources.linked() && batch.sources.contains(Vec3DInt.from(old[0], old[1], old[2])))) {
+                write(world, tiles, old, false, batch);
+            }
+        }
+        return false;
+    }
+
+    private static boolean clearStructures(World world, List<int[]> rows, LittleTileLinks links) {
+        if (!links.linked()) return true;
+        for (int[] row : rows) {
+            Vec3DInt pos = Vec3DInt.from(row[0], row[1], row[2]);
+            if (!links.contains(pos)) continue;
+            try {
+                WorldUtils.setBlock(world, pos, Blocks.air, 0, 2);
+                if (WorldUtils.getBlock(world, pos) != Blocks.air) return false;
+            } catch (RuntimeException e) {
+                Dimensium.logger.error("Failed to clear linked structure at {}", pos, e);
+                return false;
+            }
         }
         return true;
     }
@@ -319,13 +356,13 @@ public class ServerEditQueue {
         return TileSnapshots.forPlayer(player).replay(player.worldObj, ops);
     }
 
-    private static boolean write(World world, TileSnapshots tiles, int[] op, boolean fast) {
+    private static boolean write(World world, TileSnapshots tiles, int[] op, boolean fast, TileSnapshots.Batch batch) {
         try {
             Vec3DInt pos = Vec3DInt.from(op[0], op[1], op[2]);
             Block block = Block.getBlockById(op[3]);
             if (fast) EditHistory.applyBlockFast(world, pos, block, op[4]);
             else EditHistory.applyBlock(world, pos, block, op[4]);
-            if (op.length > 5) tiles.restore(world, op);
+            if (op.length > 5 && op[3] != 0) tiles.restore(world, op, batch);
             if (!fast) world.markBlockForUpdate(op[0], op[1], op[2]);
             return true;
         } catch (RuntimeException e) {
@@ -335,11 +372,22 @@ public class ServerEditQueue {
     }
 
     private static boolean applyNext(PendingEdit edit) {
+        if (edit.cursor == 0 && edit.linkedCount > 0) {
+            List<int[]> linked = edit.ops.subList(0, edit.linkedCount);
+            if (!applyImmediately(edit.world, edit.tiles, linked, edit.before, edit.batch)) {
+                edit.cancelRequested = true;
+                stopAtCursor(edit);
+                return false;
+            }
+            for (int[] row : linked) edit.affectedChunks.add(WorldUtils.packChunkKey(row[0] >> 4, row[2] >> 4));
+            edit.cursor = edit.linkedCount;
+            return true;
+        }
         int[] op = edit.ops.get(edit.cursor);
         edit.affectedChunks.add(WorldUtils.packChunkKey(op[0] >> 4, op[2] >> 4));
-        if (!write(edit.world, edit.tiles, op, true)) {
+        if (!write(edit.world, edit.tiles, op, true, edit.batch)) {
             // Previous ticks may already be visible. Retain the completed prefix in history.
-            write(edit.world, edit.tiles, edit.before[edit.cursor], false);
+            write(edit.world, edit.tiles, edit.before[edit.cursor], false, edit.batch);
             edit.cancelRequested = true;
             stopAtCursor(edit);
             return false;

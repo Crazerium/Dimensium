@@ -5,12 +5,18 @@
 package github.thehighcruw.dimensium.editor.history;
 
 import github.thehighcruw.dimensium.Dimensium;
+import github.thehighcruw.dimensium.network.PacketTileArchive;
+import github.thehighcruw.dimensium.shared.math.Vec3DInt;
+import java.io.IOException;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import net.minecraft.block.Block;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.World;
 
@@ -25,6 +31,7 @@ public final class TileSnapshots {
     private final Map<Integer, State> saved = new HashMap<>();
     private int nextHistoryKey = -1;
     private int weight;
+    public final PacketTileArchive.Receiver transfer = new PacketTileArchive.Receiver();
 
     public static TileSnapshots forPlayer(EntityPlayerMP player) {
         return sessions.computeIfAbsent(player.getUniqueID(), ignored -> new TileSnapshots());
@@ -47,18 +54,6 @@ public final class TileSnapshots {
         }
     }
 
-    static boolean plainMicroblocks(NBTTagCompound tag) {
-        int count = tag.getInteger("tilesCount");
-        if (count < 1 || count > 4096) return false;
-        for (int i = 0; i < count; i++) {
-            NBTTagCompound part = tag.getCompoundTag("t" + i);
-            String type = part.getString("tID");
-            if (part.getBoolean("isStructure") || (!"BlockTileBlock".equals(type) && !"BlockTileColored".equals(type)))
-                return false;
-        }
-        return true;
-    }
-
     private static NBTTagCompound fields(NBTTagCompound tag, String... names) {
         NBTTagCompound out = new NBTTagCompound();
         for (String name : names)
@@ -72,7 +67,8 @@ public final class TileSnapshots {
         tile.writeToNBT(tag);
         switch (tile.getClass().getName()) {
             case LITTLE:
-                if (!plainMicroblocks(tag)) return null;
+                if (!LittleTileLinks.supported(tag)
+                        || !LittleTileLinks.matchesTileCount(tile, tag.getInteger("tilesCount"))) return null;
                 NBTTagCompound out = fields(tag, "tilesCount");
                 for (int i = 0; i < tag.getInteger("tilesCount"); i++) out.setTag("t" + i, tag.getCompoundTag("t" + i));
                 return out;
@@ -113,23 +109,100 @@ public final class TileSnapshots {
                                 || tag.getDouble("storageEU") != 0
                                 || tag.getDouble("Energy") != 0
                                 || tag.getByte("teMode") != 0
+                                || tag.getBoolean("wasActive")
                                 || !tag.getString("owner").isEmpty()
                                 || !tag.getString("CustomName").isEmpty()))) return null;
         return fields(tag, "teDirection", "teState", "inverted", "color");
     }
 
-    private static final class State {
+    static final class State {
 
         final Block block;
         final int meta;
         final String type;
         final NBTTagCompound data;
 
+        final Vec3DInt pos;
+
         State(TileEntity tile, NBTTagCompound data) {
-            block = tile.getBlockType();
-            meta = tile.getBlockMetadata();
-            type = tile.getClass().getName();
+            this(
+                    tile.getBlockType(),
+                    tile.getBlockMetadata(),
+                    tile.getClass().getName(),
+                    data,
+                    Vec3DInt.from(tile.xCoord, tile.yCoord, tile.zCoord));
+        }
+
+        State(Block block, int meta, String type, NBTTagCompound data, Vec3DInt pos) {
+            this.block = block;
+            this.meta = meta;
+            this.type = type;
             this.data = data;
+            this.pos = pos;
+        }
+    }
+
+    /** Make stable file indices independent of session handles. All positions are relative to the first block. */
+    public byte[] exportTiles(int first, int count) {
+        if (count < 1 || count > TileArchive.MAX_TILES || first <= 0) return null;
+        try {
+            NBTTagCompound root = new NBTTagCompound();
+            NBTTagList list = new NBTTagList();
+            LittleTileLinks links = new LittleTileLinks();
+            Vec3DInt origin = null;
+            for (int i = 0; i < count; i++) {
+                State state = saved.get(first + i);
+                if (state == null) return null;
+                if (origin == null) origin = state.pos;
+                if (LITTLE.equals(state.type)) links.add(state.pos, state.data, state.data, 0);
+                NBTTagCompound entry = new NBTTagCompound();
+                entry.setString("block", Block.blockRegistry.getNameForObject(state.block));
+                entry.setInteger("meta", state.meta);
+                entry.setString("type", state.type);
+                entry.setTag("data", state.data);
+                Vec3DInt relative = state.pos.minus(origin);
+                entry.setIntArray("offset", new int[] {relative.x(), relative.y(), relative.z()});
+                list.appendTag(entry);
+            }
+            if (!links.complete()) return null;
+            root.setTag("tiles", list);
+            root.setInteger("version", 1);
+            return TileArchive.seal(root, TileArchive.key());
+        } catch (IOException | RuntimeException ex) {
+            Dimensium.logger.warn("Cannot archive special blocks", ex);
+            return null;
+        }
+    }
+
+    public boolean importTiles(int first, int count, byte[] archive) {
+        if (first <= 0
+                || count < 1
+                || first > Integer.MAX_VALUE - count
+                || count > TileArchive.MAX_TILES - saved.size()) return false;
+        try {
+            NBTTagCompound root = TileArchive.open(archive, TileArchive.key());
+            NBTTagList list = root.getTagList("tiles", 10);
+            if (root.getInteger("version") != 1 || list.tagCount() != count) return false;
+            Map<Integer, State> incoming = new HashMap<>();
+            int bytes = 0;
+            for (int i = 0; i < count; i++) {
+                if (saved.containsKey(first + i)) return false;
+                NBTTagCompound entry = list.getCompoundTagAt(i);
+                Block block = Block.getBlockFromName(entry.getString("block"));
+                String type = entry.getString("type");
+                int meta = entry.getInteger("meta");
+                if (block == null || !block.hasTileEntity(meta)) return false;
+                NBTTagCompound data = entry.getCompoundTag("data");
+                int[] pos = entry.getIntArray("offset");
+                bytes += data.toString().length() * 2;
+                if (bytes > 16 * 1024 * 1024 - weight) return false;
+                incoming.put(first + i, new State(block, meta, type, data, Vec3DInt.from(pos[0], pos[1], pos[2])));
+            }
+            saved.putAll(incoming);
+            weight += bytes;
+            return true;
+        } catch (IOException | RuntimeException ex) {
+            return false;
         }
     }
 
@@ -154,8 +227,68 @@ public final class TileSnapshots {
         }
     }
 
+    /** Each queued edit owns its transformed data. Undo always uses the unmodified snapshot. */
+    static final class Batch {
+
+        final Map<int[], NBTTagCompound> transformed = new java.util.IdentityHashMap<>();
+        final LittleTileLinks sources = new LittleTileLinks(), destinations = new LittleTileLinks();
+
+        boolean linked() {
+            return sources.linked() || destinations.linked();
+        }
+
+        // Group all participating positions, including any previously linked blocks being overwritten.
+        // Keep the remaining operations in their original order and send the same order to the history.
+        int groupLinked(List<int[]> ops, int[][] before) {
+            if (!linked()) return 0;
+            int next = 0;
+            List<int[]> other = new ArrayList<>();
+            List<int[]> prior = new ArrayList<>();
+            for (int i = 0; i < ops.size(); i++) {
+                int[] row = ops.get(i);
+                Vec3DInt position = Vec3DInt.from(row[0], row[1], row[2]);
+                if (sources.contains(position) || destinations.contains(position)) {
+                    ops.set(next, row);
+                    before[next++] = before[i];
+                } else {
+                    other.add(row);
+                    prior.add(before[i]);
+                }
+            }
+            for (int i = 0; i < other.size(); i++) {
+                ops.set(next + i, other.get(i));
+                before[next + i] = prior.get(i);
+            }
+            return next;
+        }
+
+        boolean add(int[] op, State state, boolean before) {
+            int code = op.length > 6 ? op[6] : 0;
+            if (code < 0 || code >= 48) return false;
+            NBTTagCompound tag = state.data;
+            if (code != 0) {
+                tag = (NBTTagCompound) tag.copy();
+                transformed.put(op, tag);
+            }
+            if (LITTLE.equals(state.type)) {
+                (before ? sources : destinations).add(Vec3DInt.from(op[0], op[1], op[2]), state.data, tag, code);
+            } else if (code != 0) {
+                TileTransform transform = new TileTransform(code);
+                switch (state.type) {
+                    case ARCH -> transform.architecture(tag);
+                    case FLOOD -> tag.setByte("teDirection", (byte) transform.facing(tag.getByte("teDirection")));
+                    case PIPE -> tag.setByte("mConnections", (byte) transform.sides(tag.getByte("mConnections")));
+                    default -> {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+    }
+
     /** Validate the entire batch before clearing even one source position. */
-    int[][] prepare(World world, java.util.List<int[]> ops) {
+    int[][] prepare(World world, List<int[]> ops, Batch batch) {
         int initialKey = nextHistoryKey;
         int initialWeight = weight;
         int[][] before = new int[ops.size()][];
@@ -175,9 +308,11 @@ public final class TileSnapshots {
                         || op[4] > 65535) return null;
                 Block target = Block.getBlockById(op[3]);
                 if (target == null || Block.getIdFromBlock(target) != op[3]) return null;
-                if (op.length > 5) {
+                boolean checkedCut = op.length > 6 && op[6] == 49 && op[3] == 0;
+                if (op.length > 5 && !checkedCut) {
                     State state = saved.get(op[5]);
-                    if (state == null || state.block != target || state.meta != op[4]) return null;
+                    if (state == null || state.block != target || state.meta != op[4] || !batch.add(op, state, false))
+                        return null;
                 } else if (target.hasTileEntity(op[4] & 15)) {
                     return null;
                 }
@@ -188,8 +323,21 @@ public final class TileSnapshots {
                     int key = nextHistoryKey--;
                     if (!capture(world, key, x, y, z)) return null;
                     before[i] = new int[] {x, y, z, id, meta, key};
-                } else before[i] = new int[] {x, y, z, id, meta};
+                    State prior = saved.get(key);
+                    if (!batch.add(before[i], prior, true)) return null;
+                    if (checkedCut) {
+                        State expected = saved.get(op[5]);
+                        if (expected == null
+                                || expected.block != old
+                                || expected.meta != meta
+                                || !expected.data.equals(prior.data)) return null;
+                    }
+                } else {
+                    if (checkedCut) return null;
+                    before[i] = new int[] {x, y, z, id, meta};
+                }
             }
+            if (!batch.sources.complete() || !batch.destinations.complete()) return null;
             ready = true;
             return before;
         } catch (RuntimeException e) {
@@ -204,28 +352,36 @@ public final class TileSnapshots {
     }
 
     /** Undo/redo needs a rollback copy only until the replay returns. */
-    boolean replay(World world, java.util.List<int[]> ops) {
+    boolean replay(World world, List<int[]> ops) {
         int initialKey = nextHistoryKey, initialWeight = weight;
         try {
-            int[][] before = prepare(world, ops);
-            return before != null && ServerEditQueue.applyImmediately(world, this, ops, before);
+            Batch batch = new Batch();
+            int[][] before = prepare(world, ops, batch);
+            return before != null && ServerEditQueue.applyImmediately(world, this, ops, before, batch);
         } finally {
             while (nextHistoryKey < initialKey) saved.remove(++nextHistoryKey);
             weight = initialWeight;
         }
     }
 
-    void restore(World world, int[] op) {
+    void restore(World world, int[] op, Batch batch) {
         State state = saved.get(op[5]);
         TileEntity tile = world.getTileEntity(op[0], op[1], op[2]);
         if (tile == null || !state.type.equals(tile.getClass().getName())) {
             throw new IllegalStateException("Expected " + state.type + " at " + op[0] + "," + op[1] + "," + op[2]);
         }
-        NBTTagCompound tag = (NBTTagCompound) state.data.copy();
+        NBTTagCompound tag =
+                (NBTTagCompound) batch.transformed.getOrDefault(op, state.data).copy();
         tag.setInteger("x", op[0]);
         tag.setInteger("y", op[1]);
         tag.setInteger("z", op[2]);
         tile.readFromNBT(tag);
+        if (LITTLE.equals(state.type) && !LittleTileLinks.matchesTileCount(tile, state.data.getInteger("tilesCount"))) {
+            throw new IllegalStateException("LittleTiles could not restore all microblocks");
+        }
+        if (PIPE.equals(state.type) && !supported(tile)) {
+            throw new IllegalStateException("GregTech could not restore the cable");
+        }
         tile.markDirty();
         world.markBlockForUpdate(op[0], op[1], op[2]);
     }

@@ -67,64 +67,72 @@ public class ViewPlaneGizmo {
         GL11.glDisable(GL11.GL_TEXTURE_2D);
         GL11.glDisable(GL11.GL_ALPHA_TEST);
         GL11.glPushMatrix();
-        GL11.glTranslated(delta.x(), delta.y(), delta.z());
+        try {
+            GL11.glTranslated(delta.x(), delta.y(), delta.z());
 
-        float fill = hovered ? 0.55f : 0.22f;
-        float edge = hovered ? 1.0f : 0.70f;
+            float fill = hovered ? 0.55f : 0.22f;
+            float edge = hovered ? 1.0f : 0.70f;
 
-        GL11.glColor4f(1f, 1f, 1f, fill);
-        GL11.glBegin(GL11.GL_QUADS);
-        GL11.glVertex3f(-halfExtent, -halfExtent, -halfExtent);
-        GL11.glVertex3f(halfExtent, -halfExtent, -halfExtent);
-        GL11.glVertex3f(halfExtent, halfExtent, -halfExtent);
-        GL11.glVertex3f(-halfExtent, halfExtent, -halfExtent);
-        GL11.glVertex3f(-halfExtent, -halfExtent, halfExtent);
-        GL11.glVertex3f(-halfExtent, halfExtent, halfExtent);
-        GL11.glVertex3f(halfExtent, halfExtent, halfExtent);
-        GL11.glVertex3f(halfExtent, -halfExtent, halfExtent);
-        GL11.glVertex3f(-halfExtent, -halfExtent, -halfExtent);
-        GL11.glVertex3f(-halfExtent, halfExtent, -halfExtent);
-        GL11.glVertex3f(-halfExtent, halfExtent, halfExtent);
-        GL11.glVertex3f(-halfExtent, -halfExtent, halfExtent);
-        GL11.glVertex3f(halfExtent, -halfExtent, -halfExtent);
-        GL11.glVertex3f(halfExtent, -halfExtent, halfExtent);
-        GL11.glVertex3f(halfExtent, halfExtent, halfExtent);
-        GL11.glVertex3f(halfExtent, halfExtent, -halfExtent);
-        GL11.glVertex3f(-halfExtent, -halfExtent, -halfExtent);
-        GL11.glVertex3f(-halfExtent, -halfExtent, halfExtent);
-        GL11.glVertex3f(halfExtent, -halfExtent, halfExtent);
-        GL11.glVertex3f(halfExtent, -halfExtent, -halfExtent);
-        GL11.glVertex3f(-halfExtent, halfExtent, -halfExtent);
-        GL11.glVertex3f(halfExtent, halfExtent, -halfExtent);
-        GL11.glVertex3f(halfExtent, halfExtent, halfExtent);
-        GL11.glVertex3f(-halfExtent, halfExtent, halfExtent);
-        GL11.glEnd();
+            GL11.glColor4f(1f, 1f, 1f, fill);
+            GL11.glBegin(GL11.GL_QUADS);
+            GL11.glVertex3f(-halfExtent, -halfExtent, -halfExtent);
+            GL11.glVertex3f(halfExtent, -halfExtent, -halfExtent);
+            GL11.glVertex3f(halfExtent, halfExtent, -halfExtent);
+            GL11.glVertex3f(-halfExtent, halfExtent, -halfExtent);
+            GL11.glVertex3f(-halfExtent, -halfExtent, halfExtent);
+            GL11.glVertex3f(-halfExtent, halfExtent, halfExtent);
+            GL11.glVertex3f(halfExtent, halfExtent, halfExtent);
+            GL11.glVertex3f(halfExtent, -halfExtent, halfExtent);
+            GL11.glVertex3f(-halfExtent, -halfExtent, -halfExtent);
+            GL11.glVertex3f(-halfExtent, halfExtent, -halfExtent);
+            GL11.glVertex3f(-halfExtent, halfExtent, halfExtent);
+            GL11.glVertex3f(-halfExtent, -halfExtent, halfExtent);
+            GL11.glVertex3f(halfExtent, -halfExtent, -halfExtent);
+            GL11.glVertex3f(halfExtent, -halfExtent, halfExtent);
+            GL11.glVertex3f(halfExtent, halfExtent, halfExtent);
+            GL11.glVertex3f(halfExtent, halfExtent, -halfExtent);
+            GL11.glVertex3f(-halfExtent, -halfExtent, -halfExtent);
+            GL11.glVertex3f(-halfExtent, -halfExtent, halfExtent);
+            GL11.glVertex3f(halfExtent, -halfExtent, halfExtent);
+            GL11.glVertex3f(halfExtent, -halfExtent, -halfExtent);
+            GL11.glVertex3f(-halfExtent, halfExtent, -halfExtent);
+            GL11.glVertex3f(halfExtent, halfExtent, -halfExtent);
+            GL11.glVertex3f(halfExtent, halfExtent, halfExtent);
+            GL11.glVertex3f(-halfExtent, halfExtent, halfExtent);
+            GL11.glEnd();
 
-        GL11.glColor4f(1f, 1f, 1f, edge);
-        GL11.glBegin(GL11.GL_LINE_LOOP);
-        GL11.glVertex3f(-halfExtent, -halfExtent, -halfExtent);
-        GL11.glVertex3f(halfExtent, -halfExtent, -halfExtent);
-        GL11.glVertex3f(halfExtent, halfExtent, -halfExtent);
-        GL11.glVertex3f(-halfExtent, halfExtent, -halfExtent);
-        GL11.glEnd();
-        GL11.glBegin(GL11.GL_LINE_LOOP);
-        GL11.glVertex3f(-halfExtent, -halfExtent, halfExtent);
-        GL11.glVertex3f(halfExtent, -halfExtent, halfExtent);
-        GL11.glVertex3f(halfExtent, halfExtent, halfExtent);
-        GL11.glVertex3f(-halfExtent, halfExtent, halfExtent);
-        GL11.glEnd();
-        GL11.glBegin(GL11.GL_LINES);
-        GL11.glVertex3f(-halfExtent, -halfExtent, -halfExtent);
-        GL11.glVertex3f(-halfExtent, -halfExtent, halfExtent);
-        GL11.glVertex3f(halfExtent, -halfExtent, -halfExtent);
-        GL11.glVertex3f(halfExtent, -halfExtent, halfExtent);
-        GL11.glVertex3f(halfExtent, halfExtent, -halfExtent);
-        GL11.glVertex3f(halfExtent, halfExtent, halfExtent);
-        GL11.glVertex3f(-halfExtent, halfExtent, -halfExtent);
-        GL11.glVertex3f(-halfExtent, halfExtent, halfExtent);
-        GL11.glEnd();
+            GL11.glColor4f(1f, 1f, 1f, edge);
+            boolean invert = WorldLines.beginContrast();
+            try {
+                GL11.glBegin(GL11.GL_LINE_LOOP);
+                GL11.glVertex3f(-halfExtent, -halfExtent, -halfExtent);
+                GL11.glVertex3f(halfExtent, -halfExtent, -halfExtent);
+                GL11.glVertex3f(halfExtent, halfExtent, -halfExtent);
+                GL11.glVertex3f(-halfExtent, halfExtent, -halfExtent);
+                GL11.glEnd();
+                GL11.glBegin(GL11.GL_LINE_LOOP);
+                GL11.glVertex3f(-halfExtent, -halfExtent, halfExtent);
+                GL11.glVertex3f(halfExtent, -halfExtent, halfExtent);
+                GL11.glVertex3f(halfExtent, halfExtent, halfExtent);
+                GL11.glVertex3f(-halfExtent, halfExtent, halfExtent);
+                GL11.glEnd();
+                GL11.glBegin(GL11.GL_LINES);
+                GL11.glVertex3f(-halfExtent, -halfExtent, -halfExtent);
+                GL11.glVertex3f(-halfExtent, -halfExtent, halfExtent);
+                GL11.glVertex3f(halfExtent, -halfExtent, -halfExtent);
+                GL11.glVertex3f(halfExtent, -halfExtent, halfExtent);
+                GL11.glVertex3f(halfExtent, halfExtent, -halfExtent);
+                GL11.glVertex3f(halfExtent, halfExtent, halfExtent);
+                GL11.glVertex3f(-halfExtent, halfExtent, -halfExtent);
+                GL11.glVertex3f(-halfExtent, halfExtent, halfExtent);
+                GL11.glEnd();
 
-        GL11.glPopMatrix();
+            } finally {
+                if (invert) GL11.glPopAttrib();
+            }
+        } finally {
+            GL11.glPopMatrix();
+        }
     }
 
     // ── Hover ─────────────────────────────────────────────────────────────────

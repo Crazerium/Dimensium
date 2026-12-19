@@ -291,20 +291,23 @@ public class GhostRenderer {
         Minecraft mc = Minecraft.getMinecraft();
         int savedAO = mc.gameSettings.ambientOcclusion;
         mc.gameSettings.ambientOcclusion = 0;
-        // RenderBlocks emits CCW winding (standard Minecraft); callers set GL_CW for manual emission.
-        GL11.glFrontFace(GL11.GL_CCW);
-        RenderBlocks rb = new RenderBlocks(world);
-        rb.useInventoryTint = false;
-        t.startDrawingQuads();
-        for (Vec3DInt pos : positions) {
-            Block block = world.getBlock(pos.x(), pos.y(), pos.z());
-            if (block != null && block != Blocks.air) {
-                rb.renderBlockByRenderType(block, pos.x(), pos.y(), pos.z());
+        try {
+            // RenderBlocks emits CCW winding (standard Minecraft); callers set GL_CW for manual emission.
+            GL11.glFrontFace(GL11.GL_CCW);
+            RenderBlocks rb = new RenderBlocks(world);
+            rb.useInventoryTint = false;
+            t.startDrawingQuads();
+            for (Vec3DInt pos : positions) {
+                Block block = world.getBlock(pos.x(), pos.y(), pos.z());
+                if (block != null && block != Blocks.air) {
+                    rb.renderBlockByRenderType(block, pos.x(), pos.y(), pos.z());
+                }
             }
+            t.draw();
+        } finally {
+            GL11.glFrontFace(GL11.GL_CW);
+            mc.gameSettings.ambientOcclusion = savedAO;
         }
-        t.draw();
-        GL11.glFrontFace(GL11.GL_CW);
-        mc.gameSettings.ambientOcclusion = savedAO;
     }
 
     /**

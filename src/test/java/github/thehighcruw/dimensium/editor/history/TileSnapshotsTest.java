@@ -28,21 +28,39 @@ public class TileSnapshotsTest {
         assertNull(TileSnapshots.fixture(tag, true));
     }
 
+    public static final class TestContainer {
+
+        public java.util.List<Object> getTiles() {
+            return java.util.Collections.singletonList(new Object());
+        }
+    }
+
     @Test
-    public void onlyStandaloneDecorativeMicroblocksCanBeCloned() {
+    public void rejectsSkippedMicroblocksEvenIfTheModReportedNoError() {
+        TestContainer container = new TestContainer();
+        assertTrue(LittleTileLinks.matchesTileCount(container, 1));
+        assertFalse(LittleTileLinks.matchesTileCount(container, 2));
+        assertFalse(LittleTileLinks.matchesTileCount(container, 0));
+        assertFalse(LittleTileLinks.matchesTileCount(new Object(), 1));
+    }
+
+    @Test
+    public void rejectsUnknownStructuresAndEmbeddedTileEntities() {
         NBTTagCompound tag = new NBTTagCompound();
-        assertFalse(TileSnapshots.plainMicroblocks(tag));
+        assertFalse(LittleTileLinks.supported(tag));
         tag.setInteger("tilesCount", 1);
         NBTTagCompound part = new NBTTagCompound();
         part.setString("tID", "BlockTileColored");
         tag.setTag("t0", part);
-        assertTrue(TileSnapshots.plainMicroblocks(tag));
+        assertTrue(LittleTileLinks.supported(tag));
         part.setBoolean("isStructure", true);
-        assertFalse(TileSnapshots.plainMicroblocks(tag));
+        part.setBoolean("main", true);
+        part.setString("id", "unknown");
+        assertFalse(LittleTileLinks.supported(tag));
         part.setBoolean("isStructure", false);
         part.setString("tID", "BlockTileEntity");
-        assertFalse(TileSnapshots.plainMicroblocks(tag));
+        assertFalse(LittleTileLinks.supported(tag));
         tag.setInteger("tilesCount", 5000);
-        assertFalse(TileSnapshots.plainMicroblocks(tag));
+        assertFalse(LittleTileLinks.supported(tag));
     }
 }

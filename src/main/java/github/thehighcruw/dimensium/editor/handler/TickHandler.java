@@ -270,6 +270,7 @@ public class TickHandler {
             ImGuiManager.INSTANCE.ensureInit();
         }
         if (Minecraft.getMinecraft().theWorld != null) BlockSender.flushSendQueue();
+        NeiSearchTiming.tick(Minecraft.getMinecraft().currentScreen);
 
         DimensiumEditorMode editor = DimensiumEditorMode.INSTANCE;
         if (editor.isActive()) {

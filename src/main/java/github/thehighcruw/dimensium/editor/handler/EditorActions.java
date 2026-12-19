@@ -183,11 +183,25 @@ public final class EditorActions {
 
     public static void cut() {
         if (!copy()) return;
-        if (SelectionState.INSTANCE.clipboard.values().stream().anyMatch(data -> data.snapshot() != 0)) {
-            StatusBar.INSTANCE.showMessage("dimensium.clipboard.cut_tile");
-            return;
-        }
         SelectionState sel = SelectionState.INSTANCE;
+        if (sel.tileCount > 0) {
+            if (sel.tileArchive == null) {
+                long version = sel.renderVersion;
+                sel.onArchive = () -> {
+                    if (sel.renderVersion == version && DimensiumEditorMode.INSTANCE.isActive()) cutCaptured(sel);
+                };
+                StatusBar.INSTANCE.showMessage("dimensium.clipboard.cut_tile");
+                return;
+            }
+            if (sel.tileArchive.length == 0) {
+                StatusBar.INSTANCE.showMessage("dimensium.work.tile_archive");
+                return;
+            }
+        }
+        cutCaptured(sel);
+    }
+
+    private static void cutCaptured(SelectionState sel) {
         try {
             ClientEditHistory.INSTANCE.backupCut(sel);
         } catch (IOException e) {
@@ -199,7 +213,10 @@ public final class EditorActions {
         Vec3DInt origin = sel.min();
         List<int[]> removals = new ArrayList<>(sel.clipboard.size());
         for (long key : sel.clipboard.keySet()) {
-            removals.add(origin.plus(SelectionState.decodeClipboardKey(key)).toBlockOp(0, 0));
+            Vec3DInt pos = origin.plus(SelectionState.decodeClipboardKey(key));
+            int snapshot = sel.clipboard.get(key).snapshot();
+            removals.add(
+                    snapshot == 0 ? pos.toBlockOp(0, 0) : new int[] {pos.x(), pos.y(), pos.z(), 0, 0, snapshot, 49});
         }
         long version = sel.renderVersion;
         BlockSender.sendChunked(removals, I18n.format("dimensium.action.cut"), (tx, done) -> {

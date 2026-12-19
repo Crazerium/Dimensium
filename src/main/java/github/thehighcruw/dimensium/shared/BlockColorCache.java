@@ -110,13 +110,20 @@ public class BlockColorCache {
         if (initialized) return;
         if (pendingAtlas == null) return; // atlas not stitched yet
 
-        LOG.info("BlockColorCache init: reading GL atlas");
+        long start = System.nanoTime();
         int[] dims = new int[2];
-        int[] pixels = readAtlasPixels(dims);
+        int previous = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+        int[] pixels;
+        try {
+            pixels = readAtlasPixels(dims);
+        } finally {
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, previous);
+        }
         if (pixels == null) return;
 
         buildCandidates(pixels, dims[0], dims[1]);
         initialized = true;
+        LOG.info("Dimensium colour index built in {} ms", (System.nanoTime() - start) / 1_000_000L);
     }
 
     public boolean isInitialized() {

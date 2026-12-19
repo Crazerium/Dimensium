@@ -469,6 +469,10 @@ public final class GuiDimensiumOverlay {
             return;
         }
         List<int[]> placing = cps.toOps();
+        if (!cps.validTilePlacement(placing)) {
+            StatusBar.INSTANCE.showMessage("dimensium.clipboard.special_transform");
+            return;
+        }
         BlockSender.sendChunkedLazy(
                 () -> placing,
                 I18n.format("dimensium.action.paste"),
@@ -512,7 +516,7 @@ public final class GuiDimensiumOverlay {
         for (Map.Entry<Long, int[]> e : proposal.proposed.entrySet()) {
             Vec3DInt wc = ChangeProposal.unpackKey(e.getKey());
             if (WorldUtils.getBlock(Minecraft.getMinecraft().theWorld, wc) == Blocks.air) {
-                ops.add(wc.toBlockOp(e.getValue()[0], e.getValue()[1]));
+                ops.add(ChangeProposal.toOperation(e.getKey(), e.getValue()));
             }
         }
         return ops;
@@ -525,6 +529,23 @@ public final class GuiDimensiumOverlay {
         String pathAction = I18n.format("dimensium.action.path", I18n.format(pts.curveType.labelKey));
         List<int[]> ops = proposalToOps(p, pts.keepExisting);
         if (ops.isEmpty()) return;
+        boolean stamp = pts.fillMode == PathToolState.PathFillMode.STAMP && pts.stampBlueprint != null;
+        int first = 0;
+        for (int[] op : ops) {
+            if (op.length < 6) continue;
+            if (op.length > 6 && op[6] >= 48) {
+                StatusBar.INSTANCE.showMessage("dimensium.clipboard.special_transform");
+                return;
+            }
+            if (stamp) {
+                if (first == 0) first = pts.stampBlueprint.firstHandle();
+                if (first <= 0) {
+                    StatusBar.INSTANCE.showMessage("dimensium.work.tile_archive");
+                    return;
+                }
+                op[5] += first - 1;
+            }
+        }
         Runnable restore = pts.restoreAction();
         BlockSender.sendChunked(ops, pathAction, (tx, done) -> ClientEditHistory.INSTANCE.rememberPath(tx, restore));
         pts.finishPath();

@@ -7,6 +7,8 @@ package github.thehighcruw.dimensium.editor.tool.creating.stamp;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardBlock;
+import github.thehighcruw.dimensium.editor.history.TileTransform;
+import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.pipeline.BlockMap;
 import github.thehighcruw.dimensium.editor.pipeline.PipelineContext;
 import github.thehighcruw.dimensium.editor.tool.BrushInput;
@@ -55,13 +57,13 @@ public final class StampBrushInput implements BrushInput {
         strokeSet.clear();
         strokePositions.clear();
         collectBrushPositions(Vec3DInt.from(mop.blockX, mop.blockY, mop.blockZ));
-        rebuildPreview(mc);
+        rebuildPreview();
     }
 
     @Override
     public boolean onBrushHeld(Minecraft mc, MovingObjectPosition mop) {
         collectBrushPositions(Vec3DInt.from(mop.blockX, mop.blockY, mop.blockZ));
-        rebuildPreview(mc);
+        rebuildPreview();
         return true;
     }
 
@@ -78,7 +80,7 @@ public final class StampBrushInput implements BrushInput {
         strokeSet.clear();
         strokePositions.clear();
         if (instances.isEmpty()) return;
-        List<int[]> ops = buildOps(instances, state, mc);
+        List<int[]> ops = buildOps(instances, state, true);
         if (!ops.isEmpty()) BlockSender.sendChunked(ops, "Stamp");
     }
 
@@ -92,7 +94,7 @@ public final class StampBrushInput implements BrushInput {
         });
     }
 
-    private void rebuildPreview(Minecraft mc) {
+    private void rebuildPreview() {
         StampToolState state = StampToolState.INSTANCE;
         if (state.blueprints.isEmpty() || strokePositions.isEmpty()) {
             dragPreview = null;
@@ -104,7 +106,7 @@ public final class StampBrushInput implements BrushInput {
             return;
         }
         ChangeProposal p = ChangeProposal.forPreview();
-        List<int[]> ops = buildOps(instances, state, mc);
+        List<int[]> ops = buildOps(instances, state, false);
         for (int[] op : ops) {
             long key = ChangeProposal.packKey(Vec3DInt.from(op[0], op[1], op[2]));
             p.proposed.put(key, new int[] {op[3], op[4]});
@@ -112,7 +114,7 @@ public final class StampBrushInput implements BrushInput {
         dragPreview = p;
     }
 
-    private List<int[]> buildOps(List<StampInstance> instances, StampToolState state, Minecraft mc) {
+    private List<int[]> buildOps(List<StampInstance> instances, StampToolState state, boolean placing) {
         List<int[]> ops = new ArrayList<>();
         for (StampInstance inst : instances) {
             StampEntry entry = state.blueprints.get(inst.entryIdx);
@@ -149,6 +151,8 @@ public final class StampBrushInput implements BrushInput {
             boolean rotated = inst.yaw != 0f;
             Mat3DFloat R = rotated ? ShapeMath.buildRotationMatrix(0f, inst.yaw, 0f) : null;
             Vec3DFloat center = dim.toFloat().divide(2f);
+            int transform = -1;
+            int first = 0;
 
             for (ClipboardBlock o : offsets) {
                 int lx = o.offset().x(), ly = o.offset().y(), lz = o.offset().z();
@@ -173,6 +177,34 @@ public final class StampBrushInput implements BrushInput {
 
                 Block blk = Block.getBlockFromName(o.registryName());
                 if (blk == null) continue;
+                if (o.snapshot() != 0) {
+                    if (!placing) {
+                        ops.add(worldPos.toBlockOp(Block.getIdFromBlock(blk), o.meta()));
+                        continue;
+                    }
+                    if (transform < 0)
+                        transform = TileTransform.encode(
+                                R, Vec3DFloat.from(inst.flipX ? -1 : 1, inst.flipY ? -1 : 1, inst.flipZ ? -1 : 1));
+                    if (transform >= 48) {
+                        StatusBar.INSTANCE.showMessage("dimensium.clipboard.special_transform");
+                        return java.util.Collections.emptyList();
+                    }
+                    if (first == 0) first = entry.blueprint.firstHandle();
+                    if (first <= 0) {
+                        StatusBar.INSTANCE.showMessage("dimensium.work.tile_archive");
+                        return java.util.Collections.emptyList();
+                    }
+                    ops.add(new int[] {
+                        worldPos.x(),
+                        worldPos.y(),
+                        worldPos.z(),
+                        Block.getIdFromBlock(blk),
+                        o.meta(),
+                        first + o.snapshot() - 1,
+                        transform
+                    });
+                    continue;
+                }
                 int meta = o.meta();
                 if (inst.flipX) meta = BlockMetaMirror.mirrorX(blk, meta);
                 if (inst.flipY) meta = BlockMetaMirror.mirrorY(blk, meta);

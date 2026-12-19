@@ -1,0 +1,53 @@
+/*
+ * Copyright (c) 2026 TheHighcruw
+ * SPDX-License-Identifier: MIT
+ */
+package github.thehighcruw.dimensium.network;
+
+import static org.junit.Assert.*;
+
+import io.netty.buffer.Unpooled;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import net.minecraft.network.PacketBuffer;
+import org.junit.Test;
+
+public class TileArchivePacketTest {
+
+    @Test
+    public void fragmentsFitPayloadAndOnlyCompleteInOrder() throws Exception {
+        byte[] archive = new byte[102000];
+        new java.util.Random(23).nextBytes(archive);
+        List<PacketTileArchive> packets = new ArrayList<>();
+        PacketTileArchive.split(11, 24, archive, true, packets::add);
+        PacketTileArchive.Receiver receiver = new PacketTileArchive.Receiver();
+        assertNull(receiver.receive(packets.get(1)));
+        byte[] decoded = null;
+        for (PacketTileArchive p : packets) {
+            PacketBuffer buf = new PacketBuffer(Unpooled.buffer());
+            p.encode(buf);
+            assertTrue(buf.readableBytes() < 32767);
+            PacketTileArchive next = new PacketTileArchive.Download();
+            next.decode(buf);
+            assertNull(decoded);
+            decoded = receiver.receive(next);
+            buf.release();
+        }
+        assertArrayEquals(archive, decoded);
+    }
+
+    @Test
+    public void wireKeepsTransformsAndCutPreconditions() throws Exception {
+        List<int[]> ops = Arrays.asList(
+                new int[] {10, 1, 2, 4512, 15, 381, 12},
+                new int[] {12, 1, 2, 0, 0, 543, 49},
+                new int[] {3, 4, 5, 12, 0, -70},
+                new int[] {0, 0, 0, 1, 0});
+        PacketBuffer buf = new PacketBuffer(Unpooled.buffer());
+        PacketBlockList.encodeBlocks(buf, ops);
+        List<int[]> decoded = PacketBlockList.decodeBlocks(buf);
+        for (int i = 0; i < ops.size(); i++) assertArrayEquals(ops.get(i), decoded.get(i));
+        buf.release();
+    }
+}

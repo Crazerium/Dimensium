@@ -4,6 +4,8 @@
  */
 package github.thehighcruw.dimensium.editor.window.viewport.world;
 
+import github.thehighcruw.dimensium.DimensiumConfig;
+import github.thehighcruw.dimensium.DimensiumEditorMode;
 import github.thehighcruw.dimensium.shared.math.Mat3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
 import net.minecraft.client.renderer.Tessellator;
@@ -122,13 +124,18 @@ public class WorldLines {
     }
 
     public static void drawBox(float x1, float y1, float z1, float x2, float y2, float z2, float width) {
-        GL11.glDisable(GL11.GL_CULL_FACE);
-        Tessellator t = Tessellator.instance;
-        t.startDrawingQuads();
-        addHorizontalRing(t, x1, y1, z1, x2, z2, width);
-        addHorizontalRing(t, x1, y2, z1, x2, z2, width);
-        addVerticalEdges(t, x1, y1, z1, x2, y2, z2, width);
-        t.draw();
+        boolean invert = beginContrast();
+        try {
+            GL11.glDisable(GL11.GL_CULL_FACE);
+            Tessellator t = Tessellator.instance;
+            t.startDrawingQuads();
+            addHorizontalRing(t, x1, y1, z1, x2, z2, width);
+            addHorizontalRing(t, x1, y2, z1, x2, z2, width);
+            addVerticalEdges(t, x1, y1, z1, x2, y2, z2, width);
+            t.draw();
+        } finally {
+            if (invert) GL11.glPopAttrib();
+        }
     }
 
     private static void addHorizontalRing(Tessellator t, float x1, float y, float z1, float x2, float z2, float width) {
@@ -156,17 +163,22 @@ public class WorldLines {
 
     static void drawWireframeCache(Tessellator t, float[] verts, float halfW) {
         if (verts == null || verts.length < 6) return;
-        GL11.glDisable(GL11.GL_CULL_FACE);
-        t.startDrawingQuads();
-        int batched = 0;
-        for (int i = 0; i + 5 < verts.length; i += 6) {
-            addSegment(t, verts[i], verts[i + 1], verts[i + 2], verts[i + 3], verts[i + 4], verts[i + 5], halfW);
-            if (++batched % 2048 == 0) {
-                t.draw();
-                t.startDrawingQuads();
+        boolean invert = beginContrast();
+        try {
+            GL11.glDisable(GL11.GL_CULL_FACE);
+            t.startDrawingQuads();
+            int batched = 0;
+            for (int i = 0; i + 5 < verts.length; i += 6) {
+                addSegment(t, verts[i], verts[i + 1], verts[i + 2], verts[i + 3], verts[i + 4], verts[i + 5], halfW);
+                if (++batched % 2048 == 0) {
+                    t.draw();
+                    t.startDrawingQuads();
+                }
             }
+            t.draw();
+        } finally {
+            if (invert) GL11.glPopAttrib();
         }
-        t.draw();
     }
 
     /**
@@ -176,24 +188,39 @@ public class WorldLines {
      */
     static void drawIntWireframeCache(int[] verts, Vec3DDouble offset) {
         if (verts == null || verts.length < 6) return;
-        GL11.glDisable(GL11.GL_CULL_FACE);
-        Tessellator.instance.startDrawingQuads();
-        int batched = 0;
-        for (int i = 0; i + 5 < verts.length; i += 6) {
-            addSegment(
-                    Tessellator.instance,
-                    verts[i] - offset.x(),
-                    verts[i + 1] - offset.y(),
-                    verts[i + 2] - offset.z(),
-                    verts[i + 3] - offset.x(),
-                    verts[i + 4] - offset.y(),
-                    verts[i + 5] - offset.z(),
-                    WorldLines.W_THIN);
-            if (++batched % 2048 == 0) {
-                Tessellator.instance.draw();
-                Tessellator.instance.startDrawingQuads();
+        boolean invert = beginContrast();
+        try {
+            GL11.glDisable(GL11.GL_CULL_FACE);
+            Tessellator.instance.startDrawingQuads();
+            int batched = 0;
+            for (int i = 0; i + 5 < verts.length; i += 6) {
+                addSegment(
+                        Tessellator.instance,
+                        verts[i] - offset.x(),
+                        verts[i + 1] - offset.y(),
+                        verts[i + 2] - offset.z(),
+                        verts[i + 3] - offset.x(),
+                        verts[i + 4] - offset.y(),
+                        verts[i + 5] - offset.z(),
+                        WorldLines.W_THIN);
+                if (++batched % 2048 == 0) {
+                    Tessellator.instance.draw();
+                    Tessellator.instance.startDrawingQuads();
+                }
             }
+            Tessellator.instance.draw();
+        } finally {
+            if (invert) GL11.glPopAttrib();
         }
-        Tessellator.instance.draw();
+    }
+
+    /** White * (1 - destination) inverts the framebuffer under the outline. */
+    public static boolean beginContrast() {
+        if (!DimensiumConfig.contrastSelection || !DimensiumEditorMode.INSTANCE.isActive()) return false;
+        GL11.glPushAttrib(GL11.GL_COLOR_BUFFER_BIT | GL11.GL_CURRENT_BIT);
+        GL11.glEnable(GL11.GL_BLEND);
+        GL11.glColor4f(1, 1, 1, 1);
+        org.lwjgl.opengl.GL14.glBlendFuncSeparate(GL11.GL_ONE_MINUS_DST_COLOR, GL11.GL_ZERO, GL11.GL_ZERO, GL11.GL_ONE);
+        return true;
     }
 }

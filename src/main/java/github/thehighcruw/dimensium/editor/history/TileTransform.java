@@ -1,0 +1,119 @@
+/*
+ * Copyright (c) 2026 TheHighcruw
+ * SPDX-License-Identifier: MIT
+ */
+package github.thehighcruw.dimensium.editor.history;
+
+import github.thehighcruw.dimensium.shared.math.Mat3DFloat;
+import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
+import net.minecraft.nbt.NBTTagCompound;
+
+/** Signed axis permutations. Coordinates inside a block have 16 subdivisions in LittleTiles 1.7. */
+public final class TileTransform {
+
+    private static final int[][] PERMUTATIONS = {{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}};
+    private static final int[][] DIRECTIONS = {{0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}, {-1, 0, 0}, {1, 0, 0}};
+    private static final int[][] SIDES = {{0, 0, 0}, {180, 0, 0}, {90, 0, 0}, {-90, 180, 0}, {0, 90, -90}, {0, -90, 90}
+    };
+    private final int[] axes;
+    private final int signs;
+
+    TileTransform(int code) {
+        if (code < 0 || code >= 48) throw new IllegalArgumentException("Invalid tile transform");
+        axes = PERMUTATIONS[code / 8];
+        signs = code % 8;
+    }
+
+    /** 48 represents an unsupported non-grid rotation. Reject the operation before touching the world. */
+    public static int encode(Mat3DFloat rotation, Vec3DFloat scale) {
+        if (Math.abs(scale.x()) != 1 || Math.abs(scale.y()) != 1 || Math.abs(scale.z()) != 1) return 48;
+        Mat3DFloat m = rotation == null ? Mat3DFloat.IDENTITY : rotation;
+        float[][] rows = {{m.r00(), m.r01(), m.r02()}, {m.r10(), m.r11(), m.r12()}, {m.r20(), m.r21(), m.r22()}};
+        float[] size = {scale.x(), scale.y(), scale.z()};
+        for (int p = 0; p < PERMUTATIONS.length; p++) {
+            int flags = 0;
+            int axis = 0;
+            for (; axis < 3; axis++) {
+                int source = PERMUTATIONS[p][axis];
+                float component = rows[axis][source];
+                if (!(Math.abs(component) > .999999f)) break;
+                if (component * size[source] < 0) flags |= 1 << axis;
+            }
+            if (axis == 3) return p * 8 + flags;
+        }
+        return 48;
+    }
+
+    public static int[] operation(int[] op, int code) {
+        if (code == 0 || op.length < 6) return op;
+        return new int[] {op[0], op[1], op[2], op[3], op[4], op[5], code};
+    }
+
+    boolean negative(int axis) {
+        return (signs & (1 << axis)) != 0;
+    }
+
+    int[] map(int[] point, int mirror) {
+        int[] out = new int[3];
+        for (int a = 0; a < 3; a++) out[a] = negative(a) ? mirror - point[axes[a]] : point[axes[a]];
+        return out;
+    }
+
+    int axis(int source) {
+        for (int i = 0; i < 3; i++) if (axes[i] == source) return i;
+        throw new IllegalArgumentException("Invalid source axis");
+    }
+
+    int facing(int side) {
+        if (side < 0 || side >= 6) throw new IllegalArgumentException("Invalid side");
+        int[] target = map(DIRECTIONS[side], 0);
+        for (int i = 0; i < 6; i++) if (java.util.Arrays.equals(target, DIRECTIONS[i])) return i;
+        throw new IllegalArgumentException("Invalid direction");
+    }
+
+    int sides(int mask) {
+        int result = mask & ~63;
+        for (int i = 0; i < 6; i++) if ((mask & (1 << i)) != 0) result |= 1 << facing(i);
+        return result;
+    }
+
+    private boolean reflected() {
+        int parity = Integer.bitCount(signs);
+        for (int a = 0; a < 3; a++) for (int b = a + 1; b < 3; b++) if (axes[a] > axes[b]) parity++;
+        return (parity & 1) != 0;
+    }
+
+    private static final int[][] ORIENTATIONS = new int[24][3];
+
+    static {
+        // ArchitectureCraft Matrix3.sideRotations[side] * turnRotations[turn].
+        for (int i = 0; i < 24; i++) {
+            int[] angles = SIDES[i / 4];
+            Mat3DFloat m = Mat3DFloat.fromEulerDeg(angles[0], 0, angles[2])
+                    .mul(Mat3DFloat.fromEulerDeg(0, angles[1] + 90 * (i % 4), 0));
+            TileTransform rotation = new TileTransform(encode(m, Vec3DFloat.ONE));
+            for (int j = 0; j < 3; j++) ORIENTATIONS[i][j] = rotation.facing(new int[] {5, 1, 3}[j]);
+        }
+    }
+
+    void architecture(NBTTagCompound tag) {
+        int side = tag.getByte("side"), turn = tag.getByte("turn");
+        if (side < 0 || side >= 6 || turn < 0 || turn >= 4)
+            throw new IllegalArgumentException("Invalid shape orientation");
+        int[] current = ORIENTATIONS[4 * side + turn];
+        int[] target = {facing(current[0]), facing(current[1]), facing(current[2])};
+        // ArchitectureCraft stores proper rotations only. Reflect the local offset as well.
+        if (reflected()) {
+            target[0] ^= 1;
+            if (tag.hasKey("offsetX")) tag.setByte("offsetX", (byte) -tag.getByte("offsetX"));
+        }
+        for (int i = 0; i < 24; i++)
+            if (java.util.Arrays.equals(target, ORIENTATIONS[i])) {
+                tag.setByte("side", (byte) (i / 4));
+                tag.setByte("turn", (byte) (i % 4));
+                if (tag.hasKey("Disconnected")) tag.setInteger("Disconnected", sides(tag.getInteger("Disconnected")));
+                return;
+            }
+        throw new IllegalArgumentException("Unrepresentable shape orientation");
+    }
+}

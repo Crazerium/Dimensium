@@ -72,6 +72,7 @@ public class NoisePreviewRenderer {
     private static int[] buildPaletteRgbs(PaletteState paletteState) {
         int total = paletteState.totalPaletteWeight();
         if (total == 0) return new int[0];
+        BlockColorCache.INSTANCE.init();
         int[] rgbs = new int[total];
         int cursor = 0;
         for (int i = 0; i < paletteState.palette.size(); i++) {

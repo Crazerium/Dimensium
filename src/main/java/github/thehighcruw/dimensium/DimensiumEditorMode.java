@@ -4,6 +4,7 @@
  */
 package github.thehighcruw.dimensium;
 
+import github.thehighcruw.dimensium.editor.blueprint.Blueprint;
 import github.thehighcruw.dimensium.editor.freecam.FreecamState;
 import github.thehighcruw.dimensium.editor.handler.EditorWork;
 import github.thehighcruw.dimensium.editor.handler.ExtrudeHelper;
@@ -122,6 +123,7 @@ public class DimensiumEditorMode {
         inputSuspended = false;
         if (!active) {
             SelectionState sel = SelectionState.INSTANCE;
+            sel.onArchive = null;
             sel.pendingPos1 = false;
             sel.boxConfirmed = false;
         }
@@ -197,6 +199,8 @@ public class DimensiumEditorMode {
         SelectionState sel = SelectionState.INSTANCE;
         sel.clearSelection();
         sel.clipboard = null;
+        sel.beginArchive(0, 0, null);
+        Blueprint.clearHandles();
         sel.clipboardVersion++;
         EditorWork.cancel();
         ClipboardPlacementState.INSTANCE.cancel();

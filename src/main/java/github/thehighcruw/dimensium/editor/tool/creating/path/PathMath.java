@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.tool.creating.path;
 
 import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardBlock;
+import github.thehighcruw.dimensium.editor.history.TileTransform;
 import github.thehighcruw.dimensium.editor.tool.creating.modelling.ModellingMath;
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapeMath;
 import github.thehighcruw.dimensium.editor.tool.state.PaletteState;
@@ -507,11 +508,19 @@ public class PathMath {
         Vec3DInt anchor = Vec3DInt.from(cx, cy, cz);
 
         Mat3DFloat axes = rotation == null ? Mat3DFloat.IDENTITY : rotation;
+        int transform = -1;
         for (ClipboardBlock cb : offsets) {
             Block block = Block.getBlockFromName(cb.registryName());
             if (block == null) continue;
             Vec3DInt position = anchor.plus(centeredOffset(cb.offset(), clipDim, shift, axes));
             if (position.y() < 0 || position.y() > 255) continue;
+            if (cb.snapshot() != 0) {
+                if (transform < 0) transform = TileTransform.encode(axes, Vec3DFloat.ONE);
+                out.put(
+                        ChangeProposal.packKey(position),
+                        new int[] {Block.getIdFromBlock(block), cb.meta(), cb.snapshot(), transform});
+                continue;
+            }
             int meta = rotation == null ? cb.meta() : BlockMetaRotator.rotateOrKeep(block, cb.meta(), axes);
             out.put(ChangeProposal.packKey(position), new int[] {Block.getIdFromBlock(block), meta});
         }

@@ -4,12 +4,17 @@
  */
 package github.thehighcruw.dimensium.shared.util;
 
+import codechicken.nei.ItemList;
 import codechicken.nei.api.ItemInfo;
+import com.google.common.collect.ListMultimap;
+import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import gregtech.api.GregTechAPI;
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.BitSet;
+import java.util.Collections;
 import java.util.List;
 import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
@@ -61,26 +66,56 @@ public final class BlockUtils {
         return new int[] {Block.getIdFromBlock(blk), stack.getItemDamage()};
     }
 
+    private static WeakReference<List<ItemStack>> catalogSource = new WeakReference<>(null);
+    private static List<ItemStack> catalog;
+
+    /** Read NEI's published permutations. Never run or change its search filters. Render thread only. */
     @SuppressWarnings("unchecked")
     public static List<ItemStack> collectPlaceableBlocks() {
+        List<ItemStack> source = ItemList.loadFinished ? ItemList.items : null;
+        if (source != null && source == catalogSource.get() && catalog != null) return catalog;
+        long start = System.nanoTime();
+        ListMultimap<Item, ItemStack> index = source == null ? null : ItemList.itemMap;
         List<ItemStack> result = new ArrayList<>();
         for (Item item : (Iterable<Item>) Item.itemRegistry) {
             if (!(item instanceof ItemBlock)) continue;
 
-            List<ItemStack> permutations = new ArrayList<>(ItemInfo.itemOverrides.get(item));
-            if (permutations.isEmpty()) {
-                item.getSubItems(item, null, permutations);
+            List<ItemStack> permutations;
+            if (index != null && index.containsKey(item)) {
+                permutations = new ArrayList<>(index.get(item));
+            } else {
+                permutations = new ArrayList<>(ItemInfo.itemOverrides.get(item));
+                if (permutations.isEmpty()) {
+                    try {
+                        item.getSubItems(item, null, permutations);
+                    } catch (RuntimeException ex) {
+                        Dimensium.logger.debug(
+                                "Skipping broken block variants for {}",
+                                item.getClass().getName(),
+                                ex);
+                        continue;
+                    }
+                }
+                permutations.addAll(ItemInfo.itemVariants.get(item));
             }
-            permutations.addAll(ItemInfo.itemVariants.get(item));
             permutations.removeIf(s -> s == null
                     || s.getItem() == null
+                    || s.getItemDamage() < 0
                     || s.getItemDamage() == OreDictionary.WILDCARD_VALUE
                     || Block.getBlockFromItem(s.getItem()) == null
                     || Block.getBlockFromItem(s.getItem()) == Blocks.air);
             result.addAll(permutations);
         }
         addGT5Machines(result);
-        return result;
+        Dimensium.logger.info(
+                "Dimensium block catalog built in {} ms ({} variants, NEI index {})",
+                (System.nanoTime() - start) / 1_000_000L,
+                result.size(),
+                index != null);
+        if (source == null || source != ItemList.items) return result;
+        catalogSource = new WeakReference<>(source);
+        catalog = Collections.unmodifiableList(result);
+        return catalog;
     }
 
     private static void addGT5Machines(List<ItemStack> out) {

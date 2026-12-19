@@ -35,6 +35,7 @@ public class PacketHistoryEntry implements IPacket {
     private int txId;
     private boolean isFinalChunk;
     private boolean includesAfter; // true when server sends after-state explicitly
+    private boolean reordered;
     private String action = "";
     private List<int[]> beforeChunk = new ArrayList<>(); // {x,y,z,id,meta}
     private List<int[]> afterChunk = new ArrayList<>(); // {x,y,z,id,meta} — only when includesAfter
@@ -61,6 +62,16 @@ public class PacketHistoryEntry implements IPacket {
      * to the client, so it must be included.
      */
     public static void sendChunked(EntityPlayerMP player, int txId, String action, int[][] before, int[][] after) {
+        send(player, txId, action, before, after, false);
+    }
+
+    /** Large edits with linked structures may be reordered to make cancellation safe. */
+    public static void sendReordered(EntityPlayerMP player, int txId, String action, int[][] before, int[][] after) {
+        send(player, txId, action, before, after, true);
+    }
+
+    private static void send(
+            EntityPlayerMP player, int txId, String action, int[][] before, int[][] after, boolean reordered) {
         boolean hasAfter = (after != null && after.length > 0);
         int total = before.length;
         for (int start = 0; start < total; start += CHUNK_SIZE) {
@@ -76,7 +87,9 @@ public class PacketHistoryEntry implements IPacket {
                 for (int i = start; i < aEnd; i++) aChunk.add(after[i]);
             }
 
-            PacketHandler.CHANNEL.sendTo(new PacketHistoryEntry(txId, fin, hasAfter, action, bChunk, aChunk), player);
+            PacketHistoryEntry packet = new PacketHistoryEntry(txId, fin, hasAfter, action, bChunk, aChunk);
+            packet.reordered = reordered;
+            PacketHandler.CHANNEL.sendTo(packet, player);
         }
     }
 
@@ -86,7 +99,7 @@ public class PacketHistoryEntry implements IPacket {
     public void encode(PacketBuffer buf) throws IOException {
         buf.writeInt(txId);
         buf.writeBoolean(isFinalChunk);
-        buf.writeBoolean(includesAfter);
+        buf.writeByte(reordered ? 2 : includesAfter ? 1 : 0);
         PacketUtils.writeString(buf, action);
         PacketBlockList.encodeBlocks(buf, beforeChunk);
         if (includesAfter) PacketBlockList.encodeBlocks(buf, afterChunk);
@@ -96,7 +109,9 @@ public class PacketHistoryEntry implements IPacket {
     public void decode(PacketBuffer buf) throws IOException {
         txId = buf.readInt();
         isFinalChunk = buf.readBoolean();
-        includesAfter = buf.readBoolean();
+        int mode = buf.readUnsignedByte();
+        includesAfter = mode != 0;
+        reordered = mode == 2;
         action = PacketUtils.readString(buf);
         beforeChunk = PacketBlockList.decodeBlocks(buf);
         afterChunk = includesAfter ? PacketBlockList.decodeBlocks(buf) : new ArrayList<>();
@@ -132,11 +147,15 @@ public class PacketHistoryEntry implements IPacket {
 
         // After-state: prefer explicitly sent (server-originated); fall back to client buffer.
         List<int[]> allAfter = pendingAfter.remove(txId);
-        if (allAfter == null) allAfter = BlockSender.takeAfterOps(txId);
+        if (reordered) BlockSender.takeAfterOps(txId);
+        else if (allAfter == null) allAfter = BlockSender.takeAfterOps(txId);
         if (allAfter == null) return null;
 
         ClientEditHistory.INSTANCE.addEntry(
-                includesAfter ? 0 : txId, act, allBefore.toArray(new int[0][]), allAfter.toArray(new int[0][]));
+                includesAfter && !reordered ? 0 : txId,
+                act,
+                allBefore.toArray(new int[0][]),
+                allAfter.toArray(new int[0][]));
         return null;
     }
 }

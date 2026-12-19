@@ -8,7 +8,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com). Run `scripts/rele
 - Added English and Russian GuideNH pages, hotbar palettes, multi-word block search, inventory picks and a world eyedropper.
 - Added fixed NumPad camera views, adjustable sprint speed, polygon lasso and numeric Move commands. Use G or R, an axis and a value.
 - Added Stack gaps, live previews, optional selection after Stack and Paste, and adjustable transform pivots.
-- Added server-side snapshots for standalone LittleTiles blocks, ArchitectureCraft shapes, GregTech cables and electric floodlight settings. Use matching client and server builds. These snapshots are session-only. Cut and blueprint saving reject them.
+- Added server snapshots for LittleTiles microblocks and linked structures, ArchitectureCraft shapes, GregTech cables and electric floodlight settings. Copy full structures, rotate in quarter turns and mirror at original size. Unsupported or incomplete data cancels the edit before placement.
+- Cut waits for a server backup. Blueprints and cut backups with special blocks require the original installation's private `dimensium/tile-archive.key`. Update client and server together.
+- Invert selection outlines against the background and preview Elevation in white. Guard the editor matrix stack when switching to another mod's screen.
+- Defer the colour atlas scan until a tool needs it, reuse NEI's block index and time slow searches separately from the editor picker.
 - Drag multiple Stack axes for a grid, or type a count and direction such as `20 U`. Use `Ctrl+Z` to undo a drag. Automatic placement after typing is optional.
 - Expand selections along an axis. Use `Ctrl+D` to deselect and the History buttons to undo or redo edits. Box confirmation on release and selection history are enabled by default.
 - Load palettes in Autoshade and Path. Path previews the curve, supports linked point settings and local undo, and centers stamps with an adjustable offset.

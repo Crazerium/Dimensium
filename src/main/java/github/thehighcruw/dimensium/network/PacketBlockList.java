@@ -90,7 +90,9 @@ public class PacketBlockList implements IPacket {
             buf.writeInt(b[1]);
             buf.writeInt(b[2]);
             // Negative wire IDs flag an additional server-side snapshot handle.
-            buf.writeInt(b.length > 5 ? ~b[3] : b[3]);
+            // The upper byte of an extended record carries its signed axis permutation.
+            int extended = b.length > 6 ? (b[6] << 24) | b[3] : b[3];
+            buf.writeInt(b.length > 5 ? ~extended : b[3]);
             buf.writeShort(b[4]);
             if (b.length > 5) buf.writeInt(b[5]);
         }
@@ -106,7 +108,16 @@ public class PacketBlockList implements IPacket {
                     z = buf.readInt(),
                     id = buf.readInt(),
                     meta = buf.readUnsignedShort();
-            list.add(id < 0 ? new int[] {x, y, z, ~id, meta, buf.readInt()} : new int[] {x, y, z, id, meta});
+            if (id >= 0) list.add(new int[] {x, y, z, id, meta});
+            else {
+                int code = (~id) >>> 24;
+                int block = (~id) & 0xffffff;
+                int handle = buf.readInt();
+                list.add(
+                        code == 0
+                                ? new int[] {x, y, z, block, meta, handle}
+                                : new int[] {x, y, z, block, meta, handle, code});
+            }
         }
         return list;
     }
