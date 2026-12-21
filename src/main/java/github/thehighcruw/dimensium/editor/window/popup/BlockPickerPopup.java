@@ -66,6 +66,7 @@ public class BlockPickerPopup {
     private Consumer<ItemStack> callback = null;
     private ItemStack initialSelection = null;
     private boolean initialIsAir = false;
+    private final ImBoolean rememberInput = new ImBoolean(true);
     private final ImString searchBuf = new ImString(256);
 
     // ── Layout ────────────────────────────────────────────────────────────────
@@ -138,18 +139,25 @@ public class BlockPickerPopup {
         callback = cb;
         initialSelection = initial;
         initialIsAir = false;
-        searchBuf.set("");
-        searchChanged = 0;
-        page = 0;
-        searchCursor = 0;
-        cachedQuery = null;
-        cachedResults = Collections.emptyList();
+        if (!rememberInput.get()) {
+            searchBuf.set("");
+            searchChanged = 0;
+            page = 0;
+            resetFilter();
+        }
+        gridDirty = true;
     }
 
     /** Open the picker with Air pre-selected. */
     public void openSelectAir(Consumer<ItemStack> cb) {
         open(cb, null);
         initialIsAir = true;
+    }
+
+    private void resetFilter() {
+        searchCursor = 0;
+        cachedQuery = null;
+        cachedResults = Collections.emptyList();
     }
 
     public void close() {
@@ -162,9 +170,7 @@ public class BlockPickerPopup {
         callback = null;
         initialSelection = null;
         initialIsAir = false;
-        searchCursor = 0;
-        cachedQuery = null;
-        cachedResults = Collections.emptyList();
+        if (!rememberInput.get() || blocks == null) resetFilter();
     }
 
     public boolean isOpen() {
@@ -240,9 +246,12 @@ public class BlockPickerPopup {
             searchNames.clear();
         }
         if (grouping.get()) indexGroups();
+        String rememberLabel = I18n.format("dimensium.picker.remember");
         float lineWidth = _popupW - _padX * 2f;
         String groupToggle = I18n.format("dimensium.ui.block_picker.groups");
-        ImGui.setNextItemWidth(Math.max(60, lineWidth - ImGui.calcTextSizeX(groupToggle) - frameH - 20));
+        ImGui.setNextItemWidth(Math.max(
+                60,
+                lineWidth - ImGui.calcTextSizeX(groupToggle) - ImGui.calcTextSizeX(rememberLabel) - 2 * frameH - 36));
         if (ImGui.inputText("##bp_search", searchBuf)) {
             gridDirty = true;
             searchChanged = System.nanoTime();
@@ -255,6 +264,8 @@ public class BlockPickerPopup {
             page = 0;
             gridDirty = true;
         }
+        ImGui.sameLine();
+        ImGui.checkbox(rememberLabel, rememberInput);
         List<ItemStack> matches = getPickerResults();
         if (gridDirty) rebuildGrid(matches);
         List<ItemStack> results = grid;

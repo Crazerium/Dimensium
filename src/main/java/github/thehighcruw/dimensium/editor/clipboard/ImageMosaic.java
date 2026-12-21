@@ -1,0 +1,94 @@
+/*
+ * Copyright (c) 2026 TheHighcruw
+ * SPDX-License-Identifier: MIT
+ */
+package github.thehighcruw.dimensium.editor.clipboard;
+
+import com.github.bsideup.jabel.Desugar;
+import github.thehighcruw.dimensium.shared.math.Vec3DInt;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import javax.imageio.ImageIO;
+import javax.imageio.stream.FileImageInputStream;
+
+public final class ImageMosaic {
+
+    private ImageMosaic() {}
+
+    public static final int MAX_SIDE = 256;
+
+    @Desugar
+    public record Material(String name, int meta, int rgb) {}
+
+    public static BufferedImage load(File file) throws IOException {
+        if (!file.isFile() || file.length() > 64L * 1024 * 1024)
+            throw new IOException("Image file exceeds 64 MiB or is missing");
+        try (var stream = new FileImageInputStream(file)) {
+            var readers = ImageIO.getImageReaders(stream);
+            if (!readers.hasNext()) throw new IOException("Unknown image format");
+            var reader = readers.next();
+            try {
+                String format = reader.getFormatName();
+                if (!"png".equalsIgnoreCase(format) && !"jpeg".equalsIgnoreCase(format))
+                    throw new IOException("Expected PNG or JPEG");
+                reader.setInput(stream, true, true);
+                int w = reader.getWidth(0), h = reader.getHeight(0);
+                if (w <= 0 || h <= 0 || (long) w * h > 67108864L || Math.max(w, h) > 16384)
+                    throw new IOException("Image dimensions exceed limit");
+                var params = reader.getDefaultReadParam();
+                int step = Math.max(1, Math.max(w, h) / 1024);
+                params.setSourceSubsampling(step, step, 0, 0);
+                return reader.read(0, params);
+            } finally {
+                reader.dispose();
+            }
+        }
+    }
+
+    public static int fit(int pixels, int longest, int side) {
+        return Math.max(1, Math.min(MAX_SIDE, Math.round((float) pixels * side / longest)));
+    }
+
+    private static Material closest(int rgb, List<Material> candidates) {
+        int distance = Integer.MAX_VALUE;
+        Material best = null;
+        for (var block : candidates) {
+            int r = (rgb >> 16 & 255) - (block.rgb() >> 16 & 255);
+            int g = (rgb >> 8 & 255) - (block.rgb() >> 8 & 255);
+            int b = (rgb & 255) - (block.rgb() & 255);
+            int d = 2 * r * r + 4 * g * g + 3 * b * b;
+            if (d < distance) {
+                distance = d;
+                best = block;
+                if (d == 0) break;
+            }
+        }
+        return best;
+    }
+
+    public static List<ClipboardBlock> convert(
+            BufferedImage source, int w, int h, boolean erase, List<Material> palette) {
+        if (w < 1 || w > MAX_SIDE || h < 1 || h > MAX_SIDE || palette.isEmpty())
+            throw new IllegalArgumentException("Invalid mosaic size or empty palette");
+        var blocks = new ArrayList<ClipboardBlock>();
+        var colors = new HashMap<Integer, Material>();
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                int argb = source.getRGB(
+                        (2 * x + 1) * source.getWidth() / (2 * w), (2 * y + 1) * source.getHeight() / (2 * h));
+                var offset = Vec3DInt.from(x, h - y - 1, 0);
+                if ((argb >>> 24) < 128) {
+                    if (erase) blocks.add(new ClipboardBlock(offset, "minecraft:air", 0));
+                    continue;
+                }
+                var material = colors.computeIfAbsent(argb & 0xffffff, key -> closest(key, palette));
+                blocks.add(new ClipboardBlock(offset, material.name(), material.meta()));
+            }
+        }
+        return blocks;
+    }
+}

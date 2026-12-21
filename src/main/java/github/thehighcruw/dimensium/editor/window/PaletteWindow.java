@@ -7,6 +7,7 @@ package github.thehighcruw.dimensium.editor.window;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.DimensiumConfig;
+import github.thehighcruw.dimensium.editor.history.ClientEditHistory;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.overlay.OverlayRenderer;
 import github.thehighcruw.dimensium.editor.overlay.StatusBar;
@@ -73,9 +74,13 @@ public class PaletteWindow extends ToggleableWindow {
         }
 
         renderActiveBlock(scale);
-        if (ImGui.button(I18n.format("dimensium.palette.hotbar"), -1, 0)) {
+        ImGui.text(I18n.format("dimensium.palette.from"));
+        boolean hotbar = ImGui.button(I18n.format("dimensium.palette.hotbar_name"));
+        ImGui.sameLine();
+        boolean inventory = ImGui.button(I18n.format("dimensium.palette.inventory"));
+        if (hotbar || inventory) {
             PaletteState source = new PaletteState();
-            for (int i = 0; i < 9; i++) {
+            for (int i = 0; i < (inventory ? 36 : 9); i++) {
                 ItemStack stack = Minecraft.getMinecraft().thePlayer.inventory.getStackInSlot(i);
                 if (stack != null && stack.getItem() instanceof ItemBlock) {
                     ItemStack copy = stack.copy();
@@ -84,12 +89,13 @@ public class PaletteWindow extends ToggleableWindow {
                 }
             }
             PaletteRegistry registry = PaletteRegistry.INSTANCE;
-            String name = I18n.format("dimensium.palette.hotbar_name") + " "
+            String name = I18n.format(inventory ? "dimensium.palette.inventory" : "dimensium.palette.hotbar_name") + " "
                     + (registry.getCategories().size() + 1);
             if (registry.storePalette(name, source)) {
-                registry.getCategories()
-                        .get(registry.getCategories().size() - 1)
-                        .applyTo(PaletteState.INSTANCE);
+                var created =
+                        registry.getCategories().get(registry.getCategories().size() - 1);
+                registry.used(created);
+                created.applyTo(PaletteState.INSTANCE);
                 PainterToolState.INSTANCE.usePalette = true;
                 StatusBar.INSTANCE.showMessage("dimensium.palette.imported", name);
             } else StatusBar.INSTANCE.showMessage("dimensium.palette.no_hotbar");
@@ -101,7 +107,17 @@ public class PaletteWindow extends ToggleableWindow {
         }
         ImGui.separator();
 
-        if (PanelSection.begin(I18n.format("dimensium.palette.recent"))) {
+        var recent = PaletteRegistry.INSTANCE.recent();
+        String suffix =
+                recent.isEmpty() || !PainterToolState.INSTANCE.usePalette ? "" : " (" + recent.get(0).name + ")";
+        if (PanelSection.begin(I18n.format("dimensium.palette.recent") + suffix + "###paletteRecent")) {
+            for (var item : recent) {
+                if (ImGui.button(item.name + "##recent" + recent.indexOf(item), -1, 0)) {
+                    item.applyTo(PaletteState.INSTANCE);
+                    PaletteRegistry.INSTANCE.used(item);
+                    PainterToolState.INSTANCE.usePalette = true;
+                }
+            }
             renderRecentBlocks(scale);
         }
         PanelSection.end();
@@ -179,8 +195,10 @@ public class PaletteWindow extends ToggleableWindow {
             if (DeferredItemRender.placeButton("##pal_active_block", active, CELL_SIZE * scale)) {
                 OverlayRenderer.picker.open(this::applyPickedBlock);
             }
+            if (ImGui.isItemClicked(1)) clearActive();
             ImGui.sameLine(0, 8f * scale);
             ImGui.text(active.getDisplayName());
+            if (ImGui.isItemClicked(1)) clearActive();
         } else if (sel.selectedIsAir) {
             if (ImGui.button(
                     I18n.format("dimensium.ui.block_picker.air") + "##pal_pick_active",
@@ -188,6 +206,7 @@ public class PaletteWindow extends ToggleableWindow {
                     0)) {
                 OverlayRenderer.picker.open(this::applyPickedBlock);
             }
+            if (ImGui.isItemClicked(1)) clearActive();
         } else {
             if (ImGui.button(
                     I18n.format("dimensium.palette.active_block") + "##pal_pick_active",
@@ -237,7 +256,19 @@ public class PaletteWindow extends ToggleableWindow {
         }
     }
 
-    private void applyPickedBlock(ItemStack picked) {
+    private void clearActive() {
+        var sel = SelectedBlockState.INSTANCE;
+        var previous = sel.selectedBlock == null ? null : sel.selectedBlock.copy();
+        boolean air = sel.selectedIsAir;
+        sel.selectedBlock = null;
+        sel.selectedIsAir = false;
+        ClientEditHistory.INSTANCE.recordLocal(I18n.format("dimensium.palette.clear"), forward -> {
+            sel.selectedBlock = forward || previous == null ? null : previous.copy();
+            sel.selectedIsAir = !forward && air;
+        });
+    }
+
+    public void applyPickedBlock(ItemStack picked) {
         PainterToolState.INSTANCE.usePalette = false;
         if (picked == null) {
             SelectedBlockState.INSTANCE.selectedBlock = null;

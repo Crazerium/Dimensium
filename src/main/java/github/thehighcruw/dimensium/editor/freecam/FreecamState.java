@@ -76,6 +76,10 @@ public class FreecamState {
     private boolean enabledFlight;
 
     public void updateBody() {
+        updateBody(false);
+    }
+
+    public void updateBody(boolean exiting) {
         var mc = Minecraft.getMinecraft();
         if (!active
                 || body == null
@@ -91,12 +95,26 @@ public class FreecamState {
         }
         body.motionX = body.motionY = body.motionZ = 0;
         body.fallDistance = 0;
-        if (!DimensiumConfig.followCamera || cameraEntity == null) return;
+        if ((!exiting && !DimensiumConfig.followCamera)
+                || cameraEntity == null
+                || mc.theWorld == null
+                || body.worldObj != mc.theWorld
+                || cameraEntity.worldObj != mc.theWorld) return;
         // Approach large orbit jumps gradually through ordinary player movement.
         var cam = cameraEntity;
         double dx = cam.posX - body.posX,
                 dy = Math.max(1, Math.min(mc.theWorld.getHeight() - 1, cam.posY - body.getEyeHeight())) - body.posY,
                 dz = cam.posZ - body.posZ;
+        if (exiting) {
+            if (Math.abs(cam.posX) < 29999984
+                    && Math.abs(cam.posZ) < 29999984
+                    && Double.isFinite(dy)
+                    && Float.isFinite(cam.rotationYaw)
+                    && Float.isFinite(cam.rotationPitch)) {
+                body.setPositionAndRotation(cam.posX, body.posY + dy, cam.posZ, cam.rotationYaw, cam.rotationPitch);
+            }
+            return;
+        }
         double factor = 6 / Math.max(6, Math.sqrt(dx * dx + dy * dy + dz * dz));
         if (Double.isFinite(factor) && factor > 0)
             body.setPosition(body.posX + dx * factor, body.posY + dy * factor, body.posZ + dz * factor);

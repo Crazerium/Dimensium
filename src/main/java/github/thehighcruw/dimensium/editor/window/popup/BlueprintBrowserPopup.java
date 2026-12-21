@@ -10,6 +10,7 @@ import github.thehighcruw.dimensium.editor.blueprint.Blueprint;
 import github.thehighcruw.dimensium.editor.blueprint.BlueprintIO;
 import github.thehighcruw.dimensium.editor.blueprint.BlueprintRegistry;
 import github.thehighcruw.dimensium.editor.blueprint.BlueprintThumbnailCache;
+import github.thehighcruw.dimensium.editor.blueprint.BlueprintThumbnails;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
@@ -47,6 +48,15 @@ public class BlueprintBrowserPopup {
     private static final String TAGS_POPUP_ID = "bp_tags";
     private long tagRevision;
     private ImString editTags;
+    private final ImString folder = new ImString(1024);
+    private java.nio.file.Path library;
+
+    private String folderName(File file) {
+        return library.relativize(file.toPath().toAbsolutePath().normalize().getParent())
+                .toString()
+                .replace('\\', '/');
+    }
+
     private boolean focusTags;
     private boolean tagsFailed;
     private static final String RENAME_POPUP_ID = "bp_rename";
@@ -62,6 +72,7 @@ public class BlueprintBrowserPopup {
     private String renameError;
     private boolean focusRename;
 
+    private final BlueprintThumbnails generated = new BlueprintThumbnails();
     private final BlueprintThumbnailCache thumbCache = new BlueprintThumbnailCache();
     private final List<File> staleThumbnails = new ArrayList<>();
 
@@ -94,6 +105,7 @@ public class BlueprintBrowserPopup {
 
     /** Opens the browser; {@code callback} receives the selected blueprint instead of loading it to clipboard. */
     public void open(Consumer<Blueprint> callback) {
+        library = BlueprintIO.getBlueprintsDir().toPath().toAbsolutePath().normalize();
         open = true;
         pendingOpen = true;
         selectionCallback = callback;
@@ -101,6 +113,7 @@ public class BlueprintBrowserPopup {
         nameSearchBuf.set("");
         tagSearchBuf.set("");
         BlueprintRegistry.INSTANCE.refresh();
+        generated.reset();
         buildTagCloud();
     }
 
@@ -148,6 +161,7 @@ public class BlueprintBrowserPopup {
         }
 
         if (tagRevision != BlueprintRegistry.INSTANCE.revision()) buildTagCloud();
+        generated.tick();
         renderSearchBar();
         renderTagCloud();
         ImGui.separator();
@@ -172,12 +186,31 @@ public class BlueprintBrowserPopup {
             }
         } else {
             float cellHeight = CELL + ImGui.getTextLineHeight();
-            for (int i = 0; i < filtered.size(); i++) {
-                Map.Entry<File, Blueprint> entry = filtered.get(i);
+            String previous = null;
+            boolean expanded = true;
+            int column = 0;
+            var grouped = new ArrayList<>(filtered);
+            grouped.sort(java.util.Comparator.comparing(entry -> folderName(entry.getKey())));
+            for (int i = 0; i < grouped.size(); i++) {
+                Map.Entry<File, Blueprint> entry = grouped.get(i);
                 File file = entry.getKey();
                 Blueprint meta = entry.getValue();
 
-                int col = i % COLS;
+                String group = folderName(file);
+                if (!group.equals(previous)) {
+                    column = 0;
+                    previous = group;
+                    ImGuiManager.INSTANCE.requestGlyphs(group);
+                    expanded = group.isEmpty();
+                    if (!expanded
+                            && (!tagSearchBuf.get().isEmpty()
+                                    || !nameSearchBuf.get().isEmpty())) {
+                        ImGui.textUnformatted(group);
+                        expanded = true;
+                    } else if (!expanded) expanded = ImGui.collapsingHeader(group + "##bpFolder");
+                }
+                if (!expanded) continue;
+                int col = column++ % COLS;
                 if (col != 0) ImGui.sameLine(0, 2);
 
                 ImVec2 pos = new ImVec2();
@@ -229,6 +262,7 @@ public class BlueprintBrowserPopup {
                     }
                     if (ImGui.menuItem(I18n.format("dimensium.blueprint.browser.tags"))) {
                         actionFile = file;
+                        folder.set(folderName(file));
                         String value = String.join(", ", meta.tags());
                         editTags = new ImString(value, value.getBytes(StandardCharsets.UTF_8).length + 512);
                         focusTags = true;
@@ -311,7 +345,10 @@ public class BlueprintBrowserPopup {
         List<Map.Entry<File, Blueprint>> result = new ArrayList<>();
         for (Map.Entry<File, Blueprint> e : all) {
             Blueprint meta = e.getValue();
-            boolean nameOk = nameQ.isEmpty() || meta.name().toLowerCase().contains(nameQ);
+            boolean nameOk = nameQ.isEmpty()
+                    || (meta.name() + " " + folderName(e.getKey()))
+                            .toLowerCase()
+                            .contains(nameQ);
             boolean tagOk = tagQ.isEmpty() || hasMatchingTag(meta, tagQ);
             if (nameOk && tagOk) result.add(e);
         }
@@ -354,10 +391,19 @@ public class BlueprintBrowserPopup {
         ImGui.setNextItemWidth(420f);
         if (ImGui.inputText("##edit_tags", editTags)) ImGuiManager.INSTANCE.requestGlyphs(editTags.get());
         CreateBlueprintPopup.renderSuggestedTags(editTags, tagCloud);
+        ImGui.setNextItemWidth(420f);
+        if (ImGui.inputTextWithHint("##folder", I18n.format("dimensium.library.folder"), folder))
+            ImGuiManager.INSTANCE.requestGlyphs(folder.get());
         if (tagsFailed) ImGui.textColored(1f, 0.4f, 0.26f, 1f, I18n.format("dimensium.blueprint.create.error.save"));
         if (ImGui.button(I18n.format("dimensium.blueprint.create.save")) || CreateBlueprintPopup.submitPressed()) {
             try {
-                BlueprintIO.updateTags(actionFile, CreateBlueprintPopup.parseTags(editTags.get()));
+                File target = BlueprintIO.organize(
+                        actionFile,
+                        BlueprintIO.getBlueprintsDir(),
+                        folder.get(),
+                        CreateBlueprintPopup.parseTags(editTags.get()));
+                staleThumbnails.add(actionFile);
+                staleThumbnails.add(target);
                 BlueprintRegistry.INSTANCE.forceReload();
                 actionFile = null;
                 ImGui.closeCurrentPopup();

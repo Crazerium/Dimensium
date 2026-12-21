@@ -9,6 +9,7 @@ import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.freecam.CameraTarget;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
+import github.thehighcruw.dimensium.editor.overlay.ViewState;
 import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
 import github.thehighcruw.dimensium.editor.window.imgui.ToggleableWindow;
 import github.thehighcruw.dimensium.editor.window.popup.SettingsModal;
@@ -58,6 +59,12 @@ public class SelectionWindow extends ToggleableWindow {
                 if (hasSel) {
                     ImGui.text(String.format("Blocks  %d", sel.size()));
                     ImGui.text(String.format("Size  %d × %d × %d", sel.width(), sel.height(), sel.depth()));
+                    var view = ViewState.INSTANCE;
+                    if (ImGui.checkbox(I18n.format("dimensium.select.outline"), view.outlineOnly))
+                        view.outlineOnly = !view.outlineOnly;
+                    if (ImGui.checkbox(I18n.format("dimensium.select.hidden"), !view.showSelection))
+                        view.showSelection = !view.showSelection;
+                    SettingsModal.INSTANCE.bindingHint(SidebarAction.SHOW_SELECTION.label);
                 }
             }
 
@@ -80,7 +87,7 @@ public class SelectionWindow extends ToggleableWindow {
             if (StackPlacement.INSTANCE.active() && StackPlacement.INSTANCE.expanding()) {
                 OperationsWindow.drawPlacement(StackPlacement.INSTANCE, w);
             } else SidebarAction.EXTEND.button(w);
-            if (!DimensiumConfig.compactSelection) {
+            if (!SettingsModal.INSTANCE.compactSelection()) {
                 SidebarAction.EXPAND.button(w);
                 SidebarAction.SHRINK.button(w);
             }

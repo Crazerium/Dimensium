@@ -6,6 +6,8 @@ package github.thehighcruw.dimensium.editor.tool.state;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.Dimensium;
+import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.shared.util.BlockUtils;
 import java.io.File;
 import java.io.FileInputStream;
@@ -15,7 +17,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import net.minecraft.block.Block;
-import net.minecraft.client.Minecraft;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.CompressedStreamTools;
@@ -32,6 +33,8 @@ public class PaletteRegistry {
     public static class PaletteCategory {
 
         public String name;
+        public String folder = "";
+        public String tags = "";
         public final List<ItemStack> blocks = new ArrayList<>();
         private final List<Integer> weights = new ArrayList<>();
 
@@ -84,6 +87,7 @@ public class PaletteRegistry {
     }
 
     public void addCategory(String name) {
+        for (var item : categories) if (item.blocks.isEmpty()) return;
         categories.add(new PaletteCategory(name));
         save();
     }
@@ -148,8 +152,76 @@ public class PaletteRegistry {
 
     // ── Persistence ───────────────────────────────────────────────────────────
 
+    public boolean update(PaletteCategory cat, String name, String folder, String tags) {
+        if (!categories.contains(cat) || name.isEmpty()) return false;
+        for (var other : categories) if (other != cat && name.equalsIgnoreCase(other.name)) return false;
+        String oldName = cat.name, oldFolder = cat.folder, oldTags = cat.tags;
+        cat.name = name;
+        cat.folder = folder;
+        cat.tags = tags;
+        if (writeFile()) return true;
+        cat.name = oldName;
+        cat.folder = oldFolder;
+        cat.tags = oldTags;
+        return false;
+    }
+
+    private final List<PaletteCategory> recent = new ArrayList<>();
+
+    public void used(PaletteCategory item) {
+        recent.remove(item);
+        recent.add(0, item);
+        while (recent.size() > Math.max(1, DimensiumConfig.paletteHistory)) recent.remove(recent.size() - 1);
+    }
+
+    public List<PaletteCategory> recent() {
+        recent.retainAll(categories);
+        return new ArrayList<>(recent.subList(0, Math.min(recent.size(), Math.max(1, DimensiumConfig.paletteHistory))));
+    }
+
+    public int transfer(boolean importing, java.util.Collection<PaletteCategory> selected) {
+        var dir = saveFile().toPath().getParent().resolve(importing ? "import" : "export");
+        int count = 0;
+        try {
+            java.nio.file.Files.createDirectories(dir);
+            if (importing) {
+                try (var files = java.nio.file.Files.newDirectoryStream(dir, "*.palette")) {
+                    for (var path : files) {
+                        if (count >= 256) break;
+                        try {
+                            var cat = PaletteExchange.read(path);
+                            if (cat == null || categories.stream().anyMatch(old -> old.name.equalsIgnoreCase(cat.name)))
+                                continue;
+                            categories.add(cat);
+                            count++;
+                        } catch (IOException | RuntimeException error) {
+                            Dimensium.logger.warn("Skipped palette {}", path, error);
+                        }
+                    }
+                } finally {
+                    if (count > 0 && !writeFile()) {
+                        categories
+                                .subList(categories.size() - count, categories.size())
+                                .clear();
+                        count = 0;
+                    }
+                }
+            } else {
+                long time = System.currentTimeMillis();
+                for (var cat : selected) {
+                    if (cat.blocks.isEmpty()) continue;
+                    PaletteExchange.write(dir.resolve("palette-" + time + "-" + count + ".palette"), cat);
+                    count++;
+                }
+            }
+        } catch (IOException | RuntimeException error) {
+            Dimensium.logger.warn("Palette transfer failed", error);
+        }
+        return count;
+    }
+
     private File saveFile() {
-        return new File(Minecraft.getMinecraft().mcDataDir, "dimensium_palette.dat");
+        return EditorFiles.path("palettes/library.dat", "dimensium_palette.dat");
     }
 
     public void save() {
@@ -162,6 +234,8 @@ public class PaletteRegistry {
         for (PaletteCategory cat : categories) {
             NBTTagCompound catTag = new NBTTagCompound();
             catTag.setString("name", cat.name);
+            catTag.setString("folder", cat.folder);
+            catTag.setString("tags", cat.tags);
             NBTTagList blockList = new NBTTagList();
             for (int i = 0; i < cat.blocks.size(); i++) {
                 ItemStack s = cat.blocks.get(i);
@@ -193,6 +267,7 @@ public class PaletteRegistry {
 
     public void load() {
         categories.clear();
+        recent.clear();
         File file = saveFile();
         if (!file.exists()) return;
         try (FileInputStream fis = new FileInputStream(file)) {
@@ -201,6 +276,8 @@ public class PaletteRegistry {
             for (int i = 0; i < catList.tagCount(); i++) {
                 NBTTagCompound catTag = catList.getCompoundTagAt(i);
                 PaletteCategory cat = new PaletteCategory(catTag.getString("name"));
+                cat.folder = catTag.getString("folder");
+                cat.tags = catTag.getString("tags");
                 NBTTagList blockList = catTag.getTagList("blocks", 10);
                 for (int j = 0; j < blockList.tagCount(); j++) {
                     NBTTagCompound blockTag = blockList.getCompoundTagAt(j);

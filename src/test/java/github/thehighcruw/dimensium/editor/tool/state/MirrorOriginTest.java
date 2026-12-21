@@ -12,6 +12,15 @@ import org.junit.Test;
 public class MirrorOriginTest {
 
     @Test
+    public void betweenBlocksSwapsAdjacentBlocksEvenAtNegativeCoordinates() {
+        var plane = Vec3DInt.from(-4, 121, 0);
+        var left = Vec3DInt.from(-3, 60, -1);
+        var right = Vec3DInt.from(-2, 60, 0);
+        assertEquals(right, MirrorOrigin.reflectPlane(left, plane, 7));
+        assertEquals(left, MirrorOrigin.reflectPlane(right, plane, 7));
+    }
+
+    @Test
     public void reflectionAroundNegativeOriginIsReversibleOnEveryAxis() {
         var pos = Vec3DInt.from(3, 60, -2);
         var origin = Vec3DInt.from(-4, 62, 3);

@@ -15,6 +15,18 @@ import org.junit.Test;
 
 public class SelectionTransformsTest {
 
+    @Test
+    public void contractionKeepsOtherFaceAndCanCrossIt() {
+        var boxes = pack(new int[][] {{2, 5, 7}, {2, 6, 7}, {2, 7, 7}});
+        assertEquals(
+                pack(new int[][] {{2, 5, 7}, {2, 6, 7}}), SelectionTransforms.resizeFace(boxes, 1, 1, -1, 5, 7, 20));
+        assertEquals(pack(new int[][] {{2, 7, 7}}), SelectionTransforms.resizeFace(boxes, 1, -1, 2, 5, 7, 20));
+        assertEquals(
+                pack(new int[][] {{2, 4, 7}, {2, 3, 7}}), SelectionTransforms.resizeFace(boxes, 1, 1, -5, 5, 7, 20));
+        assertEquals(pack(new int[][] {{2, 8, 7}}), SelectionTransforms.resizeFace(boxes, 1, -1, 4, 5, 7, 20));
+        org.junit.Assert.assertNull(SelectionTransforms.resizeFace(boxes, 1, -1, 7, 5, 7, 2));
+    }
+
     private static Set<Long> pack(int[][] coords) {
         return SelectionTestData.pack(coords);
     }

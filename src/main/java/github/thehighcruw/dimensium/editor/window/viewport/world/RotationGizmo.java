@@ -7,6 +7,7 @@ package github.thehighcruw.dimensium.editor.window.viewport.world;
 import com.github.bsideup.jabel.Desugar;
 import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapeMath;
+import github.thehighcruw.dimensium.editor.window.popup.SettingsModal;
 import github.thehighcruw.dimensium.shared.math.Mat3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec2DDouble;
 import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
@@ -254,7 +255,7 @@ public class RotationGizmo {
         float t = Math.min(1, distance / (4 * GIZMO_REFERENCE_DIST));
         return distance
                 / GIZMO_REFERENCE_DIST
-                * DimensiumConfig.gizmoSize
+                * SettingsModal.INSTANCE.gizmoSize()
                 * (DimensiumConfig.gizmoNear * (1 - t) + DimensiumConfig.gizmoFar * t);
     }
 

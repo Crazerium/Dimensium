@@ -7,6 +7,7 @@ package github.thehighcruw.dimensium.editor.overlay;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.Dimensium;
+import github.thehighcruw.dimensium.editor.tool.state.EditorFiles;
 import imgui.ImGui;
 import java.io.File;
 import java.io.FileInputStream;
@@ -30,7 +31,10 @@ public final class LayoutPresetRegistry {
 
     public static final LayoutPresetRegistry INSTANCE = new LayoutPresetRegistry();
 
-    private static final String DIR = "dimensium_presets";
+    private static File directory() {
+        return EditorFiles.path("presets", "dimensium_presets");
+    }
+
     private static final String EXT = ".ini";
     private static final String WINDOWS_MARKER = ";;DimensiumWindows;;";
 
@@ -56,7 +60,7 @@ public final class LayoutPresetRegistry {
     }
 
     public List<String> list() {
-        File dir = new File(DIR);
+        File dir = directory();
         if (!dir.isDirectory()) return Collections.emptyList();
         List<String> names = new ArrayList<>();
         File[] files = dir.listFiles();
@@ -78,13 +82,53 @@ public final class LayoutPresetRegistry {
         activePreset = null;
     }
 
+    public boolean transfer(boolean importing) {
+        var dir = directory().toPath();
+        var path = dir.resolve(importing ? "import" : "export");
+        try {
+            java.nio.file.Files.createDirectories(path);
+            if (!importing) {
+                String name = "layout-" + System.currentTimeMillis();
+                saveTo(path.resolve(name + EXT).toFile());
+                return true;
+            }
+            boolean any = false;
+            try (var files = java.nio.file.Files.newDirectoryStream(path, "*.ini")) {
+                for (var file : files) {
+                    if (java.nio.file.Files.isSymbolicLink(file)
+                            || !java.nio.file.Files.isRegularFile(file)
+                            || java.nio.file.Files.size(file) > 1048576) continue;
+                    var dest = dir.resolve(file.getFileName());
+                    if (java.nio.file.Files.exists(dest)) continue;
+                    var contents = readFile(file.toFile());
+                    if (contents == null || !contents.contains(WINDOWS_MARKER)) continue;
+                    java.nio.file.Files.copy(file, dest);
+                    any = true;
+                }
+            }
+            return any;
+        } catch (IOException error) {
+            Dimensium.logger.warn("Layout transfer failed", error);
+            return false;
+        }
+    }
+
     public void save(String name) {
-        File dir = new File(DIR);
+        File dir = directory();
         if (!dir.exists() && !dir.mkdirs()) {
             Dimensium.logger.error("Failed to create presets directory '{}'", dir.getAbsolutePath());
             return;
         }
 
+        try {
+            saveTo(new File(dir, name + EXT));
+            activePreset = name;
+        } catch (IOException e) {
+            Dimensium.logger.error("Failed to save layout preset '{}'", name, e);
+        }
+    }
+
+    private void saveTo(File target) throws IOException {
         StringBuilder sb = new StringBuilder(ImGui.saveIniSettingsToMemory());
         sb.append('\n').append(WINDOWS_MARKER).append('\n');
         for (Map.Entry<String, BooleanSupplier> e : getters.entrySet()) {
@@ -94,18 +138,13 @@ public final class LayoutPresetRegistry {
                     .append('\n');
         }
 
-        try (OutputStreamWriter fw =
-                new OutputStreamWriter(new FileOutputStream(new File(dir, name + EXT)), StandardCharsets.UTF_8)) {
+        try (OutputStreamWriter fw = new OutputStreamWriter(new FileOutputStream(target), StandardCharsets.UTF_8)) {
             fw.write(sb.toString());
-        } catch (IOException e) {
-            Dimensium.logger.error("Failed to save layout preset '{}'", name, e);
-            return;
         }
-        activePreset = name;
     }
 
     public void load(String name) {
-        File f = new File(DIR, name + EXT);
+        File f = new File(directory(), name + EXT);
         if (!f.isFile()) return;
         String content = readFile(f);
         if (content == null) return;
@@ -115,15 +154,15 @@ public final class LayoutPresetRegistry {
     }
 
     public void rename(String oldName, String newName) {
-        File from = new File(DIR, oldName + EXT);
-        File to = new File(DIR, newName + EXT);
+        File from = new File(directory(), oldName + EXT);
+        File to = new File(directory(), newName + EXT);
         if (!from.isFile() || to.exists()) return;
         boolean ok = from.renameTo(to);
         if (ok && oldName.equals(activePreset)) activePreset = newName;
     }
 
     public void delete(String name) {
-        boolean ok = new File(DIR, name + EXT).delete();
+        boolean ok = new File(directory(), name + EXT).delete();
         if (ok && name.equals(activePreset)) activePreset = null;
     }
 

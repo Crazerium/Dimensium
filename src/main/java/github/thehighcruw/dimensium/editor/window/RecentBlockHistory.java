@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.window;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.editor.tool.state.EditorFiles;
 import github.thehighcruw.dimensium.shared.util.BlockUtils;
 import java.io.BufferedReader;
 import java.io.File;
@@ -20,7 +21,6 @@ import java.util.Collections;
 import java.util.LinkedList;
 import java.util.List;
 import net.minecraft.block.Block;
-import net.minecraft.client.Minecraft;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
 
@@ -57,7 +57,7 @@ public class RecentBlockHistory {
     }
 
     private static File saveFile() {
-        return new File(Minecraft.getMinecraft().mcDataDir, "dimensium_recent_blocks.txt");
+        return EditorFiles.path("internals/recent_blocks.txt", "dimensium_recent_blocks.txt");
     }
 
     private static void save() {

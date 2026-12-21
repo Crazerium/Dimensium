@@ -17,6 +17,7 @@ import github.thehighcruw.dimensium.editor.overlay.ViewState;
 import github.thehighcruw.dimensium.editor.tool.Tool;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushState;
 import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
+import github.thehighcruw.dimensium.editor.tool.selecting.magic.MagicSelectToolState;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiWindowRegistry;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportPanel;
@@ -35,9 +36,33 @@ import org.lwjgl.input.Keyboard;
 @SideOnly(Side.CLIENT)
 public class EditorMouseHandler {
 
+    static boolean cameraCanUseRightButton(Tool tool) {
+        return switch (tool) {
+            case PATH, LASSO_SELECT, FREEHAND_SELECT, MAGIC_SELECT, SELECT, PAINTER, SCULPT_DRAW -> false;
+            default -> true;
+        };
+    }
+
     static float uiWheelSteps(int delta) {
         // LWJGL 2 reports 120 units per notch. Some backends already send single steps.
         return delta == 1 || delta == -1 ? delta : delta / 120f;
+    }
+
+    private static long lastClick;
+
+    static void releaseMiddle(FreecamState fs, boolean onPanel) {
+        boolean click = fs.middleHeld && !fs.middleDragged && !fs.middlePan && !onPanel;
+        fs.middleHeld = false;
+        fs.orbiting = false;
+        if (!click) return;
+        long now = System.nanoTime();
+        if (lastClick != 0 && now - lastClick < 350000000L) {
+            lastClick = 0;
+            CameraTarget.focusLatest();
+        } else {
+            lastClick = now;
+            CameraTarget.focus();
+        }
     }
 
     public boolean handle(MouseEvent event, Minecraft mc) {
@@ -59,6 +84,11 @@ public class EditorMouseHandler {
             event.setCanceled(true);
             return true;
         }
+        if (MagicSelectToolState.INSTANCE.picking && event.buttonstate && event.button >= 0) {
+            MagicSelectToolState.INSTANCE.finish(event.button == KeyConstants.LMB);
+            event.setCanceled(true);
+            return true;
+        }
         if (OverlayRenderer.picker.pickingWorld()) {
             if (event.buttonstate && event.button >= 0)
                 OverlayRenderer.picker.finishPick(event.button == KeyConstants.LMB);
@@ -74,16 +104,14 @@ public class EditorMouseHandler {
 
         if (ViewState.INSTANCE.showKeyPresses && (event.buttonstate || event.dwheel != 0)) {
             String label = event.dwheel != 0
-                    ? (event.dwheel > 0 ? "Wheel ↑" : "Wheel ↓")
+                    ? (event.dwheel > 0 ? "Wheel Up" : "Wheel Down")
                     : switch (event.button) {
                         case 0 -> "LMB";
                         case 1 -> "RMB";
                         case 2 -> "MMB";
                         default -> "Mouse " + (event.button + 1);
                     };
-            ViewState.INSTANCE.logKey((InputHandler.isCtrlDown() ? "Ctrl+" : "")
-                    + (Keyboard.isKeyDown(Keyboard.KEY_LSHIFT) ? "Shift+" : "")
-                    + label);
+            ViewState.INSTANCE.logKey(ViewState.chord(InputState.currentMods(), label));
         }
         if (event.dwheel != 0) {
             if (onPanel) {
@@ -117,9 +145,7 @@ public class EditorMouseHandler {
                 fs.middleX = fs.cursorX;
                 fs.middleY = fs.cursorY;
             } else if (fs.middleHeld) {
-                if (!fs.middleDragged && !fs.middlePan && !onPanel) CameraTarget.focus();
-                fs.middleHeld = false;
-                fs.orbiting = false;
+                releaseMiddle(fs, onPanel);
             }
             event.setCanceled(true);
             return true;
@@ -143,13 +169,7 @@ public class EditorMouseHandler {
                         }
                     } else if (event.button == KeyConstants.RMB) {
                         Tool tool = DimensiumEditorMode.INSTANCE.getSelectedTool();
-                        if (InputHandler.isCameraModDown()
-                                && tool != Tool.PATH
-                                && tool != Tool.LASSO_SELECT
-                                && tool != Tool.FREEHAND_SELECT
-                                && tool != Tool.SELECT
-                                && tool != Tool.PAINTER
-                                && tool != Tool.SCULPT_DRAW) {
+                        if (InputHandler.isCameraModDown() && cameraCanUseRightButton(tool)) {
                             fs.cameraRmbDragActive = true;
                             fs.rmbPressing = true;
                             fs.rmbPressX = fs.cursorX;

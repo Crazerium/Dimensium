@@ -86,6 +86,13 @@ public class HistoryWindow extends ToggleableWindow {
                     EditorWork.active()
                             ? I18n.format("dimensium.work.preparing") + "  " + EditorWork.progress()
                             : history.progressText());
+            ImGui.pushStyleColor(ImGuiCol.PlotHistogram, 1f, .72f, .16f, 1f);
+            ImGui.progressBar(
+                    EditorWork.active() ? EditorWork.fraction() : history.fraction(),
+                    -1,
+                    ImGui.getTextLineHeight(),
+                    "");
+            ImGui.popStyleColor();
         }
         ImGui.beginDisabled(EditorActions.stepName(false) == null);
         if (ImGui.button(I18n.format("dimensium.settings.keybind.undo") + "##hist_undo")) EditorActions.undo();

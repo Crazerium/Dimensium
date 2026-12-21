@@ -28,7 +28,14 @@ import org.lwjgl.input.Mouse;
 public final class MirrorOrigin {
 
     public static final MirrorOrigin PASTE = new MirrorOrigin(), MOVE = new MirrorOrigin(), SCULPT = new MirrorOrigin();
+    // Doubled world coordinates represent both block centres and faces exactly.
     private Vec3DInt origin, draft;
+    private static Vec3DInt copied;
+
+    public boolean axis(int n) {
+        return enabled() && (axes & (1 << n)) != 0;
+    }
+
     public final TranslationGizmo arrows = new TranslationGizmo();
     private int axes;
 
@@ -46,27 +53,41 @@ public final class MirrorOrigin {
     }
 
     public static void reset() {
+        copied = null;
         for (var item : new MirrorOrigin[] {PASTE, MOVE, SCULPT}) item.clear();
     }
 
     public void clear() {
-        cancel();
+        draft = null;
+        arrows.reset();
         origin = null;
         axes = 0;
     }
 
     public boolean enabled() {
-        return axes != 0 && origin != null;
+        return axes != 0 && (draft != null || origin != null);
     }
 
     public Vec3DDouble point() {
         var pos = draft == null ? origin : draft;
-        return pos == null ? null : pos.toDouble().plus(.5);
+        return pos == null ? null : pos.toDouble().times(.5);
+    }
+
+    private void updateDraft(Vec3DInt next) {
+        if (next.equals(draft)
+                || Math.abs((long) next.x()) >= 60000000
+                || Math.abs((long) next.z()) >= 60000000
+                || next.y() < 0
+                || next.y() > 512) return;
+        draft = next;
+        if (enabled()) refresh();
     }
 
     public void cancel() {
+        boolean changed = enabled() && draft != null && !draft.equals(origin);
         draft = null;
         arrows.reset();
+        if (changed) refresh();
     }
 
     public void confirm() {
@@ -87,7 +108,9 @@ public final class MirrorOrigin {
         } else if (button == KeyConstants.RMB) {
             var hit = RenderUtils.raycastAtCursor();
             if (hit != null && hit.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK)
-                draft = Vec3DInt.from(hit.blockX, hit.blockY, hit.blockZ);
+                updateDraft(Vec3DInt.from(hit.blockX, hit.blockY, hit.blockZ)
+                        .times(2)
+                        .plus(1));
         }
     }
 
@@ -98,7 +121,7 @@ public final class MirrorOrigin {
             return;
         }
         var p = arrows.updateDrag(x, y);
-        if (p != null) draft = Vec3DInt.floor(p);
+        if (p != null) updateDraft(p.times(2).round());
     }
 
     public void controls() {
@@ -107,12 +130,13 @@ public final class MirrorOrigin {
         ImGui.textWrapped(I18n.format("dimensium.mirror.origin"));
         if (draft != null) {
             ImGui.textWrapped(I18n.format("dimensium.mirror.hint"));
-            int[] xyz = {draft.x(), draft.y(), draft.z()};
-            if (ImGui.inputInt3("XYZ##mirror", xyz)
-                    && Math.abs((long) xyz[0]) < 30000000
-                    && Math.abs((long) xyz[2]) < 30000000
+            float[] xyz = {draft.x() * .5f, draft.y() * .5f, draft.z() * .5f};
+            if (ImGui.inputFloat3("XYZ##mirror", xyz)
+                    && Math.abs(xyz[0]) < 30000000
+                    && Math.abs(xyz[2]) < 30000000
                     && xyz[1] >= 0
-                    && xyz[1] <= 255) draft = Vec3DInt.from(xyz[0], xyz[1], xyz[2]);
+                    && xyz[1] <= 256)
+                updateDraft(Vec3DInt.from(Math.round(xyz[0] * 2), Math.round(xyz[1] * 2), Math.round(xyz[2] * 2)));
             if (ImGui.button(I18n.format("dimensium.mirror.set"))) confirm();
             ImGui.sameLine();
             if (ImGui.button(I18n.format("dimensium.preview.cancel") + "##mirror")) cancel();
@@ -123,14 +147,24 @@ public final class MirrorOrigin {
             draft = origin != null
                     ? origin
                     : Vec3DInt.floor(
-                            this == PASTE
-                                    ? ClipboardPlacementState.INSTANCE.center()
-                                    : this == MOVE
-                                            ? MoveToolState.INSTANCE.gizmoPos()
-                                            : Vec3DDouble.from(
-                                                    fs.cameraEntity.posX, fs.cameraEntity.posY, fs.cameraEntity.posZ));
+                                    this == PASTE
+                                            ? ClipboardPlacementState.INSTANCE.center()
+                                            : this == MOVE
+                                                    ? MoveToolState.INSTANCE.gizmoPos()
+                                                    : Vec3DDouble.from(
+                                                            fs.cameraEntity.posX,
+                                                            fs.cameraEntity.posY,
+                                                            fs.cameraEntity.posZ))
+                            .times(2)
+                            .plus(1);
+        }
+        if (copied != null && ImGui.button(I18n.format("dimensium.mirror.paste"))) {
+            origin = copied;
+            draft = null;
+            refresh();
         }
         if (origin == null) return;
+        if (ImGui.button(I18n.format("dimensium.mirror.copy"))) copied = origin;
         if (ImGui.button(I18n.format("dimensium.mirror.delete"))) {
             origin = null;
             axes = 0;
@@ -147,9 +181,13 @@ public final class MirrorOrigin {
     }
 
     static Vec3DInt reflect(Vec3DInt pos, Vec3DInt around, int mask) {
+        return reflectPlane(pos, around.times(2).plus(1), mask);
+    }
+
+    static Vec3DInt reflectPlane(Vec3DInt pos, Vec3DInt around, int mask) {
         Vec3DInt other = pos;
         for (int a = 0; a < 3; a++)
-            if ((mask & (1 << a)) != 0) other = other.withAxis(a, 2 * around.get(a) - pos.get(a));
+            if ((mask & (1 << a)) != 0) other = other.withAxis(a, around.get(a) - 1 - pos.get(a));
         return other;
     }
 
@@ -169,7 +207,7 @@ public final class MirrorOrigin {
         var source = new java.util.ArrayList<>(proposal.proposed.entrySet());
         for (int mask = axes; mask != 0; mask = (mask - 1) & axes) {
             for (var item : source) {
-                var pos = reflect(ChangeProposal.unpackKey(item.getKey()), origin, mask);
+                var pos = reflectPlane(ChangeProposal.unpackKey(item.getKey()), draft != null ? draft : origin, mask);
                 if (pos.y() < 0
                         || pos.y() > 255
                         || Math.abs((long) pos.x()) >= 30000000

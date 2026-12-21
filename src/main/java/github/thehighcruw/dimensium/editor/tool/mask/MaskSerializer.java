@@ -12,6 +12,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.editor.tool.state.EditorFiles;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import java.io.File;
 import java.io.FileInputStream;
@@ -21,7 +22,6 @@ import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
-import net.minecraft.client.Minecraft;
 
 @SideOnly(Side.CLIENT)
 public final class MaskSerializer {
@@ -31,7 +31,7 @@ public final class MaskSerializer {
     private MaskSerializer() {}
 
     public static File saveFile() {
-        return new File(Minecraft.getMinecraft().mcDataDir, "dimensium_masks.json");
+        return EditorFiles.path("internals/masks.json", "dimensium_masks.json");
     }
 
     // ── Save ──────────────────────────────────────────────────────────────────

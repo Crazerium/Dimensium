@@ -78,7 +78,54 @@ tasks.injectTags.configure {
     outputClassName.set("github.thehighcruw.dimensium.Tags")
 }
 
+// GuideNH reads packaged Markdown, while the website uses Jekyll front matter and extensionless links.
+val guideDocs = tasks.register("generateGuideDocs") {
+    val docs = layout.projectDirectory.dir("docs")
+    val pages = docs.asFileTree.matching { include("**/*.md") }
+    val output = layout.buildDirectory.dir("generated/guideDocs")
+    inputs.files(pages).withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.dir(output)
+    doLast {
+        val sources = pages.associateBy { it.relativeTo(docs.asFile).invariantSeparatorsPath.removeSuffix(".md") }
+        fun page(id: String) = "manual-" + id.replace('/', '-') + ".md"
+        val link = Regex("""\]\(/([^#)]*)(#[^)]*)?\)""")
+        for (locale in listOf("_en_us", "_ru_ru")) {
+            val dest = output.get().dir("assets/dimensium/guidenh/$locale").asFile
+            dest.mkdirs()
+            val names = sources.keys.map(::page).toSet()
+            dest.listFiles()?.filter { it.name !in names && it.name.startsWith("manual-") && it.extension == "md" }
+                ?.forEach { it.delete() }
+            for ((id, file) in sources) {
+                val raw = file.readText().replace("\r\n", "\n")
+                val title = raw.lineSequence().firstOrNull { it.startsWith("title:") }
+                    ?.substringAfter(':')?.trim()?.trim('"') ?: file.nameWithoutExtension
+                val root = id == "index"
+                val heading = if (!root) title else if (locale == "_ru_ru") "Документация (EN)" else "Documentation"
+                var dir = id.substringBeforeLast('/', "")
+                if (id.endsWith("/index")) dir = dir.substringBeforeLast('/', "")
+                while (dir.isNotEmpty() && "$dir/index" !in sources) dir = dir.substringBeforeLast('/', "")
+                val parent = if (root) "index.md" else page(if (dir.isEmpty()) "index" else "$dir/index")
+                val body = link.replace(raw.substringAfter("\n---\n")) { match ->
+                    val target = match.groupValues[1].trimEnd('/').removeSuffix(".md")
+                    val key = when {
+                        target.isEmpty() -> "index"
+                        target in sources -> target
+                        "$target/index" in sources -> "$target/index"
+                        else -> return@replace match.value
+                    }
+                    "](./" + page(key) + match.groupValues[2] + ")"
+                }
+                val safe = heading.replace("'", "''")
+                dest.resolve(page(id)).writeText(
+                    "---\nnavigation:\n  title: '$safe'\n  parent: $parent\n  position: 100\n---\n\n# $heading\n\n$body"
+                )
+            }
+        }
+    }
+}
+
 tasks.processResources.configure {
+    from(guideDocs)
     val projVersion = project.version.toString()
     inputs.property("version", projVersion)
     filesMatching("mcmod.info") {

@@ -341,6 +341,13 @@ public final class TileSnapshots {
                     if (state == null || state.block != target || state.meta != op[4] || !batch.add(op, state, false))
                         return null;
                 } else if (target.hasTileEntity(op[4] & 15)) {
+                    Dimensium.logger.warn(
+                            "Edit rejected at {},{},{} for {} meta {}. Missing target tile data",
+                            x,
+                            y,
+                            z,
+                            Block.blockRegistry.getNameForObject(target),
+                            op[4]);
                     return null;
                 }
                 Block old = world.getBlock(x, y, z);
@@ -348,7 +355,20 @@ public final class TileSnapshots {
                 int id = Block.getIdFromBlock(old);
                 if (old.hasTileEntity(meta)) {
                     int key = nextHistoryKey--;
-                    if (!capture(world, key, x, y, z, batch.replay)) return null;
+                    if (!capture(world, key, x, y, z, batch.replay)) {
+                        var tile = world.getTileEntity(x, y, z);
+                        Dimensium.logger.warn(
+                                "Edit rejected at {},{},{} on {} meta {}. Cannot preserve tile {} ({} snapshots, {} bytes)",
+                                x,
+                                y,
+                                z,
+                                Block.blockRegistry.getNameForObject(old),
+                                meta,
+                                tile == null ? "missing" : tile.getClass().getName(),
+                                saved.size(),
+                                weight);
+                        return null;
+                    }
                     before[i] = new int[] {x, y, z, id, meta, key};
                     State prior = saved.get(key);
                     if (!batch.add(before[i], prior, true)) return null;
@@ -364,7 +384,10 @@ public final class TileSnapshots {
                     before[i] = new int[] {x, y, z, id, meta};
                 }
             }
-            if (!batch.sources.complete() || !batch.destinations.complete()) return null;
+            if (!batch.sources.complete() || !batch.destinations.complete()) {
+                Dimensium.logger.warn("Edit rejected because the selection includes only part of a linked structure");
+                return null;
+            }
             ready = true;
             return before;
         } catch (RuntimeException e) {

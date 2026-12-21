@@ -17,7 +17,7 @@ import net.minecraft.world.World;
 /** One smoothing pass over the original world. Staged replacements cannot affect the next sample. */
 final class PainterBlend {
 
-    private final int[] samples = new int[7];
+    private final int[] samples = new int[8];
     private final int[] colors;
     private final Block[] blocks;
     private final int[] metadata;
@@ -38,7 +38,7 @@ final class PainterBlend {
     }
 
     private void add(Block block, int meta) {
-        if (block == null || block == Blocks.air) return;
+        if (block == null || block == Blocks.air || block.hasTileEntity(meta)) return;
         int rgb = BlockColorCache.INSTANCE.blockColor(Block.getIdFromBlock(block), meta);
         if (rgb == -1) return;
         colors[count] = rgb;
@@ -70,6 +70,15 @@ final class PainterBlend {
         int best = nearest(samples, n, colors, count);
         if (existing == blocks[best] && WorldUtils.getBlockMetadata(world, pos) == metadata[best]) return;
         PainterBrush.paint(world, pos, existing, blocks[best], metadata[best], replaceType);
+    }
+
+    void gradient(World world, Vec3DInt pos, Block existing, int from, int to, int step) {
+        if (count == 0 || from < 0 || to < 0) return;
+        java.util.Arrays.fill(samples, 0, 8 - step, from);
+        java.util.Arrays.fill(samples, 8 - step, 8, to);
+        int best = nearest(samples, 8, colors, count);
+        if (existing != blocks[best] || WorldUtils.getBlockMetadata(world, pos) != metadata[best])
+            PainterBrush.paint(world, pos, existing, blocks[best], metadata[best], false);
     }
 
     static int nearest(int[] samples, int n, int[] colors, int count) {

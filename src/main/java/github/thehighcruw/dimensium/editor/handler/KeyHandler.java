@@ -16,6 +16,7 @@ import github.thehighcruw.dimensium.editor.freecam.FreecamState;
 import github.thehighcruw.dimensium.editor.overlay.EditingModeScreen;
 import github.thehighcruw.dimensium.editor.overlay.GuiDimensiumOverlay;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
+import github.thehighcruw.dimensium.editor.overlay.MenuBar;
 import github.thehighcruw.dimensium.editor.overlay.OverlayRenderer;
 import github.thehighcruw.dimensium.editor.overlay.ViewState;
 import github.thehighcruw.dimensium.editor.tool.ActiveDragState;
@@ -27,11 +28,11 @@ import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
 import github.thehighcruw.dimensium.editor.tool.manipulating.slope.SlopeToolState;
 import github.thehighcruw.dimensium.editor.tool.painting.gradient.GradientToolState;
 import github.thehighcruw.dimensium.editor.tool.selecting.MoveSelectionState;
-import github.thehighcruw.dimensium.editor.tool.selecting.SelectedBlockState;
 import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
 import github.thehighcruw.dimensium.editor.tool.selecting.box.BoxSelectToolState;
 import github.thehighcruw.dimensium.editor.tool.selecting.lasso.LassoBrushInput;
 import github.thehighcruw.dimensium.editor.tool.selecting.lasso.LassoSelectToolState;
+import github.thehighcruw.dimensium.editor.tool.selecting.magic.MagicSelectToolState;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.tool.state.MirrorOrigin;
 import github.thehighcruw.dimensium.editor.tool.utility.ruler.RulerToolState;
@@ -40,10 +41,10 @@ import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.popup.BlueprintBrowserPopup;
 import github.thehighcruw.dimensium.editor.window.popup.ConflictPopup;
 import github.thehighcruw.dimensium.editor.window.popup.CreateBlueprintPopup;
+import github.thehighcruw.dimensium.editor.window.popup.ImageImportPopup;
 import github.thehighcruw.dimensium.editor.window.popup.PaletteBrowser;
 import github.thehighcruw.dimensium.editor.window.popup.SettingsModal;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportPanel;
-import github.thehighcruw.dimensium.shared.BlockSender;
 import github.thehighcruw.dimensium.shared.KeyConstants;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
@@ -53,10 +54,7 @@ import github.thehighcruw.dimensium.tool.BuilderToolState.Phase;
 import github.thehighcruw.dimensium.tool.ChangeProposal;
 import github.thehighcruw.dimensium.world.handler.ReplaceModeState;
 import github.thehighcruw.dimensium.world.tool.BuilderToolApplicator;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
-import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.settings.KeyBinding;
 import net.minecraft.entity.Entity;
@@ -76,6 +74,12 @@ public class KeyHandler {
         if (heldShortcut > 0 && !Keyboard.isKeyDown(heldShortcut)) heldShortcut = 0;
         return heldShortcut != 0
                 || SidebarAction.held(currentMods())
+                || (SidebarAction.CLEAR.key() > 0
+                        && pathClearEnabled()
+                        && Keyboard.isKeyDown(SidebarAction.CLEAR.key())
+                        && currentMods() == SidebarAction.CLEAR.mods()
+                        && DimensiumEditorMode.INSTANCE.getSelectedTool() == Tool.PATH
+                        && !PathToolState.INSTANCE.points.isEmpty())
                 || (EditorActions.canCopy()
                         && Dimensium.actionCopy.getKeyCode() > 0
                         && Dimensium.actionCopy.getKeyCode() < Keyboard.KEYBOARD_SIZE
@@ -85,9 +89,17 @@ public class KeyHandler {
                 || MoveToolState.INSTANCE.command.active();
     }
 
+    private static boolean pathClearEnabled() {
+        return (DimensiumConfig.clearPathShortcut
+                || SidebarAction.CLEAR.key() != Keyboard.KEY_D
+                || SidebarAction.CLEAR.mods() != Dimensium.MOD_CTRL);
+    }
+
     private static boolean handleClear(Tool tool, int key, int mods) {
         SelectionState selectionNow = SelectionState.INSTANCE;
-        boolean clearing = key == SidebarAction.CLEAR.key() && mods == SidebarAction.CLEAR.mods();
+        boolean clearing = SidebarAction.CLEAR.shortcutEnabled()
+                && key == SidebarAction.CLEAR.key()
+                && mods == SidebarAction.CLEAR.mods();
         boolean deleteKey = key == Dimensium.actionErase.getKeyCode() && mods == Dimensium.actionEraseMods;
         boolean clearTool = mods == 0 && (key == Keyboard.KEY_X || key == Keyboard.KEY_ESCAPE);
         if (selectionNow.pendingPos1
@@ -103,7 +115,9 @@ public class KeyHandler {
                 selectionNow.clearSelection();
                 return true;
             }
-            if ((clearTool || clearing) && tool == Tool.PATH && !PathToolState.INSTANCE.points.isEmpty()) {
+            boolean pathClear =
+                    pathClearEnabled() && key == SidebarAction.CLEAR.key() && mods == SidebarAction.CLEAR.mods();
+            if ((clearTool || pathClear) && tool == Tool.PATH && !PathToolState.INSTANCE.points.isEmpty()) {
                 heldShortcut = key;
                 PathToolState.INSTANCE.clearPoints();
                 return true;
@@ -158,6 +172,7 @@ public class KeyHandler {
                 || ImGuiManager.INSTANCE.anyModalOpen()
                 || ConflictPopup.INSTANCE.isOpen()
                 || SettingsModal.INSTANCE.isOpen()
+                || ImageImportPopup.INSTANCE.isOpen()
                 || PaletteBrowser.INSTANCE.isOpen()
                 || BlueprintBrowserPopup.INSTANCE.isOpen()
                 || CreateBlueprintPopup.INSTANCE.isOpen()
@@ -183,12 +198,17 @@ public class KeyHandler {
         // the keyboard after focus loss or disconnect, blocking the key that reopens it.
         if (editor.isActive()) {
             if (Keyboard.isRepeatEvent() && key == Keyboard.KEY_ESCAPE) return;
+            if (MagicSelectToolState.INSTANCE.picking && key == Keyboard.KEY_ESCAPE && down) {
+                MagicSelectToolState.INSTANCE.finish(false);
+                return;
+            }
             if (OverlayRenderer.picker.pickingWorld() && key == Keyboard.KEY_ESCAPE && down) {
                 OverlayRenderer.picker.finishPick(false);
                 return;
             }
             if (focusKey(key) && !down) focusDown = false;
             ImGuiManager.INSTANCE.addKeyEvent(key, down);
+            if (key == Keyboard.KEY_ESCAPE && down && MenuBar.INSTANCE.menuOpen) return;
             // Some input methods commit a character without a physical key press.
             if ((down || key == Keyboard.KEY_NONE) && ch >= 32 && ch != 127) {
                 ImGuiManager.INSTANCE.addChar(ch);
@@ -204,20 +224,11 @@ public class KeyHandler {
         }
 
         // Character-only events (including the keypad decimal separator) have no physical key.
-        if (!down || key == Keyboard.KEY_NONE) return;
-
-        // Log key presses for the "Show Key Presses" overlay.
-        if (editor.isActive() && ViewState.INSTANCE.showKeyPresses) {
-            StringBuilder keyLabel = new StringBuilder();
-            if (Keyboard.isKeyDown(Keyboard.KEY_LCONTROL) || Keyboard.isKeyDown(Keyboard.KEY_RCONTROL))
-                keyLabel.append("Ctrl+");
-            if (Keyboard.isKeyDown(Keyboard.KEY_LSHIFT) || Keyboard.isKeyDown(Keyboard.KEY_RSHIFT))
-                keyLabel.append("Shift+");
-            if (Keyboard.isKeyDown(Keyboard.KEY_LMENU) || Keyboard.isKeyDown(Keyboard.KEY_RMENU))
-                keyLabel.append("Alt+");
-            keyLabel.append(Keyboard.getKeyName(key));
-            ViewState.INSTANCE.logKey(keyLabel.toString());
+        if (key == Keyboard.KEY_NONE) return;
+        if (editor.isActive() && ViewState.INSTANCE.showKeyPresses && !Keyboard.isRepeatEvent()) {
+            ViewState.INSTANCE.logInput(key, down, currentMods());
         }
+        if (!down) return;
 
         Minecraft mc = Minecraft.getMinecraft();
 
@@ -267,6 +278,24 @@ public class KeyHandler {
                 return;
             }
             MoveToolState moveCommandTarget = MoveToolState.INSTANCE;
+            if (DimensiumConfig.selectionTransforms
+                    && mods == 0
+                    && !moveCommandTarget.active
+                    && (key == Keyboard.KEY_G
+                            || key == Keyboard.KEY_R
+                            || key == Keyboard.KEY_S && DimensiumConfig.scaleOverridesMotion)
+                    && SelectionState.INSTANCE.hasSelection()
+                    && !SelectionState.INSTANCE.pendingPos1
+                    && !StackPlacement.INSTANCE.active()
+                    && !ClipboardPlacementState.INSTANCE.active
+                    && (editor.getSelectedTool() == Tool.SELECT
+                            || editor.getSelectedTool() == Tool.FREEHAND_SELECT
+                            || editor.getSelectedTool() == Tool.MAGIC_SELECT
+                            || editor.getSelectedTool() == Tool.LASSO_SELECT)) {
+                MoveSelectionState.INSTANCE.cancel();
+                editor.selectTool(Tool.MOVE);
+                moveCommandTarget.activate(SelectionState.INSTANCE, mc.theWorld);
+            }
             if (moveCommandTarget.active
                     && !ClipboardPlacementState.INSTANCE.active
                     && !StackPlacement.INSTANCE.active()
@@ -304,6 +333,7 @@ public class KeyHandler {
                 return;
             }
 
+            if (Keyboard.isRepeatEvent() && mods != 0) return;
             if (handleClear(editor.getSelectedTool(), key, mods)) return;
             if (editor.getSelectedTool() == Tool.LASSO_SELECT
                     && !ClipboardPlacementState.INSTANCE.active
@@ -379,6 +409,7 @@ public class KeyHandler {
             // Escape — cancel any active proposal, then placement (keep overlay open).
             if (key == Keyboard.KEY_ESCAPE) {
                 if (ClipboardPlacementState.INSTANCE.active) {
+                    ImageImportPopup.INSTANCE.cancelPlacement();
                     ClipboardPlacementState.INSTANCE.cancel();
                     return;
                 }
@@ -441,9 +472,13 @@ public class KeyHandler {
                 return;
             }
 
-            // Undo.
-            // Holding a movement key before pressing Ctrl must not turn a repeat into a shortcut.
-            if (Keyboard.isRepeatEvent() && mods != 0) return;
+            if (key == Keyboard.KEY_H
+                    && SelectionState.INSTANCE.hasSelection()
+                    && SidebarAction.SHOW_SELECTION.key() == 0
+                    && (mods == Dimensium.MOD_ALT || (mods == 0 && DimensiumConfig.keyToolRock == Keyboard.KEY_H))) {
+                if (!Keyboard.isRepeatEvent()) ViewState.INSTANCE.showSelection = mods == Dimensium.MOD_ALT;
+                return;
+            }
             if (SidebarAction.dispatch(key, mods, Keyboard.isRepeatEvent())) {
                 heldShortcut = key;
                 return;
@@ -543,22 +578,7 @@ public class KeyHandler {
 
             // Fill.
             if (matches(key, mods, Dimensium.actionFill, Dimensium.actionFillMods)) {
-                if (sel.hasSelection()) {
-                    Block paint = SelectedBlockState.INSTANCE.getPaintBlock();
-                    int meta = SelectedBlockState.INSTANCE.getPaintMeta();
-                    int id = Block.getIdFromBlock(paint);
-                    List<int[]> ops = new ArrayList<>(sel.size());
-                    for (long packed : sel.getSelectedBlocks()) {
-                        ops.add(new int[] {
-                            SelectionState.unpack(packed).x(),
-                            SelectionState.unpack(packed).y(),
-                            SelectionState.unpack(packed).z(),
-                            id,
-                            meta
-                        });
-                    }
-                    BlockSender.sendChunked(ops, I18n.format("dimensium.action.fill"));
-                }
+                EditorActions.fillActive();
                 return;
             }
         }

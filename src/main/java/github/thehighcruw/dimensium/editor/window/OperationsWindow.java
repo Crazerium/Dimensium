@@ -9,19 +9,17 @@ import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.handler.EditorActions;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
-import github.thehighcruw.dimensium.editor.tool.selecting.SelectedBlockState;
+import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapePlacementState;
+import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
 import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
+import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.window.imgui.ToggleableWindow;
+import github.thehighcruw.dimensium.editor.window.popup.ImageImportPopup;
 import github.thehighcruw.dimensium.editor.window.popup.SettingsModal;
-import github.thehighcruw.dimensium.shared.BlockSender;
 import github.thehighcruw.dimensium.shared.SelectionState;
-import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import imgui.ImGui;
 import imgui.flag.ImGuiWindowFlags;
 import imgui.type.ImBoolean;
-import java.util.ArrayList;
-import java.util.List;
-import net.minecraft.block.Block;
 
 @SideOnly(Side.CLIENT)
 public class OperationsWindow extends ToggleableWindow {
@@ -99,28 +97,15 @@ public class OperationsWindow extends ToggleableWindow {
             ImGui.beginDisabled(!hasSel || stack.active());
 
             if (ImGui.button(I18n.format("dimensium.ui.op.delete"), w, 0)) {
-                SelectionState _sel = SelectionState.INSTANCE;
                 EditorActions.erase();
             }
             SettingsModal.INSTANCE.bindingHint("dimensium.settings.keybind.erase");
-            if (ImGui.button(I18n.format("dimensium.ui.op.fill"), w, 0)) {
-                SelectionState _sel = SelectionState.INSTANCE;
-                SelectedBlockState sbs = SelectedBlockState.INSTANCE;
-                int bid = Block.getIdFromBlock(sbs.getPaintBlock());
-                int meta = sbs.getPaintMeta();
-                List<int[]> ops = new ArrayList<>(_sel.size());
-                for (long key : _sel.getSelectedBlocks()) {
-                    Vec3DInt cv = SelectionState.unpack(key);
-                    ops.add(cv.toBlockOp(bid, meta));
-                }
-                BlockSender.sendChunked(ops, I18n.format("dimensium.action.fill"));
-            }
-            SettingsModal.INSTANCE.bindingHint("dimensium.settings.keybind.fill");
-
             ImGui.separator();
-
+            if (ImGui.button(I18n.format("dimensium.ui.op.fill"), w, 0)) EditorActions.fillActive();
+            SettingsModal.INSTANCE.bindingHint("dimensium.settings.keybind.fill");
             SidebarAction.FILL_DIALOG.button(w);
             SidebarAction.NEAREST.button(w);
+            ImGui.separator();
             SidebarAction.REPLACE.button(w);
             SidebarAction.TYPE_REPLACE.button(w);
 
@@ -142,6 +127,14 @@ public class OperationsWindow extends ToggleableWindow {
             ImGui.separator();
 
             SidebarAction.COLOUR.button(w);
+            ImGui.endDisabled();
+            ImGui.beginDisabled(stack.active()
+                    || ClipboardPlacementState.INSTANCE.active
+                    || MoveToolState.INSTANCE.active
+                    || ShapePlacementState.INSTANCE.active);
+            if (ImGui.button(I18n.format("dimensium.image.title"), w, 0)) ImageImportPopup.INSTANCE.open();
+            ImGui.endDisabled();
+            ImGui.beginDisabled(!hasSel || stack.active());
             SidebarAction.ANALYZE.button(w);
 
             ImGui.endDisabled();

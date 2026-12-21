@@ -55,6 +55,15 @@ public final class TransformPivot {
                 .minus(Mat3DFloat.fromEulerDeg(next.x(), next.y(), next.z()).mul(pivot));
     }
 
+    public String label() {
+        if (!custom() || (offset[0] == 0 && offset[1] == 0 && offset[2] == 0)) return "";
+        StringBuilder text = new StringBuilder("\n" + I18n.format("dimensium.pivot.custom"));
+        for (int i = 0; i < 3; i++)
+            if (offset[DimensiumConfig.mapAxis(i)] != 0)
+                text.append(' ').append("XYZ".charAt(i)).append(' ').append(offset[DimensiumConfig.mapAxis(i)]);
+        return text.toString();
+    }
+
     public Vec3DFloat controls(Vec3DFloat scale) {
         ImInt selected = new ImInt(mode);
         String[] names = {
@@ -63,10 +72,15 @@ public final class TransformPivot {
             I18n.format("dimensium.pivot.custom")
         };
         if (ImGui.combo(I18n.format("dimensium.pivot"), selected, names)) mode = selected.get();
-        if (mode == 2) ImGui.inputFloat3("XYZ", offset);
+        if (mode == 2) {
+            ImGui.setNextItemWidth(Math.max(60, ImGui.getContentRegionAvailX() - ImGui.getFrameHeight() - 50));
+            ImGui.inputFloat3("XYZ", offset);
+            ImGui.sameLine();
+            if (ImGui.smallButton("X##zeroOffset")) java.util.Arrays.fill(offset, 0);
+        }
         for (int i = 0; i < 3; i++) {
             if (ImGui.button(I18n.format("dimensium.mirror.once", "XYZ".charAt(i)) + "##mirror" + i))
-                return scale.times(
+                scale = scale.times(
                         Vec3DInt.ONE.withAxis(DimensiumConfig.mapAxis(i), -1).toFloat());
         }
         var mirror = MirrorOrigin.current();

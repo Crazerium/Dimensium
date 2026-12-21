@@ -69,6 +69,10 @@ public final class MenuBar {
     private boolean openSaveAsPopup = false;
     private boolean openChanges;
     private static final String[] CHANGE_SECTIONS = {
+        "workflow",
+        "image",
+        "libraries",
+        "navigation",
         "transforms",
         "safety",
         "selection",
@@ -92,31 +96,40 @@ public final class MenuBar {
         return renderedHeight;
     }
 
+    public boolean menuOpen;
+
     public void render() {
+        menuOpen = false;
         renderedHeight = ImGui.getFrameHeight();
         if (!ImGui.beginMainMenuBar()) return;
 
         if (ImGui.beginMenu(I18n.format("dimensium.menu.edit"))) {
+            menuOpen = true;
             renderEditMenu();
             ImGui.endMenu();
         }
         if (ImGui.beginMenu(I18n.format("dimensium.menu.select"))) {
+            menuOpen = true;
             renderSelectMenu();
             ImGui.endMenu();
         }
         if (ImGui.beginMenu(I18n.format("dimensium.menu.view"))) {
+            menuOpen = true;
             renderViewMenu();
             ImGui.endMenu();
         }
         if (ImGui.beginMenu(I18n.format("dimensium.menu.operations"))) {
+            menuOpen = true;
             renderOperationsMenu();
             ImGui.endMenu();
         }
         if (ImGui.beginMenu(I18n.format("dimensium.menu.tool_masks"))) {
+            menuOpen = true;
             renderToolMasksMenu();
             ImGui.endMenu();
         }
         if (ImGui.beginMenu(I18n.format("dimensium.menu.window"))) {
+            menuOpen = true;
             if (ImGui.beginMenu(I18n.format("dimensium.menu.window.panels"))) {
                 if (ImGui.menuItem(
                         I18n.format("dimensium.menu.window.viewport"), null, ViewportPanel.INSTANCE.isOpen())) {
@@ -258,6 +271,7 @@ public final class MenuBar {
             ImGui.endMenu();
         }
         if (ImGui.beginMenu(I18n.format("dimensium.menu.help"))) {
+            menuOpen = true;
             if (ImGui.menuItem(I18n.format("dimensium.menu.help.changes"))) openChanges = true;
             if (ImGui.menuItem(I18n.format("dimensium.settings.category.keybinds")))
                 SettingsModal.INSTANCE.openKeybinds();

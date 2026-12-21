@@ -5,6 +5,7 @@
 package github.thehighcruw.dimensium.shared;
 
 import com.github.bsideup.jabel.Desugar;
+import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.history.TileArchive;
 import github.thehighcruw.dimensium.editor.history.TileSnapshots;
@@ -53,6 +54,25 @@ public class SelectionState {
         }
     }
 
+    private Set<Long> strokeAdded, strokeRemoved;
+
+    public void beginStroke() {
+        if (strokeAdded != null || onChange == null || !DimensiumConfig.selectionHistory) return;
+        strokeAdded = new HashSet<>();
+        strokeRemoved = new HashSet<>();
+    }
+
+    public void endStroke() {
+        if (strokeAdded == null) return;
+        var added = strokeAdded;
+        var removed = strokeRemoved;
+        strokeAdded = strokeRemoved = null;
+        if (onChange != null && (!added.isEmpty() || !removed.isEmpty()))
+            onChange.accept(new Delta(
+                    removed.stream().mapToLong(Long::longValue).toArray(),
+                    added.stream().mapToLong(Long::longValue).toArray()));
+    }
+
     private void recordChange(Set<Long> incoming, BooleanOp op) {
         if (onChange == null || !DimensiumConfig.selectionHistory) return;
         long[] added = op == BooleanOp.ADD || op == BooleanOp.REPLACE
@@ -75,7 +95,10 @@ public class SelectionState {
                                 .mapToLong(Long::longValue)
                                 .toArray();
                 };
-        if (added.length != 0 || removed.length != 0) onChange.accept(new Delta(removed, added));
+        if (strokeAdded != null) {
+            for (long key : added) if (!strokeRemoved.remove(key)) strokeAdded.add(key);
+            for (long key : removed) if (!strokeAdded.remove(key)) strokeRemoved.add(key);
+        } else if (added.length != 0 || removed.length != 0) onChange.accept(new Delta(removed, added));
     }
 
     /**
@@ -276,7 +299,9 @@ public class SelectionState {
             MagicSelectToolState.MagicDirection direction) {
         Block targetBlock = WorldUtils.getBlock(world, start);
         int targetMeta = WorldUtils.getBlockMetadata(world, start);
-        if (targetBlock == Blocks.air) return new HashSet<>();
+        if (targetBlock == Blocks.air
+                || (compareType == MagicSelectToolState.MagicCompareType.COLOR
+                        && !MagicSelectToolState.INSTANCE.matches(targetBlock, targetMeta))) return new HashSet<>();
 
         Vec3DInt[] allDirs = corners ? BlockUtils.NEIGHBOURS_26_OFFSETS : BlockUtils.NEIGHBOUR_OFFSETS;
 
@@ -322,6 +347,8 @@ public class SelectionState {
             MagicSelectToolState.MagicCompareType compareType) {
         Block b = WorldUtils.getBlock(world, c);
         return switch (compareType) {
+            case COLOR ->
+                b != Blocks.air && MagicSelectToolState.INSTANCE.matches(b, WorldUtils.getBlockMetadata(world, c));
             case BLOCK_STATE -> b == targetBlock && WorldUtils.getBlockMetadata(world, c) == targetMeta;
             case BLOCK -> b == targetBlock;
             case SOLID -> b.isOpaqueCube();
@@ -452,8 +479,16 @@ public class SelectionState {
                 int meta = WorldUtils.getBlockMetadata(world, pos);
                 int snapshot = 0;
                 if (block.hasTileEntity(meta)) {
-                    if (!TileSnapshots.supported(world.getTileEntity(pos.x(), pos.y(), pos.z())))
+                    var tile = world.getTileEntity(pos.x(), pos.y(), pos.z());
+                    if (!TileSnapshots.supported(tile)) {
+                        Dimensium.logger.warn(
+                                "Cannot copy {} meta {} at {} with tile {}",
+                                Block.blockRegistry.getNameForObject(block),
+                                meta,
+                                pos,
+                                tile == null ? "missing" : tile.getClass().getName());
                         return CaptureResult.UNSUPPORTED;
+                    }
                     if (captures.size() >= TileArchive.MAX_TILES) return CaptureResult.TOO_LARGE;
                     snapshot = captures.add(pos);
                 }

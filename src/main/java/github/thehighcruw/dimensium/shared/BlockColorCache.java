@@ -130,8 +130,16 @@ public class BlockColorCache {
         return initialized;
     }
 
+    public Map<Integer, Integer> snapshot() {
+        init();
+        return new HashMap<>(colorByKey);
+    }
+
     public int blockColor(int blockId, int meta) {
-        Integer rgb = colorByKey.get(blockId * 16 + meta);
+        Integer rgb = colorByKey.get(blockId * 65536 + meta);
+        // Falling gravel can retain non-zero metadata while only the base texture is indexed.
+        if (rgb == null && meta != 0 && Block.getBlockById(blockId) == Blocks.gravel)
+            rgb = colorByKey.get(blockId * 65536);
         return rgb != null ? rgb : -1;
     }
 
@@ -306,7 +314,7 @@ public class BlockColorCache {
                         | (int) (totalB / validFaces);
                 float avgVariance = totalVariance / validFaces;
 
-                int key = blockId * 16 + meta;
+                int key = blockId * 65536 + meta;
                 colorByKey.put(key, avgRgb);
 
                 double[] avgLab = rgbToLab(avgRgb);

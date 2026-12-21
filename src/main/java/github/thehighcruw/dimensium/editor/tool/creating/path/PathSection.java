@@ -159,6 +159,10 @@ public class PathSection implements ToolSection {
                     ? state.stampBlueprint.name()
                     : I18n.format("dimensium.ui.path.stamp_clipboard");
             ImGui.textDisabled(stampLabel);
+            if (state.stampBlueprint == null
+                    && (SelectionState.INSTANCE.clipboard == null || SelectionState.INSTANCE.clipboard.isEmpty())) {
+                ImGui.textWrapped(I18n.format("dimensium.status.no_clipboard"));
+            }
 
             if (ImGui.button(I18n.format("dimensium.ui.path.stamp_pick_blueprint") + "##path_stamp_bp")) {
                 BlueprintBrowserPopup.INSTANCE.open(bp -> {

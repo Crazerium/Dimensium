@@ -19,6 +19,23 @@ import org.junit.Test;
 public class SelectionHistoryTest {
 
     @Test
+    public void freehandStrokeOnlyRecordsNetChanges() {
+        SelectionState sel = new SelectionState();
+        List<SelectionState.Delta> changes = new ArrayList<>();
+        sel.onChange = changes::add;
+        sel.beginStroke();
+        sel.applyOp(Collections.singleton(1L), BooleanOp.ADD);
+        sel.applyOp(Collections.singleton(2L), BooleanOp.ADD);
+        sel.applyOp(Collections.singleton(1L), BooleanOp.SUBTRACT);
+        sel.endStroke();
+        sel.endStroke();
+        assertEquals(1, changes.size());
+        assertEquals(1, changes.get(0).added().length);
+        changes.get(0).apply(sel, false);
+        assertEquals(0, sel.size());
+    }
+
+    @Test
     public void reversibleChangesSkipNoOpsAndNeverRecordReplay() {
         SelectionState sel = new SelectionState();
         List<SelectionState.Delta> changes = new ArrayList<>();

@@ -4,24 +4,32 @@
  */
 package github.thehighcruw.dimensium.editor.overlay;
 
+import cpw.mods.fml.common.Loader;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.DimensiumEditorMode;
 import github.thehighcruw.dimensium.editor.handler.EditorWork;
 import github.thehighcruw.dimensium.editor.history.ClientEditHistory;
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMask;
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMaskRegistry;
+import github.thehighcruw.dimensium.editor.tool.selecting.magic.MagicSelectToolState;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
+import github.thehighcruw.dimensium.editor.window.BrushLimits;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
+import github.thehighcruw.dimensium.shared.util.RenderUtils;
+import github.thehighcruw.dimensium.shared.util.WorldUtils;
 import imgui.ImGui;
 import imgui.flag.ImGuiCol;
 import imgui.flag.ImGuiStyleVar;
 import imgui.flag.ImGuiWindowFlags;
+import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
 import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.init.Blocks;
 
 @SideOnly(Side.CLIENT)
 public final class StatusBar {
@@ -96,6 +104,10 @@ public final class StatusBar {
 
         // ── Tool ─────────────────────────────────────────────────────────────
         String toolName = I18n.format(DimensiumEditorMode.INSTANCE.getSelectedTool().label);
+        if (MagicSelectToolState.INSTANCE.picking) toolName = I18n.format("dimensium.magic_compare.pick");
+        else if (OverlayRenderer.picker.pickingWorld()) toolName = I18n.format("dimensium.status.picker");
+        else if (BrushLimits.restricted() && SelectionState.INSTANCE.hasSelection())
+            toolName += " (" + I18n.format("dimensium.status.limited") + ")";
         ImGui.text(toolName);
 
         divider(sep);
@@ -105,7 +117,16 @@ public final class StatusBar {
         if (sel.hasSelection()) {
             int w = sel.width(), h = sel.height(), d = sel.depth();
             int n = sel.size();
-            ImGui.text(w + "×" + h + "×" + d + "  " + n + " blk");
+            ImGui.text(w + "×"
+                    + h
+                    + "×"
+                    + d
+                    + "  "
+                    + n
+                    + " blk"
+                    + (ViewState.INSTANCE.showSelection
+                            ? ""
+                            : " (" + I18n.format("dimensium.select.hiddenLabel") + ")"));
         } else {
             ImGui.pushStyleColor(ImGuiCol.Text, dimColor, dimColor, dimColor, 1f);
             ImGui.text(I18n.format("dimensium.status.no_selection"));
@@ -166,6 +187,34 @@ public final class StatusBar {
             ImGui.text(I18n.format("dimensium.status.no_undo"));
             ImGui.popStyleColor();
         }
+        renderHover(sep);
+    }
+
+    private static void renderHover(float sep) {
+        var world = Minecraft.getMinecraft().theWorld;
+        if (world == null) return;
+        var hit = RenderUtils.raycastAtCursor();
+        if (hit == null || hit.typeOfHit != net.minecraft.util.MovingObjectPosition.MovingObjectType.BLOCK) return;
+        Block block = world.getBlock(hit.blockX, hit.blockY, hit.blockZ);
+        if (block == null || block == Blocks.air) return;
+        String id = Block.blockRegistry.getNameForObject(block);
+        String label = id;
+        try {
+            var stack = WorldUtils.blockStackFromMop(world, hit);
+            label = stack != null ? stack.getDisplayName() : block.getLocalizedName();
+        } catch (RuntimeException ignored) {
+            // Some modded blocks don't have a usable item for their world metadata.
+        }
+        divider(sep);
+        ImGui.textUnformatted(label == null ? "?" : label);
+        if (DimensiumConfig.hoveredMod && id != null && id.contains(":")) {
+            String mod = id.substring(0, id.indexOf(':'));
+            var owner = Loader.instance().getIndexedModList().get(mod);
+            ImGui.sameLine();
+            ImGui.textDisabled("(" + (owner == null ? mod : owner.getName()) + ")");
+        }
+        ImGui.sameLine();
+        ImGui.text(hit.blockX + ", " + hit.blockY + ", " + hit.blockZ);
     }
 
     private static void divider(float sep) {

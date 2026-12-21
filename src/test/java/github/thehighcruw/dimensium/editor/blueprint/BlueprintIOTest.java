@@ -175,6 +175,26 @@ public class BlueprintIOTest {
         assertFalse(BlueprintIO.sidecarFor(moved).exists());
     }
 
+    @Test
+    public void movingFolderPreservesPayloadAndThumbnail() throws Exception {
+        File dir = folder.newFolder("library");
+        BlueprintIO.save(blueprint("Дом", 6), dir);
+        File first = new File(dir, "Дом.dblueprint");
+        byte[] body = compressedBody(first);
+        File target = BlueprintIO.organize(first, dir, "City/街", Collections.singletonList("a"));
+        assertFalse(first.exists());
+        assertEquals(new File(dir, "City/街/Дом.dblueprint").getCanonicalFile(), target.getCanonicalFile());
+        assertArrayEquals(body, compressedBody(target));
+        assertEquals("a", BlueprintIO.loadHeader(target).tags().get(0));
+        assertTrue(BlueprintIO.sidecarFor(target).isFile());
+        try {
+            BlueprintIO.organize(target, dir, "../unsafe", Collections.emptyList());
+            org.junit.Assert.fail("Parent directory accepted");
+        } catch (java.io.IOException expected) {
+            assertTrue(target.exists());
+        }
+    }
+
     private static byte[] compressedBody(File file) throws Exception {
         byte[] bytes = Files.readAllBytes(file.toPath());
         int headerLength = ByteBuffer.wrap(bytes).getInt(4);

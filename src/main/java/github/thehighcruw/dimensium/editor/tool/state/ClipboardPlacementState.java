@@ -50,9 +50,12 @@ public class ClipboardPlacementState
 
     public final TransformPivot pivot = new TransformPivot();
 
+    private boolean imagePreview;
+
     public void resize(Vec3DFloat next) {
         Vec3DFloat oldSize = TransformPivot.dimensions(clipDim, scale);
         Vec3DFloat newSize = TransformPivot.dimensions(clipDim, next);
+        if (imagePreview && (newSize.max() > 256 || newSize.x() * newSize.y() * newSize.z() > 65536)) return;
         if (newSize.max() > 4096 || newSize.x() * newSize.y() * newSize.z() > 16777216) return;
         anchorF = anchorF.plus(oldSize.minus(newSize).times(.5f)).plus(pivot.shift(clipDim, scale, next, rot));
         anchor = anchorF.floor();
@@ -183,14 +186,23 @@ public class ClipboardPlacementState
 
     public void start(SelectionState sel, Vec3DInt pos, World world) {
         if (sel.clipboard == null) return;
+        startBlocks(ClipboardUtils.toOffsets(sel.clipboard), sel.clipDim, pos, world, false);
+    }
+
+    public void startImage(List<ClipboardBlock> blocks, Vec3DInt size, Vec3DInt pos, World world) {
+        startBlocks(blocks, size, pos, world, true);
+    }
+
+    private void startBlocks(List<ClipboardBlock> blocks, Vec3DInt size, Vec3DInt pos, World world, boolean image) {
+        imagePreview = image;
         history.clear();
         active = true;
         anchor = pos;
         anchorF = pos.toFloat();
         rot = Vec3DFloat.ZERO;
         scale = Vec3DFloat.ONE;
-        clipDim = sel.clipDim;
-        offsets = ClipboardUtils.toOffsets(sel.clipboard);
+        clipDim = size;
+        offsets = blocks;
         viewPlaneGizmo.reset();
         gizmo.reset();
         planeGizmo.reset();
@@ -202,6 +214,7 @@ public class ClipboardPlacementState
     }
 
     public void cancel() {
+        imagePreview = false;
         MirrorOrigin.PASTE.clear();
         active = false;
         history.clear();

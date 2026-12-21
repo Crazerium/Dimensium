@@ -70,16 +70,19 @@ public class PainterBrush implements BrushStrategy {
         }
         PaletteState palette = PaletteState.INSTANCE;
         int total = s.usePalette ? palette.totalPaletteWeight() : 0;
-        if (s.usePalette && total == 0) return;
+        if (s.usePalette && total == 0 && !s.blend) return;
         if (s.blend) BlockColorCache.INSTANCE.init();
-        PainterBlend blend = s.blend && s.blendNeighbours ? new PainterBlend(s.usePalette ? palette : null) : null;
+        boolean local =
+                s.blend && (s.blendNeighbours || (s.usePalette ? total == 0 : paint == null || paint == Blocks.air));
+        PainterBlend blend = local ? new PainterBlend(total > 0 ? palette : null) : null;
+        PainterBlend limited = !local && s.blend && s.restrictBlend && total > 0 ? new PainterBlend(palette) : null;
         BrushUtil.forBrush(bs, offset -> {
             Vec3DInt pos = coord.plus(offset);
             if (!ChangeProposal.withinSelection(pos)) return;
             Block existing = WorldUtils.getBlock(world, pos);
             if (existing == Blocks.air) return;
             if (s.painterMaskSurface && BrushUtil.hasSolidNeighbor(world, pos)) return;
-            if (s.blend && !s.blendNeighbours) {
+            if (s.blend && !local) {
                 Block target = paint;
                 int targetMeta = meta;
                 if (s.usePalette) {
@@ -95,13 +98,17 @@ public class PainterBrush implements BrushStrategy {
                 double radius = Math.max(1, bs.brushRadius + 1);
                 int step =
                         Math.max(1, (int) Math.round(4 * (1 - offset.toDouble().length() / radius)));
+                if (limited != null) {
+                    limited.gradient(world, pos, existing, from, to, step);
+                    return;
+                }
                 int[] match = cache.blend(from, to, step);
                 if (match != null)
                     paint(world, pos, existing, Block.getBlockById(match[0]), match[1], s.painterTypeReplace);
                 return;
             }
             if (blend != null) {
-                blend.apply(world, pos, existing, s.painterTypeReplace);
+                blend.apply(world, pos, existing, s.painterTypeReplace && !(s.restrictBlend && total > 0));
                 return;
             }
             if (s.usePalette) {

@@ -11,6 +11,7 @@ import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.DimensiumEditorMode;
+import github.thehighcruw.dimensium.editor.tool.state.EditorFiles;
 import imgui.ImFontAtlas;
 import imgui.ImGui;
 import imgui.ImGuiIO;
@@ -108,7 +109,7 @@ public final class ImGuiManager {
         });
         ImGui.createContext();
         ImGuiIO io = ImGui.getIO();
-        io.setIniFilename("dimensium_layout.ini");
+        io.setIniFilename(EditorFiles.layout().getAbsolutePath());
         io.addConfigFlags(ImGuiConfigFlags.NoMouseCursorChange);
         io.addConfigFlags(ImGuiConfigFlags.DockingEnable);
         uiScale = DimensiumConfig.uiScale;
@@ -123,7 +124,7 @@ public final class ImGuiManager {
                 .addShutdownHook(new Thread(
                         () -> {
                             if (initialized) {
-                                ImGui.saveIniSettingsToDisk("dimensium_layout.ini");
+                                ImGui.saveIniSettingsToDisk(EditorFiles.layout().getAbsolutePath());
                                 Dimensium.logger.error(
                                         "JVM exiting while ImGui is still active — likely a native crash. Check run/jvm-crash-*.log");
                             }

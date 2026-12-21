@@ -28,6 +28,38 @@ public final class SelectionTransforms {
 
     private static final int MAX_SMOOTH_DIM = 256;
 
+    public static Set<Long> resizeFace(
+            Set<Long> source, int axis, int sign, int distance, int low, int high, int limit) {
+        if (distance == 0) return new HashSet<>(source);
+        if (distance * sign > 0) {
+            Set<Long> added = extend(source, Vec3DInt.ZERO.withAxis(axis, distance), limit);
+            if (added == null) return null;
+            added.addAll(source);
+            return added;
+        }
+        // Keep the opposite face stationary, even after the dragged face passes it.
+        int fixed = sign > 0 ? low : high + 1;
+        int moving = (sign > 0 ? high + 1 : low) + distance;
+        int start = Math.min(fixed, moving), end = Math.max(fixed, moving);
+        if (start == end) {
+            if (sign > 0) end++;
+            else start--;
+        }
+        boolean crossed = sign > 0 ? moving < fixed : moving > fixed;
+        Set<Long> resized = new HashSet<>();
+        for (long key : source) {
+            Vec3DInt p = SelectionState.unpack(key);
+            int n = p.get(axis);
+            if (!crossed) {
+                if (n >= start && n < end) resized.add(key);
+            } else if (n == (sign > 0 ? low : high)) {
+                if (end - start > limit - resized.size()) return null;
+                for (int i = start; i < end; i++) resized.add(SelectionState.pack(p.withAxis(axis, i)));
+            }
+        }
+        return resized;
+    }
+
     public static Set<Long> extend(Set<Long> source, Vec3DInt delta, int limit) {
         Set<Long> added = new HashSet<>();
         Vec3DInt step = delta.signum();

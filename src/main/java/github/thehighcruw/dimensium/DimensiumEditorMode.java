@@ -20,12 +20,14 @@ import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
 import github.thehighcruw.dimensium.editor.tool.painting.gradient.GradientToolState;
 import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
 import github.thehighcruw.dimensium.editor.tool.selecting.lasso.LassoSelectToolState;
+import github.thehighcruw.dimensium.editor.tool.selecting.magic.MagicSelectToolState;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.tool.state.MirrorOrigin;
 import github.thehighcruw.dimensium.editor.tool.utility.ruler.RulerToolState;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.popup.BlueprintBrowserPopup;
 import github.thehighcruw.dimensium.editor.window.popup.CreateBlueprintPopup;
+import github.thehighcruw.dimensium.editor.window.popup.ImageImportPopup;
 import github.thehighcruw.dimensium.editor.window.popup.PaletteBrowser;
 import github.thehighcruw.dimensium.editor.window.popup.SettingsModal;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportRegistry;
@@ -63,6 +65,9 @@ public class DimensiumEditorMode {
 
     public void selectTool(Tool tool) {
         if (selectedTool != tool) {
+            MagicSelectToolState.INSTANCE.finish(false);
+            SelectionState.INSTANCE.endStroke();
+            BuilderToolState.INSTANCE.fillPreview = null;
             if (MirrorOrigin.editing() != null) MirrorOrigin.editing().cancel();
             GradientToolState.INSTANCE.clearAxis();
             if (selectedTool == Tool.LASSO_SELECT) LassoSelectToolState.INSTANCE.cancel();
@@ -120,6 +125,7 @@ public class DimensiumEditorMode {
     }
 
     public void toggle() {
+        SelectionState.INSTANCE.endStroke();
         active = !active;
         if (active) selectTool(DimensiumConfig.rememberTool && previousTool != null ? previousTool : initialTool());
         else previousTool = selectedTool;
@@ -139,8 +145,13 @@ public class DimensiumEditorMode {
      * for calling {@code mc.displayGuiScreen()} with the desired follow-up screen.
      */
     public void deactivate() {
+        deactivate(true);
+    }
+
+    public void deactivate(boolean explicitExit) {
         if (!active) return;
         MirrorOrigin.reset();
+        if (explicitExit && DimensiumConfig.exitAtCamera) FreecamState.INSTANCE.updateBody(true);
         FreecamState.INSTANCE.deactivate();
         ShapePlacementState.INSTANCE.cancel();
         EditorWork.cancel();
@@ -152,12 +163,15 @@ public class DimensiumEditorMode {
     }
 
     private void closeEditorPopups() {
+        BuilderToolState.INSTANCE.fillPreview = null;
         MoveToolState.INSTANCE.cancel();
         StackPlacement.INSTANCE.cancel();
         ExtrudeHelper.INSTANCE.cancelHold();
         OverlayRenderer.picker.close();
+        MagicSelectToolState.INSTANCE.finish(false);
         CreateBlueprintPopup.INSTANCE.close();
         PaletteBrowser.INSTANCE.close();
+        ImageImportPopup.INSTANCE.close();
         BlueprintBrowserPopup.INSTANCE.close();
         SettingsModal.INSTANCE.scheduleClose();
     }
@@ -181,6 +195,7 @@ public class DimensiumEditorMode {
         MirrorOrigin.reset();
         MoveToolState.INSTANCE.submittedVersion = -1;
         SelectionState.INSTANCE.onChange = null;
+        SelectionState.INSTANCE.endStroke();
         active = false;
         inputSuspended = false;
         builderToolsActive = false;

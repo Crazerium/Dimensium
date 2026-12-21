@@ -23,7 +23,10 @@ import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
 import github.thehighcruw.dimensium.editor.tool.selecting.MoveSelectionState;
 import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
 import github.thehighcruw.dimensium.editor.tool.selecting.box.BoxSelectToolState;
+import github.thehighcruw.dimensium.editor.tool.selecting.lasso.LassoSelectToolRenderer;
+import github.thehighcruw.dimensium.editor.tool.selecting.magic.MagicSelectToolState;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
+import github.thehighcruw.dimensium.editor.tool.state.EditorFiles;
 import github.thehighcruw.dimensium.editor.tool.state.MirrorOrigin;
 import github.thehighcruw.dimensium.editor.window.AnalyzeWindow;
 import github.thehighcruw.dimensium.editor.window.AutoshadeWindow;
@@ -56,6 +59,7 @@ import github.thehighcruw.dimensium.editor.window.popup.BlueprintBrowserPopup;
 import github.thehighcruw.dimensium.editor.window.popup.ConflictPopup;
 import github.thehighcruw.dimensium.editor.window.popup.CreateBlueprintPopup;
 import github.thehighcruw.dimensium.editor.window.popup.HeightmapBrowserPopup;
+import github.thehighcruw.dimensium.editor.window.popup.ImageImportPopup;
 import github.thehighcruw.dimensium.editor.window.popup.PaletteBrowser;
 import github.thehighcruw.dimensium.editor.window.popup.PipelineLibraryPopup;
 import github.thehighcruw.dimensium.editor.window.popup.SettingsModal;
@@ -80,7 +84,6 @@ import imgui.flag.ImGuiCond;
 import imgui.flag.ImGuiDockNodeFlags;
 import imgui.flag.ImGuiStyleVar;
 import imgui.flag.ImGuiWindowFlags;
-import java.io.File;
 import java.util.Deque;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.ScaledResolution;
@@ -91,6 +94,7 @@ import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.ResourceLocation;
+import net.minecraftforge.client.event.RenderBlockOverlayEvent;
 import net.minecraftforge.client.event.RenderGameOverlayEvent;
 import net.minecraftforge.client.event.RenderLivingEvent;
 import net.minecraftforge.client.event.RenderPlayerEvent;
@@ -117,6 +121,13 @@ public class OverlayRenderer {
      * setInvisible(true) reduces body opacity but renderEquippedItems (held item) ignores it.
      * Cancelling Pre entirely hides both the body and the held item from the freecam viewport.
      */
+    @SubscribeEvent
+    public void onBlockOverlay(RenderBlockOverlayEvent event) {
+        if (event.overlayType == RenderBlockOverlayEvent.OverlayType.BLOCK
+                && FreecamState.INSTANCE.active
+                && DimensiumEditorMode.INSTANCE.isActive()) event.setCanceled(true);
+    }
+
     @SubscribeEvent
     public void onRenderPlayerPre(RenderPlayerEvent.Pre event) {
         if (FreecamState.INSTANCE.active) event.setCanceled(true);
@@ -319,7 +330,10 @@ public class OverlayRenderer {
                 // Capture world render into the active viewport's texture before ImGui overdraw.
                 // Inactive viewports keep their last captured frame — only the active tab renders.
                 ViewportState activeVp = ViewportRegistry.INSTANCE.active();
-                if (activeVp != null) ViewportCapture.capture(activeVp, mc.displayWidth, mc.displayHeight);
+                if (activeVp != null) {
+                    MagicSelectToolState.INSTANCE.sample(activeVp, mc.displayWidth, mc.displayHeight);
+                    ViewportCapture.capture(activeVp, mc.displayWidth, mc.displayHeight);
+                }
 
                 // ImGui display space = physical pixels. Panels sized in physical px.
                 int sf = sr.getScaleFactor();
@@ -334,6 +348,7 @@ public class OverlayRenderer {
                 CreateBlueprintPopup.INSTANCE.renderImGui();
                 BlueprintBrowserPopup.INSTANCE.renderImGui();
                 PaletteBrowser.INSTANCE.renderImGui();
+                ImageImportPopup.INSTANCE.render();
                 PipelineLibraryPopup.INSTANCE.renderImGui();
                 HeightmapBrowserPopup.INSTANCE.renderImGui();
                 SettingsModal.INSTANCE.renderImGui();
@@ -375,7 +390,11 @@ public class OverlayRenderer {
                 }
                 if (ms.command.active())
                     ImGui.getForegroundDrawList()
-                            .addText(fs.cursorX * sf + 18, fs.cursorY * sf + 18, 0xffffffff, ms.command.label());
+                            .addText(
+                                    fs.cursorX * sf + 18,
+                                    fs.cursorY * sf + 18,
+                                    0xffffffff,
+                                    ms.command.label() + ms.pivot.label());
                 if (DimensiumConfig.showRotationDelta) {
                     RotationGizmo rot = ClipboardPlacementState.INSTANCE.active
                             ? ClipboardPlacementState.INSTANCE.getRotationGizmo()
@@ -391,6 +410,8 @@ public class OverlayRenderer {
                                         String.format(java.util.Locale.ROOT, "%+.2f°", rot.lastDegrees));
                 }
                 renderCursor(fs.cursorX * sf, fs.cursorY * sf, sf);
+                if (DimensiumEditorMode.INSTANCE.getSelectedTool() == Tool.LASSO_SELECT)
+                    LassoSelectToolRenderer.draw(sf);
                 ImGuiManager.INSTANCE.endFrame();
 
                 // Rebake clipboard FBO after ImGui has rendered — result used next frame.
@@ -627,7 +648,7 @@ public class OverlayRenderer {
         int dockspaceId = ImGui.getID("##main_dockspace");
         ImGui.dockSpace(dockspaceId, 0f, 0f, ImGuiDockNodeFlags.None);
 
-        if (!defaultLayoutApplied && !new File("dimensium_layout.ini").exists()) {
+        if (!defaultLayoutApplied && !EditorFiles.layout().exists()) {
             defaultLayoutApplied = true;
             DockDefaultLayout.apply(dockspaceId, sw, sh - menuH - statusH);
         }
@@ -635,7 +656,7 @@ public class OverlayRenderer {
         if (resetLayoutRequested) {
             resetLayoutRequested = false;
             ImGui.loadIniSettingsFromMemory("");
-            boolean ignored = new File("dimensium_layout.ini").delete(); // best-effort: ignored if missing
+            boolean ignored = EditorFiles.layout().delete(); // best-effort: ignored if missing
             DockDefaultLayout.apply(dockspaceId, sw, sh - menuH - statusH);
         }
 
@@ -662,14 +683,22 @@ public class OverlayRenderer {
         float scale = ImGuiManager.INSTANCE.getUIScale();
         float pad = 6f * scale;
         float line = ImGui.getTextLineHeight() + pad;
-        float y = sh - 3 * line - log.size() * line;
+        var view = ViewportRegistry.INSTANCE.active();
+        float bottom = view == null ? sh : view.contentY + view.contentH;
+        float edge = view == null ? sw : view.contentX + view.contentW;
+        float y = bottom - pad * 2 - log.size() * line;
         var draw = ImGui.getForegroundDrawList();
         for (ViewState.KeyPressEntry entry : log) {
             String label = entry.label + (entry.count > 1 ? " ×" + entry.count : "");
             float age = (now - entry.timeMs) / (float) ViewState.FADE_MS;
             float alpha = Math.max(0, 1 - age * age);
-            float right = sw - pad * 2;
-            float left = Math.max(pad, right - ImGui.calcTextSizeX(label) - 2 * pad);
+            float right = edge - pad * 2;
+            if (view != null && y < view.contentY) {
+                y += line;
+                continue;
+            }
+            float left =
+                    Math.max(view == null ? pad : view.contentX + pad, right - ImGui.calcTextSizeX(label) - 2 * pad);
             draw.addRectFilled(left, y, right, y + line, ImGui.colorConvertFloat4ToU32(.04f, .05f, .09f, .8f * alpha));
             draw.addText(left + pad, y + pad * .5f, ImGui.colorConvertFloat4ToU32(1f, 1f, 1f, alpha), label);
             y += line;

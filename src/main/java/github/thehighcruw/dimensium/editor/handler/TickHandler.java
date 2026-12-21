@@ -229,8 +229,7 @@ public class TickHandler {
 
         if (fs.middleHeld) {
             if (!Mouse.isButtonDown(2)) {
-                fs.middleHeld = false;
-                fs.orbiting = false;
+                EditorMouseHandler.releaseMiddle(fs, !ViewportPanel.INSTANCE.isHovered());
                 return;
             }
             float dx = fs.cursorX - fs.middleX, dy = fs.cursorY - fs.middleY;
@@ -291,7 +290,7 @@ public class TickHandler {
             boolean focused = Display.isActive();
             if (!focused && !DimensiumConfig.keepEditorOpenOnFocusLoss) {
                 editor.logFocus("Focus lost, closing editor and opening pause menu");
-                editor.deactivate();
+                editor.deactivate(false);
                 Minecraft.getMinecraft().displayGuiScreen(new GuiIngameMenu());
                 return;
             }

@@ -1,0 +1,115 @@
+/*
+ * Copyright (c) 2026 TheHighcruw
+ * SPDX-License-Identifier: MIT
+ */
+package github.thehighcruw.dimensium.editor.blueprint;
+
+import github.thehighcruw.dimensium.Dimensium;
+import github.thehighcruw.dimensium.DimensiumConfig;
+import github.thehighcruw.dimensium.shared.BlockColorCache;
+import github.thehighcruw.dimensium.shared.math.Vec3DInt;
+import java.awt.Color;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import javax.imageio.ImageIO;
+import net.minecraft.block.Block;
+
+// Generate missing sidecars serially. Never touch the live clipboard or OpenGL on a worker.
+public final class BlueprintThumbnails {
+
+    private long revision = -1;
+    private List<Map.Entry<File, Blueprint>> entries = java.util.Collections.emptyList();
+    private int index;
+    private CompletableFuture<Void> pending;
+    private Map<Integer, Integer> colors;
+
+    public void reset() {
+        revision = -1;
+        colors = null;
+    }
+
+    public void tick() {
+        var registry = BlueprintRegistry.INSTANCE;
+        if (registry.isLoading() || (pending != null && !pending.isDone())) return;
+        if (revision != registry.revision()) {
+            revision = registry.revision();
+            entries = new ArrayList<>(registry.getAll());
+            index = 0;
+        }
+        int limit = Math.min(DimensiumConfig.blueprintPreviewMax, DimensiumConfig.blueprintPreviewLimit);
+        for (int i = 0; i < 8 && index < entries.size(); i++) {
+            var entry = entries.get(index++);
+            File file = entry.getKey();
+            if (!fits(entry.getValue().clipDim(), limit)
+                    || BlueprintIO.sidecarFor(file).exists()) continue;
+            if (colors == null) colors = BlockColorCache.INSTANCE.snapshot();
+            var snapshot = colors;
+            pending = CompletableFuture.runAsync(() -> generate(file, limit, snapshot));
+            break;
+        }
+    }
+
+    static boolean fits(Vec3DInt d, int limit) {
+        return d.x() > 0 && d.y() > 0 && d.z() > 0 && d.x() <= limit / d.y() / d.z();
+    }
+
+    private static void generate(File file, int limit, Map<Integer, Integer> colors) {
+        long version = file.lastModified();
+        try {
+            if (!file.isFile() || file.length() > 33554432) return;
+            Blueprint bp = BlueprintIO.load(file, limit);
+            if (!fits(bp.clipDim(), limit)
+                    || bp.offsets().isEmpty()
+                    || bp.offsets().size() > limit) return;
+            var image = render(bp, colors);
+            if (!file.isFile() || version != file.lastModified()) return;
+            var out = BlueprintIO.sidecarFor(file).toPath();
+            var data = new java.io.ByteArrayOutputStream();
+            if (ImageIO.write(image, "png", data)) Files.write(out, data.toByteArray(), StandardOpenOption.CREATE_NEW);
+        } catch (java.nio.file.FileAlreadyExistsException ignored) {
+            // A thumbnail supplied with the blueprint always wins.
+        } catch (Exception error) {
+            Dimensium.logger.warn("Cannot generate preview for {}", file, error);
+        }
+    }
+
+    static BufferedImage render(Blueprint bp, Map<Integer, Integer> colors) {
+        var image = new BufferedImage(256, 256, BufferedImage.TYPE_INT_ARGB);
+        var graphics = image.createGraphics();
+        try {
+            var blocks = new ArrayList<>(bp.offsets());
+            blocks.sort(java.util.Comparator.comparingLong(
+                    b -> (long) b.offset().x() + b.offset().y() + b.offset().z()));
+            var dim = bp.clipDim();
+            double unit = 232.0 / Math.max((double) dim.x() + dim.z(), dim.y() + .5 * (dim.x() + dim.z()));
+            var ids = new java.util.HashMap<String, Integer>();
+            for (var item : blocks) {
+                if ("minecraft:air".equals(item.registryName())) continue;
+                int id = ids.computeIfAbsent(
+                        item.registryName(), name -> Block.getIdFromBlock(Block.getBlockFromName(name)));
+                int rgb = colors.getOrDefault(id * 65536 + item.meta(), 0x999999);
+                var p = item.offset();
+                double x = p.x() + .5 - dim.x() * .5, z = p.z() + .5 - dim.z() * .5, y = p.y() + .5 - dim.y() * .5;
+                int cx = (int) Math.round(128 + (x - z) * unit);
+                int cy = (int) Math.round(128 + (.5 * (x + z) - y) * unit);
+                int w = Math.max(1, (int) Math.ceil(unit)), h = Math.max(1, (int) Math.round(.5 * unit));
+                Color color = new Color(rgb);
+                graphics.setColor(color.darker());
+                graphics.fillPolygon(new int[] {cx - w, cx, cx, cx - w}, new int[] {cy - h, cy, cy + w, cy + w - h}, 4);
+                graphics.setColor(color.darker().darker());
+                graphics.fillPolygon(new int[] {cx + w, cx, cx, cx + w}, new int[] {cy - h, cy, cy + w, cy + w - h}, 4);
+                graphics.setColor(color);
+                graphics.fillPolygon(new int[] {cx - w, cx, cx + w, cx}, new int[] {cy - h, cy - 2 * h, cy - h, cy}, 4);
+            }
+        } finally {
+            graphics.dispose();
+        }
+        return image;
+    }
+}

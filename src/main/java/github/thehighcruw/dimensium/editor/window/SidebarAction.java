@@ -135,10 +135,18 @@ public enum SidebarAction {
         SettingsModal.INSTANCE.bindingHint(label);
     }
 
+    public boolean shortcutEnabled() {
+        return this != CLEAR
+                || DimensiumConfig.clearSelectionShortcut
+                || key != Keyboard.KEY_D
+                || mods != Dimensium.MOD_CTRL;
+    }
+
     public static boolean held(int mods) {
         load();
         for (SidebarAction a : values())
-            if (a.key > 0
+            if (a.shortcutEnabled()
+                    && a.key > 0
                     && a.key < Keyboard.KEYBOARD_SIZE
                     && a.mods == mods
                     && Keyboard.isKeyDown(a.key)
@@ -150,7 +158,7 @@ public enum SidebarAction {
         if (key == Keyboard.KEY_NONE) return false;
         load();
         for (SidebarAction action : values()) {
-            if (action.key == key && action.mods == mods && action.available()) {
+            if (action.shortcutEnabled() && action.key == key && action.mods == mods && action.available()) {
                 if (!repeat) action.run();
                 return true;
             }

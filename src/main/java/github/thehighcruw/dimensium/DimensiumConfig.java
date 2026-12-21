@@ -11,6 +11,60 @@ import org.lwjgl.input.Keyboard;
 @Config(modid = Dimensium.MODID)
 public class DimensiumConfig {
 
+    @Config.Comment("Teleport to camera on editor exit")
+    public static boolean exitAtCamera = true;
+
+    @Config.Comment("Keep settings open after Apply")
+    public static boolean keepSettings = false;
+
+    @Config.Comment("Apply Edit / Move Selection on release")
+    public static boolean commitSelectionDrag = true;
+
+    @Config.Comment("Ctrl+D clears selection")
+    public static boolean clearSelectionShortcut = true;
+
+    @Config.Comment("Ctrl+D clears a Path draft")
+    public static boolean clearPathShortcut = true;
+
+    @Config.Comment("G / R / S in selection tools")
+    public static boolean selectionTransforms = false;
+
+    @Config.Comment("S scales instead of moving backward")
+    public static boolean scaleOverridesMotion = true;
+
+    @Config.Comment("Zoom toward the numpad view target")
+    public static boolean zoomToView = true;
+
+    @Config.Comment("Show hovered block mod in status bar")
+    public static boolean hoveredMod = false;
+
+    @Config.Comment("Show mirror planes")
+    public static boolean showMirrorPlane = true;
+
+    @Config.Comment("Fit planes to the mirrored object")
+    public static boolean fitMirrorPlane = true;
+
+    @Config.Comment("One undo step per freehand selection stroke")
+    public static boolean groupFreehand = true;
+
+    @Config.RangeInt(min = 1, max = 100)
+    public static int mirrorSize = 5;
+
+    @Config.RangeInt(min = 1, max = 256)
+    public static int pickerColumnLimit = 21;
+
+    @Config.RangeInt(min = 1, max = 100)
+    public static int paletteHistoryMax = 10;
+
+    @Config.RangeInt(min = 1, max = 100)
+    public static int paletteHistory = 5;
+
+    @Config.RangeInt(min = 5000)
+    public static int blueprintPreviewMax = 500000;
+
+    @Config.RangeInt(min = 5000)
+    public static int blueprintPreviewLimit = 100000;
+
     @Config.Comment("Editor language code, blank to follow Minecraft. Add translations in config/dimensium/lang.")
     public static String editorLanguage = "";
 
@@ -21,7 +75,7 @@ public class DimensiumConfig {
     public static boolean rememberTool = true;
 
     @Config.Comment("Center history conflicts vertically")
-    public static boolean centerConflict = false;
+    public static boolean centerConflict = true;
 
     @Config.Comment("Show key presses")
     public static boolean showPressedKeys = false;
@@ -51,7 +105,7 @@ public class DimensiumConfig {
 
     @Config.Comment("Manual input delay (s)")
     @Config.RangeFloat(min = 0.1f, max = 5f)
-    public static float stackDelay = 0.5f;
+    public static float stackDelay = 1f;
 
     @Config.Comment("Disable Ctrl + left click to subtract")
     public static boolean blockCtrlSelect = false;
@@ -67,7 +121,7 @@ public class DimensiumConfig {
     public static boolean hotbarFirst = true;
 
     @Config.Comment("Block columns")
-    @Config.RangeInt(min = 1, max = 21)
+    @Config.RangeInt(min = 1, max = 256)
     public static int pickerColumns = 9;
 
     @Config.RangeInt(min = 0, max = 2)
@@ -80,6 +134,11 @@ public class DimensiumConfig {
     }
 
     public static void resetBindings() {
+        defaultBindings();
+        save();
+    }
+
+    public static void defaultBindings() {
         keyToolSelect = Keyboard.KEY_B;
         modsToolSelect = 0;
         keyToolDraw = Keyboard.KEY_G;
@@ -172,7 +231,6 @@ public class DimensiumConfig {
         modsGizmoNudgeDown = 0;
         sidebarBindings = "";
         Dimensium.applyKeybinds();
-        save();
     }
 
     @Config.Comment(

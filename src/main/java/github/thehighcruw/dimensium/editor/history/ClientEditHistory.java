@@ -18,7 +18,9 @@ import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.tool.Tool;
 import github.thehighcruw.dimensium.editor.tool.creating.modelling.ModellingToolState;
 import github.thehighcruw.dimensium.editor.tool.creating.path.PathToolState;
+import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
+import github.thehighcruw.dimensium.editor.tool.state.EditorFiles;
 import github.thehighcruw.dimensium.network.PacketCancelEdit;
 import github.thehighcruw.dimensium.network.PacketEditProgress;
 import github.thehighcruw.dimensium.network.PacketHandler;
@@ -70,8 +72,49 @@ public class ClientEditHistory {
 
     private final List<Entry> entries = new ArrayList<>();
     private final java.util.Map<Entry, Runnable> paths = new java.util.WeakHashMap<>();
+    private final java.util.Map<Entry, StackPlacement.Draft> stacks = new java.util.WeakHashMap<>();
+    private final java.util.Map<Entry, java.util.function.Consumer<Boolean>> localActions =
+            new java.util.WeakHashMap<>();
+
+    public void recordLocal(String name, java.util.function.Consumer<Boolean> action) {
+        var entry = new Entry(name, new int[0][], new int[0][]);
+        localActions.put(entry, action);
+        append(entry);
+    }
+
+    public void rememberStack(int tx, StackPlacement.Draft draft) {
+        for (int i = entries.size() - 1; tx != 0 && i >= 0; i--) {
+            Entry entry = entries.get(i);
+            if (entry.transaction == tx) {
+                stacks.put(entry, draft);
+                return;
+            }
+        }
+    }
+
     private Entry restored;
     private long restoredRevision;
+
+    // Once a restored draft is exhausted, further undo traverses whole edits.
+    // Keep redo on the global timeline until the user enters a draft again.
+    private boolean leavingDraft;
+
+    private void exitEmptyDraft() {
+        if (restored == null) return;
+        Tool tool = draftTools.get(restored);
+        if (tool == null || revision(tool) != restoredRevision) return;
+        if (tool == Tool.PATH) {
+            var path = PathToolState.INSTANCE;
+            if (!path.points.isEmpty() || path.hasStep(false)) return;
+            path.clear();
+        } else {
+            var model = ModellingToolState.INSTANCE;
+            if (!model.allPoints().isEmpty() || model.steps(false) > 0) return;
+            model.clear();
+        }
+        restored = null;
+        leavingDraft = true;
+    }
 
     private static long revision(Tool tool) {
         return tool == Tool.MODELLING ? ModellingToolState.INSTANCE.revision() : PathToolState.INSTANCE.revision();
@@ -138,12 +181,16 @@ public class ClientEditHistory {
 
     private void afterUndo() {
         if (pointer < 0) return;
+        exitEmptyDraft();
         Entry change = entries.get(pointer);
         commitUndo();
         replaySelection(change, false);
+        StackPlacement.Draft stack = stacks.get(change);
+        if (stack != null) StackPlacement.INSTANCE.restore(stack);
         Runnable restore = paths.get(change);
         Tool tool = draftTools.get(change);
-        if (restore != null
+        if (!leavingDraft
+                && restore != null
                 && (tool == Tool.PATH
                         ? PathToolState.INSTANCE.points.isEmpty()
                         : ModellingToolState.INSTANCE.allPoints().isEmpty())) {
@@ -155,6 +202,7 @@ public class ClientEditHistory {
     }
 
     private void afterRedo() {
+        leavingDraft = false;
         commitRedo();
         replaySelection(entries.get(pointer), true);
         if (restored != null
@@ -200,6 +248,10 @@ public class ClientEditHistory {
         // Once all blocks are written, let the server finish lighting and chunk notifications.
         if (phase == PacketEditProgress.UPDATING) undoAfterUpdates = true;
         else PacketHandler.CHANNEL.sendToServer(new PacketCancelEdit(progressTx));
+    }
+
+    public float fraction() {
+        return total <= 0 ? 0 : Math.min(1f, (float) completed / total);
     }
 
     public String progressText() {
@@ -290,7 +342,10 @@ public class ClientEditHistory {
 
     public String selectionLabel(int index) {
         var delta = entries.get(index).selection;
-        return "+" + delta.added().length + "   −" + delta.removed().length;
+        int plus = delta.added().length, minus = delta.removed().length;
+        if (plus == 0) return "-" + minus;
+        if (minus == 0) return "+" + plus;
+        return "+" + plus + "   -" + minus;
     }
 
     public void forgetSelections() {
@@ -306,8 +361,18 @@ public class ClientEditHistory {
         ensureLoaded();
         int index = redo ? pointer + 1 : pointer;
         if (index < 0 || index >= entries.size()) return false;
+        var local = localActions.get(entries.get(index));
+        if (local != null) {
+            if (!redo) exitEmptyDraft();
+            else leavingDraft = false;
+            local.accept(redo);
+            pointer += redo ? 1 : -1;
+            return true;
+        }
         SelectionState.Delta delta = entries.get(index).selection;
         if (delta == null) return false;
+        if (!redo) exitEmptyDraft();
+        else leavingDraft = false;
         delta.apply(SelectionState.INSTANCE, redo);
         pointer += redo ? 1 : -1;
         return true;
@@ -315,7 +380,9 @@ public class ClientEditHistory {
 
     private void append(Entry entry) {
         ensureLoaded();
-        boolean persist = entry.selection == null;
+        leavingDraft = false;
+        restored = null;
+        boolean persist = entry.selection == null && !localActions.containsKey(entry);
         while (entries.size() > pointer + 1) persist |= entries.remove(entries.size() - 1).selection == null;
         entries.add(entry);
         pointer = entries.size() - 1;
@@ -425,6 +492,9 @@ public class ClientEditHistory {
         ensureLoaded();
         automaticSelections.clear();
         paths.clear();
+        stacks.clear();
+        leavingDraft = false;
+        localActions.clear();
         draftTools.clear();
         paintStrokes.clear();
         restored = null;
@@ -436,6 +506,9 @@ public class ClientEditHistory {
     public void reset() {
         automaticSelections.clear();
         paths.clear();
+        stacks.clear();
+        leavingDraft = false;
+        localActions.clear();
         draftTools.clear();
         paintStrokes.clear();
         restored = null;
@@ -463,7 +536,7 @@ public class ClientEditHistory {
     private File playerFile(String suffix) {
         Minecraft mc = Minecraft.getMinecraft();
         String uuid = mc.thePlayer.getUniqueID().toString();
-        return new File(mc.mcDataDir, "dimensium_history/" + uuid + "/" + worldId() + suffix);
+        return new File(EditorFiles.path("internals/history", "dimensium_history"), uuid + "/" + worldId() + suffix);
     }
 
     private File cutFile() {
@@ -545,7 +618,7 @@ public class ClientEditHistory {
     }
 
     private static boolean persistent(Entry e) {
-        if (e.selection != null) return false;
+        if (e.selection != null || (e.before.length == 0 && e.after.length == 0)) return false;
         for (int[] row : e.before) if (row.length > 5) return false;
         for (int[] row : e.after) if (row.length > 5) return false;
         return true;

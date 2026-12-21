@@ -113,7 +113,7 @@ public class TranslationGizmo {
         for (int a = 0; a < 3; a++) {
             if (onlyAxis >= 0 && a != onlyAxis) continue;
             boolean hot = hoveredAxis == AXES[a];
-            Vec3DFloat color = hot && onlyAxis >= 0 ? Vec3DFloat.ONE : AXIS_COL[a];
+            Vec3DFloat color = hot ? Vec3DFloat.ONE : AXIS_COL[a];
 
             Vec3DFloat flippedDir = AXIS_DIR[a].times(axisFlip[a]);
             Vec3DFloat base = flippedDir.times(0.23f);

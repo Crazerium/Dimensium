@@ -29,7 +29,9 @@ public final class MoveCommand {
 
     public String label() {
         return (rotating ? "R  " : scaling ? "S  " : "G  ")
-                + (axis < 0 ? "X / Y / Z" : "XYZ".charAt(DimensiumConfig.mapAxis(axis)) + "  " + input + " _");
+                + (axis < 0
+                        ? input + " _   X / Y / Z"
+                        : "XYZ".charAt(DimensiumConfig.mapAxis(axis)) + "  " + input + " _");
     }
 
     public void reset() {
@@ -56,6 +58,7 @@ public final class MoveCommand {
         if (!active) {
             if (mods != 0
                     || (key != Keyboard.KEY_G && key != Keyboard.KEY_R && key != Keyboard.KEY_S)
+                    || (key == Keyboard.KEY_S && !DimensiumConfig.scaleOverridesMotion)
                     || move.isAnyGizmoDragging()) return false;
             active = true;
             rotating = key == Keyboard.KEY_R;

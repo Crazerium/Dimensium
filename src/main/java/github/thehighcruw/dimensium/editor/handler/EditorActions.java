@@ -13,6 +13,7 @@ import github.thehighcruw.dimensium.editor.freecam.CameraTarget;
 import github.thehighcruw.dimensium.editor.history.ClientEditHistory;
 import github.thehighcruw.dimensium.editor.overlay.GuiDimensiumOverlay;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
+import github.thehighcruw.dimensium.editor.overlay.OverlayRenderer;
 import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.tool.Tool;
 import github.thehighcruw.dimensium.editor.tool.creating.modelling.ModellingToolState;
@@ -23,6 +24,7 @@ import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
 import github.thehighcruw.dimensium.editor.tool.selecting.box.BoxSelectToolState;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.window.ClipboardWindow;
+import github.thehighcruw.dimensium.editor.window.PaletteWindow;
 import github.thehighcruw.dimensium.editor.window.popup.ConflictPopup;
 import github.thehighcruw.dimensium.shared.BlockSender;
 import github.thehighcruw.dimensium.shared.SelectionState;
@@ -41,7 +43,7 @@ public final class EditorActions {
 
     public static String stepName(boolean forward) {
         StackPlacement stack = StackPlacement.INSTANCE;
-        if (stack.active())
+        if (stack.active() && (stack.hasStep(forward) || !stack.canReplay()))
             return stack.hasStep(forward)
                     ? I18n.format(stack.expanding() ? "dimensium.select.extend" : "dimensium.op.stack")
                     : null;
@@ -58,8 +60,12 @@ public final class EditorActions {
 
     public static void undo() {
         if (StackPlacement.INSTANCE.active()) {
-            StackPlacement.INSTANCE.changeStep(false);
-            return;
+            if (StackPlacement.INSTANCE.hasStep(false)) {
+                StackPlacement.INSTANCE.changeStep(false);
+                return;
+            }
+            if (!StackPlacement.INSTANCE.canReplay()) return;
+            StackPlacement.INSTANCE.cancel();
         }
         if (DimensiumEditorMode.INSTANCE.getSelectedTool() == Tool.PATH
                 && !ClipboardPlacementState.INSTANCE.active
@@ -95,8 +101,12 @@ public final class EditorActions {
 
     public static void redo() {
         if (StackPlacement.INSTANCE.active()) {
-            StackPlacement.INSTANCE.changeStep(true);
-            return;
+            if (StackPlacement.INSTANCE.hasStep(true)) {
+                StackPlacement.INSTANCE.changeStep(true);
+                return;
+            }
+            if (!StackPlacement.INSTANCE.canReplay()) return;
+            StackPlacement.INSTANCE.cancel();
         }
         if (DimensiumEditorMode.INSTANCE.getSelectedTool() == Tool.PATH
                 && !ClipboardPlacementState.INSTANCE.active
@@ -178,6 +188,26 @@ public final class EditorActions {
                 break;
         }
         return false;
+    }
+
+    public static void fillActive() {
+        var sel = SelectionState.INSTANCE;
+        if (!sel.hasSelection()) return;
+        var active = SelectedBlockState.INSTANCE;
+        if (active.selectedBlock == null && !active.selectedIsAir) {
+            long version = sel.renderVersion;
+            OverlayRenderer.picker.open(block -> {
+                if (sel.renderVersion != version || block == null) return;
+                PaletteWindow.INSTANCE.applyPickedBlock(block);
+                fillActive();
+            });
+            return;
+        }
+        int id = Block.getIdFromBlock(active.getPaintBlock()), meta = active.getPaintMeta();
+        List<int[]> ops = new ArrayList<>(sel.size());
+        for (long key : sel.getSelectedBlocks())
+            ops.add(SelectionState.unpack(key).toBlockOp(id, meta));
+        BlockSender.sendChunked(ops, I18n.format("dimensium.action.fill"));
     }
 
     public static void erase() {

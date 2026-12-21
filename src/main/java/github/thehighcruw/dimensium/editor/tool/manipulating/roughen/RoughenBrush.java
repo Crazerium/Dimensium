@@ -32,7 +32,11 @@ public class RoughenBrush implements BrushStrategy {
         List<Vec3DInt> candidates = new ArrayList<>();
         BrushUtil.forBrush(bs, offset -> {
             Vec3DInt pos = coord.plus(offset);
-            if (WorldUtils.getBlock(world, pos) == Blocks.air) return;
+            if (pos.y() < 0
+                    || pos.y() > 255
+                    || !ChangeProposal.withinSelection(pos)
+                    || !ChangeProposal.testSource(world, pos)
+                    || WorldUtils.getBlock(world, pos) == Blocks.air) return;
             int exposed = countAirFaces(world, pos);
             if (exposed >= s.faces) {
                 candidates.add(pos);
@@ -40,7 +44,9 @@ public class RoughenBrush implements BrushStrategy {
         });
 
         Collections.shuffle(candidates, RNG);
-        int count = Math.round(candidates.size() * s.rougheningRatio);
+        int count = candidates.isEmpty() || s.rougheningRatio <= 0
+                ? 0
+                : Math.max(1, Math.round(candidates.size() * s.rougheningRatio));
         for (int i = 0; i < count; i++) {
             ChangeProposal.write(world, candidates.get(i), Blocks.air, 0);
         }

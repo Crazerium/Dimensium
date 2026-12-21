@@ -67,7 +67,7 @@ public class ConflictPopup {
         ImGui.setNextWindowPos(
                 ImGui.getIO().getDisplaySizeX() * 0.5f,
                 ImGui.getIO().getDisplaySizeY() * (DimensiumConfig.centerConflict ? .5f : .1f),
-                imgui.flag.ImGuiCond.Appearing,
+                imgui.flag.ImGuiCond.Always,
                 0.5f,
                 DimensiumConfig.centerConflict ? .5f : 0f);
         ImBoolean pOpen = new ImBoolean(true);

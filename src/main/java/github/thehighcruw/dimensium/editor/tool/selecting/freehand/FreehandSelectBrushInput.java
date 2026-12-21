@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.tool.selecting.freehand;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.freecam.FreecamState;
 import github.thehighcruw.dimensium.editor.tool.BrushInput;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushState;
@@ -52,6 +53,7 @@ public class FreehandSelectBrushInput implements BrushInput {
             }
         } else {
             lastPos = null;
+            SelectionState.INSTANCE.endStroke();
         }
         return true;
     }
@@ -69,6 +71,7 @@ public class FreehandSelectBrushInput implements BrushInput {
     }
 
     private static void applyBrush(MovingObjectPosition mop) {
+        if (DimensiumConfig.groupFreehand) SelectionState.INSTANCE.beginStroke();
         BrushState bs = BrushState.INSTANCE;
         boolean includeAir = FreehandToolState.INSTANCE.includeAir;
         Vec3DInt center = Vec3DInt.from(mop.blockX, mop.blockY, mop.blockZ);
@@ -76,6 +79,7 @@ public class FreehandSelectBrushInput implements BrushInput {
         Set<Long> blocks = new HashSet<>();
         BrushUtil.forBrush(bs, offset -> {
             Vec3DInt wc = center.plus(offset);
+            if (wc.y() < 0 || wc.y() > 255) return;
             if (includeAir || WorldUtils.getBlock(world, wc) != Blocks.air) {
                 blocks.add(SelectionState.pack(wc));
             }

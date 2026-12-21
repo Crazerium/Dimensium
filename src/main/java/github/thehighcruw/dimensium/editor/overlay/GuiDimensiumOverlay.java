@@ -213,6 +213,7 @@ public final class GuiDimensiumOverlay {
     }
 
     public static void handleRelease(int button) {
+        if (button == KeyConstants.RMB || button == KeyConstants.LMB) SelectionState.INSTANCE.endStroke();
         if (button == KeyConstants.LMB && BoxSelectToolState.INSTANCE.leftSubtract) {
             BoxSelectToolState.INSTANCE.leftSubtract = false;
             button = KeyConstants.RMB;
@@ -267,7 +268,8 @@ public final class GuiDimensiumOverlay {
             }
             MoveSelectionState mss = MoveSelectionState.INSTANCE;
             if (mss.active) {
-                boolean apply = mss.autoEdit && mss.isAnyGizmoDragging();
+                boolean passive = mss.autoEdit;
+                boolean apply = (passive || DimensiumConfig.commitSelectionDrag) && mss.isAnyGizmoDragging();
                 if (mss.centerViewPlane.isDragging()) mss.centerViewPlane.endDrag();
                 if (mss.centerAxis.isDragging()) mss.centerAxis.endDrag();
                 if (mss.centerPlane.isDragging()) mss.centerPlane.endDrag();
@@ -278,7 +280,7 @@ public final class GuiDimensiumOverlay {
                 if (apply) {
                     var current = SelectionState.INSTANCE;
                     if (current.renderVersion == mss.capturedSelVersion) confirmMoveSelection();
-                    if (current.hasSelection()) mss.edit(current);
+                    if (passive && current.hasSelection()) mss.edit(current);
                     return;
                 }
             }

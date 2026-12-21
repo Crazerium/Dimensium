@@ -50,6 +50,18 @@ public class SettingsModal {
     private boolean pendingClose = false;
 
     private int selectedCategory = 0;
+    private final int[] mirrorSize = {5}, paletteHistory = {5}, thumbnailLimit = {100000};
+    private final ImBoolean pending_exitAtCamera = new ImBoolean();
+    private final ImBoolean pending_keepSettings = new ImBoolean();
+    private final ImBoolean pending_commitSelectionDrag = new ImBoolean();
+    private final ImBoolean clearPath = new ImBoolean();
+    private final ImBoolean pending_clearSelectionShortcut = new ImBoolean();
+    private final ImBoolean pending_selectionTransforms = new ImBoolean();
+    private final ImBoolean pending_scaleOverridesMotion = new ImBoolean();
+    private final ImBoolean pending_zoomToView = new ImBoolean();
+    private final ImBoolean pending_hoveredMod = new ImBoolean();
+    private final ImBoolean pending_showMirrorPlane = new ImBoolean();
+    private final ImBoolean pending_fitMirrorPlane = new ImBoolean();
     private final ImBoolean pFollowCamera = new ImBoolean();
     private final ImBoolean pRememberTool = new ImBoolean();
     private final ImBoolean pCenterConflict = new ImBoolean();
@@ -316,6 +328,8 @@ public class SettingsModal {
         }
     }
 
+    private int searchMode;
+    private boolean fromShortcut;
     private final ImString bindSearch = new ImString(192);
 
     public void openKeybinds() {
@@ -341,10 +355,13 @@ public class SettingsModal {
     public void bindingHint(String label) {
         if (!ImGui.isItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) return;
         String keys = shortcut(label);
+        if (label.equals(SidebarAction.SHOW_SELECTION.label) && SidebarAction.SHOW_SELECTION.key() == 0)
+            keys = "H / Alt+H";
         if (label.equals("dimensium.settings.keybind.erase")) keys += " / X";
         if (label.equals("dimensium.settings.keybind.redo")) keys += " / Ctrl+Shift+Z";
         String hint = I18n.format("dimensium.settings.keybind.hint", keys);
-        if (label.equals("dimensium.select.extend") || label.equals("dimensium.op.stack"))
+        if (label.equals("dimensium.select.extend")
+                || (label.equals("dimensium.op.stack") && !MoveToolState.INSTANCE.active))
             hint += "\n" + I18n.format("dimensium.stack.directions");
         if (label.equals("dimensium.op.stack") && MoveToolState.INSTANCE.active)
             hint += "\n" + I18n.format("dimensium.stack.move");
@@ -354,6 +371,8 @@ public class SettingsModal {
             if (ACTIONS.get(i).label.equals(label)) {
                 openKeybinds();
                 bindSearch.set(I18n.format(label));
+                fromShortcut = true;
+                searchMode = 1;
                 capturingActionIndex = i;
                 return;
             }
@@ -362,16 +381,20 @@ public class SettingsModal {
 
     private boolean matchesSearch(String name, String id, int key, int mods) {
         String query = bindSearch.get().trim().toLowerCase(Locale.ROOT);
-        return query.isEmpty()
-                || name.toLowerCase(Locale.ROOT).contains(query)
-                || id.substring(id.lastIndexOf('.') + 1).replace('_', ' ').contains(query)
-                || buttonName(key, mods).toLowerCase(Locale.ROOT).contains(query);
+        boolean byName = name.toLowerCase(Locale.ROOT).contains(query)
+                || id.substring(id.lastIndexOf('.') + 1).replace('_', ' ').contains(query);
+        String keyName = buttonName(key, mods).toLowerCase(Locale.ROOT);
+        boolean byKey =
+                query.length() == 1 ? keyName.equals(query) || keyName.endsWith("+" + query) : keyName.contains(query);
+        return query.isEmpty() || (searchMode != 2 && byName) || (searchMode != 1 && byKey);
     }
 
     public void open() {
         open = true;
         pendingOpen = true;
         bindSearch.set("");
+        fromShortcut = false;
+        searchMode = 0;
         ImGuiManager.INSTANCE.suppressEscapeOnce();
         languages = I18n.languages();
         pendingLanguage.set(Math.max(0, languages.indexOf(DimensiumConfig.editorLanguage)));
@@ -382,6 +405,20 @@ public class SettingsModal {
         pendingSelectionHistory.set(DimensiumConfig.selectionHistory);
         pendingFastMovementSpeed[0] = DimensiumConfig.fastMovementSpeed;
         pendingGizmoSize[0] = DimensiumConfig.gizmoSize;
+        mirrorSize[0] = DimensiumConfig.mirrorSize;
+        paletteHistory[0] = DimensiumConfig.paletteHistory;
+        thumbnailLimit[0] = Math.min(DimensiumConfig.blueprintPreviewLimit, DimensiumConfig.blueprintPreviewMax);
+        pending_exitAtCamera.set(DimensiumConfig.exitAtCamera);
+        pending_keepSettings.set(DimensiumConfig.keepSettings);
+        pending_commitSelectionDrag.set(DimensiumConfig.commitSelectionDrag);
+        pending_clearSelectionShortcut.set(DimensiumConfig.clearSelectionShortcut);
+        clearPath.set(DimensiumConfig.clearPathShortcut);
+        pending_selectionTransforms.set(DimensiumConfig.selectionTransforms);
+        pending_scaleOverridesMotion.set(DimensiumConfig.scaleOverridesMotion);
+        pending_zoomToView.set(DimensiumConfig.zoomToView);
+        pending_hoveredMod.set(DimensiumConfig.hoveredMod);
+        pending_showMirrorPlane.set(DimensiumConfig.showMirrorPlane);
+        pending_fitMirrorPlane.set(DimensiumConfig.fitMirrorPlane);
         pFollowCamera.set(DimensiumConfig.followCamera);
         pRememberTool.set(DimensiumConfig.rememberTool);
         pCenterConflict.set(DimensiumConfig.centerConflict);
@@ -441,6 +478,14 @@ public class SettingsModal {
         pendingOpen = false;
         capturingTool = null;
         capturingActionIndex = -1;
+    }
+
+    public boolean compactSelection() {
+        return open ? pendingCompactSelection.get() : DimensiumConfig.compactSelection;
+    }
+
+    public float gizmoSize() {
+        return open ? pendingGizmoSize[0] : DimensiumConfig.gizmoSize;
     }
 
     public boolean isOpen() {
@@ -511,6 +556,60 @@ public class SettingsModal {
 
     private int captureCurrentMods() {
         return InputState.currentMods();
+    }
+
+    @Desugar
+    private record Binding(Tool tool, int action, int key, int mods) {
+
+        Binding current() {
+            if (tool != null)
+                return new Binding(
+                        tool,
+                        -1,
+                        Dimensium.toolKeybinds.get(tool).getKeyCode(),
+                        Dimensium.toolKeybindMods.getOrDefault(tool, 0));
+            ActionBind bind = ACTIONS.get(action);
+            return new Binding(null, action, bind.getKey(), bind.getMods());
+        }
+    }
+
+    private void applyBindings(List<Binding> bindings) {
+        for (var bind : bindings) {
+            if (bind.tool != null) {
+                Dimensium.toolKeybinds.get(bind.tool).setKeyCode(bind.key);
+                Dimensium.toolKeybindMods.put(bind.tool, bind.mods);
+                saveToolKeybindToConfig(bind.tool, bind.key, bind.mods);
+            } else ACTIONS.get(bind.action).apply(bind.key, bind.mods);
+        }
+        KeyBinding.resetKeyBindingArrayAndHash();
+    }
+
+    private void resetShown(boolean capturing, String label) {
+        List<Binding> before = new ArrayList<>(), keep = new ArrayList<>(), after = new ArrayList<>();
+        for (Tool tool : Tool.values()) {
+            var old = new Binding(tool, -1, 0, 0).current();
+            boolean reset = capturing
+                    ? capturingTool == tool
+                    : matchesSearch(I18n.format(tool.label), tool.label, old.key, old.mods);
+            (reset ? before : keep).add(old);
+        }
+        for (int i = 0; i < ACTIONS.size(); i++) {
+            var old = new Binding(null, i, 0, 0).current();
+            var name = ACTIONS.get(i).label;
+            boolean reset =
+                    capturing ? capturingActionIndex == i : matchesSearch(I18n.format(name), name, old.key, old.mods);
+            (reset ? before : keep).add(old);
+        }
+        if (before.isEmpty()) return;
+        DimensiumConfig.defaultBindings();
+        for (var bind : before) after.add(bind.current());
+        applyBindings(keep);
+        saveConfig();
+        if (!before.equals(after))
+            ClientEditHistory.INSTANCE.recordLocal(label, redo -> {
+                applyBindings(redo ? after : before);
+                saveConfig();
+            });
     }
 
     private void applyToolKeybind(Tool tool, int key, int mods) {
@@ -658,17 +757,14 @@ public class SettingsModal {
         float modalH = 400f * scale;
         float vpW = ImGui.getIO().getDisplaySizeX();
         float vpH = ImGui.getIO().getDisplaySizeY();
-        ImGui.setNextWindowPos((vpW - modalW) * 0.5f, (vpH - modalH) * 0.5f);
+        ImGui.setNextWindowPos((vpW - modalW) * 0.5f, (vpH - modalH) * 0.5f, imgui.flag.ImGuiCond.Appearing);
         ImGui.setNextWindowSize(modalW, modalH);
 
         ImBoolean pOpen = new ImBoolean(!pendingClose);
         if (ImGui.beginPopupModal(
                 I18n.format("dimensium.settings.title") + "###" + POPUP_ID,
                 pOpen,
-                ImGuiWindowFlags.NoResize
-                        | ImGuiWindowFlags.NoMove
-                        | ImGuiWindowFlags.NoScrollbar
-                        | ImGuiWindowFlags.NoScrollWithMouse)) {
+                ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse)) {
 
             if (ImGui.isKeyPressed(ImGuiKey.Escape)) {
                 doClose();
@@ -691,7 +787,7 @@ public class SettingsModal {
                 I18n.format("dimensium.settings.category.keybinds"),
                 I18n.format("dimensium.settings.category.tools"),
             };
-            for (int i = 0; i < categories.length; i++) {
+            for (int i : new int[] {0, 3, 1, 2}) {
                 if (ImGui.selectable(categories[i] + "##cat_" + i, selectedCategory == i)) {
                     selectedCategory = i;
                     capturingTool = null;
@@ -722,7 +818,21 @@ public class SettingsModal {
             float closeW =
                     Math.max(70f * scale, ImGui.calcTextSizeX(I18n.format("dimensium.settings.close")) + 16f * scale);
             float gap = 6f * scale;
-            boolean hasChanges = pFollowCamera.get() != DimensiumConfig.followCamera
+            boolean hasChanges = thumbnailLimit[0] != DimensiumConfig.blueprintPreviewLimit
+                    || mirrorSize[0] != DimensiumConfig.mirrorSize
+                    || paletteHistory[0] != DimensiumConfig.paletteHistory
+                    || pending_exitAtCamera.get() != DimensiumConfig.exitAtCamera
+                    || pending_keepSettings.get() != DimensiumConfig.keepSettings
+                    || pending_commitSelectionDrag.get() != DimensiumConfig.commitSelectionDrag
+                    || clearPath.get() != DimensiumConfig.clearPathShortcut
+                    || pending_clearSelectionShortcut.get() != DimensiumConfig.clearSelectionShortcut
+                    || pending_selectionTransforms.get() != DimensiumConfig.selectionTransforms
+                    || pending_scaleOverridesMotion.get() != DimensiumConfig.scaleOverridesMotion
+                    || pending_zoomToView.get() != DimensiumConfig.zoomToView
+                    || pending_hoveredMod.get() != DimensiumConfig.hoveredMod
+                    || pending_showMirrorPlane.get() != DimensiumConfig.showMirrorPlane
+                    || pending_fitMirrorPlane.get() != DimensiumConfig.fitMirrorPlane
+                    || pFollowCamera.get() != DimensiumConfig.followCamera
                     || pRememberTool.get() != DimensiumConfig.rememberTool
                     || pCenterConflict.get() != DimensiumConfig.centerConflict
                     || pShowPressedKeys.get() != DimensiumConfig.showPressedKeys
@@ -792,6 +902,20 @@ public class SettingsModal {
                 DimensiumConfig.fastMovementSpeed = pendingFastMovementSpeed[0];
                 DimensiumConfig.editorLanguage = languages.get(pendingLanguage.get());
                 DimensiumConfig.gizmoSize = pendingGizmoSize[0];
+                DimensiumConfig.mirrorSize = mirrorSize[0];
+                DimensiumConfig.paletteHistory = paletteHistory[0];
+                DimensiumConfig.blueprintPreviewLimit = thumbnailLimit[0];
+                DimensiumConfig.exitAtCamera = pending_exitAtCamera.get();
+                DimensiumConfig.keepSettings = pending_keepSettings.get();
+                DimensiumConfig.commitSelectionDrag = pending_commitSelectionDrag.get();
+                DimensiumConfig.clearSelectionShortcut = pending_clearSelectionShortcut.get();
+                DimensiumConfig.clearPathShortcut = clearPath.get();
+                DimensiumConfig.selectionTransforms = pending_selectionTransforms.get();
+                DimensiumConfig.scaleOverridesMotion = pending_scaleOverridesMotion.get();
+                DimensiumConfig.zoomToView = pending_zoomToView.get();
+                DimensiumConfig.hoveredMod = pending_hoveredMod.get();
+                DimensiumConfig.showMirrorPlane = pending_showMirrorPlane.get();
+                DimensiumConfig.fitMirrorPlane = pending_fitMirrorPlane.get();
                 DimensiumConfig.followCamera = pFollowCamera.get();
                 DimensiumConfig.rememberTool = pRememberTool.get();
                 DimensiumConfig.centerConflict = pCenterConflict.get();
@@ -827,8 +951,10 @@ public class SettingsModal {
                 DimensiumConfig.setShapeThreshold(pendingShapeThreshold[0]);
                 DimensiumConfig.setToolGridColumns(pendingToolGridColumns[0]);
                 saveConfig();
-                doClose();
-                ImGui.closeCurrentPopup();
+                if (!DimensiumConfig.keepSettings) {
+                    doClose();
+                    ImGui.closeCurrentPopup();
+                }
             }
             if (hasChanges) ImGui.popStyleColor(3);
             ImGui.sameLine(0, gap);
@@ -845,7 +971,22 @@ public class SettingsModal {
         }
     }
 
+    private String transferResult;
+
     private void renderGeneralSettings(float width) {
+        if (ImGui.collapsingHeader(I18n.format("dimensium.layout.share"))) {
+            if (ImGui.button(I18n.format("dimensium.library.export")))
+                transferResult = LayoutPresetRegistry.INSTANCE.transfer(false)
+                        ? "dimensium.library.done"
+                        : "dimensium.library.failed";
+            ImGui.sameLine();
+            if (ImGui.button(I18n.format("dimensium.library.import")))
+                transferResult = LayoutPresetRegistry.INSTANCE.transfer(true)
+                        ? "dimensium.library.imported"
+                        : "dimensium.library.failed";
+            ImGui.textWrapped("dimensium/presets/{import,export}/*.ini");
+            if (transferResult != null) ImGui.textWrapped(I18n.format(transferResult));
+        }
         if (ImGui.beginCombo(I18n.format("dimensium.settings.general.initial"), I18n.format(initialTool.label))) {
             for (Tool t : Tool.values()) if (ImGui.selectable(I18n.format(t.label), t == initialTool)) initialTool = t;
             ImGui.endCombo();
@@ -855,6 +996,8 @@ public class SettingsModal {
             LayoutPresetRegistry.INSTANCE.resetToDefaults();
             OverlayRenderer.requestResetLayout();
         }
+        ImGui.checkbox(I18n.format("dimensium.settings.exitAtCamera"), pending_exitAtCamera);
+        ImGui.checkbox(I18n.format("dimensium.settings.keepSettings"), pending_keepSettings);
         ImGui.checkbox(I18n.format("dimensium.settings.followCamera"), pFollowCamera);
         ImGui.checkbox(I18n.format("dimensium.settings.rememberTool"), pRememberTool);
         ImGui.checkbox(I18n.format("dimensium.settings.centerConflict"), pCenterConflict);
@@ -930,6 +1073,13 @@ public class SettingsModal {
     }
 
     private void renderTools() {
+        ImGui.textDisabled(I18n.format("dimensium.settings.shared"));
+        if (ImGui.collapsingHeader(I18n.format("dimensium.mirror.origin"))) {
+            ImGui.checkbox(I18n.format("dimensium.settings.showMirrorPlane"), pending_showMirrorPlane);
+            ImGui.checkbox(I18n.format("dimensium.settings.fitMirrorPlane"), pending_fitMirrorPlane);
+            if (!pending_fitMirrorPlane.get())
+                EditorSlider.sliderInt(I18n.format("dimensium.settings.mirrorSize"), mirrorSize, 1, 100, "%d");
+        }
         if (ImGui.collapsingHeader(I18n.format("dimensium.settings.general.limitBrushToSelection"))) {
             ImGui.checkbox(
                     I18n.format("dimensium.settings.general.limitBrushToSelection") + "##all",
@@ -954,7 +1104,12 @@ public class SettingsModal {
             ImGui.text(I18n.format("dimensium.settings.directionalRadius"));
             EditorSlider.sliderInt("##directionalRadius", pDirectionalRadius, 1, 10000, "%d");
             help("directionalRadius");
+            ImGui.checkbox(I18n.format("dimensium.settings.zoomToView"), pending_zoomToView);
+            help("zoomToView");
+            ImGui.checkbox(I18n.format("dimensium.settings.hoveredMod"), pending_hoveredMod);
         }
+        ImGui.separator();
+        ImGui.textDisabled(I18n.format("dimensium.settings.category.tools"));
         if (ImGui.collapsingHeader(I18n.format("dimensium.settings.stack"))) {
             ImGui.checkbox(I18n.format("dimensium.settings.stackConfirmRelease"), pStackConfirmRelease);
             ImGui.text(I18n.format("dimensium.settings.stackPreviewCopies"));
@@ -966,19 +1121,34 @@ public class SettingsModal {
         if (ImGui.collapsingHeader(I18n.format("dimensium.settings.select"))) {
             ImGui.checkbox(I18n.format("dimensium.settings.blockCtrlSelect"), pBlockCtrlSelect);
             help("blockCtrlSelect");
+            ImGui.checkbox(I18n.format("dimensium.settings.commitSelectionDrag"), pending_commitSelectionDrag);
+            ImGui.checkbox(I18n.format("dimensium.settings.clearSelectionShortcut"), pending_clearSelectionShortcut);
+            ImGui.checkbox(I18n.format("dimensium.settings.selectionTransforms"), pending_selectionTransforms);
+            ImGui.checkbox(I18n.format("dimensium.settings.scaleOverridesMotion"), pending_scaleOverridesMotion);
         }
         if (ImGui.collapsingHeader(I18n.format("dimensium.settings.sculpt"))) {
             ImGui.checkbox(I18n.format("dimensium.settings.blockCtrlSculpt"), pBlockCtrlSculpt);
             help("blockCtrlSculpt");
         }
         if (ImGui.collapsingHeader(I18n.format("dimensium.settings.path"))) {
+            ImGui.checkbox(I18n.format("dimensium.settings.clearPath"), clearPath);
             ImGui.text(I18n.format("dimensium.settings.pathRadius"));
             EditorSlider.sliderInt("##pathRadius", pPathRadius, 1, 10000, "%d");
+        }
+        if (ImGui.collapsingHeader(I18n.format("dimensium.library.blueprints"))) {
+            ImGui.textWrapped(I18n.format("dimensium.library.maxPreview"));
+            EditorSlider.sliderInt("##bpLimit", thumbnailLimit, 5000, DimensiumConfig.blueprintPreviewMax, "%d");
         }
         if (ImGui.collapsingHeader(I18n.format("dimensium.settings.palette"))) {
             ImGui.checkbox(I18n.format("dimensium.settings.hotbarFirst"), pHotbarFirst);
             ImGui.text(I18n.format("dimensium.settings.pickerColumns"));
-            EditorSlider.sliderInt("##pickerColumns", pPickerColumns, 1, 21, "%d");
+            EditorSlider.sliderInt("##pickerColumns", pPickerColumns, 1, DimensiumConfig.pickerColumnLimit, "%d");
+            EditorSlider.sliderInt(
+                    I18n.format("dimensium.palette.history"),
+                    paletteHistory,
+                    1,
+                    DimensiumConfig.paletteHistoryMax,
+                    "%d");
         }
     }
 
@@ -1038,6 +1208,21 @@ public class SettingsModal {
         boolean queryChanged =
                 ImGui.inputTextWithHint("##bind_search", I18n.format("dimensium.settings.keybind.search"), bindSearch);
         if (queryChanged) ImGuiManager.INSTANCE.requestGlyphs(bindSearch.get());
+        if (bindSearch.get().isEmpty() && fromShortcut) {
+            fromShortcut = false;
+            searchMode = 0;
+        }
+        if (!fromShortcut) {
+            if (ImGui.radioButton(I18n.format("dimensium.bind.tool"), searchMode == 1)) {
+                searchMode = searchMode == 1 ? 0 : 1;
+                queryChanged = true;
+            }
+            ImGui.sameLine();
+            if (ImGui.radioButton(I18n.format("dimensium.bind.key"), searchMode == 2)) {
+                searchMode = searchMode == 2 ? 0 : 2;
+                queryChanged = true;
+            }
+        }
         ImGui.endDisabled();
         ImGui.textWrapped(
                 I18n.format(capturing ? "dimensium.settings.keybind.press_key" : "dimensium.settings.keybind.remove"));
@@ -1127,12 +1312,16 @@ public class SettingsModal {
         }
         ImGui.spacing();
         ImGui.separator();
-        if (ImGui.button(I18n.format("dimensium.settings.reset"))) {
-            DimensiumConfig.resetBindings();
+        String resetLabel = I18n.format(
+                capturing
+                        ? "dimensium.bind.single"
+                        : bindSearch.get().trim().isEmpty() ? "dimensium.settings.reset" : "dimensium.bind.filtered");
+        if (ImGui.button(resetLabel)) {
+            resetShown(capturing, resetLabel);
             capturingTool = null;
             capturingActionIndex = -1;
         }
-        ImGui.textDisabled(".minecraft/config/dimensium.cfg");
+        ImGui.textDisabled(I18n.format("dimensium.settings.keyPath"));
         ImGui.endChild();
     }
 }

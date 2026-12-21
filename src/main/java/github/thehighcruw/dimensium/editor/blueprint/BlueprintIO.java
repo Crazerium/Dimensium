@@ -155,6 +155,27 @@ public class BlueprintIO {
     }
 
     /** Edit metadata without decoding blocks or changing the filename or thumbnail. */
+    public static File organize(File file, File root, String folder, List<String> tags) throws IOException {
+        Path base = root.toPath().toRealPath();
+        if (!file.toPath().toRealPath().startsWith(base)) throw new IOException("Outside blueprint library");
+        Path dir = base;
+        if (!folder.trim().isEmpty())
+            for (String part : folder.trim().replace('\\', '/').split("/", -1)) {
+                if (part.trim().isEmpty()
+                        || part.endsWith(".")
+                        || !part.equals(part.trim())
+                        || part.indexOf(':') >= 0
+                        || part.indexOf(0) >= 0) throw new IOException("Invalid folder name");
+                dir = dir.resolve(part);
+                if (Files.isSymbolicLink(dir)) throw new IOException("Invalid folder");
+                Files.createDirectories(dir);
+                if (!dir.toRealPath().startsWith(base)) throw new IOException("Outside blueprint library");
+            }
+        File target = dir.resolve(file.getName()).toFile();
+        updateHeader(file, target, header -> writeTags(header, tags));
+        return target;
+    }
+
     public static void updateTags(File source, List<String> tags) throws IOException {
         updateHeader(source, source.getAbsoluteFile(), header -> writeTags(header, tags));
     }
@@ -224,11 +245,24 @@ public class BlueprintIO {
 
     /** Reads full blueprint including block offsets. */
     public static Blueprint load(File file) throws IOException {
+        return load(file, Integer.MAX_VALUE);
+    }
+
+    public static Blueprint load(File file, int limit) throws IOException {
         try (DataInputStream in = new DataInputStream(new FileInputStream(file))) {
             NBTTagCompound headerTag = readHeaderTag(in);
             Blueprint header = fromHeaderTag(headerTag);
             int version = headerTag.getInteger("version");
-            NBTTagCompound bodyTag = CompressedStreamTools.readCompressed(in);
+            NBTTagCompound bodyTag;
+            if (limit == Integer.MAX_VALUE) bodyTag = CompressedStreamTools.readCompressed(in);
+            else
+                try (var body =
+                        new DataInputStream(new java.io.BufferedInputStream(new java.util.zip.GZIPInputStream(in)))) {
+                    bodyTag =
+                            CompressedStreamTools.func_152456_a(body, new net.minecraft.nbt.NBTSizeTracker(67108864L));
+                }
+            if (bodyTag.getIntArray("offsets").length / 5 > limit)
+                throw new IOException("Blueprint preview exceeds limit");
             if (version > FORMAT_VERSION) throw new IOException("Newer blueprint format");
             List<ClipboardBlock> offsets =
                     version >= 2 ? decodeOffsets(bodyTag) : decodeOffsetLegacy(bodyTag.getIntArray("offsets"));
@@ -263,6 +297,7 @@ public class BlueprintIO {
         int magic = in.readInt();
         if (magic != MAGIC) throw new IOException("trying to open blueprint file that is not a blueprint");
         int headerLen = in.readInt();
+        if (headerLen < 0 || headerLen > 4194304) throw new IOException("Invalid blueprint header size");
         byte[] headerBytes = new byte[headerLen];
         readFully(in, headerBytes);
         return CompressedStreamTools.read(new DataInputStream(new ByteArrayInputStream(headerBytes)));
@@ -283,6 +318,7 @@ public class BlueprintIO {
         if (children == null) return;
         Arrays.sort(children);
         for (File f : children) {
+            if (Files.isSymbolicLink(f.toPath())) continue;
             if (f.isDirectory()) scanRecursive(f, result);
             else if (f.getName().endsWith(".dblueprint")) result.add(f);
         }

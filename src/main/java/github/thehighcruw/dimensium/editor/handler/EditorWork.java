@@ -53,6 +53,11 @@ public final class EditorWork {
         advance();
     }
 
+    public static float fraction() {
+        var task = current;
+        return task == null || task.total <= 0 ? 0 : (float) task.processed / task.total;
+    }
+
     public static String progress() {
         EditorWork task = current;
         return task == null ? "" : task.processed + " / " + task.total;

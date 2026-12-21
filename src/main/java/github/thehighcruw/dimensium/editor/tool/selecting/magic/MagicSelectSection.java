@@ -50,6 +50,12 @@ public class MagicSelectSection implements ToolSection {
             state.magicCompareType = compareTypes[compareIdx.get()];
         }
 
+        if (state.magicCompareType == MagicCompareType.COLOR) {
+            ImGui.colorEdit3("##sampleColor", state.color, imgui.flag.ImGuiColorEditFlags.DisplayHex);
+            if (ImGui.button(I18n.format("dimensium.magic_compare.pick"))) state.picking = true;
+            EditorSlider.sliderInt(I18n.format("dimensium.magic_compare.range"), state.tolerance, 0, 255);
+        } else state.finish(false);
+
         MagicDirection[] dirs = MagicDirection.values();
         String[] dirLabels = new String[dirs.length];
         for (int i = 0; i < dirs.length; i++) dirLabels[i] = I18n.format(dirs[i].label);

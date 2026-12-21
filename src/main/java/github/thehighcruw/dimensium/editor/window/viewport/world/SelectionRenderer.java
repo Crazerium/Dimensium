@@ -47,6 +47,7 @@ import github.thehighcruw.dimensium.editor.tool.selecting.box.BoxSelectToolState
 import github.thehighcruw.dimensium.editor.tool.selecting.magic.MagicSelectToolState;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.tool.state.MirrorOrigin;
+import github.thehighcruw.dimensium.editor.tool.state.TransformPivot;
 import github.thehighcruw.dimensium.editor.tool.utility.ruler.RulerToolRenderer;
 import github.thehighcruw.dimensium.editor.window.DistortSelectionWindow;
 import github.thehighcruw.dimensium.editor.window.FilterSelectionWindow;
@@ -196,7 +197,8 @@ public class SelectionRenderer {
                             ? SculptBrush.preview(mc.theWorld, RenderUtils.raycastAtCursor())
                             : SmoothBrushInput.INSTANCE.hoverPreview(mc, RenderUtils.raycastAtCursor());
                     if (hover != null && !hover.proposed.isEmpty()) renderProposalPreview(mc, camPos, hover);
-                    else ToolRegistry.toolRenderer(_previewTool).renderWorldPreview(mc, camPos);
+                    else if (_previewTool != Tool.SCULPT_DRAW)
+                        ToolRegistry.toolRenderer(_previewTool).renderWorldPreview(mc, camPos);
                 } else ToolRegistry.toolRenderer(_previewTool).renderWorldPreview(mc, camPos);
             }
             if (DimensiumEditorMode.INSTANCE.isActive()
@@ -337,104 +339,7 @@ public class SelectionRenderer {
         }
 
         // Active selection drawn first — teal box renders on top.
-        if (sel.hasSelection() && ViewState.INSTANCE.showSelection) {
-            float pulse = 0.5f + 0.5f * (float) Math.sin(System.currentTimeMillis() / 500.0);
-            int count = sel.size();
-
-            if (count <= DimensiumConfig.maxSelectionRenderBlocks) {
-                // Opaque textured pass — polygon offset -3,-3 to win over world geometry.
-                GL11.glEnable(GL11.GL_DEPTH_TEST);
-                GL11.glEnable(GL11.GL_POLYGON_OFFSET_FILL);
-                GL11.glPolygonOffset(-3.0f, -3.0f);
-                GL11.glEnable(GL11.GL_TEXTURE_2D);
-                mc.getTextureManager().bindTexture(TextureMap.locationBlocksTexture);
-                GL11.glDisable(GL11.GL_LIGHTING);
-                GL11.glEnable(GL11.GL_CULL_FACE);
-                GL11.glFrontFace(GL11.GL_CW);
-
-                Set<Long> selBlocks = sel.getSelectedBlocks();
-                Vec3DInt selOrigin = sel.min();
-                Vec3DDouble selTrans = selOrigin.toDouble().minus(camPos);
-
-                GL11.glPushMatrix();
-                GL11.glTranslated(selTrans.x(), selTrans.y(), selTrans.z());
-
-                Tessellator t = Tessellator.instance;
-                List<Vec3DInt> selPositions = new ArrayList<>(count);
-                for (long key : selBlocks)
-                    selPositions.add(SelectionState.unpack(key).minus(selOrigin));
-                GhostRenderer.renderBlocksPass(t, new OffsetBlockAccess(mc.theWorld, selOrigin), selPositions);
-                GL11.glDisable(GL11.GL_TEXTURE_2D);
-
-                // Glow pass — slightly more negative offset than opaque so no z-fighting.
-                // glDepthMask(false): glow quads never occlude each other at crease edges.
-                GL11.glPolygonOffset(-4.0f, -4.0f);
-                GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
-                GL11.glDepthFunc(GL11.GL_LEQUAL);
-                GL11.glDepthMask(false);
-                GL11.glColor4f(0.30f, 1.0f, 0.80f, 0.06f + 0.08f * pulse);
-                t.startDrawingQuads();
-                int batched = 0;
-                for (long key : selBlocks) {
-                    Vec3DInt bv = SelectionState.unpack(key);
-                    Block b = WorldUtils.getBlock(mc.theWorld, bv);
-                    if (b == null || b == Blocks.air) continue;
-                    Vec3DInt local = bv.minus(selOrigin);
-                    for (int face = 0; face < 6; face++) {
-                        long nk = SelectionState.pack(
-                                bv.plus(GhostRenderer.NX[face], GhostRenderer.NY[face], GhostRenderer.NZ[face]));
-                        if (!selBlocks.contains(nk)) {
-                            GhostRenderer.addSingleFace(t, local, face, 0.02f);
-                            if (++batched % GhostRenderer.BATCH_SIZE == 0) {
-                                t.draw();
-                                t.startDrawingQuads();
-                            }
-                        }
-                    }
-                }
-                t.draw();
-                GL11.glDepthMask(true);
-                GL11.glDepthFunc(GL11.GL_LESS);
-                GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
-
-                GL11.glPopMatrix();
-                GL11.glDisable(GL11.GL_POLYGON_OFFSET_FILL);
-                GL11.glPolygonOffset(0.0f, 0.0f);
-                GL11.glDisable(GL11.GL_DEPTH_TEST);
-                GL11.glDisable(GL11.GL_CULL_FACE);
-
-                GL11.glColor4f(1.0f, 1.0f, 1.0f, 0.65f + 0.25f * pulse);
-                GL11.glLineWidth(1.8f);
-                updateSelWireframeCache(sel);
-                drawSelWireframe(camPos);
-            } else {
-                Vec3DDouble selTrans = sel.min().toDouble().minus(camPos);
-                GL11.glPushMatrix();
-                GL11.glTranslated(selTrans.x(), selTrans.y(), selTrans.z());
-                WorldLines.setEyeForTranslation(selTrans);
-                GL11.glColor4f(1.0f, 1.0f, 1.0f, 0.06f + pulse * 0.04f);
-                drawFilledBox(sel.width(), sel.height(), sel.depth());
-                GL11.glColor4f(1.0f, 1.0f, 1.0f, 0.85f);
-                if (!DimensiumConfig.contrastSelection) drawBox(0, 0, 0, sel.width(), sel.height(), sel.depth());
-                GL11.glPopMatrix();
-            }
-
-            // Inverting the same edge twice would restore the original background.
-            boolean outlinedBox = DimensiumConfig.contrastSelection
-                    && DimensiumEditorMode.INSTANCE.isActive()
-                    && count <= DimensiumConfig.maxSelectionRenderBlocks
-                    && (long) sel.width() * sel.height() * sel.depth() == count;
-            if (!outlinedBox) {
-                Vec3DDouble selOutlineTrans = sel.min().toDouble().minus(camPos);
-                GL11.glPushMatrix();
-                GL11.glTranslated(selOutlineTrans.x(), selOutlineTrans.y(), selOutlineTrans.z());
-                WorldLines.setEyeForTranslation(selOutlineTrans);
-                // Contrast is applied once per outline by WorldLines.
-                GL11.glColor4f(1.0f, 1.0f, 1.0f, DimensiumConfig.contrastSelection ? 0.95f : pulse * 0.4f);
-                drawBox(-0.01f, -0.01f, -0.01f, sel.width() + 0.01f, sel.height() + 0.01f, sel.depth() + 0.01f);
-                GL11.glPopMatrix();
-            }
-        }
+        renderSelection(mc, sel, camPos);
 
         // ── Live drag preview: pos1 anchor + AABB to cursor ──────────────────
         boolean selectToolActive = DimensiumEditorMode.INSTANCE.isActive()
@@ -575,7 +480,7 @@ public class SelectionRenderer {
         ClipboardPlacementState cps = ClipboardPlacementState.INSTANCE;
         if (cps.active) {
             if (cps.preview != null) renderProposalPreview(mc, camPos, cps.preview);
-            if (!cameraMoving || gizmoDragging) {
+            if (MirrorOrigin.editing() == null && (!cameraMoving || gizmoDragging)) {
                 Vec3DDouble cpsCenter = cps.center();
                 cps.viewPlaneGizmo.render(cpsCenter, camPos);
                 cps.getPlaneTranslationGizmo().render(cpsCenter, camPos, cps.translationRotation());
@@ -708,6 +613,7 @@ public class SelectionRenderer {
         // ── Orbit pivot marker ────────────────────────────────────────────────────
         var mirror = MirrorOrigin.current();
         if (DimensiumEditorMode.INSTANCE.isActive() && mirror != null && mirror.point() != null) {
+            if (DimensiumConfig.showMirrorPlane && mirror.enabled()) renderMirrorPlanes(mirror, camPos);
             renderOrbitPivot(mirror.point(), camPos);
             if (MirrorOrigin.editing() != null) mirror.arrows.render(mirror.point(), camPos, Vec3DFloat.ZERO);
         }
@@ -797,7 +703,7 @@ public class SelectionRenderer {
         } finally {
             GL11.glPopMatrix();
         }
-        if (!cameraMoving || gizmoDragging) {
+        if (MirrorOrigin.editing() == null && (!cameraMoving || gizmoDragging)) {
             Vec3DDouble gizmoPos = ms.gizmoPos();
             if (ms.command.active()) {
                 if (ms.command.scaling) ms.getScalingGizmo().render(gizmoPos, camPos, ms.rot);
@@ -811,6 +717,150 @@ public class SelectionRenderer {
                 ms.getScalingGizmo().render(gizmoPos, camPos, ms.rot);
                 ms.getRotationGizmo().render(gizmoPos, camPos, ms.rotationAxes());
             }
+        }
+    }
+
+    private void renderSelection(Minecraft mc, SelectionState sel, Vec3DDouble camPos) {
+        if (sel.hasSelection() && ViewState.INSTANCE.showSelection) {
+            float pulse = 0.5f + 0.5f * (float) Math.sin(System.currentTimeMillis() / 500.0);
+            int count = sel.size();
+
+            if (count <= DimensiumConfig.maxSelectionRenderBlocks) {
+                if (!ViewState.INSTANCE.outlineOnly) {
+                    // Opaque textured pass — polygon offset -3,-3 to win over world geometry.
+                    GL11.glEnable(GL11.GL_DEPTH_TEST);
+                    GL11.glEnable(GL11.GL_POLYGON_OFFSET_FILL);
+                    GL11.glPolygonOffset(-3.0f, -3.0f);
+                    GL11.glEnable(GL11.GL_TEXTURE_2D);
+                    mc.getTextureManager().bindTexture(TextureMap.locationBlocksTexture);
+                    GL11.glDisable(GL11.GL_LIGHTING);
+                    GL11.glEnable(GL11.GL_CULL_FACE);
+                    GL11.glFrontFace(GL11.GL_CW);
+
+                    Set<Long> selBlocks = sel.getSelectedBlocks();
+                    Vec3DInt selOrigin = sel.min();
+                    Vec3DDouble selTrans = selOrigin.toDouble().minus(camPos);
+
+                    GL11.glPushMatrix();
+                    GL11.glTranslated(selTrans.x(), selTrans.y(), selTrans.z());
+
+                    Tessellator t = Tessellator.instance;
+                    List<Vec3DInt> selPositions = new ArrayList<>(count);
+                    for (long key : selBlocks)
+                        selPositions.add(SelectionState.unpack(key).minus(selOrigin));
+                    GhostRenderer.renderBlocksPass(t, new OffsetBlockAccess(mc.theWorld, selOrigin), selPositions);
+                    GL11.glDisable(GL11.GL_TEXTURE_2D);
+
+                    // Glow pass — slightly more negative offset than opaque so no z-fighting.
+                    // glDepthMask(false): glow quads never occlude each other at crease edges.
+                    GL11.glPolygonOffset(-4.0f, -4.0f);
+                    GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
+                    GL11.glDepthFunc(GL11.GL_LEQUAL);
+                    GL11.glDepthMask(false);
+                    GL11.glColor4f(0.30f, 1.0f, 0.80f, 0.06f + 0.08f * pulse);
+                    t.startDrawingQuads();
+                    int batched = 0;
+                    for (long key : selBlocks) {
+                        Vec3DInt bv = SelectionState.unpack(key);
+                        Block b = WorldUtils.getBlock(mc.theWorld, bv);
+                        if (b == null || b == Blocks.air) continue;
+                        Vec3DInt local = bv.minus(selOrigin);
+                        for (int face = 0; face < 6; face++) {
+                            long nk = SelectionState.pack(
+                                    bv.plus(GhostRenderer.NX[face], GhostRenderer.NY[face], GhostRenderer.NZ[face]));
+                            if (!selBlocks.contains(nk)) {
+                                GhostRenderer.addSingleFace(t, local, face, 0.02f);
+                                if (++batched % GhostRenderer.BATCH_SIZE == 0) {
+                                    t.draw();
+                                    t.startDrawingQuads();
+                                }
+                            }
+                        }
+                    }
+                    t.draw();
+                    GL11.glDepthMask(true);
+                    GL11.glDepthFunc(GL11.GL_LESS);
+                    GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+
+                    GL11.glPopMatrix();
+                    GL11.glDisable(GL11.GL_POLYGON_OFFSET_FILL);
+                    GL11.glPolygonOffset(0.0f, 0.0f);
+                    GL11.glDisable(GL11.GL_DEPTH_TEST);
+                    GL11.glDisable(GL11.GL_CULL_FACE);
+                }
+                GL11.glColor4f(1.0f, 1.0f, 1.0f, 0.65f + 0.25f * pulse);
+                GL11.glLineWidth(1.8f);
+                updateSelWireframeCache(sel);
+                drawSelWireframe(camPos);
+            } else {
+                Vec3DDouble selTrans = sel.min().toDouble().minus(camPos);
+                GL11.glPushMatrix();
+                GL11.glTranslated(selTrans.x(), selTrans.y(), selTrans.z());
+                WorldLines.setEyeForTranslation(selTrans);
+                GL11.glColor4f(1.0f, 1.0f, 1.0f, 0.06f + pulse * 0.04f);
+                if (!ViewState.INSTANCE.outlineOnly) drawFilledBox(sel.width(), sel.height(), sel.depth());
+                GL11.glColor4f(1.0f, 1.0f, 1.0f, 0.85f);
+                if (!DimensiumConfig.contrastSelection) drawBox(0, 0, 0, sel.width(), sel.height(), sel.depth());
+                GL11.glPopMatrix();
+            }
+
+            // Inverting the same edge twice would restore the original background.
+            boolean outlinedBox = DimensiumConfig.contrastSelection
+                    && DimensiumEditorMode.INSTANCE.isActive()
+                    && count <= DimensiumConfig.maxSelectionRenderBlocks
+                    && (long) sel.width() * sel.height() * sel.depth() == count;
+            if (!outlinedBox) {
+                Vec3DDouble selOutlineTrans = sel.min().toDouble().minus(camPos);
+                GL11.glPushMatrix();
+                GL11.glTranslated(selOutlineTrans.x(), selOutlineTrans.y(), selOutlineTrans.z());
+                WorldLines.setEyeForTranslation(selOutlineTrans);
+                // Contrast is applied once per outline by WorldLines.
+                GL11.glColor4f(1.0f, 1.0f, 1.0f, DimensiumConfig.contrastSelection ? 0.95f : pulse * 0.4f);
+                drawBox(-0.01f, -0.01f, -0.01f, sel.width() + 0.01f, sel.height() + 0.01f, sel.depth() + 0.01f);
+                GL11.glPopMatrix();
+            }
+        }
+    }
+
+    private static void renderMirrorPlanes(MirrorOrigin mirror, Vec3DDouble camera) {
+        Vec3DFloat size = Vec3DFloat.ONE.times((float) DimensiumConfig.mirrorSize);
+        if (DimensiumConfig.fitMirrorPlane && mirror == MirrorOrigin.PASTE) {
+            var cp = ClipboardPlacementState.INSTANCE;
+            size = TransformPivot.dimensions(cp.clipDim, cp.scale);
+        } else if (DimensiumConfig.fitMirrorPlane && mirror == MirrorOrigin.MOVE) {
+            var sel = SelectionState.INSTANCE;
+            size = TransformPivot.dimensions(
+                    Vec3DInt.from(sel.width(), sel.height(), sel.depth()), MoveToolState.INSTANCE.scale);
+        }
+        var center = mirror.point().minus(camera);
+        GL11.glPushAttrib(
+                GL11.GL_ENABLE_BIT | GL11.GL_DEPTH_BUFFER_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_CURRENT_BIT);
+        GL11.glPushMatrix();
+        try {
+            GL11.glTranslated(center.x(), center.y(), center.z());
+            GL11.glDisable(GL11.GL_TEXTURE_2D);
+            GL11.glDisable(GL11.GL_CULL_FACE);
+            GL11.glDisable(GL11.GL_DEPTH_TEST);
+            GL11.glDepthMask(false);
+            GL11.glEnable(GL11.GL_BLEND);
+            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+            float[] half = {size.x() * .5f, size.y() * .5f, size.z() * .5f};
+            for (int axis = 0; axis < 3; axis++) {
+                if (!mirror.axis(axis)) continue;
+                float[] xyz = new float[3];
+                int u = (axis + 1) % 3, v = (axis + 2) % 3;
+                GL11.glColor4f(axis == 0 ? 1 : .2f, axis == 1 ? 1 : .3f, axis == 2 ? 1 : .3f, .23f);
+                GL11.glBegin(GL11.GL_QUADS);
+                for (int i = 0; i < 4; i++) {
+                    xyz[u] = i == 0 || i == 3 ? -half[u] : half[u];
+                    xyz[v] = i < 2 ? -half[v] : half[v];
+                    GL11.glVertex3f(xyz[0], xyz[1], xyz[2]);
+                }
+                GL11.glEnd();
+            }
+        } finally {
+            GL11.glPopMatrix();
+            GL11.glPopAttrib();
         }
     }
 
@@ -1082,21 +1132,15 @@ public class SelectionRenderer {
         StackPlacement stack = StackPlacement.INSTANCE;
         if (DimensiumEditorMode.INSTANCE.isActive() && stack.active()) {
             if (stack.count() > 0) {
-                Vec3DInt delta = stack.offset();
+                Vec3DInt dimsPreview = stack.previewSize();
                 Vec3DDouble start =
-                        sel.min().min(sel.min().plus(delta)).toDouble().minus(camPos);
+                        sel.min().plus(stack.lowerOffset()).toDouble().minus(camPos);
                 GL11.glPushMatrix();
                 GL11.glTranslated(start.x(), start.y(), start.z());
                 WorldLines.setEyeForTranslation(start);
                 if (stack.error() == null) GL11.glColor4f(0.2f, 0.9f, 1f, 0.9f);
                 else GL11.glColor4f(1f, 0.2f, 0.2f, 1f);
-                drawBox(
-                        0,
-                        0,
-                        0,
-                        sel.width() + Math.abs(delta.x()),
-                        sel.height() + Math.abs(delta.y()),
-                        sel.depth() + Math.abs(delta.z()));
+                drawBox(0, 0, 0, dimsPreview.x(), dimsPreview.y(), dimsPreview.z());
                 GL11.glPopMatrix();
             }
             if (cameraMoving && !gizmoDragging) return;

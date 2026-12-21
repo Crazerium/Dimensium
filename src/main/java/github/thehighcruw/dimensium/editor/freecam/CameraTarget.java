@@ -126,10 +126,30 @@ public final class CameraTarget {
         cam.rotationYaw = angles[0];
         cam.rotationPitch = angles[1];
         fs.orbiting = false;
+        fs.focusedPivot = DimensiumConfig.zoomToView;
         Vec3DDouble p = fs.pivot.minus(FreecamUtils.cameraBasis(angles[0], angles[1])[0].times(fs.orbitDist));
         cam.setPosition(p.x(), p.y(), p.z());
         FreecamState.copyPosition(cam, cam);
         return true;
+    }
+
+    public static void focusLatest() {
+        var fs = FreecamState.INSTANCE;
+        var points = PathToolState.INSTANCE.points;
+        if (fs.cameraEntity == null
+                || DimensiumEditorMode.INSTANCE.getSelectedTool() != Tool.PATH
+                || points.isEmpty()) {
+            focus();
+            return;
+        }
+        var point = points.get(points.size() - 1);
+        fs.selectionFocus = false;
+        frame(
+                fs,
+                fs.cameraEntity,
+                point.pos.toDouble().plus(.5),
+                Vec3DDouble.from(.5, .5, .5).times(Math.max(1, point.radius)),
+                Vec3DFloat.ZERO);
     }
 
     public static void focus() {
