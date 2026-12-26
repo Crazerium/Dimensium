@@ -7,6 +7,7 @@ package github.thehighcruw.dimensium.editor.tool.state;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardBlock;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardUtils;
 import github.thehighcruw.dimensium.editor.handler.MoveCommand;
+import github.thehighcruw.dimensium.editor.history.TilePlacement;
 import github.thehighcruw.dimensium.editor.history.TileTransform;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapeMath;
@@ -291,6 +292,8 @@ public class ClipboardPlacementState
         int scaledD = Math.max(1, Math.round(clipDim.z() * Math.abs(scale.z())));
         Vec3DFloat scaledCenter = Vec3DFloat.from(scaledW, scaledH, scaledD).divide(2f);
 
+        int code = TileTransform.placement(R, scale);
+        var singles = new TilePlacement(code, scale);
         if (R == null) {
             // No rotation: direct source iteration is gap-free.
             for (int sx = 0; sx < scaledW; sx++) {
@@ -300,7 +303,7 @@ public class ClipboardPlacementState
                         int cy = TransformPivot.sourceIndex(sy, scale.y(), clipDim.y());
                         int cz = TransformPivot.sourceIndex(sz, scale.z(), clipDim.z());
                         int[] blockData = clipLookup.get(ChangeProposal.packKey(cx, cy, cz));
-                        if (blockData == null) continue;
+                        if (blockData == null || blockData.length == 3 && singles.unique(blockData[2])) continue;
                         addBlock(p, anchor.plus(Vec3DInt.from(sx, sy, sz)), blockData);
                     }
                 }
@@ -363,7 +366,7 @@ public class ClipboardPlacementState
                         int cy = TransformPivot.sourceIndex(sy, scaleY, clipDimY);
                         int cz = TransformPivot.sourceIndex(sz, scaleZ, clipDimZ);
                         int[] blockData = clipLookup.get(ChangeProposal.packKey(cx, cy, cz));
-                        if (blockData == null) continue;
+                        if (blockData == null || blockData.length == 3 && singles.unique(blockData[2])) continue;
                         Block blk = Block.getBlockById(blockData[0]);
                         int rotatedMeta = blockData.length > 2
                                 ? blockData[1]
@@ -375,7 +378,23 @@ public class ClipboardPlacementState
                 }
             }
         }
-        int code = TileTransform.placement(R, scale);
+        for (var item : offsets) {
+            if (!singles.unique(item.snapshot())) continue;
+            var data = clipLookup.get(ChangeProposal.packKey(item.offset()));
+            if (data == null) continue;
+            var local = item.offset()
+                    .toFloat()
+                    .plus(.5f)
+                    .minus(clipDim.toFloat().times(.5f))
+                    .times(scale);
+            var center = anchor.toFloat().plus(scaledCenter).plus(R == null ? local : R.mul(local));
+            var pos = singles.choose(center, q -> p.proposed.containsKey(ChangeProposal.packKey(q)));
+            if (pos == null) {
+                outsideWorld = true;
+                continue;
+            }
+            addBlock(p, pos, new int[] {data[0], data[1], data[2], TileTransform.precise(R, scale)});
+        }
         if (code != 0)
             p.proposed.replaceAll((k, data) -> data.length == 3 ? new int[] {data[0], data[1], data[2], code} : data);
         mirrorInvalid = !MirrorOrigin.PASTE.expand(p, null);

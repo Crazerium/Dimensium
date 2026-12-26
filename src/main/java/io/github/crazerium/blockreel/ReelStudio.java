@@ -37,6 +37,7 @@ public final class ReelStudio extends CommandBase {
     private net.minecraft.client.gui.GuiScreen pending;
     private ReelRoute route = new ReelRoute();
     private World bound;
+    private ReelStudio shared;
     private ReelCurve curve;
     private ReelFiles[] instances;
     private int period;
@@ -127,12 +128,16 @@ public final class ReelStudio extends CommandBase {
     void play(Path dir, ReelRoute data, long startTick) throws IOException {
         if (startTick < 0) throw new IOException("Start tick must be non-negative");
         data.validate();
-        var next = new ReelCurve(data.points);
         var recordings = new ArrayList<ReelFiles>();
         for (String name : data.recordings.split(",")) recordings.add(load(dir, name));
+        use(data);
+        launch(data, startTick, recordings);
+    }
+
+    private void launch(ReelRoute data, long startTick, List<ReelFiles> recordings) {
+        var next = new ReelCurve(data.points);
         Random rng = new Random(data.seed);
         stop();
-        use(data);
         instances = new ReelFiles[data.copies];
         for (int i = 0; i < instances.length; i++) instances[i] = recordings.get(rng.nextInt(recordings.size()));
         curve = next;
@@ -148,6 +153,10 @@ public final class ReelStudio extends CommandBase {
     }
 
     private void reset(World world) {
+        if (shared != null) {
+            shared.stop();
+            shared = null;
+        }
         bound = world;
         stop();
         points.clear();
@@ -161,9 +170,31 @@ public final class ReelStudio extends CommandBase {
         if (e.phase != TickEvent.Phase.END) return;
         var mc = Minecraft.getMinecraft();
         if (mc.theWorld != bound) reset(mc.theWorld);
+        if (bound != null) {
+            var bytes = ReelSync.take(mc.getNetHandler(), bound.provider.dimensionId);
+            if (bytes != null) receive(bytes);
+        }
         if (pending != null) {
             mc.displayGuiScreen(pending);
             pending = null;
+        }
+    }
+
+    private void receive(byte[] bytes) {
+        if (shared != null) {
+            shared.stop();
+            shared = null;
+        }
+        if (bytes.length == 0) return;
+        try {
+            var data = ReelBundle.decode(bytes);
+            var recordings = new ArrayList<ReelFiles>();
+            for (var model : data.models) recordings.add(new ReelFiles(model));
+            shared = new ReelStudio();
+            shared.bound = bound;
+            shared.launch(data.route, data.start, recordings);
+        } catch (IOException | RuntimeException error) {
+            org.apache.logging.log4j.LogManager.getLogger("Block Reel").warn("Invalid server route", error);
         }
     }
 
@@ -202,6 +233,7 @@ public final class ReelStudio extends CommandBase {
     @SubscribeEvent
     public void render(RenderWorldLastEvent event) {
         var mc = Minecraft.getMinecraft();
+        if (shared != null) shared.render(event);
         if (curve == null || bound == null || bound != mc.theWorld) return;
         double elapsed = bound.getTotalWorldTime() - start + event.partialTicks;
         if (elapsed < 0) return;

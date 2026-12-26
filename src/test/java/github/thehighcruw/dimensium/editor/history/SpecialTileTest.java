@@ -241,4 +241,63 @@ public class SpecialTileTest {
         part.setInteger("bBox0maxX", 500);
         assertNull(TileVisuals.decode("test:tiles", TileSnapshots.LITTLE, data));
     }
+
+    @Test
+    public void machinePolicyRequiresSpecificGregTechMachineAndPreservesRuntimeNbt() {
+        var nbt = new NBTTagCompound();
+        nbt.setString("id", "gt");
+        nbt.setInteger("x", 14);
+        nbt.setShort("mID", (short) 234);
+        nbt.setShort("mFacing", (short) 3);
+        nbt.setByte("mMainFacing", (byte) 4);
+        nbt.setLong("mStoredEnergy", 5000L);
+        nbt.setInteger("mProgresstime", 101);
+        nbt.setString("mOwnerUuid", "bound");
+        var slot = new NBTTagCompound();
+        slot.setByte("Count", (byte) 34);
+        var list = new NBTTagList();
+        list.appendTag(slot);
+        nbt.setTag("Inventory", list);
+        String id = "gregtech:gt.blockmachines";
+        assertFalse(MachineSnapshot.allowed(id, id, MachineSnapshot.GT, nbt));
+        assertFalse(MachineSnapshot.allowed(id + "@233", id, MachineSnapshot.GT, nbt));
+        assertTrue(MachineSnapshot.allowed(id + "@234", id, MachineSnapshot.GT, nbt));
+        var stored = MachineSnapshot.payload(nbt, true);
+        assertNotNull(stored);
+        assertFalse(stored.hasKey("x"));
+        assertTrue(nbt.hasKey("x"));
+        assertEquals(5000, stored.getLong("mStoredEnergy"));
+        assertEquals(101, stored.getInteger("mProgresstime"));
+        assertEquals(34, stored.getTagList("Inventory", 10).getCompoundTagAt(0).getByte("Count"));
+        var transform = new TileTransform(TileTransform.encode(TURN, Vec3DFloat.ONE));
+        MachineSnapshot.turn(stored, transform);
+        assertEquals(transform.facing(3), stored.getShort("mFacing"));
+        assertEquals(transform.facing(4), stored.getByte("mMainFacing"));
+        assertTrue(stored.hasKey("mFacing", 2) && stored.hasKey("mMainFacing", 1));
+        assertEquals(3, nbt.getShort("mFacing"));
+        assertTrue(MachineSnapshot.retained(nbt, stored));
+        var lost = (NBTTagCompound) stored.copy();
+        lost.removeTag("Inventory");
+        assertFalse(MachineSnapshot.retained(nbt, lost));
+        lost = (NBTTagCompound) stored.copy();
+        lost.setLong("mStoredEnergy", 0);
+        assertFalse(MachineSnapshot.retained(nbt, lost));
+        slot.setString("networkId", "private");
+        assertNull(MachineSnapshot.payload(nbt, true));
+        assertNull(MachineSnapshot.payload(stored, false));
+    }
+
+    @Test
+    public void machinePolicyNeverAcceptsWildcardOrLiveNetworkClass() {
+        var tag = new NBTTagCompound();
+        tag.setString("id", "test");
+        assertFalse(MachineSnapshot.allowed("*", "mod:block", "mod.Machine", tag));
+        assertFalse(MachineSnapshot.allowed("mod:block", "mod:block", "appeng.Tile", tag));
+        assertTrue(MachineSnapshot.allowed("mod:block", "mod:block", "mod.Machine", tag));
+        var batch = new TileSnapshots.Batch();
+        assertFalse(batch.add(
+                new int[] {0, 0, 0, 1, 0, 1},
+                new TileSnapshots.State(null, 0, MachineSnapshot.PREFIX + "mod.Machine", tag, Vec3DInt.ZERO),
+                false));
+    }
 }

@@ -51,7 +51,7 @@ final class ReelFiles {
             throw new IOException("Only static cubes, glass and air are supported");
     }
 
-    private ReelFiles(Reel data) throws IOException {
+    ReelFiles(Reel data) throws IOException {
         if (data == null || !data.valid()) throw new IOException("Invalid animation");
         reel = data;
         blocks = new Block[data.palette.size()];

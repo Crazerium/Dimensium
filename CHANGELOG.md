@@ -4,6 +4,13 @@ All notable changes to Dimensium will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com). Run `scripts/release.sh <version>` to cut a release.
 
 ## [Unreleased]
+### Editor changes for 0.13.0
+- Rebuild links and door pivots when rotating supported LittleTiles structures, including parts split by voxelization. Allocate distinct destination cells for angled tile placements.
+- Add opt-in server snapshots for specific standalone machines. Preserve inventories, fluids and stored energy, check restored resources and move the machine group in the capture tick.
+- Drag individual corners or whole edges of the Move bounding box. Keep deformation in preview history.
+- Export a render-only Anvil selection and MiEx resource pack alongside OBJ. Use ArchitectureCraft collision geometry in exports when available.
+- Synchronize a saved Block Reel route and its models to clients in the same dimension, including late joiners.
+
 ### Editor changes for 0.12.0
 - Resample simple LittleTiles boxes on a 16³ grid for approximate rotations. Compare saved tile data in Replace filters and support an operator allowlist for empty containers.
 - Request sparse selections and supported tile snapshots in existing distant chunks. Group dense writes by section and distribute lighting work across ticks.

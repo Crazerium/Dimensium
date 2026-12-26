@@ -78,6 +78,7 @@ public final class MenuBar {
     private boolean openSaveAsPopup = false;
     private boolean openChanges;
     private static final String[] CHANGE_SECTIONS = {
+        "edition13",
         "edition12",
         "edition11",
         "edition10",
@@ -366,6 +367,7 @@ public final class MenuBar {
         if (ImGui.menuItem(I18n.format("dimensium.image.title"))) ImageImportPopup.INSTANCE.open();
         if (ImGui.menuItem(I18n.format("dimensium.model.title"))) ImageImportPopup.INSTANCE.open(true);
         if (ImGui.menuItem(I18n.format("dimensium.obj.title"))) SelectionExport.start();
+        if (ImGui.menuItem(I18n.format("dimensium.miex.title"))) SelectionExport.start(true);
         if (ImGui.menuItem(I18n.format("dimensium.sign.title"))) SignPopup.INSTANCE.open();
         ImGui.endDisabled();
         SidebarAction.ANALYZE.menuItem();
@@ -551,6 +553,7 @@ public final class MenuBar {
             ImGui.textColored(0.55f, 0.79f, 1f, 1f, I18n.format(key));
             String version =
                     switch (section) {
+                        case "edition13" -> "0.13.0";
                         case "edition12" -> "0.12.0";
                         case "edition11" -> "0.11.0";
                         case "edition10" -> "0.10.0";

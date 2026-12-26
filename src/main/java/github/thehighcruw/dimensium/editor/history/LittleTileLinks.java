@@ -60,7 +60,7 @@ final class LittleTileLinks {
         return true;
     }
 
-    private static int[] read(NBTTagCompound tag, String key, String[] axes) {
+    static int[] read(NBTTagCompound tag, String key, String[] axes) {
         int[] value = new int[3];
         for (int a = 0; a < 3; a++) {
             if (!tag.hasKey(key + axes[a])) throw new IllegalArgumentException("Incomplete little tile coordinate");
@@ -69,7 +69,7 @@ final class LittleTileLinks {
         return value;
     }
 
-    private static void write(NBTTagCompound tag, String key, String[] axes, int[] point) {
+    static void write(NBTTagCompound tag, String key, String[] axes, int[] point) {
         for (int a = 0; a < 3; a++) tag.setInteger(key + axes[a], point[a]);
     }
 
@@ -128,7 +128,7 @@ final class LittleTileLinks {
         return to;
     }
 
-    private static final class Part {
+    static final class Part {
 
         final Vec3DInt position;
         final NBTTagCompound original, result;

@@ -73,4 +73,46 @@ public class ReelTest {
         data.points.add(new double[] {2, 66, Double.NaN});
         data.validate();
     }
+
+    @Test
+    public void sharedRouteTransfersInOrderAndRejectsCrossConnectionFragments() throws Exception {
+        var data = new ReelRoute();
+        data.recordings = "bus";
+        data.points.add(new double[] {3, 41, 0});
+        data.points.add(new double[] {12, 43, 5});
+        var reel = new Reel(16, 16, 16);
+        reel.palette.add("minecraft:stone@1");
+        for (int i = 0; i < 5; i++) {
+            int[] row = new int[4096];
+            row[20 + i] = 1;
+            reel.frames.add(new Reel.Frame(i + 1, row));
+        }
+        var bytes = new ReelBundle(data, 17123, java.util.Collections.singletonList(reel)).encode();
+        var a = new ReelSync.Chunk(-5, bytes, 0);
+        var b = new ReelSync.Chunk(-5, bytes, 24000);
+        var receiver = new ReelSync.Receiver();
+        receiver.accept(this, a);
+        receiver.accept(new Object(), b);
+        assertNull(receiver.take(this, -5));
+        for (var part : new ReelSync.Chunk[] {a, b}) {
+            var buffer = io.netty.buffer.Unpooled.buffer();
+            try {
+                part.toBytes(buffer);
+                assertTrue(buffer.readableBytes() < 32768);
+                var decoded = new ReelSync.Chunk();
+                decoded.fromBytes(buffer);
+                receiver.accept(this, decoded);
+            } finally {
+                buffer.release();
+            }
+        }
+        assertNull(receiver.take(this, 1));
+        var unpack = ReelBundle.decode(receiver.take(this, -5));
+        assertEquals(17123L, unpack.start);
+        assertEquals(5, unpack.models.get(0).frames.size());
+        assertEquals(1, unpack.models.get(0).frames.get(4).cells[24]);
+        assertNull(receiver.take(this, -5));
+        receiver.accept(this, new ReelSync.Chunk(-5, new byte[0], 0));
+        assertEquals(0, receiver.take(this, -5).length);
+    }
 }

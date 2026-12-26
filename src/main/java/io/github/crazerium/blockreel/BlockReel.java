@@ -25,6 +25,7 @@ public final class BlockReel {
     @Mod.EventHandler
     public void init(FMLInitializationEvent event) {
         FMLCommonHandler.instance().bus().register(this);
+        FMLCommonHandler.instance().bus().register(new ReelSync());
         if (event.getSide().isClient()) ReelStudio.register();
     }
 
@@ -36,6 +37,7 @@ public final class BlockReel {
     @Mod.EventHandler
     public void stop(FMLServerStoppedEvent event) {
         ReelFiles.clear();
+        ReelSync.reset();
     }
 
     @SubscribeEvent
@@ -43,6 +45,7 @@ public final class BlockReel {
         var w = event.world;
         if (event.phase != TickEvent.Phase.END || w.isRemote || w.playerEntities.isEmpty()) return;
         ReelWorld state = ReelWorld.load(w);
+        ReelSync.tick(w, state);
         if (state.active.isEmpty()) return;
         int distance =
                 16 * MinecraftServer.getServer().getConfigurationManager().getViewDistance();

@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.history;
 
 import com.google.gson.Gson;
 import github.thehighcruw.dimensium.Dimensium;
+import github.thehighcruw.dimensium.editor.blueprint.ArchitectureThumbnail;
 import github.thehighcruw.dimensium.editor.handler.EditorActions;
 import github.thehighcruw.dimensium.editor.handler.EditorWork;
 import github.thehighcruw.dimensium.editor.overlay.StatusBar;
@@ -35,7 +36,13 @@ public final class SelectionExport {
 
     private SelectionExport() {}
 
+    private static boolean portable;
+
     public static void start() {
+        start(false);
+    }
+
+    public static void start(boolean miex) {
         if (writing != null || EditorWork.active()) {
             StatusBar.INSTANCE.showMessage("dimensium.obj.busy");
             return;
@@ -55,6 +62,8 @@ public final class SelectionExport {
         long revision = sel.renderVersion;
         var coords = sel.getSelectedBlocks().iterator();
         List<TileVisuals.Box> boxes = new ArrayList<>();
+        var region = miex ? new MiExExport() : null;
+        var shapeCache = new java.util.HashMap<net.minecraft.nbt.NBTTagCompound, List<TileVisuals.Box>>();
         BlockColorCache.INSTANCE.init();
         EditorWork.start(
                 sel.size(),
@@ -73,8 +82,12 @@ public final class SelectionExport {
                     int x = relative.x() * 16, y = relative.y() * 16, z = relative.z() * 16;
                     var tile = block.hasTileEntity(meta) ? world.getTileEntity(at.x(), at.y(), at.z()) : null;
                     var visual = tile == null ? null : TileVisuals.describe(tile);
-                    if (visual != null && !visual.parts().isEmpty()) {
-                        for (var b : visual.parts()) {
+                    int start = boxes.size();
+                    if (visual != null) {
+                        var parts = visual.shape() == null
+                                ? visual.parts()
+                                : shapeCache.computeIfAbsent(visual.shape(), ArchitectureThumbnail::boxes);
+                        for (var b : parts) {
                             int rgb = b.rgb() < 0 ? color(Block.getBlockFromName(b.material()), b.meta()) : b.rgb();
                             boxes.add(new TileVisuals.Box(
                                     x + b.x(),
@@ -87,12 +100,24 @@ public final class SelectionExport {
                                     0,
                                     rgb));
                         }
-                    } else {
-                        if (visual != null && visual.shape() != null) {
-                            block = Block.getBlockFromName(visual.shape().getString("BaseName"));
-                            meta = visual.shape().getInteger("BaseData");
-                        }
+                    }
+                    if (boxes.size() == start)
                         boxes.add(new TileVisuals.Box(x, y, z, x + 16, y + 16, z + 16, "", 0, color(block, meta)));
+                    if (region != null) {
+                        var biome = world.getBiomeGenForCoords(at.x(), at.z());
+                        region.add(
+                                relative.x(),
+                                at.y(),
+                                relative.z(),
+                                Block.getIdFromBlock(block),
+                                meta,
+                                Block.blockRegistry.getNameForObject(block),
+                                boxes.subList(start, boxes.size()),
+                                x,
+                                y,
+                                z,
+                                biome.biomeID,
+                                biome.biomeName);
                     }
                     if (boxes.size() > LIMIT) {
                         EditorWork.cancel();
@@ -111,6 +136,7 @@ public final class SelectionExport {
                     }
                     Path root = mc.mcDataDir.toPath().resolve("dimensium/exports");
                     StatusBar.INSTANCE.showMessage("dimensium.obj.busy");
+                    portable = miex;
                     writing = CompletableFuture.supplyAsync(() -> {
                         try {
                             Files.createDirectories(root);
@@ -121,6 +147,7 @@ public final class SelectionExport {
                                 write(boxes, obj, mtl);
                                 new Gson().toJson(names, ids);
                             }
+                            if (region != null) region.write(folder);
                             return folder;
                         } catch (IOException e) {
                             throw new java.io.UncheckedIOException(e);
@@ -139,10 +166,11 @@ public final class SelectionExport {
         if (writing == null || !writing.isDone()) return;
         try {
             StatusBar.INSTANCE.showMessage(
-                    "dimensium.obj.ok", writing.join().getFileName().toString());
+                    portable ? "dimensium.miex.ok" : "dimensium.obj.ok",
+                    writing.join().getFileName().toString());
         } catch (java.util.concurrent.CompletionException e) {
-            Dimensium.logger.warn("OBJ export failed", e);
-            StatusBar.INSTANCE.showMessage("dimensium.obj.failed");
+            Dimensium.logger.warn("Selection export failed", e);
+            StatusBar.INSTANCE.showMessage(portable ? "dimensium.miex.failed" : "dimensium.obj.failed");
         } finally {
             writing = null;
         }

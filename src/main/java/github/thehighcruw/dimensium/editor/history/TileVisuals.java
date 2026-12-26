@@ -54,7 +54,11 @@ public final class TileVisuals {
     }
 
     @Desugar
-    public record Visual(String block, List<Box> parts, NBTTagCompound shape, boolean simple) {
+    public record Visual(String block, List<Box> parts, NBTTagCompound shape, boolean simple, boolean linked) {
+
+        public Visual(String block, List<Box> parts, NBTTagCompound shape, boolean simple) {
+            this(block, parts, shape, simple, false);
+        }
 
         Visual(String block, List<Box> parts, NBTTagCompound shape) {
             this(block, parts, shape, false);
@@ -96,6 +100,11 @@ public final class TileVisuals {
         rotatedBoxes = 0;
         handles.clear();
         boxes = 0;
+    }
+
+    public boolean linked(int key) {
+        var source = handles.get(key);
+        return source != null && source.linked();
     }
 
     public Visual find(int key, int code) {
@@ -205,11 +214,12 @@ public final class TileVisuals {
             return new Visual(block, Collections.emptyList(), shape);
         }
         if (!TileSnapshots.LITTLE.equals(type) || !LittleTileLinks.supported(data)) return null;
-        boolean simple = true;
+        boolean simple = true, linked = false;
         List<Box> result = new ArrayList<>();
         for (int i = 0; i < data.getInteger("tilesCount"); i++) {
             var part = data.getCompoundTag("t" + i);
-            simple &= MicroRotation.simple(part);
+            simple &= MicroRotation.boxOnly(part);
+            linked |= part.getBoolean("isStructure");
             int size = part.getInteger("bSize");
             if (size < 1 || size > 4096 - result.size()) return null;
             for (int j = 0; j < size; j++) {
@@ -233,6 +243,6 @@ public final class TileVisuals {
                         part.hasKey("color") ? part.getInteger("color") & 0xffffff : -1));
             }
         }
-        return new Visual(block, result, null, simple);
+        return new Visual(block, result, null, simple, linked);
     }
 }

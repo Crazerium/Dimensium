@@ -9,6 +9,7 @@ import github.thehighcruw.dimensium.editor.handler.EditorActions;
 import github.thehighcruw.dimensium.editor.handler.MoveCommand;
 import github.thehighcruw.dimensium.editor.handler.RemoteSelection;
 import github.thehighcruw.dimensium.editor.history.SourceGuard;
+import github.thehighcruw.dimensium.editor.history.TilePlacement;
 import github.thehighcruw.dimensium.editor.history.TileTransform;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.tool.Tool;
@@ -57,10 +58,11 @@ public class MoveToolState
     public final PasteHistory history = new PasteHistory();
 
     public PasteHistory.Pose pose() {
-        return new PasteHistory.Pose(delta, rot, scale);
+        return new PasteHistory.Pose(delta, rot, scale, corners.offsets);
     }
 
     public void restorePose(PasteHistory.Pose pose) {
+        corners.offsets = pose.corners();
         delta = pose.position();
         rot = pose.rotation();
         scale = pose.scale();
@@ -266,7 +268,8 @@ public class MoveToolState
             if (world.getBlock(pos.x(), pos.y(), pos.z()) != source.block()
                     || world.getBlockMetadata(pos.x(), pos.y(), pos.z()) != source.meta()) return false;
         }
-        boolean exact = TileTransform.encode(ShapeMath.buildRotationMatrix(rot.x(), rot.y(), rot.z()), scale) < 48;
+        boolean exact = corners.offsets.isEmpty()
+                && TileTransform.encode(ShapeMath.buildRotationMatrix(rot.x(), rot.y(), rot.z()), scale) < 48;
         return TileTransform.validHandles(handles, ghostBlocks, exact, approximate);
     }
 
@@ -282,11 +285,10 @@ public class MoveToolState
 
     public List<int[]> plannedMove() {
         var ops = plan(snapshot.keySet(), ghostBlocks);
-        if (remote)
-            ops.replaceAll(op -> {
-                var data = snapshot.get(SelectionState.pack(Vec3DInt.from(op[0], op[1], op[2])));
-                return data == null ? op : SourceGuard.expect(op, data);
-            });
+        ops.replaceAll(op -> {
+            var data = snapshot.get(SelectionState.pack(Vec3DInt.from(op[0], op[1], op[2])));
+            return data == null || !remote && data.snapshot() == 0 ? op : SourceGuard.expect(op, data);
+        });
         return ops;
     }
 
@@ -376,7 +378,11 @@ public class MoveToolState
         int tileTransform = TileTransform.placement(R, scale);
         Mat3DFloat Rinv = R.transpose();
         Vec3DFloat gizmoPos = cm.plus(delta);
-        if (worldScale) {
+        var cage = corners.offsets.isEmpty() ? null : new MoveCage(corners.offsets);
+        var scaled = scaledCenter.times(2f);
+        if (corners.free || cage != null) {
+            corners.deformedBounds(gizmoPos, R, bboxFloatCenter, scaled, factors);
+        } else if (worldScale) {
             var extent = CornerStretch.span(R, Vec3DFloat.from(bboxW, bboxH, bboxD));
             corners.bounds(
                     gizmoPos,
@@ -395,6 +401,9 @@ public class MoveToolState
                 for (int zi = 0; zi <= 1; zi++) {
                     Vec3DFloat corner = Vec3DFloat.from(xi * scaledW, yi * scaledH, zi * scaledD)
                             .minus(scaledCenter);
+                    if (cage != null)
+                        corner = corner.plus(
+                                corners.offsets.get(xi + 2 * yi + 4 * zi).times(scaled));
                     Vec3DFloat world =
                             gizmoPos.plus(R.mul(bboxFloatCenter.plus(corner)).times(factors));
                     if (world.x() < dMinX) dMinX = world.x();
@@ -430,6 +439,9 @@ public class MoveToolState
         }
 
         List<int[]> blocks = new ArrayList<>();
+        float[] sample = new float[3];
+        var singles = new TilePlacement(tileTransform, scale);
+        boolean unique = false;
         for (int wx = wMinX; wx < wMaxX; wx++) {
             for (int wy = wMinY; wy < wMaxY; wy++) {
                 for (int wz = wMinZ; wz < wMaxZ; wz++) {
@@ -440,6 +452,12 @@ public class MoveToolState
                     float lox = ri00 * ox + ri01 * oy + ri02 * oz - bfcx + scx;
                     float loy = ri10 * ox + ri11 * oy + ri12 * oz - bfcy + scy;
                     float loz = ri20 * ox + ri21 * oy + ri22 * oz - bfcz + scz;
+                    if (cage != null) {
+                        if (!cage.inverse(lox / scaledW, loy / scaledH, loz / scaledD, sample)) continue;
+                        lox = sample[0] * scaledW;
+                        loy = sample[1] * scaledH;
+                        loz = sample[2] * scaledD;
+                    }
                     int sx = (int) Math.floor(lox);
                     int sy = (int) Math.floor(loy);
                     int sz = (int) Math.floor(loz);
@@ -451,10 +469,39 @@ public class MoveToolState
                     SelectionState.BlockData bd =
                             localLookup.get(ChangeProposal.packKey(lMinX + srcX, lMinY + srcY, lMinZ + srcZ));
                     if (bd == null) continue;
+                    if (cage == null && singles.unique(bd.snapshot())) {
+                        unique = true;
+                        continue;
+                    }
                     int rotatedMeta =
                             bd.snapshot() != 0 ? bd.meta() : BlockMetaRotator.rotateOrKeep(bd.block(), bd.meta(), R);
                     blocks.add(TileTransform.operation(
                             bd.operation(Vec3DInt.from(wx, wy, wz), rotatedMeta), tileTransform));
+                }
+            }
+        }
+        if (cage == null && (unique || TileTransform.detailed(tileTransform) || !scale.equals(Vec3DFloat.ONE))) {
+            var hosts = new java.util.TreeMap<Integer, Long>();
+            snapshot.forEach((key, bd) -> {
+                if (singles.unique(bd.snapshot())) hosts.put(bd.snapshot(), key);
+            });
+            if (!hosts.isEmpty()) {
+                for (var row : blocks) singles.reserve(Vec3DInt.from(row[0], row[1], row[2]));
+                for (var key : hosts.values()) {
+                    var bd = snapshot.get(key);
+                    var v = SelectionState.unpack(key)
+                            .toFloat()
+                            .plus(.5f)
+                            .minus(cm)
+                            .minus(bboxFloatCenter);
+                    var xyz = gizmoPos.plus(
+                            R.mul(bboxFloatCenter.plus(v.times(local))).times(factors));
+                    var pos = singles.place(bd.snapshot(), xyz);
+                    if (pos == null) {
+                        clipped = true;
+                        continue;
+                    }
+                    blocks.add(TileTransform.operation(bd.operation(pos, bd.meta()), TileTransform.precise(R, scale)));
                 }
             }
         }
@@ -500,6 +547,7 @@ public class MoveToolState
         rot = Vec3DFloat.ZERO;
         scale = Vec3DFloat.ONE;
         corners.end();
+        corners.offsets = java.util.Collections.emptyList();
         viewPlaneGizmo.reset();
         planeGizmo.reset();
         scalingGizmo.reset();

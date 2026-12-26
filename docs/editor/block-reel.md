@@ -43,7 +43,15 @@ Playback skips unloaded areas and areas outside the server view distance of all 
 
 Use `/reel point` at two or more positions. Open `/reel route`, enter a new route name and list up to eight local recordings under **Models**. Separate names with commas. The seed determines which recording each copy uses. **At feet** fills the coordinate fields. Press **Add** to insert a point or **Set point** to replace the selected point. **Play** previews the current route. **Save copy** writes a new file under `blockreels/routes`. Existing files are protected.
 
-Use `/reel route street` to edit the saved route or `/reel run street` to start it. An optional second argument to **run** sets an absolute total world tick. Two clients in the same dimension can use the same tick, route and recordings to align playback. Each client needs local copies of the JSON files. The server does not distribute them. Routes draw visual models only. They never place blocks.
+Use `/reel route street` to edit the saved route or `/reel run street` to start it locally. An optional second argument to **run** sets an absolute total world tick. A local preview reads its own recordings. Routes draw visual models only. They never place blocks.
+
+## Share a visual route
+
+Install the same Block Reel build on the server and participating clients. Place the route file in the server's `blockreels/routes` directory and the referenced recordings in `blockreels`. With operator permission level 2 run `/blockreel route street` to start `street.json` in the current dimension.
+
+Each dimension stores one route name and its starting tick. Starting another replaces it. The server sends the route and models to participating clients in that dimension, including players who join later. Clients do not need local copies. The transfer limit is 8 MiB per route with up to 24,000 bytes sent per player per tick. Clients keep the received data in memory. Keep the files on the server for restarts.
+
+Use `/blockreel list` to see the route name and `/blockreel unroute` to stop sharing it. The client command `/reel stop` stops a local preview only.
 
 ## Finish
 

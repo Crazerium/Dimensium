@@ -52,6 +52,23 @@ public class MoveSection implements ToolSection {
             }
             if (ImGui.checkbox(I18n.format("dimensium.move.corners"), move.corners.enabled))
                 move.corners.enabled = !move.corners.enabled;
+            if (move.corners.enabled) {
+                if (ImGui.checkbox(
+                        I18n.format("dimensium.move.free_vertices"), move.corners.free || move.corners.deformed())) {
+                    boolean off = move.corners.free || move.corners.deformed();
+                    move.corners.free = !off;
+                    if (off) move.corners.clear(move);
+                    move.invalidateGhost();
+                }
+                if (move.corners.free || move.corners.deformed()) {
+                    if (ImGui.checkbox(I18n.format("dimensium.move.edge_drag"), move.corners.edges)) {
+                        move.corners.edges = !move.corners.edges;
+                        move.invalidateGhost();
+                    }
+                    if (move.corners.deformed() && ImGui.smallButton(I18n.format("dimensium.move.reset_vertices")))
+                        move.corners.clear(move);
+                }
+            }
             if (ImGui.checkbox(I18n.format("dimensium.move.hide"), move.hideSource)) {
                 move.hideSource = !move.hideSource;
                 move.updateMask();

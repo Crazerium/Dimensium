@@ -215,6 +215,12 @@ public final class TileSnapshots {
             for (int i = 0; i < count; i++) {
                 State state = saved.get(first + i);
                 if (state == null || (state.type.startsWith(TrustedTile.PREFIX) && !trusted)) return null;
+                if (state.type.startsWith(MachineSnapshot.PREFIX)
+                        && (!trusted
+                                || !MachineSnapshot.permitted(
+                                        state.block,
+                                        state.type.substring(MachineSnapshot.PREFIX.length()),
+                                        state.data))) return null;
                 if (origin == null) origin = state.pos;
                 if (LITTLE.equals(state.type)) links.add(state.pos, state.data, state.data, 0);
                 NBTTagCompound entry = new NBTTagCompound();
@@ -249,7 +255,13 @@ public final class TileSnapshots {
                 NBTTagCompound entry = list.getCompoundTagAt(i);
                 Block block = Block.getBlockFromName(entry.getString("block"));
                 String type = entry.getString("type");
-                if (type.startsWith(TrustedTile.PREFIX)) {
+                if (type.startsWith(MachineSnapshot.PREFIX)) {
+                    String name = type.substring(MachineSnapshot.PREFIX.length());
+                    var payload = entry.getCompoundTag("data");
+                    if (!trusted
+                            || !MachineSnapshot.permitted(block, name, payload)
+                            || MachineSnapshot.payload(payload, MachineSnapshot.GT.equals(name)) == null) return false;
+                } else if (type.startsWith(TrustedTile.PREFIX)) {
                     if (!trusted
                             || TrustedTile.payload(entry.getCompoundTag("data"), TrustedTile.listed(block)) == null)
                         return false;
@@ -304,25 +316,32 @@ public final class TileSnapshots {
                 tile.writeToNBT(backup);
                 if (matchesLamp(backup, placedLamps.get(tile))) data = backup;
             }
-            boolean fallback = data == null
+            String prefix = null;
+            if (data == null
                     && raw
                     && trusted
-                    && TrustedTile.eligible(tile)
-                    && !nativeAdapter(tile.getClass().getName());
-            if (fallback) {
-                NBTTagCompound complete = new NBTTagCompound();
-                tile.writeToNBT(complete);
-                data = TrustedTile.payload(complete, TrustedTile.listed(tile.getBlockType()));
+                    && tile != null
+                    && !nativeAdapter(tile.getClass().getName())) {
+                var full = new NBTTagCompound();
+                tile.writeToNBT(full);
+                if (MachineSnapshot.accepts(tile, full)) {
+                    prefix = MachineSnapshot.PREFIX;
+                    data = MachineSnapshot.payload(
+                            full, MachineSnapshot.GT.equals(tile.getClass().getName()));
+                } else if (TrustedTile.eligible(tile)) {
+                    prefix = TrustedTile.PREFIX;
+                    data = TrustedTile.payload(full, TrustedTile.listed(tile.getBlockType()));
+                }
             }
             if (data == null) return false;
-            State state = fallback
-                    ? new State(
+            State state = prefix == null
+                    ? new State(tile, data)
+                    : new State(
                             tile.getBlockType(),
                             tile.getBlockMetadata(),
-                            TrustedTile.PREFIX + tile.getClass().getName(),
+                            prefix + tile.getClass().getName(),
                             data,
-                            Vec3DInt.from(x, y, z))
-                    : new State(tile, data);
+                            Vec3DInt.from(x, y, z));
             if (!saved.put(key, state)) return false;
             weight += state.bytes();
             return true;
@@ -349,8 +368,15 @@ public final class TileSnapshots {
         final Map<int[], NBTTagCompound> transformed = new java.util.IdentityHashMap<>();
         final LittleTileLinks sources = new LittleTileLinks(), destinations = new LittleTileLinks();
 
+        final java.util.Set<Vec3DInt> machines = new java.util.HashSet<>();
+        final LinkedRotation rotated = new LinkedRotation();
+
+        boolean complete() {
+            return sources.complete() && rotated.finish(destinations) && destinations.complete();
+        }
+
         boolean linked() {
-            return sources.linked() || destinations.linked();
+            return !machines.isEmpty() || sources.linked() || destinations.linked();
         }
 
         // Group all participating positions, including any previously linked blocks being overwritten.
@@ -363,7 +389,7 @@ public final class TileSnapshots {
             for (int i = 0; i < ops.size(); i++) {
                 int[] row = ops.get(i);
                 Vec3DInt position = Vec3DInt.from(row[0], row[1], row[2]);
-                if (sources.contains(position) || destinations.contains(position)) {
+                if (machines.contains(position) || sources.contains(position) || destinations.contains(position)) {
                     ops.set(next, row);
                     before[next++] = before[i];
                 } else {
@@ -379,7 +405,14 @@ public final class TileSnapshots {
         }
 
         boolean add(int[] op, State state, boolean before) {
-            if (state.type.startsWith(TrustedTile.PREFIX)) {
+            boolean machine = state.type.startsWith(MachineSnapshot.PREFIX);
+            if (machine) {
+                if (!trusted
+                        || !MachineSnapshot.permitted(
+                                state.block, state.type.substring(MachineSnapshot.PREFIX.length()), state.data))
+                    return false;
+                machines.add(Vec3DInt.from(op[0], op[1], op[2]));
+            } else if (state.type.startsWith(TrustedTile.PREFIX)) {
                 if (!trusted) return false;
             } else if (!nativeAdapter(state.type) && !DecorativeTiles.accepts(state.block)) return false;
             int code = op.length > 6 ? op[6] : 0;
@@ -388,9 +421,12 @@ public final class TileSnapshots {
             if (code != 0) {
                 tag = (NBTTagCompound) tag.copy();
                 transformed.put(op, tag);
-                if (TileTransform.detailed(code)
-                        && LITTLE.equals(state.type)
-                        && MicroRotation.apply(state.data, tag, code)) return true;
+                if (TileTransform.detailed(code) && LITTLE.equals(state.type)) {
+                    if (MicroRotation.apply(state.data, tag, code)) return true;
+                    for (int i = 0; i < state.data.getInteger("tilesCount"); i++)
+                        if (state.data.getCompoundTag("t" + i).getBoolean("isStructure"))
+                            return rotated.add(state.pos, Vec3DInt.from(op[0], op[1], op[2]), state.data, tag, code);
+                }
                 code = TileTransform.orthogonal(code);
             }
             if (LITTLE.equals(state.type)) {
@@ -408,7 +444,9 @@ public final class TileSnapshots {
                     case FLOOD -> tag.setByte("teDirection", (byte) transform.facing(tag.getByte("teDirection")));
                     case PIPE -> tag.setByte("mConnections", (byte) transform.sides(tag.getByte("mConnections")));
                     default -> {
-                        // An explicitly listed decoration keeps its internal orientation.
+                        if (machine && state.type.equals(MachineSnapshot.PREFIX + MachineSnapshot.GT))
+                            MachineSnapshot.turn(tag, transform);
+                        // Other explicitly listed machines keep their native fields.
                     }
                 }
             }
@@ -526,7 +564,7 @@ public final class TileSnapshots {
                 }
             }
             failedOperation = null;
-            if (!batch.sources.complete() || !batch.destinations.complete()) {
+            if (!batch.complete()) {
                 Dimensium.logger.warn("Edit rejected because the selection includes only part of a linked structure");
                 return null;
             }
@@ -580,14 +618,23 @@ public final class TileSnapshots {
         }
         TileEntity tile = world.getTileEntity(op[0], op[1], op[2]);
         String actual = tile == null ? "" : tile.getClass().getName();
+        boolean machine = state.type.startsWith(MachineSnapshot.PREFIX);
         boolean raw = state.type.startsWith(TrustedTile.PREFIX);
         if (tile == null
-                || !(raw
-                        ? state.type.equals(TrustedTile.PREFIX + actual) && TrustedTile.eligible(tile)
-                        : state.type.equals(actual))) {
+                || !(machine
+                        ? state.type.equals(MachineSnapshot.PREFIX + actual)
+                        : raw
+                                ? state.type.equals(TrustedTile.PREFIX + actual) && TrustedTile.eligible(tile)
+                                : state.type.equals(actual))) {
             throw new IllegalStateException("Expected " + state.type + " at " + op[0] + "," + op[1] + "," + op[2]);
         }
         if (!DATA.equals(state.type) || tag.hasKey("oc:node")) tile.readFromNBT(tag);
+        if (machine) {
+            var actualData = new NBTTagCompound();
+            tile.writeToNBT(actualData);
+            if (!MachineSnapshot.accepts(tile, tag) || !MachineSnapshot.retained(state.data, actualData))
+                throw new IllegalStateException("Machine did not restore its saved state");
+        }
         if (FLOOD.equals(state.type)) placedLamps.put(tile, fixture(tag, false));
         if (LITTLE.equals(state.type) && !LittleTileLinks.matchesTileCount(tile, tag.getInteger("tilesCount"))) {
             throw new IllegalStateException("LittleTiles could not restore all microblocks");

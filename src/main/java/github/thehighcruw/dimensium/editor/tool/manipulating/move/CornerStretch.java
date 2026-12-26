@@ -14,15 +14,56 @@ import net.minecraft.entity.EntityLivingBase;
 /** Scale a bounding box in its local frame while keeping the opposite corner stationary. */
 public final class CornerStretch {
 
-    public boolean enabled;
-    private final ViewPlaneGizmo[] handles = new ViewPlaneGizmo[8];
-    private final Vec3DDouble[] corners = new Vec3DDouble[8];
+    public boolean enabled, free, edges;
+    java.util.List<Vec3DFloat> offsets = java.util.Collections.emptyList();
+    private java.util.List<Vec3DFloat> original;
+    private Vec3DFloat factors;
+    private boolean edgeDrag;
+    private int count = 8;
+
+    public boolean deformed() {
+        return !offsets.isEmpty();
+    }
+
+    public void clear(MoveToolState move) {
+        offsets = java.util.Collections.emptyList();
+        move.invalidateGhost();
+        move.recordPose();
+    }
+
+    void deformedBounds(
+            Vec3DFloat center, Mat3DFloat rotation, Vec3DFloat offset, Vec3DFloat size, Vec3DFloat worldFactors) {
+        if (!dragging()) {
+            axes = rotation;
+            dimensions = size;
+            factors = worldFactors;
+            count = edges ? 12 : 8;
+        }
+        var vertices = new Vec3DFloat[8];
+        for (int i = 0; i < 8; i++) {
+            var local = sign(i).times(.5f);
+            if (deformed()) local = local.plus(offsets.get(i));
+            vertices[i] =
+                    center.plus(rotation.mul(offset.plus(local.times(size))).times(worldFactors));
+        }
+        for (int i = 0; i < count; i++) {
+            var p = count == 8
+                    ? vertices[i]
+                    : vertices[MoveCage.edgeStart(i)]
+                            .plus(vertices[MoveCage.edgeEnd(i)])
+                            .times(.5f);
+            corners[i] = p.toDouble();
+        }
+    }
+
+    private final ViewPlaneGizmo[] handles = new ViewPlaneGizmo[12];
+    private final Vec3DDouble[] corners = new Vec3DDouble[12];
     private Vec3DFloat dimensions, baseScale, baseDelta;
     private Mat3DFloat axes;
     private int held = -1;
 
     public CornerStretch() {
-        for (int i = 0; i < 8; i++) handles[i] = new ViewPlaneGizmo();
+        for (int i = 0; i < handles.length; i++) handles[i] = new ViewPlaneGizmo();
     }
 
     public boolean dragging() {
@@ -38,6 +79,7 @@ public final class CornerStretch {
         if (!dragging()) {
             axes = rotation;
             dimensions = size;
+            count = 8;
         }
         for (int i = 0; i < 8; i++)
             corners[i] = center.plus(rotation.mul(offset.plus(halfSize.times(sign(i)))))
@@ -61,7 +103,7 @@ public final class CornerStretch {
 
     public void render(MoveToolState move, Vec3DDouble camera) {
         if (!available(move)) return;
-        for (int i = 0; i < 8; i++) handles[i].render(corners[i], camera);
+        for (int i = 0; i < count; i++) handles[i].render(corners[i], camera);
     }
 
     public boolean begin(MoveToolState move, int x, int y, EntityLivingBase eye) {
@@ -69,7 +111,7 @@ public final class CornerStretch {
         int closest = -1;
         double distance = Double.POSITIVE_INFINITY;
         var origin = Vec3DDouble.from(eye.posX, eye.posY + eye.getEyeHeight(), eye.posZ);
-        for (int i = 0; i < 8; i++) {
+        for (int i = 0; i < count; i++) {
             handles[i].updateHover(x, y, eye, corners[i]);
             double d = corners[i].minus(origin).lengthSq();
             if (handles[i].hovered && d < distance) {
@@ -79,6 +121,8 @@ public final class CornerStretch {
         }
         if (closest < 0) return false;
         held = closest;
+        original = offsets;
+        edgeDrag = count == 12;
         baseScale = move.scale;
         baseDelta = move.delta;
         handles[held].startDrag(x, y, eye, corners[held], Vec3DDouble.ZERO);
@@ -93,6 +137,17 @@ public final class CornerStretch {
         if (!dragging()) return;
         var change = handles[held].updateDrag(x, y);
         if (change == null) return;
+        if (free || !original.isEmpty()) {
+            var offset =
+                    axes.mulTranspose(change.toFloat().divide(factors)).round().toFloat();
+            if (offset.abs().max() > 4096) return;
+            var next = MoveCage.stretch(original, held, edgeDrag, offset.divide(dimensions));
+            if (!next.equals(offsets)) {
+                offsets = next;
+                move.invalidateGhost();
+            }
+            return;
+        }
         var prev = dimensions.times(baseScale.abs()).round().max(Vec3DInt.ONE).toFloat();
         var next = resize(prev, axes.mulTranspose(change.toFloat()), held);
         if (next.max() > 4096 || next.x() * next.y() * next.z() > 16777216) return;

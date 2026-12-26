@@ -12,11 +12,11 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.AxisAlignedBB;
 
 /** Ask the optional mod for oriented collision geometry on the client thread, without a live world. */
-final class ArchitectureThumbnail {
+public final class ArchitectureThumbnail {
 
     private ArchitectureThumbnail() {}
 
-    static List<TileVisuals.Box> boxes(NBTTagCompound tag) {
+    public static List<TileVisuals.Box> boxes(NBTTagCompound tag) {
         String base = tag.getString("BaseName");
         int meta = tag.getInteger("BaseData");
         try {

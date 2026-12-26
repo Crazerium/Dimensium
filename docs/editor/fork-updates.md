@@ -19,12 +19,13 @@ title: Fork updates
 | 0.10.0 | Special block previews, remote reads, expanded libraries, new selection controls, model import and OBJ export. |
 | 0.11.0 | Large heightmaps, experimental tile NBT capture, tile palettes, blueprint drops and a local Block Reel timeline. |
 | 0.12.0 | Sparse remote reads, approximate microblock rotation, editable measurements, custom pivots, RGB libraries, textured models and Block Reel routes. |
+| 0.13.0 | Linked microblock rotations, machine snapshots, corner and edge deformation, MiEx export and shared Block Reel routes. |
 
 ## Special blocks
 
 Use the same Dimensium build on the client and server. Keep a backup before editing a complex structure. Select **all linked parts** of a LittleTiles build. Check the preview and use a quarter turn at the original scale for exact transforms.
 
-- **Ctrl+Enter** allows an approximate transform once in Move or Paste. Enable **Allow approximate special block transforms** in Settings to use it by default. Simple independent LittleTiles boxes rotate on a 16³ grid inside each block. Edges may change and resampling can duplicate blocks. Other supported parts may use the closest supported orientation. A transform that drops required parts still fails.
+- **Ctrl+Enter** allows an approximate transform once in Move or Paste. Enable **Allow approximate special block transforms** in Settings to use it by default. LittleTiles boxes rotate on a 16³ grid inside each block. Select the whole linked structure. Links are rebuilt at the new positions, including any parts split during rotation. A door hinge moves with the main part. Native door axes and directions still use discrete orientations. Edges may change, and very thin pieces may require the closest supported turn. Missing members, ambiguous links and unsupported cutouts can stop the edit.
 - The clipboard and in-world preview can show colored LittleTiles parts and ArchitectureCraft shapes. Generated thumbnails use oriented collision boxes when available and otherwise show the base material. Existing thumbnails are preserved.
 - The editor supports specific Forge Microblocks and ProjectRed parts, Carpenter's Barrier covers, Tiny Potato names and OpenSecurity alarm settings. A copied OpenSecurity data block receives its own network identity. The editor does not clone its filesystem. Catwalk and multipart connections refresh after edits.
 - For a tested decorative block without a dedicated adapter, enable **Allow listed decorative tiles** and set `extraTileBlocks` to an exact comma-separated list such as `example:column,example:trim` on both sides. This is off by default. Only simple appearance fields are accepted. Rotation preserves the internal values. Inventories, tanks, nested data and unknown fields are excluded. Test in a disposable world first.
@@ -32,6 +33,9 @@ Use the same Dimensium build on the client and server. Keep a backup before edit
 - **Allow trusted tile NBT (experimental)** is off by default. Enable `trustedTileNbt` on both sides for an operator in creative mode. The server captures the tile in the world. Nested appearance data can survive a copy. Internal orientation and references may remain unchanged. Test a single copy in a disposable world first. Inventories, fluid handlers, common sensitive fields, incomplete linked structures and invalid archives can still stop the edit.
 - A session can hold 262,144 tile handles. The server spills snapshots to a temporary file after 16 MiB of encoded data or 16,384 entries in memory. The file is limited to 256 MiB per player and removed at logout. Each saved archive still has its own size and tile limits.
 - For a tested, empty inventory or tank, the server can also specify exact comma-separated block registry names in `trustedEmptyContainers`. This requires trusted tile NBT. The default list is empty. Filled containers and restricted fields can still stop the edit.
+- Full machine snapshots are a separate server opt-in. Enable `trustedTileNbt` on both sides, use Creative with operator level 2 and list individual machines in `trustedMachineBlocks`. This setting is empty by default. For GregTech basic machines use the exact registry name followed by `@` and the machine's numeric `mID`. For example, `gregtech:gt.blockmachines@234` only targets ID 234. Use the actual ID from the running pack. For other tested standalone machines use exact `modid:block` names. Separate entries with commas. A bare GregTech block ID never authorizes all machines.
+
+**A full copy duplicates the stored contents, including items, fluids and energy.** Anyone with access to the resulting blueprint can read its stored NBT. Test on a backup. Stop or isolate machines before moving or cutting them so their source snapshot stays current. Unchanged source checks still apply. The adapter rotates the GregTech facing and main facing. Other machines keep their native fields. Do not use this option for network nodes or multiblock controllers. A matching block name cannot guarantee a mod can safely restore all runtime state.
 - Copy, Cut and Move can read selected cells and supported tile snapshots in **existing** chunks beyond client view. Limit each read to 4,194,304 selected cells across 4,096 chunks. The copy side limit `maxCopyVolume` defaults to 512 for new configurations and can be set up to 4,096. Existing values are preserved. Press **Esc** while waiting to abandon the result. See [Clipboard](/editor/clipboard).
 
 ## Selection and transforms
@@ -80,6 +84,20 @@ Use the **Operations** menu or panel. Confirm the preview to edit the world. Pre
 3. Up to 262,144 possible placements use the normal paste preview. Larger plans show a wireframe. Set the minimum X, Y and Z corner and check the bounds. Large jobs require creative mode, permission level 2 and at most 256 ordinary materials.
 4. Leave generation disabled to work in existing chunks. Only enable generation if you intend to expand the world. **Build terrain in this area** sends column heights in fragments. The server works through chunks over multiple ticks. Generating terrain may stall a tick. A full solid map can take hours and use substantial disk space.
 5. **Cancel action** stops further work. Missing chunks and tile entities also stop placement. Use **Undo** to revert blocks already changed. Undo does not remove generated chunks. If another edit changed a block, restore the expected state before retrying. Each player can retain up to 32 large jobs at once. The server discards the corresponding undo files when entries leave history or the player disconnects. Clearing history permanently releases these entries.
+
+## Deforming a selection
+
+In Move, enable corner stretching and **Deform individual corners**. Drag a corner handle or switch on **Drag whole edges** for handles at the twelve edge midpoints. The editor resamples the selected blocks within the deformed bounds. A drag that collapses or inverts a section of the box is rejected. Use Undo, Redo or **Reset deformation** before confirming. Ordinary rigid rotation uses the original controls.
+
+## Export selection to MiEx
+
+Load the selected chunks and choose **Export selection to MiEx** from Operations or the editor menu. The result is a new directory under `dimensium/exports`. The selection uses relative X and Z and retains world Y. The export only contains selected blocks. Inventories, machine state, commands and entities are omitted.
+
+1. In MiEx make the generated `Dimensium-MiEx` directory available as a resource pack. Enable it above the base pack.
+2. Open the generated `world` directory in MiEx. Use this directory only for rendering. Opening it in Minecraft can regenerate chunks or reinterpret the compact IDs.
+3. Check `variants.json` for the correspondence between a model and its original registry name, ID and metadata. Modded blocks use generated colors and box geometry. LittleTiles exports individual parts. ArchitectureCraft can use collision boxes. Unknown models use cubes and biome IDs over 255 fall back to plains. For Blender the same export includes OBJ and MTL.
+
+The export uses standard Anvil sections with compact IDs and a translation table. The original EndlessIDs region files are untouched. The limits are 100,000 selected cells and boxes, 61,440 distinct modded appearances and 256 regions.
 
 ## Further reading
 

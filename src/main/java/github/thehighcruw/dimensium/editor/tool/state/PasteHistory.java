@@ -15,7 +15,12 @@ public final class PasteHistory {
     private static final int LIMIT = 128;
 
     @Desugar
-    public record Pose(Vec3DFloat position, Vec3DFloat rotation, Vec3DFloat scale) {}
+    public record Pose(Vec3DFloat position, Vec3DFloat rotation, Vec3DFloat scale, List<Vec3DFloat> corners) {
+
+        public Pose(Vec3DFloat position, Vec3DFloat rotation, Vec3DFloat scale) {
+            this(position, rotation, scale, java.util.Collections.emptyList());
+        }
+    }
 
     private final List<Pose> poses = new ArrayList<>();
     private int step;
@@ -32,6 +37,7 @@ public final class PasteHistory {
         if (index < 1 || index >= poses.size()) return null;
         Pose from = poses.get(index - 1), to = poses.get(index);
         if (!from.rotation.equals(to.rotation)) return "rotate";
+        if (!from.corners.equals(to.corners)) return "deform";
         if (!from.scale.equals(to.scale)) return "scale";
         return "move";
     }

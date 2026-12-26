@@ -14,6 +14,9 @@ import net.minecraft.world.WorldSavedData;
 public final class ReelWorld extends WorldSavedData {
 
     private static final String KEY = "blockreel";
+    String route = "";
+    long start;
+    byte[] bundle;
     final Map<String, Playback> active = new LinkedHashMap<>();
 
     public ReelWorld(String name) {
@@ -33,6 +36,9 @@ public final class ReelWorld extends WorldSavedData {
     @Override
     public void readFromNBT(NBTTagCompound n) {
         active.clear();
+        route = n.getString("route");
+        start = n.getLong("routeStart");
+        bundle = null;
         var list = n.getTagList("instances", 10);
         for (int i = 0; i < list.tagCount(); i++) {
             var item = list.getCompoundTagAt(i);
@@ -42,6 +48,8 @@ public final class ReelWorld extends WorldSavedData {
 
     @Override
     public void writeToNBT(NBTTagCompound n) {
+        n.setString("route", route);
+        n.setLong("routeStart", start);
         var list = new NBTTagList();
         active.forEach((id, instance) -> {
             var item = new NBTTagCompound();

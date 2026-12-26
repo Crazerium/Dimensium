@@ -56,6 +56,10 @@ public class DimensiumConfig {
     public static String trustedEmptyContainers = "";
 
     @Config.Comment(
+            "Operator-only full snapshots, including contents. Requires trustedTileNbt. Comma-separated exact block names for tested standalone machines. For GT basic machines use registry:name@mID. Empty disables this. Never list network controllers.")
+    public static String trustedMachineBlocks = "";
+
+    @Config.Comment(
             "Comma-separated registry names of tested decorative blocks. No wildcards. Also configure on the server.")
     public static String extraTileBlocks = "";
 

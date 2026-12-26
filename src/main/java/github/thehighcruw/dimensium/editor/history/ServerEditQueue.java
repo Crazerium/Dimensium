@@ -210,6 +210,18 @@ public class ServerEditQueue {
                     q.poll();
                     continue;
                 }
+                // A running machine can consume input between ticks. Apply its atomic group in the capture tick.
+                if (!edit.batch.machines.isEmpty() && !applyNext(edit)) {
+                    edit.report(PacketEditProgress.DONE, 0);
+                    q.poll();
+                    continue;
+                }
+                if (edit.cursor == edit.ops.size()) {
+                    edit.batch.neighbors.finish(edit.world);
+                    EditHistory.finalizeChunks(edit.world, edit.affectedChunks, edit.ops);
+                    edit.report(PacketEditProgress.DONE, edit.cursor);
+                    q.poll();
+                }
                 continue;
             }
 
@@ -390,6 +402,14 @@ public class ServerEditQueue {
             Vec3DInt pos = Vec3DInt.from(op[0], op[1], op[2]);
             Block block = Block.getBlockById(op[3]);
             batch.neighbors.record(pos, Block.getBlockById(priorId), block);
+            if (batch.machines.contains(pos) && world.getTileEntity(pos.x(), pos.y(), pos.z()) != null) {
+                // The old TE was captured before the first write. Detach it before breakBlock can spill
+                // inventory on the floor, then force a fresh instance even for equal block and metadata.
+                world.removeTileEntity(pos.x(), pos.y(), pos.z());
+                WorldUtils.setBlock(world, pos, Blocks.air, 0, 2);
+                if (WorldUtils.getBlock(world, pos) != Blocks.air)
+                    throw new IllegalStateException("Machine could not be detached");
+            }
             if (fast) EditHistory.applyBlockFast(world, pos, block, op[4]);
             else EditHistory.applyBlock(world, pos, block, op[4]);
             if (op.length > 5 && op[3] != 0) tiles.restore(world, op, batch);

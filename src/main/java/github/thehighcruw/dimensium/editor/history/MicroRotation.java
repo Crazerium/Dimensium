@@ -19,7 +19,11 @@ final class MicroRotation {
     private static final String[] AXES = {"X", "Y", "Z"};
 
     static boolean simple(NBTTagCompound part) {
-        return !part.getBoolean("isStructure") && part.getInteger("bSize") == 1 && !part.hasKey("cutoutType");
+        return !part.getBoolean("isStructure") && boxOnly(part);
+    }
+
+    static boolean boxOnly(NBTTagCompound part) {
+        return part.getInteger("bSize") == 1 && !part.hasKey("cutoutType");
     }
 
     static int[] box(NBTTagCompound part) {
@@ -44,15 +48,19 @@ final class MicroRotation {
         int n = 0;
         for (var box : result) {
             var part = (NBTTagCompound) source.getCompoundTag("t" + box[6]).copy();
-            for (int i = 0; i < 3; i++) {
-                part.setInteger("bBox0min" + AXES[i], box[i]);
-                part.setInteger("bBox0max" + AXES[i], box[i + 3]);
-                part.setInteger("cVec" + "xyz".charAt(i), box[i]);
-            }
+            writeBox(part, box);
             out.setTag("t" + n++, part);
         }
         out.setInteger("tilesCount", n);
         return true;
+    }
+
+    static void writeBox(NBTTagCompound part, int[] box) {
+        for (int i = 0; i < 3; i++) {
+            part.setInteger("bBox0min" + AXES[i], box[i]);
+            part.setInteger("bBox0max" + AXES[i], box[i + 3]);
+            part.setInteger("cVec" + "xyz".charAt(i), box[i]);
+        }
     }
 
     static List<int[]> rotate(List<int[]> boxes, int code) {

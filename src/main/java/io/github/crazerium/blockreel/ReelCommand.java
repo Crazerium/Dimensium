@@ -26,7 +26,7 @@ public final class ReelCommand extends CommandBase {
 
     @Override
     public String getCommandUsage(ICommandSender sender) {
-        return "/blockreel capture <name> <x y z> <width height depth> <ticks> | play <name> <id> <x y z> [offset] [reverse] [pulse] [dx dy dz] | list | stop/remove <id> | timeline <new> <source> <frame:ticks> ...";
+        return "/blockreel capture <name> <x y z> <width height depth> <ticks> | play <name> <id> <x y z> [offset] [reverse] [pulse] [dx dy dz] | route <name> | unroute | list | stop/remove <id> | timeline <new> <source> <frame:ticks> ...";
     }
 
     @Override
@@ -36,7 +36,19 @@ public final class ReelCommand extends CommandBase {
         ReelWorld state = ReelWorld.load(world);
         try {
             switch (args[0]) {
+                case "route":
+                    if (args.length != 2) throw new WrongUsageException(getCommandUsage(sender));
+                    long tick = world.getTotalWorldTime();
+                    state.bundle = ReelSync.load(args[1], tick);
+                    state.start = tick;
+                    state.route = args[1];
+                    break;
+                case "unroute":
+                    state.route = "";
+                    state.bundle = null;
+                    break;
                 case "list":
+                    if (!state.route.isEmpty()) say(sender, "Shared route: " + state.route);
                     for (var item : state.active.entrySet()) {
                         var p = item.getValue();
                         say(

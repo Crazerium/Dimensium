@@ -85,7 +85,11 @@ public final class TileTransform {
         var signs = Vec3DFloat.from(Math.signum(scale.x()), Math.signum(scale.y()), Math.signum(scale.z()));
         int exact = encode(m, signs);
         if (exact < 48) return exact;
-        var a = m.toEulerDeg();
+        return precise(m, scale);
+    }
+
+    public static int precise(Mat3DFloat m, Vec3DFloat scale) {
+        var a = (m == null ? Mat3DFloat.IDENTITY : m).toEulerDeg();
         return 1 << 30
                 | (scale.x() < 0 ? 1 << 27 : 0)
                 | (scale.y() < 0 ? 1 << 28 : 0)

@@ -229,7 +229,7 @@ public final class MoveCommand {
             Vec3DFloat d = direction == null
                     ? Mat3DFloat.fromEulerDeg(r.x(), r.y(), r.z()).mul(components(axis, exclude, amount, 0))
                     : direction.toFloat().times(amount);
-            move.restorePose(new PasteHistory.Pose(initial.position().plus(d), rotation, scale));
+            move.restorePose(new PasteHistory.Pose(initial.position().plus(d), rotation, scale, initial.corners()));
         }
         return true;
     }

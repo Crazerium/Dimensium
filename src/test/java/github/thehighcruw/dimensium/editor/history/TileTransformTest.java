@@ -157,4 +157,75 @@ public class TileTransformTest {
             assertTrue(expected.getMessage().contains("damaged"));
         }
     }
+
+    @Test
+    public void diagonalDoorRebuildsSplitPartsAndBothDirections() {
+        int code = TileTransform.placement(Mat3DFloat.fromEulerDeg(0, 45, 0), Vec3DFloat.ONE);
+        for (boolean includeSelf : new boolean[] {false, true}) {
+            var root = part(true, 2);
+            var child = part(false, 6);
+            var original = root.getCompoundTag("t0");
+            if (includeSelf) {
+                original.setInteger("count", 2);
+                for (String a : new String[] {"X", "Y", "Z"}) {
+                    original.setInteger("i1coord" + a, 0);
+                    original.setInteger("i1pos" + a.toLowerCase(java.util.Locale.ROOT), a.equals("X") ? 2 : 0);
+                }
+            }
+            var batch = new TileSnapshots.Batch();
+            int[] a = {8, 40, 9, 1, 0, 1, code}, b = {9, 40, 8, 1, 0, 2, code};
+            assertTrue(batch.add(
+                    b, new TileSnapshots.State(null, 0, TileSnapshots.LITTLE, child, Vec3DInt.from(1, 0, 0)), false));
+            assertTrue(
+                    batch.add(a, new TileSnapshots.State(null, 0, TileSnapshots.LITTLE, root, Vec3DInt.ZERO), false));
+            assertTrue(batch.complete());
+            var main = batch.transformed.get(a);
+            var other = batch.transformed.get(b);
+            assertTrue(main.getInteger("tilesCount") > 1);
+            assertEquals(
+                    main.getInteger("tilesCount") + other.getInteger("tilesCount") - (includeSelf ? 0 : 1),
+                    main.getCompoundTag("t0").getInteger("count"));
+            assertEquals(-1, other.getCompoundTag("t0").getInteger("coordX"));
+            assertEquals(1, other.getCompoundTag("t0").getInteger("coordZ"));
+            assertEquals(
+                    TileVisuals.decode("little", TileSnapshots.LITTLE, root)
+                            .transform(code)
+                            .parts(),
+                    TileVisuals.decode("little", TileSnapshots.LITTLE, main).parts());
+            assertEquals(includeSelf ? 2 : 1, original.getInteger("count"));
+            var verify = new LittleTileLinks();
+            verify.add(Vec3DInt.from(8, 40, 9), main, main, 0);
+            verify.add(Vec3DInt.from(9, 40, 8), other, other, 0);
+            assertTrue(verify.complete());
+        }
+    }
+
+    @Test
+    public void partialDiagonalStructureFailsBeforePlacement() {
+        var batch = new TileSnapshots.Batch();
+        int code = TileTransform.placement(Mat3DFloat.fromEulerDeg(0, 45, 0), Vec3DFloat.ONE);
+        assertTrue(batch.add(
+                new int[] {10, 20, 30, 1, 0, 1, code},
+                new TileSnapshots.State(null, 0, TileSnapshots.LITTLE, part(true, 2), Vec3DInt.ZERO),
+                false));
+        assertFalse(batch.complete());
+    }
+
+    @Test
+    public void angledHostsUseUniqueCellsWithoutPushingIntoOtherLayers() {
+        int code = TileTransform.placement(Mat3DFloat.fromEulerDeg(0, 45, 0), Vec3DFloat.ONE);
+        var plan = new TilePlacement(code, Vec3DFloat.ONE);
+        assertTrue(plan.unique(52));
+        var center = Vec3DFloat.from(10, 64.5f, 10);
+        var positions = new java.util.HashSet<Vec3DInt>();
+        for (int i = 1; i <= 4; i++) {
+            var p = plan.place(i, center);
+            assertNotNull(p);
+            assertEquals(64, p.y());
+            assertTrue(positions.add(p));
+        }
+        assertNull(plan.place(5, center));
+        assertNull(plan.place(1, Vec3DFloat.from(0, 63, 0)));
+        assertNull(plan.place(6, Vec3DFloat.from(10, 256, 10)));
+    }
 }
