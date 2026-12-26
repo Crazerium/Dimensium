@@ -18,12 +18,14 @@ import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.tool.Tool;
 import github.thehighcruw.dimensium.editor.tool.creating.modelling.ModellingToolState;
 import github.thehighcruw.dimensium.editor.tool.creating.path.PathToolState;
+import github.thehighcruw.dimensium.editor.tool.manipulating.elevation.TerrainClient;
 import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.tool.state.EditorFiles;
 import github.thehighcruw.dimensium.network.PacketCancelEdit;
 import github.thehighcruw.dimensium.network.PacketEditProgress;
 import github.thehighcruw.dimensium.network.PacketHandler;
+import github.thehighcruw.dimensium.network.PacketTerrain;
 import github.thehighcruw.dimensium.shared.BlockSender;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import java.io.BufferedInputStream;
@@ -43,6 +45,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 import net.minecraft.client.Minecraft;
@@ -71,10 +74,17 @@ public class ClientEditHistory {
     }
 
     private final List<Entry> entries = new ArrayList<>();
-    private final java.util.Map<Entry, Runnable> paths = new java.util.WeakHashMap<>();
-    private final java.util.Map<Entry, StackPlacement.Draft> stacks = new java.util.WeakHashMap<>();
-    private final java.util.Map<Entry, java.util.function.Consumer<Boolean>> localActions =
-            new java.util.WeakHashMap<>();
+    private final Map<Entry, Runnable> paths = new java.util.WeakHashMap<>();
+    private final Map<Entry, StackPlacement.Draft> stacks = new java.util.WeakHashMap<>();
+    private final Map<Entry, java.util.function.Consumer<Boolean>> localActions = new java.util.WeakHashMap<>();
+
+    private final Map<Entry, Long> terrain = new java.util.WeakHashMap<>();
+
+    public void recordTerrain(long id, String action) {
+        var entry = new Entry(action, new int[0][], new int[0][]);
+        terrain.put(entry, id);
+        append(entry);
+    }
 
     public void recordLocal(String name, java.util.function.Consumer<Boolean> action) {
         var entry = new Entry(name, new int[0][], new int[0][]);
@@ -120,8 +130,8 @@ public class ClientEditHistory {
         return tool == Tool.MODELLING ? ModellingToolState.INSTANCE.revision() : PathToolState.INSTANCE.revision();
     }
 
-    private final java.util.Map<Entry, Tool> draftTools = new java.util.WeakHashMap<>();
-    private final java.util.Map<Entry, SelectionState.Delta> automaticSelections = new java.util.WeakHashMap<>();
+    private final Map<Entry, Tool> draftTools = new java.util.WeakHashMap<>();
+    private final Map<Entry, SelectionState.Delta> automaticSelections = new java.util.WeakHashMap<>();
     private int completingTx;
     private final java.util.Set<Entry> paintStrokes = Collections.newSetFromMap(new java.util.WeakHashMap<>());
 
@@ -235,20 +245,26 @@ public class ClientEditHistory {
     }
 
     public boolean busy() {
-        return phase != PacketEditProgress.DONE || BlockSender.replayPending();
+        return TerrainClient.busy() || phase != PacketEditProgress.DONE || BlockSender.replayPending();
     }
 
     public boolean canCancel() {
+        if (TerrainClient.busy()) return !TerrainClient.cancelling();
         return !cancelling
                 && (phase == PacketEditProgress.WRITING
                         || (phase == PacketEditProgress.UPDATING && currentTransaction(progressTx)));
     }
 
     public boolean cancelling() {
+        if (TerrainClient.busy()) return TerrainClient.cancelling();
         return cancelling;
     }
 
     public void requestCancel() {
+        if (TerrainClient.busy()) {
+            TerrainClient.cancel();
+            return;
+        }
         if (!canCancel()) return;
         cancelling = true;
         // Once all blocks are written, let the server finish lighting and chunk notifications.
@@ -257,10 +273,12 @@ public class ClientEditHistory {
     }
 
     public float fraction() {
+        if (TerrainClient.busy()) return TerrainClient.fraction();
         return total <= 0 ? 0 : Math.min(1f, (float) completed / total);
     }
 
     public String progressText() {
+        if (TerrainClient.busy()) return TerrainClient.progress();
         if (undoAfterUpdates) return I18n.format("dimensium.work.rollback");
         if (phase == PacketEditProgress.DONE && showCompletion())
             return I18n.format("dimensium.work.finished", completed);
@@ -371,6 +389,17 @@ public class ClientEditHistory {
         ensureLoaded();
         int index = redo ? pointer + 1 : pointer;
         if (index < 0 || index >= entries.size()) return false;
+        var entry = entries.get(index);
+        Long terrainId = terrain.get(entry);
+        if (terrainId != null) {
+            TerrainClient.replay(terrainId, redo, () -> {
+                if (index < entries.size() && entries.get(index) == entry && index == (redo ? pointer + 1 : pointer)) {
+                    if (redo) commitRedo();
+                    else commitUndo();
+                }
+            });
+            return true;
+        }
         var local = localActions.get(entries.get(index));
         if (local != null) {
             if (!redo) exitEmptyDraft();
@@ -388,12 +417,21 @@ public class ClientEditHistory {
         return true;
     }
 
+    private void forgetTerrain(Entry entry) {
+        Long id = terrain.remove(entry);
+        if (id != null) PacketHandler.CHANNEL.sendToServer(new PacketTerrain(id, PacketTerrain.FORGET));
+    }
+
     private void append(Entry entry) {
         ensureLoaded();
         leavingDraft = false;
         restored = null;
         boolean persist = entry.selection == null && !localActions.containsKey(entry);
-        while (entries.size() > pointer + 1) persist |= entries.remove(entries.size() - 1).selection == null;
+        while (entries.size() > pointer + 1) {
+            Entry removed = entries.remove(entries.size() - 1);
+            forgetTerrain(removed);
+            persist |= removed.selection == null;
+        }
         entries.add(entry);
         pointer = entries.size() - 1;
 
@@ -401,6 +439,7 @@ public class ClientEditHistory {
         long bytes = totalBytes();
         while (bytes > maxBytes && !entries.isEmpty()) {
             Entry removed = entries.remove(0);
+            forgetTerrain(removed);
             bytes -= entryByteSize(removed);
             persist |= removed.selection == null;
             pointer = Math.max(-1, pointer - 1);
@@ -500,6 +539,7 @@ public class ClientEditHistory {
 
     public void clear() {
         ensureLoaded();
+        for (Entry entry : entries) forgetTerrain(entry);
         automaticSelections.clear();
         paths.clear();
         stacks.clear();
@@ -514,6 +554,8 @@ public class ClientEditHistory {
     }
 
     public void reset() {
+        TerrainClient.reset();
+        terrain.clear();
         automaticSelections.clear();
         paths.clear();
         stacks.clear();

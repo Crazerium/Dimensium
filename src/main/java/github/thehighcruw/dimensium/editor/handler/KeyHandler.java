@@ -25,6 +25,7 @@ import github.thehighcruw.dimensium.editor.tool.Tool;
 import github.thehighcruw.dimensium.editor.tool.creating.modelling.ModellingToolState;
 import github.thehighcruw.dimensium.editor.tool.creating.path.PathToolState;
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapePlacementState;
+import github.thehighcruw.dimensium.editor.tool.manipulating.elevation.TerrainClient;
 import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
 import github.thehighcruw.dimensium.editor.tool.manipulating.slope.SlopeToolState;
 import github.thehighcruw.dimensium.editor.tool.painting.gradient.GradientToolState;
@@ -504,6 +505,7 @@ public class KeyHandler {
                 StatusBar.INSTANCE.showMessage("dimensium.work.cancelled");
                 return;
             }
+            if (key == Keyboard.KEY_ESCAPE && TerrainClient.dismiss()) return;
             if (key == Keyboard.KEY_ESCAPE && EditorWork.active()) {
                 EditorWork.cancel();
                 return;

@@ -73,15 +73,32 @@ final class ReelFiles {
 
     static ReelFiles get(String name) throws IOException {
         if (cache.containsKey(name)) return cache.get(name);
-        Path path = file(name);
-        if (Files.size(path) > 4 * 1024 * 1024) throw new IOException("Animation too large");
+        var result = read(file(name));
+        cache.put(name, result);
+        return result;
+    }
+
+    static ReelFiles read(Path path) throws IOException {
+        if (Files.isSymbolicLink(path) || Files.size(path) > 4 * 1024 * 1024)
+            throw new IOException("Animation too large");
         Reel data;
         try (var in = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
             data = JSON.fromJson(in, Reel.class);
         }
-        var result = new ReelFiles(data);
-        cache.put(name, result);
-        return result;
+        return new ReelFiles(data);
+    }
+
+    static void export(Path target, Reel data) throws IOException {
+        if (!data.valid()) throw new IOException("Invalid animation");
+        Path temp = Files.createTempFile(target.getParent(), "edit-", ".tmp");
+        try {
+            try (var writer = Files.newBufferedWriter(temp, StandardCharsets.UTF_8)) {
+                JSON.toJson(data, writer);
+            }
+            Files.move(temp, target);
+        } finally {
+            Files.deleteIfExists(temp);
+        }
     }
 
     static void create(String name, Reel data) throws IOException {

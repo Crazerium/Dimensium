@@ -1152,7 +1152,8 @@ public class SettingsModal {
                 "dimensium.settings.selectionTransforms",
                 "dimensium.settings.scaleOverridesMotion",
                 "dimensium.settings.approximateTiles",
-                "dimensium.settings.extraDecorations")) {
+                "dimensium.settings.extraDecorations",
+                "dimensium.settings.trustedTileNbt")) {
             live(
                     "dimensium.settings.selectionTransforms",
                     pending_selectionTransforms,
@@ -1180,6 +1181,11 @@ public class SettingsModal {
                 saveConfig();
             }
             help("extraDecorations");
+            if (ImGui.checkbox(I18n.format("dimensium.settings.trustedTileNbt"), DimensiumConfig.trustedTileNbt)) {
+                DimensiumConfig.trustedTileNbt = !DimensiumConfig.trustedTileNbt;
+                saveConfig();
+            }
+            help("trustedTileNbt");
         }
         if (toolSection(
                 "dimensium.mirror.origin",

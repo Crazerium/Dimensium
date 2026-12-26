@@ -8,6 +8,7 @@ import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.tool.state.PaletteRegistry;
 import github.thehighcruw.dimensium.editor.tool.state.PaletteRegistry.PaletteCategory;
+import github.thehighcruw.dimensium.editor.tool.state.PaletteTiles;
 import github.thehighcruw.dimensium.editor.window.imgui.DeferredItemRender;
 import github.thehighcruw.dimensium.shared.InputHandler;
 import imgui.ImGui;
@@ -139,6 +140,7 @@ final class PaletteItems {
         for (int i = 0; i < n; i++) {
             before[i] = ItemStack.copyItemStack(player.inventory.mainInventory[i]);
             after[i] = list.blocks.get(i).copy();
+            PaletteTiles.strip(after[i]);
             after[i].stackSize = 1;
         }
         perform(forward -> {

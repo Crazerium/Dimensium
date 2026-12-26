@@ -48,6 +48,10 @@ public class DimensiumConfig {
     public static boolean extraDecorations;
 
     @Config.Comment(
+            "Operator-only snapshot fallback for unknown tile classes. Opt in on both sides. Test copies in a backup first.")
+    public static boolean trustedTileNbt;
+
+    @Config.Comment(
             "Comma-separated registry names of tested decorative blocks. No wildcards. Also configure on the server.")
     public static String extraTileBlocks = "";
 

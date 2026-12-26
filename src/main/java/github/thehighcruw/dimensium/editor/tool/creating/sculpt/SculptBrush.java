@@ -54,6 +54,7 @@ public class SculptBrush implements BrushStrategy {
         boolean invert = s.sculptInvert ^ (InputHandler.isCtrlDown());
         var mask = ToolMaskRegistry.INSTANCE.getActiveMask();
         int options = java.util.Objects.hash(
+                MirrorOrigin.SCULPT.enabled(),
                 world,
                 mop.blockX,
                 mop.blockY,
@@ -68,7 +69,7 @@ public class SculptBrush implements BrushStrategy {
                 SelectionState.INSTANCE.renderVersion,
                 BrushLimits.restricted());
         long now = System.nanoTime();
-        if (lastPreview == null || lastOptions != options || now - refreshed > 250_000_000L) {
+        if (lastPreview == null || lastOptions != options || now - refreshed > 100_000_000L) {
             ChangeProposal next = ChangeProposal.forPreview(mask);
             compute(world, mop, next, invert);
             if (!MirrorOrigin.SCULPT.expand(next, world)) return null;
@@ -162,7 +163,7 @@ public class SculptBrush implements BrushStrategy {
                     if (t.y() < 0 || t.y() > 255) break;
                     if (t.equals(prev)) continue;
                     prev = t;
-                    if (WorldUtils.getBlock(world, t) != Blocks.air) break;
+                    if (!world.blockExists(t.x(), t.y(), t.z()) || WorldUtils.getBlock(world, t) != Blocks.air) break;
                     if (proposal != null) proposal.stage(world, t, surfBlock, surfMeta);
                     else ChangeProposal.write(world, t, surfBlock, surfMeta);
                 }

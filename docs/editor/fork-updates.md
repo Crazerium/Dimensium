@@ -17,6 +17,7 @@ title: Fork updates
 | 0.8.0 | Image import, palette, history, selection and transform improvements. |
 | 0.9.0 | Weighted Fill and Replace, palette merging, adjustable boxes, source masks for Stack, numeric transforms, protractor and named measurements. |
 | 0.10.0 | Special block previews, remote reads, expanded libraries, new selection controls, model import and OBJ export. |
+| 0.11.0 | Large heightmaps, experimental tile NBT capture, tile palettes, blueprint drops and a local Block Reel timeline. |
 
 ## Special blocks
 
@@ -27,6 +28,8 @@ Use the same Dimensium build on the client and server. Keep a backup before edit
 - The editor supports specific Forge Microblocks and ProjectRed parts, Carpenter's Barrier covers, Tiny Potato names and OpenSecurity alarm settings. A copied OpenSecurity data block receives its own network identity. The editor does not clone its filesystem. Catwalk and multipart connections refresh after edits.
 - For a tested decorative block without a dedicated adapter, enable **Allow listed decorative tiles** and set `extraTileBlocks` to an exact comma-separated list such as `example:column,example:trim` on both sides. This is off by default. Only simple appearance fields are accepted. Rotation preserves the internal values. Inventories, tanks, nested data and unknown fields are excluded. Test in a disposable world first.
 - An expired snapshot needs a fresh copy or a valid saved archive. A blueprint pack can carry tile data, but another server cannot validate that data without the original archive key. Keep the key private.
+- **Allow trusted tile NBT (experimental)** is off by default. Enable `trustedTileNbt` on both sides for an operator in creative mode. The server captures the tile in the world. Nested appearance data can survive a copy. Internal orientation and references may remain unchanged. Test a single copy in a disposable world first. Inventories, fluid handlers, common sensitive fields, incomplete linked structures and invalid archives can still stop the edit.
+- A session can hold 262,144 tile handles. The server spills snapshots to a temporary file after 16 MiB of encoded data or 16,384 entries in memory. The file is limited to 256 MiB per player and removed at logout. Each saved archive still has its own size and tile limits.
 - Copy, Cut and Move can read ordinary blocks in **existing** chunks beyond client view. The bounding box must fit 1,000,000 cells and 256 chunks. Use **Esc** while waiting to abandon the result. Move closer for special blocks. See [Clipboard](/editor/clipboard).
 
 ## Selection and transforms
@@ -43,7 +46,11 @@ In **Move**, try **Scale along world axes** after rotating. Alternatively, stret
 
 Open **Blueprints** from the Window menu. A saved docking layout may need a reset to show the new panel beside Palette. Double-click an entry to load it. Use Ctrl to combine selections. Select a folder's contents with **[+]**. Click **ZIP** to export. Put packs in `dimensium/blueprints/import` and select the archive in the panel. Imports create new folders. The list also detects files copied into subfolders.
 
+On clients with compatible SDL3 file-drop support, keep **Blueprints** visible and drop a `.dblueprint` or ZIP on the game window. Confirm the filename in the panel. A single import opens a paste preview. If no prompt appears, use the import folder.
+
 Use commas to combine blueprint tags. In completion fields, select a suggestion with the arrow keys and press Tab. In the palette editor use Ctrl+Tab or Ctrl+Shift+Tab to move between the name, folder and tags. Press Enter to save.
+
+Pick a supported tile in the world to reuse it in Painter, Fill or Replace. A palette entry can hold a signed snapshot up to 60 KiB. The snapshot is specific to the editor and is stripped when giving the item to the player. Close the game before editing saved palettes. Each file in `dimensium/palettes/saved/<uuid>.dat` can be opened in an NBT editor. The IDs in `order.txt` select the files to load. Move a broken file aside to skip it. The old `library.dat` is retained after migration.
 
 Select a saved palette to edit its blocks. Use Ctrl or Shift to select several entries, Ctrl+C and Ctrl+V to transfer items between palettes, and Delete to remove them. Scroll the tag row with the wheel. The inventory action **replaces slots** starting in the creative hotbar. Undo while the editor is still open and the items are unchanged. Keep valuable items elsewhere.
 
@@ -60,7 +67,13 @@ Use the **Operations** menu or panel. Confirm the preview to edit the world. Pre
 | Text to blocks | Render text using a local font and a block or palette. Slabs and stairs are optional. Glyph coverage depends on the system fonts. |
 | Export selection to OBJ | Select up to 100,000 loaded cells and at most 100,000 output boxes. Each export creates a new folder under `dimensium/exports`. Keep the OBJ and MTL together. In Blender, import the OBJ with Y up. LittleTiles parts retain their box geometry. Other blocks use cubes and approximate colors. The accompanying `block-ids.json` maps numeric IDs in this running pack to registry names. |
 
-For terrain, place a PNG under `dimensium/heightmaps` and use **Elevation → Heightmap**. Adjust scale and choose **Fill below heightmap** for solid terrain using a block or palette. Keep output within 512 blocks per horizontal axis and 262,144 placements. Split larger terrain into smaller sections.
+## Heightmaps
+
+1. Put a PNG in `dimensium/heightmaps` and open **Elevation → Heightmap**. For linear heights, export an 8-bit or 16-bit grayscale PNG. Choose **Use image size** or set width and depth up to 2,048 blocks each. Set height to 1–256. The highest point must fit below Y 256.
+2. Choose a regular block or a weighted palette. **Fill below heightmap** fills each column down to the base. Leave it off to place only the surface. Start with a small area in a backup world.
+3. Up to 262,144 possible placements use the normal paste preview. Larger plans show a wireframe. Set the minimum X, Y and Z corner and check the bounds. Large jobs require creative mode, permission level 2 and at most 256 ordinary materials.
+4. Leave generation disabled to work in existing chunks. Only enable generation if you intend to expand the world. **Build terrain in this area** sends column heights in fragments. The server works through chunks over multiple ticks. Generating terrain may stall a tick. A full solid map can take hours and use substantial disk space.
+5. **Cancel action** stops further work. Missing chunks and tile entities also stop placement. Use **Undo** to revert blocks already changed. Undo does not remove generated chunks. If another edit changed a block, restore the expected state before retrying. Each player can retain up to 32 large jobs at once. The server discards the corresponding undo files when entries leave history or the player disconnects. Clearing history permanently releases these entries.
 
 ## Further reading
 

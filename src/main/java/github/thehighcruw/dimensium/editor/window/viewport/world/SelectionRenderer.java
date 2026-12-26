@@ -34,6 +34,7 @@ import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapePlacementSta
 import github.thehighcruw.dimensium.editor.tool.creating.stamp.StampBrushInput;
 import github.thehighcruw.dimensium.editor.tool.manipulating.elevation.ElevationBrush;
 import github.thehighcruw.dimensium.editor.tool.manipulating.elevation.ElevationToolState;
+import github.thehighcruw.dimensium.editor.tool.manipulating.elevation.TerrainClient;
 import github.thehighcruw.dimensium.editor.tool.manipulating.modify.ModifyToolState;
 import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
 import github.thehighcruw.dimensium.editor.tool.manipulating.slope.SlopeToolState;
@@ -507,6 +508,7 @@ public class SelectionRenderer {
             }
         }
 
+        TerrainClient.draw(camPos);
         renderMove(mc, sel, camPos, cameraMoving, gizmoDragging);
 
         renderStack(sel, camPos, cameraMoving, gizmoDragging);

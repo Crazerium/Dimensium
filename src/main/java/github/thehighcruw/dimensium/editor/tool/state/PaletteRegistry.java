@@ -11,7 +11,6 @@ import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.shared.util.BlockUtils;
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -32,6 +31,7 @@ public class PaletteRegistry {
 
     public static class PaletteCategory {
 
+        private String fileId = java.util.UUID.randomUUID().toString();
         public String name;
         public String folder = "";
         public String tags = "";
@@ -238,10 +238,10 @@ public class PaletteRegistry {
     }
 
     private boolean writeFile() {
-        NBTTagCompound root = new NBTTagCompound();
-        NBTTagList catList = new NBTTagList();
+        List<NBTTagCompound> catList = new ArrayList<>();
         for (PaletteCategory cat : categories) {
             NBTTagCompound catTag = new NBTTagCompound();
+            catTag.setString("id", cat.fileId);
             catTag.setString("name", cat.name);
             catTag.setString("folder", cat.folder);
             catTag.setString("tags", cat.tags);
@@ -259,16 +259,10 @@ public class PaletteRegistry {
                 blockList.appendTag(blockTag);
             }
             catTag.setTag("blocks", blockList);
-            catList.appendTag(catTag);
+            catList.add(catTag);
         }
-        root.setTag("categories", catList);
         try {
-            File target = saveFile();
-            File temp = new File(target.getParentFile(), target.getName() + ".tmp");
-            try (FileOutputStream stream = new FileOutputStream(temp)) {
-                CompressedStreamTools.writeCompressed(root, stream);
-            }
-            java.nio.file.Files.move(temp.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            PaletteFiles.save(saveFile().toPath().resolveSibling("saved"), catList);
             return true;
         } catch (IOException error) {
             github.thehighcruw.dimensium.Dimensium.logger.warn("Failed to save block palettes", error);
@@ -280,13 +274,26 @@ public class PaletteRegistry {
         categories.clear();
         recent.clear();
         File file = saveFile();
-        if (!file.exists()) return;
-        try (FileInputStream fis = new FileInputStream(file)) {
-            NBTTagCompound root = CompressedStreamTools.readCompressed(fis);
-            NBTTagList catList = root.getTagList("categories", 10);
-            for (int i = 0; i < catList.tagCount(); i++) {
-                NBTTagCompound catTag = catList.getCompoundTagAt(i);
+        var dir = file.toPath().resolveSibling("saved");
+        List<NBTTagCompound> tags = new ArrayList<>();
+        boolean legacy = !PaletteFiles.exists(dir);
+        try {
+            if (!legacy) tags = PaletteFiles.load(dir);
+            else {
+                if (!file.exists()) return;
+                try (var input = new FileInputStream(file)) {
+                    var old = CompressedStreamTools.readCompressed(input).getTagList("categories", 10);
+                    for (int i = 0; i < old.tagCount(); i++) tags.add(old.getCompoundTagAt(i));
+                }
+            }
+        } catch (RuntimeException | IOException error) {
+            Dimensium.logger.warn("Failed to load palette library", error);
+            return;
+        }
+        for (var catTag : tags) {
+            try {
                 PaletteCategory cat = new PaletteCategory(catTag.getString("name"));
+                if (!legacy) cat.fileId = catTag.getString("id");
                 cat.folder = catTag.getString("folder");
                 cat.tags = catTag.getString("tags");
                 NBTTagList blockList = catTag.getTagList("blocks", 10);
@@ -301,8 +308,10 @@ public class PaletteRegistry {
                     cat.add(stack, blockTag.hasKey("weight") ? blockTag.getInteger("weight") : 50);
                 }
                 categories.add(cat);
+            } catch (RuntimeException error) {
+                Dimensium.logger.warn("Invalid palette {}", catTag.getString("name"), error);
             }
-        } catch (IOException ignored) {
         }
+        if (legacy && categories.size() == tags.size()) writeFile();
     }
 }

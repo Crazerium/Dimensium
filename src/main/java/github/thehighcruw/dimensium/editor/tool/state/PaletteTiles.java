@@ -1,0 +1,122 @@
+/*
+ * Copyright (c) 2026 TheHighcruw
+ * SPDX-License-Identifier: MIT
+ */
+package github.thehighcruw.dimensium.editor.tool.state;
+
+import cpw.mods.fml.relauncher.Side;
+import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.DimensiumConfig;
+import github.thehighcruw.dimensium.editor.history.TileMaterial;
+import github.thehighcruw.dimensium.editor.history.TileSnapshots;
+import github.thehighcruw.dimensium.editor.history.TileVisuals;
+import github.thehighcruw.dimensium.editor.overlay.StatusBar;
+import github.thehighcruw.dimensium.network.PacketTileArchive;
+import github.thehighcruw.dimensium.network.PacketTileCapture;
+import github.thehighcruw.dimensium.shared.math.Vec3DInt;
+import github.thehighcruw.dimensium.shared.util.WorldUtils;
+import java.nio.ByteBuffer;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.function.Consumer;
+import net.minecraft.block.Block;
+import net.minecraft.client.Minecraft;
+import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.util.MovingObjectPosition;
+
+/** Palette entries keep a sealed single-block snapshot. Normal inventory items never carry the editor archive. */
+@SideOnly(Side.CLIENT)
+public final class PaletteTiles {
+
+    private static final String KEY = "DimensiumTile";
+    private static final Map<ByteBuffer, Integer> loaded = new LinkedHashMap<>();
+    private static final PacketTileArchive.Receiver receiver = new PacketTileArchive.Receiver();
+    private static int pending;
+    private static Consumer<ItemStack> receive;
+    private static ItemStack picked;
+
+    private PaletteTiles() {}
+
+    public static synchronized void reset() {
+        pending = 0;
+        receive = null;
+        picked = null;
+        loaded.clear();
+    }
+
+    public static void pick(MovingObjectPosition hit, Consumer<ItemStack> callback) {
+        var world = Minecraft.getMinecraft().theWorld;
+        ItemStack stack = WorldUtils.blockStackFromMop(world, hit);
+        pending = 0;
+        receive = null;
+        picked = null;
+        if (stack == null) {
+            callback.accept(null);
+            return;
+        }
+        Block block = world.getBlock(hit.blockX, hit.blockY, hit.blockZ);
+        int meta = world.getBlockMetadata(hit.blockX, hit.blockY, hit.blockZ);
+        if (!block.hasTileEntity(meta)
+                || TileMaterial.shape(block)
+                || (!DimensiumConfig.trustedTileNbt
+                        && !TileSnapshots.supported(world.getTileEntity(hit.blockX, hit.blockY, hit.blockZ)))) {
+            callback.accept(stack);
+            return;
+        }
+        var packet = new PacketTileCapture();
+        pending = packet.add(Vec3DInt.from(hit.blockX, hit.blockY, hit.blockZ));
+        picked = stack;
+        receive = callback;
+        packet.send(true);
+    }
+
+    public static boolean accept(int key, PacketTileArchive packet) {
+        if (pending == 0 || key != pending) return false;
+        byte[] archive = receiver.receive(packet);
+        if (archive == null) return true;
+        var stack = picked;
+        var callback = receive;
+        picked = null;
+        receive = null;
+        pending = 0;
+        if (archive.length == 0 || archive.length > 60 * 1024) {
+            StatusBar.INSTANCE.showMessage("dimensium.work.tile_archive");
+            callback.accept(null);
+            return true;
+        }
+        if (!stack.hasTagCompound()) stack.setTagCompound(new NBTTagCompound());
+        stack.getTagCompound().setByteArray(KEY, archive);
+        remember(archive, key);
+        callback.accept(stack);
+        return true;
+    }
+
+    public static boolean has(ItemStack stack) {
+        return stack != null && stack.hasTagCompound() && stack.getTagCompound().hasKey(KEY, 7);
+    }
+
+    private static synchronized void remember(byte[] archive, int handle) {
+        if (loaded.size() >= 256) loaded.remove(loaded.keySet().iterator().next());
+        loaded.put(ByteBuffer.wrap(archive), handle);
+        TileVisuals.INSTANCE.load(handle, 1, archive);
+    }
+
+    public static synchronized int handle(ItemStack stack) {
+        byte[] archive = stack.getTagCompound().getByteArray(KEY);
+        if (archive.length == 0 || archive.length > 60 * 1024) return 0;
+        Integer cached = loaded.get(ByteBuffer.wrap(archive));
+        if (cached != null) return cached;
+        int handle = PacketTileCapture.reserve(1);
+        PacketTileArchive.upload(handle, 1, archive);
+        remember(archive, handle);
+        return handle;
+    }
+
+    public static void strip(ItemStack stack) {
+        if (!has(stack)) return;
+        var tag = stack.getTagCompound();
+        tag.removeTag(KEY);
+        if (tag.hasNoTags()) stack.setTagCompound(null);
+    }
+}

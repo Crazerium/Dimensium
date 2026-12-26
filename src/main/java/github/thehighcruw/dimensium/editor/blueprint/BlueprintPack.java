@@ -81,6 +81,37 @@ public final class BlueprintPack {
         }
     }
 
+    public static Path importDrop(Path directory, Path file) throws IOException {
+        Path root = directory.toRealPath();
+        if (!Files.isRegularFile(file) || Files.isSymbolicLink(file) || Files.size(file) > LIMIT)
+            throw new IOException("Invalid drop");
+        Path incoming = Files.createDirectories(root.resolve("import"));
+        if (Files.isSymbolicLink(incoming)) throw new IOException("Invalid import directory");
+        if (file.getFileName().toString().endsWith(".zip")) {
+            Path copy = Files.createTempFile(incoming, "drop-", ".tmp");
+            try {
+                Files.copy(file, copy, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                return root.resolve(unpack(root, copy));
+            } finally {
+                Files.deleteIfExists(copy);
+            }
+        }
+        String name = file.getFileName().toString();
+        if (!name.endsWith(".dblueprint")) throw new IOException("Expected .dblueprint");
+        Path stage = Files.createTempDirectory(incoming, ".unpack-");
+        Path temp = checked(stage, name);
+        try {
+            Files.copy(file, temp);
+            BlueprintIO.load(temp.toFile(), 1000000);
+            Path folder = root.resolve(stage.getFileName().toString().replace(".unpack-", "drop-"));
+            Files.move(stage, folder);
+            return folder.resolve(name);
+        } finally {
+            Files.deleteIfExists(temp);
+            Files.deleteIfExists(stage);
+        }
+    }
+
     public static String unpack(Path directory, Path archive) throws IOException {
         Path root = directory.toRealPath();
         Path folder = Files.createDirectories(root.resolve("import"));

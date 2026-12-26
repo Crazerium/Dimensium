@@ -156,20 +156,35 @@ public class ElevationSection implements ToolSection {
                 : I18n.format("dimensium.heightmap.browser.none");
         ImGui.textDisabled(heightmapName);
         if (ImGui.button(I18n.format("dimensium.ui.elevation.heightmap.browse") + "##elev_hm_browse")) {
-            HeightmapBrowserPopup.INSTANCE.open(heightmap -> state.activeHeightmap = heightmap);
+            HeightmapBrowserPopup.INSTANCE.open(heightmap -> {
+                TerrainClient.dismiss();
+                state.activeHeightmap = heightmap;
+            });
         }
         ImGui.endGroup();
         if (state.activeHeightmap == null) return;
-        EditorSlider.sliderInt("X##terrain", width, 1, 512);
-        EditorSlider.sliderInt("Z##terrain", depth, 1, 512);
+        if (ImGui.smallButton(I18n.format(
+                "dimensium.terrain.native", state.activeHeightmap.width(), state.activeHeightmap.height()))) {
+            width[0] = Math.min(state.activeHeightmap.width(), 2048);
+            depth[0] = Math.min(state.activeHeightmap.height(), 2048);
+        }
+        EditorSlider.sliderInt("X##terrain", width, 1, 2048);
+        EditorSlider.sliderInt("Z##terrain", depth, 1, 2048);
         EditorSlider.sliderInt("Y##terrain", height, 1, 256);
         if (ImGui.checkbox(I18n.format("dimensium.terrain.fill"), terrainFill)) terrainFill = !terrainFill;
         if (ImGui.checkbox(I18n.format("dimensium.ui.painter.palette"), terrainPalette))
             terrainPalette = !terrainPalette;
-        if (ImGui.button(I18n.format("dimensium.model.preview")))
-            failed = !BlockPatterns.terrain(
-                    state.activeHeightmap, width[0], depth[0], height[0], terrainFill, terrainPalette);
-        if (failed) ImGui.textWrapped(I18n.format("dimensium.pattern.limit"));
+        if (ImGui.button(I18n.format("dimensium.model.preview"))) {
+            TerrainClient.dismiss();
+            boolean large = (long) width[0] * depth[0] * (terrainFill ? height[0] : 1) > 262144;
+            failed = large
+                    ? !TerrainClient.prepare(
+                            state.activeHeightmap, width[0], depth[0], height[0], terrainFill, terrainPalette)
+                    : !BlockPatterns.terrain(
+                            state.activeHeightmap, width[0], depth[0], height[0], terrainFill, terrainPalette);
+        }
+        if (failed) ImGui.textWrapped(I18n.format("dimensium.terrain.invalid"));
+        TerrainClient.controls();
     }
 
     private void ensureHeightmapPreviewTexture() {
@@ -187,8 +202,8 @@ public class ElevationSection implements ToolSection {
                     GL11.GL_TEXTURE_2D,
                     0,
                     GL11.GL_RGBA8,
-                    state.activeHeightmap.width(),
-                    state.activeHeightmap.height(),
+                    state.activeHeightmap.previewWidth(),
+                    state.activeHeightmap.previewHeight(),
                     0,
                     GL11.GL_RGBA,
                     GL11.GL_UNSIGNED_BYTE,

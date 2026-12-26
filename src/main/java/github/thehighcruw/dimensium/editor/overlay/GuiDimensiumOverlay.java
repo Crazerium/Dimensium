@@ -31,6 +31,7 @@ import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
 import github.thehighcruw.dimensium.editor.tool.selecting.box.BoxSelectToolState;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.tool.state.MirrorOrigin;
+import github.thehighcruw.dimensium.editor.tool.state.PaletteTiles;
 import github.thehighcruw.dimensium.editor.window.RecentBlockHistory;
 import github.thehighcruw.dimensium.editor.window.popup.BlueprintBrowserPopup;
 import github.thehighcruw.dimensium.editor.window.popup.ConflictPopup;
@@ -64,7 +65,6 @@ import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.init.Blocks;
-import net.minecraft.item.ItemStack;
 import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.world.World;
 import org.lwjgl.input.Keyboard;
@@ -136,13 +136,13 @@ public final class GuiDimensiumOverlay {
         if (button == 2) {
             MovingObjectPosition mop = raycastFromMouse(
                     (int) FreecamState.INSTANCE.cursorX, (int) FreecamState.INSTANCE.cursorY, scaledW, scaledH);
-            ItemStack picked = WorldUtils.blockStackFromMop(mc.theWorld, mop);
-            if (picked != null) {
+            PaletteTiles.pick(mop, picked -> {
+                if (picked == null) return;
                 RecentBlockHistory.add(picked);
                 SelectedBlockState.INSTANCE.selectedBlock = picked;
                 SelectedBlockState.INSTANCE.selectedIsAir = false;
                 PainterToolState.INSTANCE.selectPalette(false);
-            }
+            });
             return;
         }
         ClipboardPlacementState cps = ClipboardPlacementState.INSTANCE;

@@ -59,8 +59,9 @@ public class ConflictPopup {
     public void renderImGui() {
         if (!open) return;
 
+        String title = I18n.format("dimensium.popup.conflict.title") + "###conflict_modal";
         if (pendingOpen) {
-            ImGui.openPopup("conflict_modal");
+            ImGui.openPopup(title);
             pendingOpen = false;
         }
 
@@ -70,12 +71,18 @@ public class ConflictPopup {
                 imgui.flag.ImGuiCond.Always,
                 0.5f,
                 DimensiumConfig.centerConflict ? .5f : 0f);
-        ImGui.setNextWindowSize(Math.min(ImGui.getIO().getDisplaySizeX() * .95f, ImGui.getFontSize() * 33), 0);
+        String explanation = I18n.format("dimensium.popup.conflict.explain");
+        float width = Math.min(ImGui.getIO().getDisplaySizeX() * .95f, ImGui.getFontSize() * 33);
+        float wrap = Math.max(1, width - 2 * ImGui.getStyle().getWindowPaddingX());
+        float height = ImGui.calcTextSize(message, false, wrap).y
+                + ImGui.calcTextSize(explanation, false, wrap).y
+                + 2 * ImGui.getFrameHeightWithSpacing()
+                + 2 * ImGui.getStyle().getWindowPaddingY()
+                + 4 * ImGui.getStyle().getItemSpacingY()
+                + 4;
+        ImGui.setNextWindowSize(width, Math.min(ImGui.getIO().getDisplaySizeY() * .95f, height));
         ImBoolean pOpen = new ImBoolean(true);
-        if (ImGui.beginPopupModal(
-                I18n.format("dimensium.popup.conflict.title") + "###conflict_modal",
-                pOpen,
-                ImGuiWindowFlags.AlwaysAutoResize)) {
+        if (ImGui.beginPopupModal(title, pOpen, ImGuiWindowFlags.NoResize)) {
 
             if (ImGui.isKeyPressed(ImGuiKey.Escape)) {
                 close();
@@ -85,7 +92,7 @@ public class ConflictPopup {
             }
 
             ImGui.textWrapped(message);
-            ImGui.textWrapped(I18n.format("dimensium.popup.conflict.explain"));
+            ImGui.textWrapped(explanation);
             ImGui.separator();
 
             if (ImGui.button(I18n.format("dimensium.popup.conflict.apply") + "##conflict_apply")

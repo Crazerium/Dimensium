@@ -30,6 +30,34 @@ public class MoveRenderMaskTest {
     }
 
     @Test
+    public void wrapsOnlyWorldEntityAndTileCalls() throws Exception {
+        var transformer = new EntityRendererTransformer();
+        for (String suffix : new String[] {"entity.RenderManager", "tileentity.TileEntityRendererDispatcher"}) {
+            String name = "net.minecraft.client.renderer." + suffix;
+            try (var in = getClass().getResourceAsStream("/" + name.replace('.', '/') + ".class")) {
+                byte[] original = org.apache.commons.io.IOUtils.toByteArray(in);
+                byte[] bytes = transformer.transform(name, name, original);
+                assertNotSame(original, bytes);
+                assertSame(bytes, transformer.transform(name, name, bytes));
+                ClassNode result = new ClassNode();
+                new ClassReader(bytes).accept(result, 0);
+                int calls = 0;
+                for (var method : result.methods)
+                    for (var instruction : method.instructions.toArray()) {
+                        if (instruction instanceof MethodInsnNode call
+                                && call.owner.startsWith("github/thehighcruw/dimensium/")) {
+                            assertEquals(
+                                    suffix.startsWith("entity") ? "renderEntityStatic" : "renderTileEntity",
+                                    method.name);
+                            calls++;
+                        }
+                    }
+                assertEquals(1, calls);
+            }
+        }
+    }
+
+    @Test
     public void hooksTheCameraProjection() throws Exception {
         var transformer = new EntityRendererTransformer();
         String type = "net.minecraft.client.renderer.EntityRenderer";

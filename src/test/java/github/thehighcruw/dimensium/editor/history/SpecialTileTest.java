@@ -8,6 +8,7 @@ import static org.junit.Assert.*;
 
 import github.thehighcruw.dimensium.shared.math.Mat3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
+import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import java.util.Arrays;
 import java.util.Collections;
 import net.minecraft.nbt.NBTTagCompound;
@@ -25,6 +26,59 @@ public class SpecialTileTest {
         var visual = TileVisuals.decode(TileMaterial.LITTLE_BLOCK, TileSnapshots.LITTLE, tag);
         assertEquals(0x12a0ff, visual.parts().get(0).rgb());
         assertEquals(16, visual.parts().get(0).maxZ());
+    }
+
+    @Test
+    public void trustedSnapshotPreservesNestedDataAndDropsAbsolutePosition() {
+        var original = new NBTTagCompound();
+        original.setString("id", "decor:column");
+        original.setInteger("x", 130);
+        var appearance = new NBTTagCompound();
+        appearance.setIntArray("colors", new int[] {2, 5, 4});
+        original.setTag("appearance", appearance);
+        var saved = TrustedTile.payload(original);
+        assertFalse(saved.hasKey("x"));
+        assertTrue(original.hasKey("x"));
+        appearance.removeTag("colors");
+        assertArrayEquals(
+                new int[] {2, 5, 4}, saved.getCompoundTag("appearance").getIntArray("colors"));
+        original.setString("ownerUUID", "secret");
+        assertNull(TrustedTile.payload(original));
+    }
+
+    @Test
+    public void rejectSensitiveFieldsInsideCompoundLists() {
+        var original = new NBTTagCompound();
+        original.setString("id", "example:pillar");
+        var parts = new NBTTagList();
+        var part = new NBTTagCompound();
+        part.setString("shape", "cylinder");
+        parts.appendTag(part);
+        original.setTag("parts", parts);
+        assertNotNull(TrustedTile.payload(original));
+        part.setTag("Items", new NBTTagList());
+        assertNull(TrustedTile.payload(original));
+    }
+
+    @Test
+    public void overflowSnapshotsStayReadableWhenAnOlderHandleIsRemoved() {
+        var data = new NBTTagCompound();
+        data.setByteArray("pixels", new byte[1024 * 1024]);
+        var pos = Vec3DInt.from(-65, 53, 992);
+        var state = new TileSnapshots.State(null, 5, "test:tile", data, pos);
+        assertTrue(state.bytes() > 1024 * 1024);
+        try (var store = new SnapshotStore()) {
+            for (int i = 1; i <= 17; i++) assertTrue(store.put(-i, state));
+            store.remove(-16);
+            assertNull(store.get(-16));
+            var restored = store.get(-17);
+            assertNotSame(state, restored);
+            assertEquals(state.data, restored.data);
+            assertEquals(state.meta, restored.meta);
+            assertEquals(state.type, restored.type);
+            assertEquals(state.pos, restored.pos);
+            assertEquals(16, store.size());
+        }
     }
 
     @Test

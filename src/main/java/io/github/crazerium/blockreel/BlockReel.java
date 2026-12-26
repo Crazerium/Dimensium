@@ -25,6 +25,7 @@ public final class BlockReel {
     @Mod.EventHandler
     public void init(FMLInitializationEvent event) {
         FMLCommonHandler.instance().bus().register(this);
+        if (event.getSide().isClient()) ReelStudio.register();
     }
 
     @Mod.EventHandler

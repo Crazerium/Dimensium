@@ -562,7 +562,7 @@ public class SelectionState {
                 int snapshot = 0;
                 if (block.hasTileEntity(meta)) {
                     var tile = world.getTileEntity(pos.x(), pos.y(), pos.z());
-                    if (!TileSnapshots.supported(tile)) {
+                    if (!TileSnapshots.supported(tile) && !(tile != null && DimensiumConfig.trustedTileNbt)) {
                         Dimensium.logger.warn(
                                 "Cannot copy {} meta {} at {} with tile {}",
                                 Block.blockRegistry.getNameForObject(block),

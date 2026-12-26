@@ -11,6 +11,15 @@ import org.junit.Test;
 public class ReelTest {
 
     @Test
+    public void routeWrapsAndPreservesSpeedOnReturn() {
+        var route = new ReelCurve(java.util.Arrays.asList(new double[] {0, 2, 1}, new double[] {16, 2, 1}));
+        assertArrayEquals(route.at(0), route.at(1), 1e-8);
+        assertEquals(8, route.at(.25)[0], .05);
+        assertEquals(16, route.at(.5)[0], .05);
+        assertEquals(8, route.at(-.25)[0], .05);
+    }
+
+    @Test
     public void durationsOffsetsAndReverse() {
         var data = new Reel(1, 1, 1);
         data.frames.add(new Reel.Frame(2, new int[] {0}));

@@ -17,6 +17,7 @@ final class Playback {
     int displayed = -1;
     boolean reverse, pulse, powered, stopped;
     private boolean waiting;
+    private int trigger = -1;
     private transient ReelFiles file;
 
     Playback(NBTTagCompound n) {
@@ -31,6 +32,7 @@ final class Playback {
         powered = n.getBoolean("powered");
         stopped = n.getBoolean("stopped");
         waiting = n.getBoolean("waiting");
+        trigger = n.hasKey("trigger") ? n.getInteger("trigger") : 0;
     }
 
     Playback(String name, int x, int y, int z, long start, boolean reverse, boolean pulse) throws IOException {
@@ -57,6 +59,7 @@ final class Playback {
         n.setBoolean("powered", powered);
         n.setBoolean("stopped", stopped);
         n.setBoolean("waiting", waiting);
+        n.setInteger("trigger", trigger);
     }
 
     private Reel data() throws IOException {
@@ -87,12 +90,32 @@ final class Playback {
         return false;
     }
 
+    void trigger(int dx, int dy, int dz) throws IOException {
+        Reel reel = data();
+        if (dx < 0 || dy < 0 || dz < 0 || dx >= reel.w || dy >= reel.h || dz >= reel.d)
+            throw new IOException("Trigger outside recording");
+        trigger = dx + reel.w * (dz + reel.d * dy);
+    }
+
+    private boolean signal(World world) throws IOException {
+        Reel reel = data();
+        if (trigger >= 0)
+            return world.isBlockIndirectlyGettingPowered(
+                    x + trigger % reel.w, y + trigger / (reel.w * reel.d), z + trigger / reel.w % reel.d);
+        for (int i = 0; i < reel.volume(); i++) {
+            int dx = i % reel.w, dy = i / (reel.w * reel.d), dz = i / reel.w % reel.d;
+            if (dx != 0 && dx != reel.w - 1 && dy != 0 && dy != reel.h - 1 && dz != 0 && dz != reel.d - 1) continue;
+            if (world.isBlockIndirectlyGettingPowered(x + dx, y + dy, z + dz)) return true;
+        }
+        return false;
+    }
+
     boolean tick(World world, int distance) throws IOException {
         if (stopped || !visible(world, distance) || !loaded(world)) return false;
         long now = world.getTotalWorldTime();
         boolean changed = false;
         if (pulse) {
-            boolean signal = world.isBlockIndirectlyGettingPowered(x, y, z);
+            boolean signal = signal(world);
             if (signal && !powered) {
                 start = now;
                 waiting = false;

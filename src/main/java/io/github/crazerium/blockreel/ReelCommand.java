@@ -26,7 +26,7 @@ public final class ReelCommand extends CommandBase {
 
     @Override
     public String getCommandUsage(ICommandSender sender) {
-        return "/blockreel capture <name> <x y z> <width height depth> <ticks> | play <name> <id> <x y z> [offset] [reverse] [pulse] | list | stop/remove <id> | timeline <new> <source> <frame:ticks> ...";
+        return "/blockreel capture <name> <x y z> <width height depth> <ticks> | play <name> <id> <x y z> [offset] [reverse] [pulse] [dx dy dz] | list | stop/remove <id> | timeline <new> <source> <frame:ticks> ...";
     }
 
     @Override
@@ -119,7 +119,7 @@ public final class ReelCommand extends CommandBase {
 
     private static void start(World world, ReelWorld state, String[] args) throws IOException {
         if (args.length < 6
-                || args.length > 9
+                || (args.length > 9 && args.length != 12)
                 || !args[2].matches("[a-zA-Z0-9_-]{1,48}")
                 || state.active.containsKey(args[2])
                 || state.active.size() >= 16)
@@ -138,7 +138,8 @@ public final class ReelCommand extends CommandBase {
                 number(args, 5),
                 world.getTotalWorldTime() - offset,
                 args.length >= 8 && Boolean.parseBoolean(args[7]),
-                args.length == 9 && Boolean.parseBoolean(args[8]));
+                args.length >= 9 && Boolean.parseBoolean(args[8]));
+        if (args.length == 12) play.trigger(number(args, 9), number(args, 10), number(args, 11));
         for (var active : state.active.values()) if (active.overlaps(play)) throw new IOException("Animations overlap");
         play.apply(world, ReelFiles.get(args[1]).reel.frame(play.pulse ? 0 : offset, play.reverse));
         state.active.put(args[2], play);

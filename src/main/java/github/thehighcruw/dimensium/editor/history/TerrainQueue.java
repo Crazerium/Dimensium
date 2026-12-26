@@ -1,0 +1,322 @@
+/*
+ * Copyright (c) 2026 TheHighcruw
+ * SPDX-License-Identifier: MIT
+ */
+package github.thehighcruw.dimensium.editor.history;
+
+import github.thehighcruw.dimensium.Dimensium;
+import github.thehighcruw.dimensium.network.PacketHandler;
+import github.thehighcruw.dimensium.network.PacketTerrain;
+import github.thehighcruw.dimensium.network.PacketTerrainStatus;
+import java.io.IOException;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+import net.minecraft.block.Block;
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.world.WorldServer;
+import net.minecraft.world.chunk.storage.AnvilChunkLoader;
+
+/** Server-thread only. One upload or running job per editor. No per-block network history. */
+public final class TerrainQueue {
+
+    private TerrainQueue() {}
+
+    private static final Map<UUID, Session> sessions = new HashMap<>();
+
+    private static final class Session {
+
+        long timeout;
+
+        private final Map<Long, Edit> history = new HashMap<>();
+        long incoming;
+        int offset;
+        TerrainPlan upload;
+        EntityPlayerMP uploader;
+        Edit running;
+    }
+
+    public static boolean busy(UUID user) {
+        var session = sessions.get(user);
+        return session != null && (session.running != null || session.upload != null);
+    }
+
+    public static void clear(UUID user) {
+        var s = sessions.remove(user);
+        if (s == null) return;
+        for (var edit : s.history.values()) edit.close();
+    }
+
+    static void tick() {
+        for (Session session : sessions.values()) {
+            if (session.upload != null && System.nanoTime() > session.timeout) {
+                refuse(session.uploader, session.incoming);
+                session.upload = null;
+                session.uploader = null;
+                session.incoming = 0;
+            }
+            Edit edit = session.running;
+            if (edit == null) continue;
+            int state;
+            try {
+                state = edit.advance();
+                if (state == PacketTerrainStatus.RUNNING) {
+                    if (++edit.ticks % 5 == 0) edit.report(state);
+                    continue;
+                }
+            } catch (RuntimeException | IOException e) {
+                Dimensium.logger.warn("Terrain operation stopped", e);
+                state = PacketTerrainStatus.FAILED;
+            }
+            session.running = null;
+            edit.finish(state);
+            if (edit.journal.size() == 0) {
+                session.history.remove(edit.id);
+                edit.close();
+            }
+        }
+    }
+
+    private static boolean material(int value) {
+        Block block = Block.getBlockById(value >>> 4);
+        return block != null && Block.getIdFromBlock(block) == (value >>> 4) && !block.hasTileEntity(value & 15);
+    }
+
+    public static void receive(
+            EntityPlayerMP player, long id, int action, int offset, TerrainPlan header, byte[] part) {
+        var session = sessions.computeIfAbsent(player.getUniqueID(), user -> new Session());
+        if (action == PacketTerrain.FORGET) {
+            var edit = session.history.get(id);
+            if (edit != null && edit != session.running) {
+                session.history.remove(id);
+                edit.close();
+            }
+            return;
+        }
+        if (action == PacketTerrain.CANCEL) {
+            if (session.incoming == id) {
+                session.incoming = 0;
+                session.upload = null;
+                session.uploader = null;
+            }
+            if (session.running != null && session.running.id == id) session.running.cancel = true;
+            return;
+        }
+        if (action == PacketTerrain.DATA && offset > 0 && session.incoming != id) return;
+        if (!player.canCommandSenderUseCommand(2, "dimensium")
+                || session.running != null
+                || ServerEditQueue.hasPending(player.getUniqueID())) {
+            refuse(player, id);
+            return;
+        }
+        try {
+            if (action != PacketTerrain.DATA) {
+                var previous = session.history.get(id);
+                if (session.upload != null
+                        || previous == null
+                        || previous.world != player.worldObj
+                        || previous.applied != (action == PacketTerrain.UNDO)) {
+                    refuse(player, id);
+                    return;
+                }
+                previous.replay(player, action);
+                session.running = previous;
+                return;
+            }
+            if (offset == 0) {
+                if (session.history.size() >= 32) {
+                    PacketHandler.CHANNEL.sendTo(new PacketTerrainStatus(id, PacketTerrainStatus.FULL, 0, 0), player);
+                    return;
+                }
+                if (session.history.containsKey(id) || session.upload != null) {
+                    refuse(player, id);
+                    return;
+                }
+                for (int value : header.materials)
+                    if (!material(value)) {
+                        refuse(player, id);
+                        return;
+                    }
+                session.incoming = id;
+                session.offset = 0;
+                session.upload = header.allocate();
+                session.uploader = player;
+            }
+            var plan = session.upload;
+            if (plan == null || session.offset != offset || part.length > plan.levels.length - offset)
+                throw new IllegalArgumentException("Terrain fragments out of order");
+            System.arraycopy(part, 0, plan.levels, offset, part.length);
+            session.offset += part.length;
+            session.timeout = System.nanoTime() + 60_000_000_000L;
+            if (session.offset < plan.levels.length) return;
+            session.upload = null;
+            session.uploader = null;
+            session.incoming = 0;
+            Edit edit = new Edit(player, id, plan);
+            session.history.put(id, edit);
+            session.running = edit;
+            edit.report(PacketTerrainStatus.RUNNING);
+        } catch (IOException | RuntimeException error) {
+            Dimensium.logger.warn("Invalid or unavailable terrain transfer", error);
+            session.upload = null;
+            session.uploader = null;
+            session.incoming = 0;
+            refuse(player, id);
+        }
+    }
+
+    private static void refuse(EntityPlayerMP player, long id) {
+        PacketHandler.CHANNEL.sendTo(new PacketTerrainStatus(id, PacketTerrainStatus.REFUSED, 0, 0), player);
+    }
+
+    private static final class Edit {
+
+        TerrainPlan plan;
+        final WorldServer world;
+        final long id;
+        final TerrainJournal journal;
+        EntityPlayerMP player;
+        TerrainJournal.Reader reader;
+        boolean cancel, applied, borrowed;
+        int slot, column = -1, dy, action, ticks, processed, total, x, y, z;
+        int cx = Integer.MIN_VALUE, cz;
+
+        Edit(EntityPlayerMP player, long id, TerrainPlan plan) throws IOException {
+            this.plan = plan;
+            this.id = id;
+            this.player = player;
+            world = (WorldServer) player.worldObj;
+            total = plan.count();
+            journal = new TerrainJournal();
+        }
+
+        void replay(EntityPlayerMP user, int mode) throws IOException {
+            reader = journal.open();
+            player = user;
+            action = mode;
+            total = journal.size();
+            processed = 0;
+            cancel = false;
+        }
+
+        void release() {
+            if (!borrowed) return;
+            borrowed = false;
+            if (world.getPersistentChunks().containsKey(new net.minecraft.world.ChunkCoordIntPair(cx, cz))) return;
+            for (var p : world.playerEntities) {
+                if (p instanceof EntityPlayerMP other
+                        && world.getPlayerManager().isPlayerWatchingChunk(other, cx, cz)) return;
+            }
+            world.theChunkProviderServer.unloadChunksIfNotNearSpawn(cx, cz);
+        }
+
+        boolean load() {
+            if (cx == (x >> 4) && cz == (z >> 4) && world.blockExists(x, y, z)) return true;
+            release();
+            cx = x >> 4;
+            cz = z >> 4;
+            var provider = world.theChunkProviderServer;
+            if (!provider.chunkExists(cx, cz)) {
+                if (!plan.generate
+                        && (!(provider.currentChunkLoader instanceof AnvilChunkLoader loader)
+                                || !loader.chunkExists(world, cx, cz))) return false;
+                provider.loadChunk(cx, cz);
+                borrowed = true;
+            }
+            return world.blockExists(x, y, z);
+        }
+
+        private int next() {
+            while (column < 0) {
+                if (slot >= plan.slots()) throw new IllegalStateException("Missing terrain column");
+                column = plan.column(slot++);
+            }
+            int top = plan.levels[column] & 255;
+            int index = column << 8 | (plan.fill ? dy : top);
+            if (!plan.fill || dy == top) {
+                column = -1;
+                dy = 0;
+            } else dy++;
+            return index;
+        }
+
+        int advance() throws IOException {
+            if (cancel
+                    || player.worldObj != world
+                    || player.isDead
+                    || !player.capabilities.isCreativeMode
+                    || !player.canCommandSenderUseCommand(2, "dimensium")) return PacketTerrainStatus.STOPPED;
+            long deadline = System.nanoTime() + 3500000;
+            for (int i = 0; i < 2048 && processed < total; i++) {
+                int index;
+                if (reader == null) index = next();
+                else {
+                    reader.next();
+                    index = reader.index;
+                }
+                int col = index >>> 8;
+                x = plan.x + col % plan.width;
+                y = plan.y + (index & 255);
+                z = plan.z + col / plan.width;
+                if (!load()) return PacketTerrainStatus.MISSING;
+                Block old = world.getBlock(x, y, z);
+                int meta = world.getBlockMetadata(x, y, z);
+                int oldId = Block.getIdFromBlock(old);
+                if (oldId < 0
+                        || oldId > 65535
+                        || meta < 0
+                        || meta > 15
+                        || old.hasTileEntity(meta)
+                        || world.getTileEntity(x, y, z) != null) return PacketTerrainStatus.BLOCKED;
+                int current = (oldId << 4) | meta;
+                int selected = plan.material(index);
+                int target = action == PacketTerrain.UNDO ? reader.value : selected;
+                if (target != current) {
+                    if (reader != null && current != (action == PacketTerrain.UNDO ? selected : reader.value))
+                        return PacketTerrainStatus.BLOCKED;
+                    Block block = Block.getBlockById(target >>> 4);
+                    if (block == null || block.hasTileEntity(target & 15)) return PacketTerrainStatus.BLOCKED;
+                    if (reader == null) journal.prepare(index, current);
+                    if (!world.setBlock(x, y, z, block, target & 15, 2)) return PacketTerrainStatus.BLOCKED;
+                    if (reader == null) journal.commitCell();
+                }
+                processed++;
+                if (System.nanoTime() >= deadline) break;
+            }
+            return processed == total ? PacketTerrainStatus.DONE : PacketTerrainStatus.RUNNING;
+        }
+
+        void report(int state) {
+            int count = state == PacketTerrainStatus.RUNNING ? processed : journal.size();
+            PacketHandler.CHANNEL.sendTo(new PacketTerrainStatus(id, state, count, total).at(x, y, z), player);
+        }
+
+        void finish(int state) {
+            try {
+                release();
+                if (reader != null) {
+                    reader.close();
+                    reader = null;
+                }
+                journal.finish();
+            } catch (IOException error) {
+                Dimensium.logger.error("Could not close terrain journal", error);
+                state = PacketTerrainStatus.FAILED;
+            }
+            if (action == PacketTerrain.DATA) plan = plan.forReplay();
+            if (action == PacketTerrain.DATA || state == PacketTerrainStatus.DONE)
+                applied = action != PacketTerrain.UNDO;
+            report(state);
+        }
+
+        void close() {
+            try {
+                release();
+                if (reader != null) reader.close();
+                journal.close();
+            } catch (IOException error) {
+                Dimensium.logger.warn("Could not remove terrain journal", error);
+            }
+        }
+    }
+}

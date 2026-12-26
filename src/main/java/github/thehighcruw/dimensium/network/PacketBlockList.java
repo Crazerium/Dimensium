@@ -7,6 +7,7 @@ package github.thehighcruw.dimensium.network;
 import com.gtnewhorizon.gtnhlib.network.base.IPacket;
 import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.editor.history.ServerEditQueue;
+import github.thehighcruw.dimensium.editor.history.TerrainQueue;
 import github.thehighcruw.dimensium.shared.util.PerfTrace;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -159,6 +160,10 @@ public class PacketBlockList implements IPacket {
         if (shouldSkip == null) shouldSkip = skipHistory;
         accumulated.addAll(blocks);
 
+        if (TerrainQueue.busy(pid)) {
+            ServerEditQueue.reject(handler.playerEntity, transactionId, supportsProgress);
+            return null;
+        }
         if (shouldSkip) {
             // Flush any still-draining edit before applying undo/redo so the
             // before-state isn't overwritten by ops that haven't landed yet.

@@ -4,6 +4,7 @@
  */
 package github.thehighcruw.dimensium.editor.history;
 
+import github.thehighcruw.dimensium.editor.tool.state.PaletteTiles;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
@@ -31,6 +32,9 @@ public final class TileMaterial {
     public static int[] palette(Vec3DInt pos, ItemStack stack) {
         Block block = Block.getBlockFromItem(stack.getItem());
         int id = Block.getIdFromBlock(block);
+        if (PaletteTiles.has(stack)) {
+            return new int[] {pos.x(), pos.y(), pos.z(), id, stack.getItemDamage(), PaletteTiles.handle(stack)};
+        }
         if (shape(block) && stack.hasTagCompound()) {
             var nbt = stack.getTagCompound();
             Block material = Block.getBlockFromName(nbt.getString("BaseName"));

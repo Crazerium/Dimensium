@@ -32,6 +32,7 @@ import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapePlacementSta
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapeToolState;
 import github.thehighcruw.dimensium.editor.tool.manipulating.elevation.ElevationBrushInput;
 import github.thehighcruw.dimensium.editor.tool.manipulating.elevation.ElevationToolState;
+import github.thehighcruw.dimensium.editor.tool.manipulating.elevation.TerrainClient;
 import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMaskRegistry;
 import github.thehighcruw.dimensium.editor.tool.painting.gradient.GradientToolState;
@@ -58,7 +59,6 @@ import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import github.thehighcruw.dimensium.shared.util.PerfTrace;
 import github.thehighcruw.dimensium.shared.util.RenderUtils;
-import github.thehighcruw.dimensium.shared.util.WorldUtils;
 import github.thehighcruw.dimensium.tool.ChangeProposal;
 import github.thehighcruw.dimensium.world.handler.ReplaceModeState;
 import java.util.List;
@@ -186,7 +186,7 @@ public class TickHandler {
 
         // Paint here — cursor is freshest and render ticks match frame rate, giving
         // smooth continuous strokes. Block-position dedup prevents packet spam.
-        applyPaintIfHeld(mc, sw, sh);
+        if (!TerrainClient.busy() && !TerrainClient.previewing()) applyPaintIfHeld(mc, sw, sh);
 
         FreecamEntity cam = fs.cameraEntity;
         cam.prevRotationYaw = cam.rotationYaw;
@@ -291,7 +291,10 @@ public class TickHandler {
         if (!ImGuiManager.INSTANCE.isInitialized() && Minecraft.getMinecraft().theWorld != null) {
             ImGuiManager.INSTANCE.ensureInit();
         }
-        if (Minecraft.getMinecraft().theWorld != null) BlockSender.flushSendQueue();
+        if (Minecraft.getMinecraft().theWorld != null) {
+            TerrainClient.sendNext();
+            BlockSender.flushSendQueue();
+        }
         NeiSearchTiming.tick(Minecraft.getMinecraft().currentScreen);
 
         DimensiumEditorMode editor = DimensiumEditorMode.INSTANCE;
@@ -520,11 +523,11 @@ public class TickHandler {
             if (tool == Tool.SCULPT_DRAW && InputHandler.isCtrlDown()) {
                 SculptToolState.INSTANCE.sculptInvert = !SculptToolState.INSTANCE.sculptInvert;
                 try {
-                    BrushApplicator.applyTool(mc.theWorld, WorldUtils.mopToCoord(mop));
+                    BrushApplicator.applyTool(mc.theWorld, mop);
                 } finally {
                     SculptToolState.INSTANCE.sculptInvert = !SculptToolState.INSTANCE.sculptInvert;
                 }
-            } else BrushApplicator.applyTool(mc.theWorld, WorldUtils.mopToCoord(mop));
+            } else BrushApplicator.applyTool(mc.theWorld, mop);
         }
         PerfTrace.pop();
         PerfTrace.end(16);

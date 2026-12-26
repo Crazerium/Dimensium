@@ -4,6 +4,13 @@ All notable changes to Dimensium will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com). Run `scripts/release.sh <version>` to cut a release.
 
 ## [Unreleased]
+### Editor changes for 0.11.0
+- Import heightmaps up to 2,048 × 2,048 with linear grayscale sampling, a terrain preview, cancellable server placement and per-session undo.
+- Keep large tile snapshot sessions on disk, add opt-in operator capture for additional tile NBT and preserve supported tile data when picking palette materials. Store saved palettes in separate files.
+- Accept blueprint and pack drops on supported SDL clients. Prefer an image-filtered native file picker when available.
+- Apply Sculpt on the previewed face, stabilize the conflict dialog and hide additional entity and tile renders in the viewport.
+- Add a local frame editor and curved path previews to the optional Block Reel mod. Allow a specific redstone trigger position for physical playback.
+
 ### Editor changes for 0.10.0
 - Preview LittleTiles boxes and ArchitectureCraft shapes, preserve more multipart blocks and Carpenter's Barrier covers, and reconnect Catwalks after edits. Ctrl+Enter allows approximate transforms on supported tiles.
 - Read ordinary blocks in existing chunks outside the client's view for Copy, Cut and Move. Cancel pending reads with Esc. Report Roughen preparation and server progress.

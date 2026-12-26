@@ -10,6 +10,7 @@ import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.editor.history.TileArchive;
 import github.thehighcruw.dimensium.editor.history.TileSnapshots;
 import github.thehighcruw.dimensium.editor.overlay.StatusBar;
+import github.thehighcruw.dimensium.editor.tool.state.PaletteTiles;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import java.io.IOException;
 import java.util.Arrays;
@@ -124,6 +125,7 @@ public abstract class PacketTileArchive implements IPacket {
         @Override
         @SideOnly(Side.CLIENT)
         public IPacket executeClient(NetHandlerPlayClient handler) {
+            if (count == 1 && PaletteTiles.accept(first, this)) return null;
             SelectionState sel = SelectionState.INSTANCE;
             if (first != sel.firstTile || count != sel.tileCount) return null;
             byte[] archive = sel.tileReceiver.receive(this);

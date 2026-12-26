@@ -42,6 +42,9 @@ public class EntityRendererTransformer implements IClassTransformer {
         if (transformedName.equals("net.minecraft.client.renderer.WorldRenderer")) return maskMesh(bytes, false);
         if (transformedName.equals("com.gtnewhorizons.angelica.rendering.celeritas.AngelicaChunkBuilderMeshingTask"))
             return maskMesh(bytes, true);
+        if (transformedName.equals("net.minecraft.client.renderer.entity.RenderManager")) return dispatch(bytes, false);
+        if (transformedName.equals("net.minecraft.client.renderer.tileentity.TileEntityRendererDispatcher"))
+            return dispatch(bytes, true);
         if (!transformedName.equals(ENTITY_RENDERER_CLASS)) return bytes;
 
         ClassNode classNode = new ClassNode();
@@ -109,6 +112,44 @@ public class EntityRendererTransformer implements IClassTransformer {
                                 "github/thehighcruw/dimensium/editor/tool/manipulating/move/MoveRenderMask",
                                 "read",
                                 "(Ljava/lang/Object;III)Ljava/lang/Object;",
+                                false));
+                patched = true;
+            }
+        }
+        if (!patched) return bytes;
+        ClassWriter writer = new ClassWriter(0);
+        node.accept(writer);
+        return writer.toByteArray();
+    }
+
+    /** Keep the original argument stack. Only wrap the world-space call, leaving inventory renderers alone. */
+    private static byte[] dispatch(byte[] bytes, boolean tile) {
+        ClassNode node = new ClassNode();
+        new ClassReader(bytes).accept(node, 0);
+        String mapped = tile ? "Lnet/minecraft/tileentity/TileEntity;" : "Lnet/minecraft/entity/Entity;";
+        String raw = tile ? "Laor;" : "Lsa;";
+        String source = tile ? "F)V" : "FZ)Z";
+        String args = tile ? "DDDF)V" : "DDDFFZ)Z";
+        boolean patched = false;
+        for (var method : node.methods) {
+            if (!method.desc.equals("(" + mapped + source) && !method.desc.equals("(" + raw + source)) continue;
+            for (var instruction : method.instructions.toArray()) {
+                if (!(instruction instanceof MethodInsnNode call)
+                        || call.getOpcode() != Opcodes.INVOKEVIRTUAL
+                        || !call.owner.equals(node.name)) continue;
+                if (!call.desc.equals("(" + mapped + args) && !call.desc.equals("(" + raw + args)) continue;
+                if (!call.name.equals("a")
+                        && !call.name.equals(tile ? "func_147549_a" : "func_147939_a")
+                        && !(tile && call.name.equals("renderTileEntityAt"))) continue;
+                method.instructions.set(
+                        call,
+                        new MethodInsnNode(
+                                Opcodes.INVOKESTATIC,
+                                tile
+                                        ? "github/thehighcruw/dimensium/editor/tool/manipulating/move/MoveRenderMask"
+                                        : "github/thehighcruw/dimensium/editor/handler/CartRenderGuard",
+                                "render",
+                                "(Ljava/lang/Object;Ljava/lang/Object;" + args,
                                 false));
                 patched = true;
             }

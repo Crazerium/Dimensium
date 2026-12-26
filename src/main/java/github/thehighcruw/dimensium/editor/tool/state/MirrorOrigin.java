@@ -219,6 +219,9 @@ public final class MirrorOrigin {
                 int meta = mirrorMeta(block, data[1], mask);
                 if (sculptWorld != null) {
                     if (!proposal.allowsSource(sculptWorld, pos)) continue;
+                    if (!sculptWorld.blockExists(pos.x(), pos.y(), pos.z())) continue;
+                    var dest = sculptWorld.getBlock(pos.x(), pos.y(), pos.z());
+                    if (dest.hasTileEntity(sculptWorld.getBlockMetadata(pos.x(), pos.y(), pos.z()))) continue;
                     proposal.stage(sculptWorld, pos, block, meta);
                 } else proposal.proposed.put(key, new int[] {data[0], meta});
             }

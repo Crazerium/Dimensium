@@ -13,13 +13,13 @@ import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
+import github.thehighcruw.dimensium.editor.tool.state.PaletteTiles;
 import github.thehighcruw.dimensium.editor.window.RecentBlockHistory;
 import github.thehighcruw.dimensium.editor.window.imgui.DeferredItemRender;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.imgui.ItemGrid;
 import github.thehighcruw.dimensium.shared.util.BlockUtils;
 import github.thehighcruw.dimensium.shared.util.RenderUtils;
-import github.thehighcruw.dimensium.shared.util.WorldUtils;
 import imgui.ImGui;
 import imgui.ImVec2;
 import imgui.flag.ImGuiCol;
@@ -390,17 +390,18 @@ public class BlockPickerPopup {
     public void finishPick(boolean accept) {
         if (!pickingWorld) return;
         pickingWorld = false;
-        ItemStack picked = accept
-                ? WorldUtils.blockStackFromMop(Minecraft.getMinecraft().theWorld, RenderUtils.raycastAtCursor())
-                : null;
-        if (picked == null) {
+        if (!accept) {
             pendingOpen = true;
             return;
         }
         var cb = callback;
         close();
-        RecentBlockHistory.add(picked);
-        if (cb != null) cb.accept(picked);
+        PaletteTiles.pick(RenderUtils.raycastAtCursor(), picked -> {
+            if (picked != null) {
+                RecentBlockHistory.add(picked);
+                if (cb != null) cb.accept(picked);
+            } else if (cb != null) open(cb);
+        });
     }
 
     private void confirmSelection(List<ItemStack> results, int clicked) {

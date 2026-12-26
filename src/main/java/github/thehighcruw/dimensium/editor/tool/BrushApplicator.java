@@ -63,6 +63,10 @@ public class BrushApplicator {
                 coord.z(),
                 1,
                 Vec3.createVectorHelper(coord.x() + 0.5, coord.y() + 0.5, coord.z() + 0.5));
+        applyTool(world, mop);
+    }
+
+    public static void applyTool(World world, MovingObjectPosition mop) {
         BrushStrategy strategy = BRUSHES.get(DimensiumEditorMode.INSTANCE.getSelectedTool());
         if (strategy != null) strategy.apply(world, mop);
     }

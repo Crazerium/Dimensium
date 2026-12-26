@@ -88,15 +88,45 @@ public final class ImageImportPopup {
         placed = null;
     }
 
-    private void choose() {
-        if (java.awt.GraphicsEnvironment.isHeadless()) {
-            failed = true;
-            return;
+    private static File nativeDialog(boolean model) throws ReflectiveOperationException {
+        var stackClass = Class.forName("org.lwjgl.system.MemoryStack");
+        var pointers = Class.forName("org.lwjgl.PointerBuffer");
+        var tiny = Class.forName("org.lwjgl.util.tinyfd.TinyFileDialogs");
+        var stack = stackClass.getMethod("stackPush").invoke(null);
+        try {
+            String[] patterns = model ? new String[] {"*.glb"} : new String[] {"*.png", "*.jpg", "*.jpeg", "*.svg"};
+            Object filters = stackClass.getMethod("mallocPointer", int.class).invoke(stack, patterns.length);
+            for (String pattern : patterns) {
+                Object text = stackClass.getMethod("UTF8", CharSequence.class).invoke(stack, pattern);
+                pointers.getMethod("put", java.nio.ByteBuffer.class).invoke(filters, text);
+            }
+            pointers.getMethod("flip").invoke(filters);
+            String title = model ? "GLB" : "PNG / JPEG / SVG";
+            String path = (String) tiny.getMethod(
+                            "tinyfd_openFileDialog",
+                            CharSequence.class,
+                            CharSequence.class,
+                            pointers,
+                            CharSequence.class,
+                            boolean.class)
+                    .invoke(null, title, "", filters, title, false);
+            return path == null ? null : new File(path);
+        } finally {
+            stackClass.getMethod("close").invoke(stack);
         }
+    }
+
+    private void choose() {
         boolean chooseModel = modelMode;
         var choice = new CompletableFuture<File>();
         choosing = choice;
         java.awt.EventQueue.invokeLater(() -> {
+            try {
+                choice.complete(nativeDialog(chooseModel));
+                return;
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+                // Older LWJGL installations still have the JDK chooser.
+            }
             try {
                 var dialog = new FileDialog(
                         (java.awt.Frame) null, chooseModel ? "GLB" : "PNG / JPEG / SVG", FileDialog.LOAD);

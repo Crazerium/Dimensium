@@ -122,6 +122,11 @@ public class ServerEditQueue {
     }
 
     /** Stop only the sender's active transaction and only while there are still blocks left to write. */
+    static boolean hasPending(UUID id) {
+        var queue = queues.get(id);
+        return queue != null && !queue.isEmpty();
+    }
+
     public static void requestCancel(EntityPlayerMP player, int txId) {
         Queue<PendingEdit> queue = queues.get(player.getUniqueID());
         PendingEdit edit = queue == null ? null : queue.peek();
@@ -172,6 +177,7 @@ public class ServerEditQueue {
     @SubscribeEvent
     public void onServerTick(TickEvent.ServerTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
+        TerrainQueue.tick();
         for (Queue<PendingEdit> q : queues.values()) {
             PendingEdit edit = q.peek();
             if (edit == null) continue;

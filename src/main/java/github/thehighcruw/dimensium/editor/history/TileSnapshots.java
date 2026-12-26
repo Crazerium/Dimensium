@@ -33,20 +33,26 @@ public final class TileSnapshots {
     private static final String FLOOD = "de.keridos.floodlights.tileentity.TileEntityElectricFloodlight";
     private static final String PIPE = "gregtech.api.metatileentity.BaseMetaPipeEntity";
     private static final Map<UUID, TileSnapshots> sessions = new HashMap<>();
-    private final Map<Integer, State> saved = new HashMap<>();
+    private final SnapshotStore saved = new SnapshotStore();
     // An undo may remove an energized lamp only while the same tile placed by this
     // session still exists. Unloaded tiles and replacement blocks lose this privilege.
     private final Map<TileEntity, NBTTagCompound> placedLamps = new java.util.WeakHashMap<>();
+    private boolean trusted;
     private int nextHistoryKey = -1;
     private int weight;
     public final PacketTileArchive.Receiver transfer = new PacketTileArchive.Receiver();
 
     public static TileSnapshots forPlayer(EntityPlayerMP player) {
-        return sessions.computeIfAbsent(player.getUniqueID(), ignored -> new TileSnapshots());
+        TileSnapshots session = sessions.computeIfAbsent(player.getUniqueID(), ignored -> new TileSnapshots());
+        session.trusted = DimensiumConfig.trustedTileNbt
+                && player.capabilities.isCreativeMode
+                && player.canCommandSenderUseCommand(2, "dimensium");
+        return session;
     }
 
     public static void clear(UUID id) {
-        sessions.remove(id);
+        var session = sessions.remove(id);
+        if (session != null) session.saved.close();
     }
 
     public static boolean supported(TileEntity tile) {
@@ -171,6 +177,12 @@ public final class TileSnapshots {
         final NBTTagCompound data;
 
         final Vec3DInt pos;
+        private int encodedSize;
+
+        int bytes() {
+            if (encodedSize == 0) encodedSize = SnapshotStore.encodedSize(data);
+            return encodedSize;
+        }
 
         State(TileEntity tile, NBTTagCompound data) {
             this(
@@ -202,7 +214,7 @@ public final class TileSnapshots {
             Vec3DInt origin = null;
             for (int i = 0; i < count; i++) {
                 State state = saved.get(first + i);
-                if (state == null) return null;
+                if (state == null || (state.type.startsWith(TrustedTile.PREFIX) && !trusted)) return null;
                 if (origin == null) origin = state.pos;
                 if (LITTLE.equals(state.type)) links.add(state.pos, state.data, state.data, 0);
                 NBTTagCompound entry = new NBTTagCompound();
@@ -225,10 +237,7 @@ public final class TileSnapshots {
     }
 
     public boolean importTiles(int first, int count, byte[] archive) {
-        if (first <= 0
-                || count < 1
-                || first > Integer.MAX_VALUE - count
-                || count > TileArchive.MAX_TILES - saved.size()) return false;
+        if (first <= 0 || count < 1 || first > Integer.MAX_VALUE - count || count > TileArchive.MAX_TILES) return false;
         try {
             NBTTagCompound root = TileArchive.open(archive, TileArchive.key());
             NBTTagList list = root.getTagList("tiles", 10);
@@ -240,18 +249,29 @@ public final class TileSnapshots {
                 NBTTagCompound entry = list.getCompoundTagAt(i);
                 Block block = Block.getBlockFromName(entry.getString("block"));
                 String type = entry.getString("type");
-                if (!nativeAdapter(type)
+                if (type.startsWith(TrustedTile.PREFIX)) {
+                    if (!trusted || TrustedTile.payload(entry.getCompoundTag("data")) == null) return false;
+                } else if (!nativeAdapter(type)
                         && (!DecorativeTiles.accepts(block)
                                 || DecorativeTiles.extract(entry.getCompoundTag("data")) == null)) return false;
                 int meta = entry.getInteger("meta");
                 if (block == null || !block.hasTileEntity(meta)) return false;
                 NBTTagCompound data = entry.getCompoundTag("data");
                 int[] pos = entry.getIntArray("offset");
-                bytes += data.toString().length() * 2;
-                if (bytes > 16 * 1024 * 1024 - weight) return false;
-                incoming.put(first + i, new State(block, meta, type, data, Vec3DInt.from(pos[0], pos[1], pos[2])));
+                State state = new State(block, meta, type, data, Vec3DInt.from(pos[0], pos[1], pos[2]));
+                if (state.bytes() > 32 * 1024 * 1024 - bytes) return false;
+                bytes += state.bytes();
+                incoming.put(first + i, state);
             }
-            saved.putAll(incoming);
+            int inserted = 0;
+            try {
+                while (inserted < count) {
+                    if (!saved.put(first + inserted, incoming.get(first + inserted))) return false;
+                    inserted++;
+                }
+            } finally {
+                if (inserted < count) while (inserted > 0) saved.remove(first + --inserted);
+            }
             weight += bytes;
             return true;
         } catch (IOException | RuntimeException ex) {
@@ -260,14 +280,15 @@ public final class TileSnapshots {
     }
 
     public boolean capture(World world, int key, int x, int y, int z) {
-        return capture(world, key, x, y, z, false);
+        return capture(world, key, x, y, z, false, false);
     }
 
-    private boolean capture(World world, int key, int x, int y, int z, boolean replay) {
-        if (saved.containsKey(key)
-                || saved.size() >= 16384
-                || weight >= 16 * 1024 * 1024
-                || !world.blockExists(x, y, z)) return false;
+    public boolean captureRequested(World world, int key, int x, int y, int z, boolean raw) {
+        return capture(world, key, x, y, z, false, raw);
+    }
+
+    private boolean capture(World world, int key, int x, int y, int z, boolean replay, boolean raw) {
+        if (saved.containsKey(key) || !world.blockExists(x, y, z)) return false;
         try {
             TileEntity tile = world.getTileEntity(x, y, z);
             NBTTagCompound data = extract(tile, key < 0);
@@ -281,12 +302,27 @@ public final class TileSnapshots {
                 tile.writeToNBT(backup);
                 if (matchesLamp(backup, placedLamps.get(tile))) data = backup;
             }
+            boolean fallback = data == null
+                    && raw
+                    && trusted
+                    && TrustedTile.eligible(tile)
+                    && !nativeAdapter(tile.getClass().getName());
+            if (fallback) {
+                NBTTagCompound complete = new NBTTagCompound();
+                tile.writeToNBT(complete);
+                data = TrustedTile.payload(complete);
+            }
             if (data == null) return false;
-            State state = new State(tile, data);
-            int bytes = data.toString().length() * 2;
-            if (bytes > 16 * 1024 * 1024 - weight) return false;
-            saved.put(key, state);
-            weight += bytes;
+            State state = fallback
+                    ? new State(
+                            tile.getBlockType(),
+                            tile.getBlockMetadata(),
+                            TrustedTile.PREFIX + tile.getClass().getName(),
+                            data,
+                            Vec3DInt.from(x, y, z))
+                    : new State(tile, data);
+            if (!saved.put(key, state)) return false;
+            weight += state.bytes();
             return true;
         } catch (RuntimeException e) {
             Dimensium.logger.warn("Cannot capture tile at {}, {}, {}", x, y, z, e);
@@ -305,6 +341,7 @@ public final class TileSnapshots {
     static final class Batch {
 
         private boolean replay;
+        private boolean trusted;
         final SpecialNeighbors neighbors = new SpecialNeighbors();
 
         final Map<int[], NBTTagCompound> transformed = new java.util.IdentityHashMap<>();
@@ -340,7 +377,9 @@ public final class TileSnapshots {
         }
 
         boolean add(int[] op, State state, boolean before) {
-            if (!nativeAdapter(state.type) && !DecorativeTiles.accepts(state.block)) return false;
+            if (state.type.startsWith(TrustedTile.PREFIX)) {
+                if (!trusted) return false;
+            } else if (!nativeAdapter(state.type) && !DecorativeTiles.accepts(state.block)) return false;
             int code = op.length > 6 ? op[6] : 0;
             if (code < 0 || code >= 48) return false;
             NBTTagCompound tag = state.data;
@@ -382,6 +421,7 @@ public final class TileSnapshots {
     /** Validate the entire batch before clearing even one source position. */
     int[][] prepare(World world, List<int[]> ops, Batch batch) {
         failedOperation = null;
+        batch.trusted = trusted;
         int initialKey = nextHistoryKey;
         int initialWeight = weight;
         int[][] before = new int[ops.size()][];
@@ -443,7 +483,7 @@ public final class TileSnapshots {
                         }
                     }
                     int key = nextHistoryKey--;
-                    if (!capture(world, key, x, y, z, batch.replay)) {
+                    if (!capture(world, key, x, y, z, batch.replay, true)) {
                         var tile = world.getTileEntity(x, y, z);
                         Dimensium.logger.warn(
                                 "Edit rejected at {},{},{} on {} meta {}. Cannot preserve tile {} ({} snapshots, {} bytes)",
@@ -527,7 +567,12 @@ public final class TileSnapshots {
             return;
         }
         TileEntity tile = world.getTileEntity(op[0], op[1], op[2]);
-        if (tile == null || !state.type.equals(tile.getClass().getName())) {
+        String actual = tile == null ? "" : tile.getClass().getName();
+        boolean raw = state.type.startsWith(TrustedTile.PREFIX);
+        if (tile == null
+                || !(raw
+                        ? state.type.equals(TrustedTile.PREFIX + actual) && TrustedTile.eligible(tile)
+                        : state.type.equals(actual))) {
             throw new IllegalStateException("Expected " + state.type + " at " + op[0] + "," + op[1] + "," + op[2]);
         }
         if (!DATA.equals(state.type) || tag.hasKey("oc:node")) tile.readFromNBT(tag);

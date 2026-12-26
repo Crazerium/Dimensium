@@ -5,6 +5,7 @@
 package github.thehighcruw.dimensium.network;
 
 import com.gtnewhorizon.gtnhlib.network.base.IPacket;
+import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.history.TileArchive;
 import github.thehighcruw.dimensium.editor.history.TileSnapshots;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
@@ -22,6 +23,7 @@ public final class PacketTileCapture implements IPacket {
     private final List<int[]> entries = new ArrayList<>();
 
     private int exportCount;
+    private boolean trusted;
 
     public static int reserve(int count) {
         return NEXT.getAndAdd(count) + 1;
@@ -44,6 +46,7 @@ public final class PacketTileCapture implements IPacket {
     public void send(boolean archive) {
         for (int i = 0; i < entries.size(); i += 1024) {
             PacketTileCapture packet = new PacketTileCapture();
+            packet.trusted = DimensiumConfig.trustedTileNbt;
             packet.entries.addAll(entries.subList(i, Math.min(i + 1024, entries.size())));
             if (archive && i + 1024 >= entries.size()) packet.exportCount = entries.size();
             PacketHandler.CHANNEL.sendToServer(packet);
@@ -55,6 +58,7 @@ public final class PacketTileCapture implements IPacket {
         buf.writeShort(entries.size());
         buf.writeInt(exportCount);
         for (int[] row : entries) for (int value : row) buf.writeInt(value);
+        if (trusted) buf.writeBoolean(true);
     }
 
     @Override
@@ -64,6 +68,7 @@ public final class PacketTileCapture implements IPacket {
         if (n == 0 || exportCount < 0 || exportCount > TileArchive.MAX_TILES || n > 1024)
             throw new IOException("Tile capture too large");
         for (int i = 0; i < n; i++) entries.add(new int[] {buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt()});
+        trusted = buf.isReadable() && buf.readBoolean();
     }
 
     @Override
@@ -71,7 +76,8 @@ public final class PacketTileCapture implements IPacket {
         if (!PacketUtils.requireCreative(handler, "PacketTileCapture")) return null;
         var player = handler.playerEntity;
         TileSnapshots snapshots = TileSnapshots.forPlayer(player);
-        for (int[] row : entries) if (row[0] > 0) snapshots.capture(player.worldObj, row[0], row[1], row[2], row[3]);
+        for (int[] row : entries)
+            if (row[0] > 0) snapshots.captureRequested(player.worldObj, row[0], row[1], row[2], row[3], trusted);
         if (exportCount > 0) {
             int first = entries.get(entries.size() - 1)[0] - exportCount + 1;
             if (first > 0)

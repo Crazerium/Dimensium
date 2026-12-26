@@ -18,6 +18,7 @@ import github.thehighcruw.dimensium.editor.tool.Tool;
 import github.thehighcruw.dimensium.editor.tool.creating.modelling.ModellingToolState;
 import github.thehighcruw.dimensium.editor.tool.creating.path.PathToolState;
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapePlacementState;
+import github.thehighcruw.dimensium.editor.tool.manipulating.elevation.TerrainClient;
 import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
 import github.thehighcruw.dimensium.editor.tool.painting.gradient.GradientToolState;
 import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
@@ -25,6 +26,7 @@ import github.thehighcruw.dimensium.editor.tool.selecting.lasso.LassoSelectToolS
 import github.thehighcruw.dimensium.editor.tool.selecting.magic.ColourControls;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.tool.state.MirrorOrigin;
+import github.thehighcruw.dimensium.editor.tool.state.PaletteTiles;
 import github.thehighcruw.dimensium.editor.tool.utility.ruler.RulerToolState;
 import github.thehighcruw.dimensium.editor.window.SelectionWindow;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
@@ -70,6 +72,7 @@ public class DimensiumEditorMode {
     public void selectTool(Tool tool) {
         if (tool == Tool.MOVE) MoveToolState.INSTANCE.failedVersion = -1;
         if (selectedTool != tool) {
+            TerrainClient.dismiss();
             if (selectedTool == Tool.MOVE) MoveToolState.INSTANCE.cancel();
             RemoteSelection.cancel();
             ColourControls.INSTANCE.close();
@@ -174,6 +177,7 @@ public class DimensiumEditorMode {
     }
 
     private void closeEditorPopups() {
+        TerrainClient.dismiss();
         BuilderToolState.INSTANCE.fillPreview = null;
         MoveToolState.INSTANCE.cancel();
         StackPlacement.INSTANCE.cancel();
@@ -204,6 +208,7 @@ public class DimensiumEditorMode {
      * client-side editor state so re-joining a world starts clean.
      */
     public void fullReset() {
+        PaletteTiles.reset();
         RemoteSelection.cancel();
         MirrorOrigin.reset();
         MoveToolState.INSTANCE.submittedVersion = -1;

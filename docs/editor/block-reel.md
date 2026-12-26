@@ -3,7 +3,7 @@ layout: docs
 title: Block Reel
 ---
 
-Block Reel is a separate, optional Forge 1.7.10 mod. Use the runtime `blockreel-<version>.jar` on a test server or in single player. It runs without Dimensium. The commands require permission level 2.
+Block Reel is a separate, optional Forge 1.7.10 mod. Use the runtime `blockreel-<version>.jar` on a test server or in single player. It runs without Dimensium. The server commands under `/blockreel` require permission level 2. Install the same JAR on the client to use the local `/reel` tools.
 
 **Playback places real blocks.** Start in a disposable world, in an empty box away from players and machinery. The entire playback area must be loaded. A changed block stops playback when the next frame is applied. The mod will not clear a mismatched area.
 
@@ -33,7 +33,9 @@ Frame numbers start at 1. This example creates a new recording with different du
 /blockreel list
 ```
 
-The optional arguments after the coordinates are a tick offset, reverse playback and pulse mode. Use an integer or a range such as `0:19` for the offset. Use `true` or `false` for each switch. Pulse mode waits on the first frame and starts one cycle on a rising redstone signal at the minimum corner.
+The optional arguments after the coordinates are a tick offset, reverse playback and pulse mode. Use an integer or a range such as `0:19` for the offset. Use `true` or `false` for each switch. Pulse mode waits on the first frame and starts one cycle on a rising redstone signal. By default a new instance watches the boundary of the box. Existing saves without a trigger keep the old minimum corner.
+
+To select one trigger, append its three local coordinates relative to the minimum corner. For example, `/blockreel play blink signal 40 70 10 0 false true 2 0 0` watches (42, 70, 10).
 
 Playback skips unloaded areas and areas outside the server view distance of all players. A loop uses elapsed world ticks to find its current frame on return. Instances cannot overlap. Each dimension supports up to 16 instances.
 
@@ -42,4 +44,15 @@ Playback skips unloaded areas and areas outside the server view distance of all 
 - `/blockreel remove street` clears the current frame and unregisters the instance if the area still matches.
 - `/blockreel stop street` unregisters the instance **and leaves the current blocks in place**. Remove the instance directly if you want to clear it.
 
-Recordings live in `blockreels/<name>.json` in the server directory. Instances are saved with the world. The current version has a command timeline and fixed playback boxes. It has no visual timeline or moving vehicle paths.
+Recordings live in `blockreels/<name>.json` in the server directory. Instances are saved with the world.
+
+## Local timeline and motion preview
+
+The client reads `blockreels/<name>.json` in the game directory. Copy a recording there if it was captured on another computer. These tools keep recordings local.
+
+1. Use `/reel edit lights` to open the timeline. Select a frame, enter a duration in ticks or use the step buttons. Move frames earlier or later, duplicate or delete them. Enter a new recording name and choose **Save copy**.
+2. Stand at a point on the desired path and run `/reel point`. Move and repeat for each point. Use between 2 and 128 points. Use `/reel back` to remove the last point.
+3. Use `/reel path lights 240` to preview a closed curve with a 240-tick lap. Use `/reel path lights,blink 240 4 17` for four copies chosen from two local recordings with seed 17. A path accepts up to eight names and 32 copies.
+4. Use `/reel stop` to end the preview or `/reel clear` to also discard the path points.
+
+The moving models are visible only to the local player. They have no collision and leave the world unchanged. Physical playback with `/blockreel play` stays in a fixed box.
