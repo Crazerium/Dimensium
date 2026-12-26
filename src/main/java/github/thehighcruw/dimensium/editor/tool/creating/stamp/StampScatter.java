@@ -4,6 +4,8 @@
  */
 package github.thehighcruw.dimensium.editor.tool.creating.stamp;
 
+import github.thehighcruw.dimensium.editor.tool.brushes.BrushState;
+import github.thehighcruw.dimensium.editor.tool.brushes.BrushUtil;
 import github.thehighcruw.dimensium.shared.math.Vec2DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import java.util.ArrayList;
@@ -64,14 +66,15 @@ public class StampScatter {
             long locationSeed = mixLocationSeed(toolSeed, pos.x(), pos.z());
             Random locationRng = new Random(locationSeed);
 
-            if (locationRng.nextFloat() > state.baseChance) continue;
+            float chance = locationRng.nextFloat();
+            if (state.scatter && chance >= state.baseChance) continue;
 
             int entryIdx = pickWeighted(state.blueprints, weightSum, locationRng);
             StampEntry entry = state.blueprints.get(entryIdx);
 
             float minDist = state.minSpacingPct
                     * Math.max(entry.clipDim().x(), entry.clipDim().z());
-            if (minDist > 0f && isTooClose(result, pos.x(), pos.z(), minDist)) continue;
+            if (minDist > 1f && isTooClose(result, pos.x(), pos.z(), minDist)) continue;
 
             float yaw = state.randomYaw ? locationRng.nextFloat() * 360f : 0f;
             boolean flipX = state.randomXFlip && locationRng.nextBoolean();
@@ -80,8 +83,20 @@ public class StampScatter {
             // anchorY: top surface of the hit block → place blueprint base one block above
             result.add(new StampInstance(
                     entryIdx, pos.plus(0, 1 + entry.offsetY, 0), yaw, flipX, flipY, flipZ, locationSeed));
+            if (!state.scatter) break;
         }
         return result;
+    }
+
+    /** Stamp uses a horizontal slice. Preserve the 3D brush's shape and hollow checks. */
+    static void forLayer(BrushState brush, java.util.function.Consumer<Vec3DInt> accept) {
+        int r = brush.brushRadius;
+        var size = Vec3DInt.from(r, brush.brushShape.hasHeight ? brush.brushHeight : r, r);
+        var extent = Vec3DInt.from(r, 0, r);
+        Vec3DInt.forEachInclusive(extent.negate(), extent, offset -> {
+            if (BrushUtil.inShape(brush.brushShape, offset, size)
+                    && (!brush.hollow || !BrushUtil.isInterior(brush.brushShape, offset, size))) accept.accept(offset);
+        });
     }
 
     /** Mixes a base seed with x/z coordinates to produce a unique per-cell seed. */

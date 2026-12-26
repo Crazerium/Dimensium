@@ -70,4 +70,23 @@ public class SectionNotificationTest {
         org.junit.Assert.assertEquals(1, ServerEditQueue.drainNotifications(pending, calls::add, 64, op -> false));
         org.junit.Assert.assertEquals(1, calls.size());
     }
+
+    @Test
+    public void keepExistingFollowsTheCorrectCellsWhenLinkedBlocksMoveFirst() {
+        var batch = new TileSnapshots.Batch();
+        var rows = new java.util.ArrayList<int[]>();
+        for (int x = 0; x < 8; x++) rows.add(new int[] {x, 20, -8, 1, 0});
+        var before = rows.toArray(new int[0][]);
+        batch.needsAir.set(0);
+        batch.needsAir.set(4);
+        batch.needsAir.set(7);
+        for (int x : new int[] {1, 4, 6})
+            batch.machines.add(github.thehighcruw.dimensium.shared.math.Vec3DInt.from(x, 20, -8));
+        org.junit.Assert.assertEquals(3, batch.groupLinked(rows, before));
+        for (int i = 0; i < rows.size(); i++) {
+            org.junit.Assert.assertSame(before[i], rows.get(i));
+            int x = rows.get(i)[0];
+            org.junit.Assert.assertEquals(x == 0 || x == 4 || x == 7, batch.needsAir.get(i));
+        }
+    }
 }

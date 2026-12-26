@@ -1,0 +1,142 @@
+/*
+ * Copyright (c) 2026 TheHighcruw
+ * SPDX-License-Identifier: MIT
+ */
+package github.thehighcruw.dimensium.editor.window.popup;
+
+import github.thehighcruw.dimensium.Dimensium;
+import github.thehighcruw.dimensium.editor.blueprint.BlueprintIO;
+import github.thehighcruw.dimensium.editor.blueprint.BlueprintPack;
+import github.thehighcruw.dimensium.editor.blueprint.BlueprintRegistry;
+import github.thehighcruw.dimensium.editor.overlay.I18n;
+import github.thehighcruw.dimensium.editor.tool.state.EditorFiles;
+import imgui.ImGui;
+import java.io.File;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.Set;
+
+final class BlueprintTransfers {
+
+    final Set<File> selected = new LinkedHashSet<>();
+    private File[] archives;
+    private File drop;
+    private volatile File imported;
+    private volatile boolean busy;
+    private volatile String message = "";
+
+    void refresh() {
+        archives = new File(BlueprintIO.getBlueprintsDir(), "import")
+                .listFiles(file -> file.isFile() && file.getName().endsWith(".zip"));
+    }
+
+    File poll() {
+        if (drop == null) drop = BlueprintDrop.poll();
+        if (busy || imported == null) return null;
+        File ready = imported;
+        imported = null;
+        selected.clear();
+        selected.add(ready);
+        return ready;
+    }
+
+    float height() {
+        return (drop == null ? 3.3f : 4.7f) * ImGui.getFrameHeightWithSpacing();
+    }
+
+    void select(File file, boolean additive) {
+        if (!additive) selected.clear();
+        if (!selected.remove(file)) selected.add(file);
+    }
+
+    void toggleGroup(java.util.Collection<File> files) {
+        if (selected.containsAll(files)) selected.removeAll(files);
+        else selected.addAll(files);
+    }
+
+    void failure(Exception e) {
+        Dimensium.logger.warn("Blueprint library operation failed", e);
+        message = "!";
+    }
+
+    void renderActions(Runnable use) {
+        if (drop != null) {
+            ImGui.beginDisabled(busy);
+            if (ImGui.smallButton("X##drop")) drop = null;
+            ImGui.sameLine();
+            if (drop != null
+                    && ImGui.smallButton(I18n.format("dimensium.library.import") + " " + drop.getName() + "###drop")) {
+                acceptDrop(drop);
+                drop = null;
+            }
+            ImGui.endDisabled();
+        }
+        ImGui.beginDisabled(busy || selected.size() != 1);
+        if (ImGui.smallButton(I18n.format("dimensium.palette.use"))) use.run();
+        ImGui.endDisabled();
+        ImGui.sameLine();
+        ImGui.beginDisabled(busy || selected.isEmpty());
+        if (ImGui.smallButton("ZIP (" + selected.size() + ")")) transfer(null);
+        if (ImGui.isItemHovered()) ImGui.setTooltip(".minecraft/dimensium/blueprints/export");
+        ImGui.endDisabled();
+        ImGui.sameLine();
+        if (ImGui.smallButton(I18n.format("dimensium.palette.open_dir")))
+            EditorFiles.openLocal("dimensium/blueprints", true);
+        ImGui.beginDisabled(busy);
+        ImGui.setNextItemWidth(-1);
+        if (ImGui.beginCombo("##import", I18n.format("dimensium.library.import"))) {
+            if (ImGui.selectable(I18n.format("dimensium.library.pasteFiles")) && !BlueprintDrop.pasteFiles())
+                message = I18n.format("dimensium.library.noFiles");
+            ImGui.textDisabled(".minecraft/dimensium/blueprints/import");
+            if (ImGui.smallButton(I18n.format("dimensium.palette.open_dir") + "##incoming"))
+                EditorFiles.openLocal("dimensium/blueprints/import", true);
+            if (archives != null) for (File file : archives) if (ImGui.selectable(file.getName())) transfer(file);
+            ImGui.endCombo();
+        }
+        ImGui.endDisabled();
+        ImGui.textDisabled(busy ? "..." : message);
+    }
+
+    private void acceptDrop(File file) {
+        var root = BlueprintIO.getBlueprintsDir().toPath();
+        busy = true;
+        var worker = new Thread(
+                () -> {
+                    try {
+                        var result = BlueprintPack.importDrop(root, file.toPath());
+                        message = result.getFileName().toString();
+                        if (result.toFile().isFile()) imported = result.toFile();
+                        BlueprintRegistry.INSTANCE.forceReload();
+                    } catch (Exception e) {
+                        failure(e);
+                    } finally {
+                        busy = false;
+                    }
+                },
+                "Dimensium-blueprint-drop");
+        worker.setDaemon(true);
+        worker.start();
+    }
+
+    private void transfer(File archive) {
+        var root = BlueprintIO.getBlueprintsDir().toPath();
+        var files = new ArrayList<>(selected);
+        busy = true;
+        Thread worker = new Thread(
+                () -> {
+                    try {
+                        message = archive == null
+                                ? BlueprintPack.export(root, files)
+                                : BlueprintPack.unpack(root, archive.toPath());
+                        if (archive != null) BlueprintRegistry.INSTANCE.forceReload();
+                    } catch (Exception e) {
+                        failure(e);
+                    } finally {
+                        busy = false;
+                    }
+                },
+                "Dimensium-blueprint-pack");
+        worker.setDaemon(true);
+        worker.start();
+    }
+}

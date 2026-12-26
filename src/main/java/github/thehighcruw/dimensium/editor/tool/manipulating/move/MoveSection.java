@@ -37,6 +37,10 @@ public class MoveSection implements ToolSection {
                 DimensiumConfig.moveAutoConfirm = !DimensiumConfig.moveAutoConfirm;
                 DimensiumConfig.save();
             }
+            if (ImGui.checkbox(I18n.format("dimensium.move.keep"), DimensiumConfig.keepMoving)) {
+                DimensiumConfig.keepMoving = !DimensiumConfig.keepMoving;
+                DimensiumConfig.save();
+            }
             if (ImGui.checkbox(I18n.format("dimensium.move.clear"), DimensiumConfig.clearAfterMove)) {
                 DimensiumConfig.clearAfterMove = !DimensiumConfig.clearAfterMove;
                 DimensiumConfig.save();

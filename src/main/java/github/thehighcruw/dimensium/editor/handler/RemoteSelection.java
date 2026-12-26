@@ -12,6 +12,8 @@ import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.tool.Tool;
 import github.thehighcruw.dimensium.editor.tool.mask.MaskNode;
 import github.thehighcruw.dimensium.editor.tool.mask.RemoteMask;
+import github.thehighcruw.dimensium.editor.tool.mask.ToolMask;
+import github.thehighcruw.dimensium.editor.tool.mask.ToolMaskRegistry;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.network.PacketCaptureRequest;
 import github.thehighcruw.dimensium.network.PacketCaptureResponse;
@@ -37,7 +39,7 @@ public final class RemoteSelection {
     private static final Vec3DInt SIZE = Vec3DInt.from(16, 256, 16);
     private final Map<Vec3DInt, java.util.BitSet> slices = new java.util.LinkedHashMap<>();
     private final Map<Long, SelectionState.BlockData> blocks = new HashMap<>();
-    private final int first = PacketTileCapture.reserve(TileArchive.MAX_TILES);
+    private final int first;
     private final PacketTileArchive.Receiver receiver = new PacketTileArchive.Receiver();
     private int captured, total;
     private Vec3DInt corner;
@@ -51,6 +53,62 @@ public final class RemoteSelection {
 
     private RemoteSelection(Consumer<Map<Long, SelectionState.BlockData>> receive) {
         this.receive = receive;
+        first = receive == null ? 0 : PacketTileCapture.reserve(TileArchive.MAX_TILES);
+    }
+
+    private DestinationFilter destinations;
+    private Consumer<List<int[]>> send;
+    private String signature;
+    private boolean scanning;
+
+    private static String signature(ToolMask mask) {
+        return mask == null ? "" : mask.getRole().name() + mask.toMaskString();
+    }
+
+    /** Keep missing client chunks distinct from real air. A mask-only read never captures NBT. */
+    public static boolean filterDestinations(List<int[]> rows, boolean keep, Consumer<List<int[]>> send) {
+        if (rows.isEmpty()) return false;
+        var active = ToolMaskRegistry.INSTANCE.getActiveMask();
+        var root = active != null && active.getRole().appliesToDestination() ? active.getRoot() : null;
+        if (root == null && !keep) {
+            send.accept(rows);
+            return true;
+        }
+        if (pending != null && pending.current()) {
+            StatusBar.INSTANCE.showMessage("dimensium.remote.busy");
+            return false;
+        }
+        var job = new RemoteSelection(null);
+        job.destinations = new DestinationFilter(rows, keep, root);
+        job.send = send;
+        job.signature = signature(active);
+        job.sampling = true;
+        job.scanning = true;
+        pending = job;
+        tick();
+        return true;
+    }
+
+    private void scanDestinations() {
+        if (!signature.equals(signature(ToolMaskRegistry.INSTANCE.getActiveMask()))) {
+            fail("dimensium.stack.mask_changed");
+            return;
+        }
+        started = System.nanoTime();
+        try {
+            if (!destinations.advance(started + 3_000_000L, world, this::plan, this::read, selection::contains)) return;
+        } catch (IllegalArgumentException ex) {
+            fail("dimensium.stack.remote_mask");
+            return;
+        }
+        scanning = false;
+        if (!slices.isEmpty()) {
+            total = slices.size();
+            next();
+        } else {
+            pending = null;
+            send.accept(destinations.result());
+        }
     }
 
     private boolean allowEmpty;
@@ -102,6 +160,10 @@ public final class RemoteSelection {
         if (job == null) return;
         if (!job.current()) {
             pending = null;
+            return;
+        }
+        if (job.scanning) {
+            job.scanDestinations();
             return;
         }
         if (job.cursor == null) {
@@ -171,6 +233,10 @@ public final class RemoteSelection {
     private void next() {
         started = System.nanoTime();
         if (slices.isEmpty()) {
+            if (destinations != null) {
+                scanning = true;
+                return;
+            }
             if (sampling) {
                 sampling = false;
                 reads = distinct = 0;

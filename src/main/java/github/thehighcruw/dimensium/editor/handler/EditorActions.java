@@ -242,15 +242,15 @@ public final class EditorActions {
         if (material == null) return;
         List<int[]> ops = new ArrayList<>(sel.size());
         for (long key : sel.getSelectedBlocks()) ops.add(TileMaterial.operation(SelectionState.unpack(key), material));
-        BlockSender.sendChunked(ops, I18n.format("dimensium.action.fill"));
+        BlockSender.sendFiltered(ops, false, I18n.format("dimensium.action.fill"), null);
     }
 
     public static void erase() {
         SelectionState sel = SelectionState.INSTANCE;
         if (!sel.hasSelection()) return;
         long version = sel.renderVersion;
-        BlockSender.sendChunked(
-                SelectionOps.selectionToAirOps(sel), I18n.format("dimensium.action.erase"), (tx, done) -> {
+        BlockSender.sendFiltered(
+                SelectionOps.selectionToAirOps(sel), false, I18n.format("dimensium.action.erase"), (tx, done) -> {
                     if (sel.renderVersion == version) sel.clearSelection();
                 });
     }
@@ -298,7 +298,7 @@ public final class EditorActions {
                                     : new int[] {pos.x(), pos.y(), pos.z(), 0, 0, snapshot, 49});
         }
         long version = sel.renderVersion;
-        BlockSender.sendChunked(removals, I18n.format("dimensium.action.cut"), (tx, done) -> {
+        BlockSender.sendFiltered(removals, false, I18n.format("dimensium.action.cut"), (tx, done) -> {
             if (sel.renderVersion == version) sel.clearSelection();
             StatusBar.INSTANCE.showMessage("dimensium.clipboard.cut_saved");
         });

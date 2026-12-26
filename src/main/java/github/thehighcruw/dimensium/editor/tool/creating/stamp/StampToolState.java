@@ -24,6 +24,7 @@ public class StampToolState {
     /** Persistent seed. Combined with each location's x/z to deterministically vary placements. */
     public long toolSeed = ThreadLocalRandom.current().nextInt();
 
+    public boolean scatter = true;
     public float baseChance = 1.0f;
     /** Fraction of max(clipW, clipD) used as minimum distance between stamp anchors. */
     public float minSpacingPct = 1.0f;
@@ -36,5 +37,5 @@ public class StampToolState {
 
     public final List<StampEntry> blueprints = new ArrayList<>();
 
-    private StampToolState() {}
+    StampToolState() {}
 }

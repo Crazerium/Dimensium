@@ -31,8 +31,24 @@ final class LibraryCompletion extends ImGuiInputTextCallback {
         if (submit) flags |= ImGuiInputTextFlags.EnterReturnsTrue;
         boolean changed = ImGui.inputTextWithHint(id, hint, value, flags, this);
         if (ImGui.isItemActive()) {
-            update(value.get());
+            String current = value.get();
+            int start = update(current);
             if (!options.isEmpty()) {
+                String suffix = options.get(index)
+                        .substring(current.substring(start).trim().length());
+                float x = ImGui.getItemRectMinX()
+                        + ImGui.getStyle().getFramePaddingX()
+                        + ImGui.calcTextSizeX(current)
+                        + 2;
+                if (x + ImGui.calcTextSizeX(suffix)
+                        < ImGui.getItemRectMaxX() - ImGui.getStyle().getFramePaddingX()) {
+                    ImGui.getWindowDrawList()
+                            .addText(
+                                    x,
+                                    ImGui.getItemRectMinY() + ImGui.getStyle().getFramePaddingY(),
+                                    ImGui.getColorU32(imgui.flag.ImGuiCol.TextDisabled),
+                                    suffix);
+                }
                 ImGui.beginTooltip();
                 for (int i = Math.max(0, index - 2); i < Math.min(index + 3, options.size()); i++) {
                     if (i == index)

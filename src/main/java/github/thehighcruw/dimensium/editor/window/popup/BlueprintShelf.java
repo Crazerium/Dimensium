@@ -4,16 +4,13 @@
  */
 package github.thehighcruw.dimensium.editor.window.popup;
 
-import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.blueprint.Blueprint;
 import github.thehighcruw.dimensium.editor.blueprint.BlueprintIO;
-import github.thehighcruw.dimensium.editor.blueprint.BlueprintPack;
 import github.thehighcruw.dimensium.editor.blueprint.BlueprintRegistry;
 import github.thehighcruw.dimensium.editor.handler.EditorActions;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
-import github.thehighcruw.dimensium.editor.tool.state.EditorFiles;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.imgui.ToggleableWindow;
 import github.thehighcruw.dimensium.shared.InputHandler;
@@ -36,16 +33,12 @@ public final class BlueprintShelf extends ToggleableWindow {
     public static final BlueprintShelf INSTANCE = new BlueprintShelf();
     private final ImString query = new ImString(256), tags = new ImString(4096);
     private final LibraryCompletion completion = new LibraryCompletion();
-    private final Set<File> selected = new LinkedHashSet<>();
+    private final BlueprintTransfers transfers = new BlueprintTransfers();
+    private final Set<File> selected = transfers.selected;
     private final Set<String> cloud = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
     private final Set<String> closed = new LinkedHashSet<>();
     private final Map<String, List<Map.Entry<File, Blueprint>>> folders = new TreeMap<>();
-    private File[] archives;
-    private File drop;
-    private volatile File imported;
     private long revision = -1, nextRefresh;
-    private volatile boolean busy;
-    private volatile String message = "";
 
     private BlueprintShelf() {
         super(true);
@@ -68,18 +61,12 @@ public final class BlueprintShelf extends ToggleableWindow {
         if (!on.get()) setOpen(false);
         captureBounds();
         if (visible) {
-            if (drop == null) drop = BlueprintDrop.poll();
-            if (imported != null && !busy) {
-                var ready = imported;
-                imported = null;
-                selected.clear();
-                selected.add(ready);
-                if (!ClipboardPlacementState.INSTANCE.active && loadDropped(ready)) EditorActions.paste();
-            }
+            File ready = BlueprintBrowserPopup.INSTANCE.isOpen() ? null : transfers.poll();
+            if (ready != null && !ClipboardPlacementState.INSTANCE.active && loadDropped(ready)) EditorActions.paste();
             refresh();
             renderSearch();
             renderTree();
-            renderActions();
+            transfers.renderActions(this::load);
         }
         ImGui.end();
     }
@@ -90,7 +77,7 @@ public final class BlueprintShelf extends ToggleableWindow {
         if (System.nanoTime() >= nextRefresh) {
             nextRefresh = System.nanoTime() + 1_000_000_000L;
             registry.refresh();
-            archives = new File(dir, "import").listFiles(file -> file.getName().endsWith(".zip"));
+            transfers.refresh();
         }
         if (revision == registry.revision()) return;
         revision = registry.revision();
@@ -116,6 +103,29 @@ public final class BlueprintShelf extends ToggleableWindow {
         ImGui.inputTextWithHint("##find", I18n.format("dimensium.blueprint.browser.search.name.tip"), query);
         ImGui.setNextItemWidth(-1);
         completion.input("##tags", I18n.format("dimensium.library.tags"), tags, cloud, true, false);
+        if (!cloud.isEmpty()) {
+            ImGui.beginChild(
+                    "##shelfTags",
+                    0,
+                    ImGui.getFrameHeightWithSpacing() * 2,
+                    false,
+                    imgui.flag.ImGuiWindowFlags.HorizontalScrollbar);
+            if (ImGui.isWindowHovered())
+                ImGui.setScrollX(ImGui.getScrollX() - ImGui.getIO().getMouseWheel() * ImGui.getFontSize() * 3);
+            var active = TagQuery.parse(tags.get());
+            int i = 0;
+            for (var option : cloud) {
+                if (i > 0) ImGui.sameLine();
+                ImGuiManager.INSTANCE.requestGlyphs(option);
+                String prefix = active.contains(option.toLowerCase(Locale.ROOT)) ? "* " : "";
+                if (ImGui.smallButton(prefix + option + "##shelfTag" + i++))
+                    tags.set(TagQuery.toggle(
+                            tags.get(),
+                            option,
+                            InputHandler.isCtrlDown() || ImGui.getIO().getKeyShift()));
+            }
+            ImGui.endChild();
+        }
         if (ImGui.smallButton(I18n.format("dimensium.shelf.expand"))) closed.clear();
         ImGui.sameLine();
         if (ImGui.smallButton(I18n.format("dimensium.shelf.collapse"))) closed.addAll(folders.keySet());
@@ -124,7 +134,7 @@ public final class BlueprintShelf extends ToggleableWindow {
     private void renderTree() {
         String search = query.get().trim().toLowerCase(Locale.ROOT);
         var terms = TagQuery.parse(tags.get());
-        ImGui.beginChild("##tree", 0, -(drop == null ? 3.3f : 4.7f) * ImGui.getFrameHeightWithSpacing(), true);
+        ImGui.beginChild("##tree", 0, -transfers.height(), true);
         int id = 0;
         for (var folder : folders.entrySet()) {
             String key = folder.getKey();
@@ -138,8 +148,7 @@ public final class BlueprintShelf extends ToggleableWindow {
             if (files.isEmpty()) continue;
             ImGui.pushID(id++);
             if (ImGui.smallButton(selected.containsAll(files) ? "[-]" : "[+]")) {
-                if (selected.containsAll(files)) selected.removeAll(files);
-                else selected.addAll(files);
+                transfers.toggleGroup(files);
             }
             ImGui.sameLine();
             if (ImGui.selectable(
@@ -155,8 +164,7 @@ public final class BlueprintShelf extends ToggleableWindow {
     private void renderRow(File file) {
         String name = file.getName();
         if (ImGui.selectable("    " + name.substring(0, name.lastIndexOf('.')), selected.contains(file))) {
-            if (!InputHandler.isCtrlDown()) selected.clear();
-            if (!selected.remove(file)) selected.add(file);
+            transfers.select(file, InputHandler.isCtrlDown());
             if (ImGui.isMouseDoubleClicked(0)) load();
         }
     }
@@ -165,7 +173,7 @@ public final class BlueprintShelf extends ToggleableWindow {
         try {
             return BlueprintIO.load(file, 1000000).copyToClipboard(SelectionState.INSTANCE);
         } catch (Exception e) {
-            failure(e);
+            transfers.failure(e);
             return false;
         }
     }
@@ -176,90 +184,7 @@ public final class BlueprintShelf extends ToggleableWindow {
             if (BlueprintIO.load(selected.iterator().next()).copyToClipboard(SelectionState.INSTANCE))
                 ClipboardPlacementState.INSTANCE.cancel();
         } catch (Exception e) {
-            failure(e);
+            transfers.failure(e);
         }
-    }
-
-    private void failure(Exception e) {
-        Dimensium.logger.warn("Blueprint library operation failed", e);
-        message = "!";
-    }
-
-    private void renderActions() {
-        if (drop != null) {
-            ImGui.beginDisabled(busy);
-            if (ImGui.smallButton("X##drop")) drop = null;
-            ImGui.sameLine();
-            if (drop != null
-                    && ImGui.smallButton(I18n.format("dimensium.library.import") + " " + drop.getName() + "###drop")) {
-                acceptDrop(drop);
-                drop = null;
-            }
-            ImGui.endDisabled();
-        }
-        ImGui.beginDisabled(busy || selected.size() != 1);
-        if (ImGui.smallButton(I18n.format("dimensium.palette.use"))) load();
-        ImGui.endDisabled();
-        ImGui.sameLine();
-        ImGui.beginDisabled(busy || selected.isEmpty());
-        if (ImGui.smallButton("ZIP (" + selected.size() + ")")) transfer(null);
-        if (ImGui.isItemHovered()) ImGui.setTooltip("blueprints/export");
-        ImGui.endDisabled();
-        ImGui.sameLine();
-        if (ImGui.smallButton(I18n.format("dimensium.palette.open_dir")))
-            EditorFiles.openLocal("dimensium/blueprints", true);
-        ImGui.beginDisabled(busy);
-        ImGui.setNextItemWidth(-1);
-        if (ImGui.beginCombo("##import", I18n.format("dimensium.library.import") + " (blueprints/import)")) {
-            if (ImGui.selectable(I18n.format("dimensium.library.pasteFiles")) && !BlueprintDrop.pasteFiles())
-                message = I18n.format("dimensium.library.noFiles");
-            if (archives != null) for (File file : archives) if (ImGui.selectable(file.getName())) transfer(file);
-            ImGui.endCombo();
-        }
-        ImGui.endDisabled();
-        ImGui.textDisabled(busy ? "..." : message);
-    }
-
-    private void acceptDrop(File file) {
-        var root = BlueprintIO.getBlueprintsDir().toPath();
-        busy = true;
-        var worker = new Thread(
-                () -> {
-                    try {
-                        var result = BlueprintPack.importDrop(root, file.toPath());
-                        message = result.getFileName().toString();
-                        if (result.toFile().isFile()) imported = result.toFile();
-                        BlueprintRegistry.INSTANCE.forceReload();
-                    } catch (Exception e) {
-                        failure(e);
-                    } finally {
-                        busy = false;
-                    }
-                },
-                "Dimensium-blueprint-drop");
-        worker.setDaemon(true);
-        worker.start();
-    }
-
-    private void transfer(File archive) {
-        var root = BlueprintIO.getBlueprintsDir().toPath();
-        var files = new ArrayList<>(selected);
-        busy = true;
-        Thread worker = new Thread(
-                () -> {
-                    try {
-                        message = archive == null
-                                ? BlueprintPack.export(root, files)
-                                : BlueprintPack.unpack(root, archive.toPath());
-                        if (archive != null) BlueprintRegistry.INSTANCE.forceReload();
-                    } catch (Exception e) {
-                        failure(e);
-                    } finally {
-                        busy = false;
-                    }
-                },
-                "Dimensium-blueprint-pack");
-        worker.setDaemon(true);
-        worker.start();
     }
 }

@@ -14,7 +14,6 @@ import github.thehighcruw.dimensium.editor.tool.ToolSection;
 import github.thehighcruw.dimensium.editor.tool.utility.ruler.RulerToolState.Mode;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
-import github.thehighcruw.dimensium.shared.util.RenderUtils;
 import imgui.ImGui;
 import imgui.type.ImInt;
 import imgui.type.ImString;
@@ -62,12 +61,7 @@ public class RulerSection implements ToolSection {
         if (ImGui.button("+##addGuide")) {
             var camera = FreecamState.INSTANCE.cameraEntity;
             if (camera != null) {
-                var hit = RenderUtils.raycastAtCursor();
-                var point =
-                        hit == null || hit.typeOfHit != net.minecraft.util.MovingObjectPosition.MovingObjectType.BLOCK
-                                ? CameraTarget.pointAtDistance(camera, DimensiumConfig.directionalRadius)
-                                : Vec3DInt.from(hit.blockX, hit.blockY, hit.blockZ);
-                state.spawn(point);
+                state.spawn(state.mode == Mode.PROTRACTOR ? Vec3DInt.ZERO : CameraTarget.measurementPoint(camera));
             }
         }
         ImGui.textWrapped(

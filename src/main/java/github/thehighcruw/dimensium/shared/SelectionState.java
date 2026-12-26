@@ -171,7 +171,8 @@ public class SelectionState {
     }
 
     public void completeArchive(byte[] archive) {
-        tileArchive = archive;
+        // An empty response can also be a rejected *upload*. Retain the local signed archive for retry.
+        if (archive.length > 0 || tileArchive == null) tileArchive = archive;
         Runnable pending = onArchive;
         onArchive = null;
         if (archive.length > 0 && pending != null) pending.run();

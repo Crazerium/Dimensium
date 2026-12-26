@@ -40,4 +40,14 @@ public class BoxFaceTest {
             assertEquals(hi, a.max(b));
         }
     }
+
+    @Test
+    public void editableFlatBoxesExposeBothDirectionsOnlyAlongThinAxes() {
+        var base = Vec3DInt.from(8, 63, -32);
+        for (int mask = 0; mask < 8; mask++) {
+            var end = base.plus(Vec3DInt.from(mask & 1, mask & 2, mask & 4));
+            assertEquals(7 ^ mask, MoveSelectionState.coincidentAxes(base, end));
+            assertEquals(7 ^ mask, MoveSelectionState.coincidentAxes(end, base));
+        }
+    }
 }

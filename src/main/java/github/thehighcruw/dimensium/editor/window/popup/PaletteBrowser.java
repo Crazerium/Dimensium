@@ -105,6 +105,7 @@ public final class PaletteBrowser {
     }
 
     private int requestedInput = -1;
+    private final LibraryCompletion plainInput = new LibraryCompletion();
 
     private void focusInput(int index) {
         if (requestedInput == index) {
@@ -115,18 +116,21 @@ public final class PaletteBrowser {
 
     private void advanceInput(int index) {
         if (ImGui.isItemActive() && InputHandler.isCtrlDown() && ImGui.isKeyPressed(ImGuiKey.Tab)) {
-            requestedInput = Math.floorMod(index + (ImGui.getIO().getKeyShift() ? -1 : 1), 3);
+            int fields = marked.size() == 1 ? 4 : marked.isEmpty() ? 2 : 1;
+            requestedInput = Math.floorMod(index + (ImGui.getIO().getKeyShift() ? -1 : 1), fields);
         }
     }
 
     private void edit(PaletteCategory cat, PaletteRegistry registry) {
         focusInput(0);
         ImGui.setNextItemWidth(-1);
-        boolean submit = ImGui.inputTextWithHint(
+        boolean submit = plainInput.input(
                 "##rename",
                 I18n.format("dimensium.palette.name"),
                 name,
-                imgui.flag.ImGuiInputTextFlags.EnterReturnsTrue);
+                java.util.Collections.emptyList(),
+                false,
+                true);
         advanceInput(0);
         ImGui.setNextItemWidth(ImGui.getContentRegionAvailX() * .4f);
         var names = new java.util.TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
@@ -178,6 +182,7 @@ public final class PaletteBrowser {
         entries.close();
         source = palette;
         marked.clear();
+        requestedInput = -1;
         filter = result = "";
         removing = null;
         load = callback;
@@ -220,8 +225,16 @@ public final class PaletteBrowser {
                                 || ImGui.getMousePosX() > ImGui.getWindowPosX() + ImGui.getWindowWidth()
                                 || ImGui.getMousePosY() > ImGui.getWindowPosY() + ImGui.getWindowHeight()));
         ImGui.setNextItemWidth(-1);
-        if (ImGui.inputTextWithHint("##find", I18n.format("dimensium.palette.find"), search))
-            ImGuiManager.INSTANCE.requestGlyphs(search.get());
+        int searchIndex = marked.size() == 1 ? 3 : marked.isEmpty() ? 1 : 0;
+        focusInput(searchIndex);
+        if (plainInput.input(
+                "##find",
+                I18n.format("dimensium.palette.find"),
+                search,
+                java.util.Collections.emptyList(),
+                false,
+                false)) ImGuiManager.INSTANCE.requestGlyphs(search.get());
+        advanceInput(searchIndex);
         String query = search.get().trim().toLowerCase(Locale.ROOT);
         PaletteRegistry registry = PaletteRegistry.INSTANCE;
         List<PaletteCategory> categories = registry.getCategories();
@@ -342,10 +355,18 @@ public final class PaletteBrowser {
             }
         } else {
             ImGui.setNextItemWidth(-1);
-            if (ImGui.inputTextWithHint("##name", I18n.format("dimensium.palette.name"), name)) {
+            focusInput(0);
+            if (plainInput.input(
+                    "##name",
+                    I18n.format("dimensium.palette.name"),
+                    name,
+                    java.util.Collections.emptyList(),
+                    false,
+                    false)) {
                 ImGuiManager.INSTANCE.requestGlyphs(name.get());
                 failed = false;
             }
+            advanceInput(0);
             boolean submit =
                     (ImGui.isItemActive() || ImGui.isItemDeactivated()) && CreateBlueprintPopup.submitPressed();
             String title = name.get().trim();

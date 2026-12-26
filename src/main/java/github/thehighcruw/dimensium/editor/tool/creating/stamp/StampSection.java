@@ -102,15 +102,20 @@ public class StampSection implements ToolSection {
         ImGui.text(I18n.format("dimensium.ui.section.stamp.options"));
         ImGui.separator();
 
+        if (ImGui.checkbox(I18n.format("dimensium.stamp.scatter"), state.scatter)) state.scatter = !state.scatter;
+        if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.stamp.scatter_hint"));
+        ImGui.beginDisabled(!state.scatter);
         int[] radius = {BrushState.INSTANCE.brushRadius};
         if (EditorSlider.sliderInt(I18n.format("dimensium.stamp.radius"), radius, 1, 64))
             BrushState.INSTANCE.brushRadius = radius[0];
+        ImGui.endDisabled();
         var seed = new imgui.type.ImInt((int) state.toolSeed);
         if (ImGui.inputInt("Seed##scatter", seed)) state.toolSeed = seed.get();
         if (ImGui.button(I18n.format("dimensium.stamp.reseed") + "##ts")) {
             state.toolSeed = ThreadLocalRandom.current().nextInt();
         }
 
+        ImGui.beginDisabled(!state.scatter);
         baseChance[0] = state.baseChance;
         if (EditorSlider.sliderFloat(
                 I18n.format("dimensium.stamp.base_chance") + "##bc",
@@ -131,6 +136,7 @@ public class StampSection implements ToolSection {
 
         ImGui.spacing();
 
+        ImGui.endDisabled();
         ImBoolean cbYaw = new ImBoolean(state.randomYaw);
         if (ImGui.checkbox(I18n.format("dimensium.stamp.random_yaw") + "##ry", cbYaw)) state.randomYaw = cbYaw.get();
 

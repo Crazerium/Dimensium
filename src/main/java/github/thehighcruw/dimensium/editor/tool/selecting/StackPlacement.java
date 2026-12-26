@@ -570,9 +570,9 @@ public final class StackPlacement {
                 start();
             }
         };
-        if (mask != null && mask.getRole().appliesToDestination())
-            EditorWork.place(copies.size(), copies::get, action, select);
-        else BlockSender.sendChunkedLazy(() -> new ArrayList<>(copies), action, select);
+        if (mask != null && mask.getRole().appliesToDestination()) {
+            if (!BlockSender.sendFiltered(copies, false, action, select)) return;
+        } else BlockSender.sendChunkedLazy(() -> new ArrayList<>(copies), action, select);
         if (keep) {
             resetDraft();
             updateLayer();

@@ -25,6 +25,16 @@ title: Fork updates
 | 0.16.0 | Arbitrary turns for clipped LittleTiles geometry and guarded moves of active AE2 crafting CPUs. |
 | 0.17.0 | Stamp and Path snapshots, pipeline materials, per-copy links, mirrored tiles, remote Stack, heightmap palettes and faster dense previews. |
 | 0.18.0 | Native angled LittleTiles parts, configurable NBT directions, ProjectRed pipes and lights, additional GT and AE2 devices and remote Stack mask sampling. |
+| 0.19.0 | Destination masks beyond view distance, Move and box controls, single stamps, blueprint pack selection, signed clipboard retries and mask drag-and-drop. |
+
+## Changes in 0.19.0
+
+- Press **G**, **R** or **S** while editing a box to commit it and start the transform. For distant blocks, wait for the capture to finish. A box one block thick has a handle on each face. Turn off **Continue moving after confirm** to return to Select after a successful Move. **Clear selection after moving** controls whether the result stays selected. Hiding the selection hides the Move preview. The handles remain interactive.
+- For a Stack that repeats a filtered source into empty space, choose **Source Only**. With **Both**, the destination must also match. Destination masks and **Keep Existing** can query existing chunks beyond view distance. Press **Esc** to cancel a pending read. A remote mask can sample up to 4,194,304 positions in 4,096 chunks, including neighbors, with at most 33,554,432 lookups. A partial Move is rejected. Keep Existing also checks for air on the server before placement. If a location becomes occupied during a large edit, the server stops the batch. Undo can revert the portion already written.
+- If clipboard tile references stop working, exit the paste preview and try **Clipboard → Reload tile data**. This sends the signed archive for validation again. The button requires a saved archive. If the server rejects it, check permissions and capture the complete structure again. Missing data cannot be recovered from a thumbnail.
+- Use **Ctrl+click** or **Select blueprints for ZIP** to build a pack in either blueprint browser. Scroll the tags to narrow the results. Use the controls at the bottom to import or export. You can also paste or drop local `.dblueprint` and ZIP files.
+- In the palette browser use **Tab** to complete a tag or folder, **Ctrl+Tab** and **Ctrl+Shift+Tab** to switch fields, and **Enter** to submit. Drag a palette block onto a mask folder or a block filter to use its ID and metadata.
+- In Stamp, disable **Scatter** to place one copy at the first contact point. Enable it for a brush stroke with density, spacing and seed controls. Use the measurements panel to add a point under the centre of the viewport.
 
 ## Special blocks
 

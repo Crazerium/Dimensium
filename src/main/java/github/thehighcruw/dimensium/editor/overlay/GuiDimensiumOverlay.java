@@ -9,6 +9,7 @@ import github.thehighcruw.dimensium.DimensiumEditorMode;
 import github.thehighcruw.dimensium.editor.freecam.CameraTarget;
 import github.thehighcruw.dimensium.editor.freecam.FreecamState;
 import github.thehighcruw.dimensium.editor.handler.ExtrudeHelper;
+import github.thehighcruw.dimensium.editor.handler.RemoteSelection;
 import github.thehighcruw.dimensium.editor.handler.SelectionOps;
 import github.thehighcruw.dimensium.editor.history.ClientEditHistory;
 import github.thehighcruw.dimensium.editor.history.TileMaterial;
@@ -24,7 +25,6 @@ import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapePlacementSta
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapeToolState;
 import github.thehighcruw.dimensium.editor.tool.manipulating.modify.ModifyToolState;
 import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
-import github.thehighcruw.dimensium.editor.tool.mask.ToolMaskRegistry;
 import github.thehighcruw.dimensium.editor.tool.painting.painter.PainterToolState;
 import github.thehighcruw.dimensium.editor.tool.selecting.BooleanOp;
 import github.thehighcruw.dimensium.editor.tool.selecting.MoveSelectionState;
@@ -62,7 +62,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.entity.EntityLivingBase;
@@ -425,15 +424,22 @@ public final class GuiDimensiumOverlay {
             return;
         }
         List<int[]> moveOps = ms.plannedMove();
-        List<Vec3DInt> coords = new ArrayList<>(moveOps.size());
-        for (int[] op : moveOps) coords.add(Vec3DInt.from(op[0], op[1], op[2]));
-        if (ToolMaskRegistry.INSTANCE.filter(coords).size() != coords.size()) {
-            StatusBar.INSTANCE.showMessage("dimensium.move.masked");
-            return;
-        }
+        var preview = ms.preview;
+        RemoteSelection.filterDestinations(moveOps, false, filtered -> {
+            if (!ms.active || ms.preview != preview || ms.capturedSelVersion != sel.renderVersion) return;
+            if (filtered.size() != moveOps.size()) {
+                StatusBar.INSTANCE.showMessage("dimensium.move.masked");
+                return;
+            }
+            submitMove(ms, sel, moveOps);
+        });
+    }
+
+    private static void submitMove(MoveToolState ms, SelectionState sel, List<int[]> moveOps) {
         long version = sel.renderVersion;
         ms.submittedVersion = version;
         boolean clear = DimensiumConfig.clearAfterMove;
+        boolean keepMoving = DimensiumConfig.keepMoving;
         BlockSender.sendMove(moveOps, I18n.format("dimensium.action.move"), success -> {
             if (ms.submittedVersion == version) ms.submittedVersion = -1;
             if (success && sel.renderVersion == version) {
@@ -443,6 +449,13 @@ public final class GuiDimensiumOverlay {
                     for (int[] op : moveOps)
                         if (op[3] != 0) destination.add(SelectionState.pack(Vec3DInt.from(op[0], op[1], op[2])));
                     sel.applyOp(destination, BooleanOp.REPLACE);
+                }
+                var editor = DimensiumEditorMode.INSTANCE;
+                if (!keepMoving
+                        && editor.isActive()
+                        && editor.getSelectedTool() == Tool.MOVE
+                        && !ClipboardPlacementState.INSTANCE.active) {
+                    editor.selectTool(Tool.SELECT);
                 }
             }
         });
@@ -576,12 +589,20 @@ public final class GuiDimensiumOverlay {
             StatusBar.INSTANCE.showMessage("dimensium.clipboard.special_transform");
             return;
         }
-        BlockSender.sendChunkedLazy(
-                () -> placing,
-                I18n.format("dimensium.action.paste"),
-                DimensiumConfig.selectOnPaste ? BlockSender.selectAfter(false) : null);
-        StatusBar.INSTANCE.showMessage("dimensium.clipboard.queued");
-        cps.cancel();
+        var preview = cps.preview;
+        RemoteSelection.filterDestinations(placing, false, filtered -> {
+            if (!cps.active || cps.preview != preview) return;
+            if (filtered.isEmpty()) {
+                StatusBar.INSTANCE.showMessage("dimensium.work.filtered");
+                return;
+            }
+            BlockSender.sendChunkedLazy(
+                    () -> filtered,
+                    I18n.format("dimensium.action.paste"),
+                    DimensiumConfig.selectOnPaste ? BlockSender.selectAfter(false) : null);
+            StatusBar.INSTANCE.showMessage("dimensium.clipboard.queued");
+            cps.cancel();
+        });
     }
 
     /** Cancels any pending fill proposal (called on LMB or tool switch). */
@@ -613,18 +634,6 @@ public final class GuiDimensiumOverlay {
         return best;
     }
 
-    private static List<int[]> proposalToOps(ChangeProposal proposal, boolean keepExisting) {
-        if (!keepExisting) return proposal.toOps();
-        List<int[]> ops = new ArrayList<>();
-        for (Map.Entry<Long, int[]> e : proposal.proposed.entrySet()) {
-            Vec3DInt wc = ChangeProposal.unpackKey(e.getKey());
-            if (WorldUtils.getBlock(Minecraft.getMinecraft().theWorld, wc) == Blocks.air) {
-                ops.add(ChangeProposal.toOperation(e.getKey(), e.getValue()));
-            }
-        }
-        return ops;
-    }
-
     public static void applyPath() {
         applyPath(false);
     }
@@ -634,7 +643,7 @@ public final class GuiDimensiumOverlay {
         ChangeProposal p = pts.preview;
         if (p == null || p.proposed.isEmpty()) return;
         String pathAction = I18n.format("dimensium.action.path", I18n.format(pts.curveType.labelKey));
-        List<int[]> ops = proposalToOps(p, pts.keepExisting);
+        List<int[]> ops = p.toOps();
         if (ops.isEmpty()) return;
         if (!approximate
                 && !DimensiumConfig.approximateTiles
@@ -643,8 +652,17 @@ public final class GuiDimensiumOverlay {
             return;
         }
         Runnable restore = pts.restoreAction();
-        BlockSender.sendChunked(ops, pathAction, (tx, done) -> ClientEditHistory.INSTANCE.rememberPath(tx, restore));
-        pts.finishPath();
+        boolean keep = pts.keepExisting;
+        RemoteSelection.filterDestinations(ops, keep, filtered -> {
+            if (p != pts.preview || pts.keepExisting != keep) return;
+            if (filtered.isEmpty()) {
+                StatusBar.INSTANCE.showMessage("dimensium.work.filtered");
+                return;
+            }
+            BlockSender.sendChunkedLazy(
+                    () -> filtered, pathAction, (tx, done) -> ClientEditHistory.INSTANCE.rememberPath(tx, restore));
+            pts.finishPath();
+        });
     }
 
     public static void confirmModify() {
@@ -696,16 +714,22 @@ public final class GuiDimensiumOverlay {
         }
 
         boolean keepExisting = mts.pasteMode == ModellingToolState.PasteMode.KEEP_EXISTING;
-        List<int[]> ops = proposalToOps(mts.preview, keepExisting);
-        if (!ops.isEmpty()) {
+        var preview = mts.preview;
+        RemoteSelection.filterDestinations(preview.toOps(), keepExisting, ops -> {
+            if (mts.preview != preview || keepExisting != (mts.pasteMode == ModellingToolState.PasteMode.KEEP_EXISTING))
+                return;
+            if (ops.isEmpty()) {
+                StatusBar.INSTANCE.showMessage("dimensium.work.filtered");
+                return;
+            }
             Runnable restore = mts.restoreAction();
             var select = DimensiumConfig.selectAfterModelling ? BlockSender.selectAfter(false) : null;
-            BlockSender.sendChunked(ops, I18n.format("dimensium.action.modelling"), (tx, done) -> {
+            BlockSender.sendChunkedLazy(() -> ops, I18n.format("dimensium.action.modelling"), (tx, done) -> {
                 ClientEditHistory.INSTANCE.rememberDraft(tx, restore, Tool.MODELLING);
                 if (select != null) select.accept(tx, done);
             });
-        }
-        mts.clear();
+            mts.clear();
+        });
     }
 
     /**

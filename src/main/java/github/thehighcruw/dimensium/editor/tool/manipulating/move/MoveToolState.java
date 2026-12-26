@@ -220,6 +220,11 @@ public class MoveToolState
     private boolean remote;
 
     public void activate(SelectionState sel, World world) {
+        activate(sel, world, 0);
+    }
+
+    /** A capture can complete asynchronously. Start the requested transform only after the snapshot is ready. */
+    public void activate(SelectionState sel, World world, int transformKey) {
         remote = false;
         if (!sel.hasSelection()) return;
         computeCoM(sel);
@@ -234,15 +239,15 @@ public class MoveToolState
                         snapshot = data;
                         remote = true;
                         computeCoM(sel);
-                        start(sel);
+                        start(sel, transformKey);
                     })) return;
             EditorActions.reportCaptureFailure(result);
             return;
         }
-        start(sel);
+        start(sel, transformKey);
     }
 
-    private void start(SelectionState sel) {
+    private void start(SelectionState sel, int transformKey) {
         failedVersion = -1;
         currentSnapshotVersion++;
         reset();
@@ -250,6 +255,7 @@ public class MoveToolState
         active = true;
         updateMask();
         recordPose();
+        if (transformKey != 0) command.key(this, transformKey, '\0', 0);
     }
 
     public long submittedVersion = -1;

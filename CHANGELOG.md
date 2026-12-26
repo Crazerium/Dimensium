@@ -4,6 +4,14 @@ All notable changes to Dimensium will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com). Run `scripts/release.sh <version>` to cut a release.
 
 ## [Unreleased]
+### Editor changes for 0.19.0
+- Start G/R/S from an unfinished selection box, even when the editor needs to fetch distant blocks. Show both handles on one-block axes. Add **Continue moving after confirm** and apply selection visibility to Move previews.
+- Evaluate destination masks in existing chunks outside the client view. Check **Keep Existing** again on the server before writing. Cancel a masked Move if it would apply only part of the selection.
+- Retry a clipboard's signed tile archive with **Reload tile data**. The server still validates the archive and permissions.
+- Select and transfer ZIP packs in both blueprint browsers. Add tag scrolling, palette name completion hints and keyboard navigation. Clarify Painter modes and image palette selection.
+- Support dropping palette blocks into masks, prevent cyclic mask moves and set the ImGui payload condition explicitly.
+- Turn off **Scatter** to place a single stamp. Sample only the brush layer used by Stamp. Aim new measurements from the centre of the viewport when using the sidebar.
+
 ### Editor changes for 0.18.0
 - Use native LittleTiles deformed boxes for compatible angled shapes. Sample complex cutouts more accurately and keep thin surfaces visible. Preserve exact quarter turns.
 - Inspect nested NBT lists and check restored data for trusted unknown tiles. Add optional per-block Forge direction mappings in `tileDirectionFields`.

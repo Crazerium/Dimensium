@@ -40,6 +40,43 @@ public record Blueprint(
         TileVisuals.INSTANCE.clear();
     }
 
+    /** Reissue a saved archive under fresh session handles without changing the saved blueprint. */
+    public static boolean reloadClipboard(SelectionState sel) {
+        if (sel.clipboard == null
+                || sel.tileCount <= 0
+                || sel.onArchive != null
+                || sel.tileArchive == null
+                || sel.tileArchive.length == 0) return false;
+        int first = PacketTileCapture.reserve(sel.tileCount);
+        if (!rebaseClipboard(sel, first)) return false;
+        PacketTileArchive.upload(first, sel.tileCount, sel.tileArchive);
+        TileVisuals.INSTANCE.load(first, sel.tileCount, sel.tileArchive);
+        handles.put(sel.tileArchive, first);
+        return true;
+    }
+
+    static boolean rebaseClipboard(SelectionState sel, int first) {
+        if (first < 1 || sel.firstTile < 1 || sel.tileCount < 1 || first > Integer.MAX_VALUE - sel.tileCount)
+            return false;
+        var seen = new java.util.BitSet();
+        for (var data : sel.clipboard.values()) {
+            if (data.snapshot() == 0) continue;
+            int index = data.snapshot() - sel.firstTile;
+            if (index < 0 || index >= sel.tileCount || seen.get(index)) return false;
+            seen.set(index);
+        }
+        if (seen.cardinality() != sel.tileCount) return false;
+        int previous = sel.firstTile;
+        var rebound = new HashMap<>(sel.clipboard);
+        rebound.replaceAll((key, data) -> data.snapshot() == 0
+                ? data
+                : new SelectionState.BlockData(data.block(), data.meta(), first + (data.snapshot() - previous)));
+        sel.clipboard = rebound;
+        sel.beginArchive(first, sel.tileCount, sel.tileArchive);
+        sel.clipboardVersion++;
+        return true;
+    }
+
     public int firstHandle() {
         if (tileArchive != null) {
             Integer cached = handles.get(tileArchive);

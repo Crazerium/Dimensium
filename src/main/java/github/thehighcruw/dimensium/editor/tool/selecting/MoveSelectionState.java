@@ -200,11 +200,18 @@ public class MoveSelectionState {
 
     /** Axis-flip hints so corner gizmos point outward from the selection. */
     public void configureMinGizmoFlips() {
+        minAxis.pairedAxes = autoEdit ? coincidentAxes(proposedMin, proposedMax) : 0;
         minAxis.axisFlip[0] = proposedMin.x() <= proposedMax.x() ? -1f : 1f;
         minAxis.axisFlip[1] =
                 proposedMin.y() < proposedMax.y() || (proposedMin.y() == proposedMax.y() && !autoEdit) ? -1f : 1f;
         minAxis.axisFlip[2] = proposedMin.z() <= proposedMax.z() ? -1f : 1f;
         System.arraycopy(minAxis.axisFlip, 0, minPlane.axisFlip, 0, 3);
+    }
+
+    static int coincidentAxes(Vec3DInt first, Vec3DInt second) {
+        return (first.x() == second.x() ? 1 : 0)
+                | (first.y() == second.y() ? 2 : 0)
+                | (first.z() == second.z() ? 4 : 0);
     }
 
     public void configureMaxGizmoFlips() {

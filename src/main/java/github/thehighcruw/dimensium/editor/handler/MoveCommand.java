@@ -156,7 +156,8 @@ public final class MoveCommand {
                 reset();
                 if (typed) move.recordPose();
                 boolean force = mods == Dimensium.MOD_CTRL;
-                if (move instanceof MoveToolState && (force || (DimensiumConfig.moveAutoConfirm && typed)))
+                if (move instanceof MoveToolState state
+                        && (force || (DimensiumConfig.moveAutoConfirm && (typed || state.history.current() > 0))))
                     GuiDimensiumOverlay.confirmMove(force);
                 else if (force && move instanceof ClipboardPlacementState)
                     GuiDimensiumOverlay.confirmClipboardPlacement(true);

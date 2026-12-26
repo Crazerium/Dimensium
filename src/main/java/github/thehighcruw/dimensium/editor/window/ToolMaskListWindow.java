@@ -87,7 +87,7 @@ public class ToolMaskListWindow extends ToggleableWindow {
 
         // Root-level drop target: move entry out of any folder to top level
         if (ImGui.beginDragDropTarget()) {
-            byte[] payload = ImGui.acceptDragDropPayload("MASK_LIST_ENTRY");
+            Boolean payload = ImGui.acceptDragDropPayload("MASK_LIST_ENTRY");
             if (payload != null && listDragEntry != null) {
                 applyListDrop(registry.entries);
             }
@@ -130,7 +130,7 @@ public class ToolMaskListWindow extends ToggleableWindow {
         ImGui.pushID(System.identityHashCode(targetList) * 31 + insertIndex);
         ImGui.dummy(ImGui.getContentRegionAvailX(), 3f);
         if (ImGui.beginDragDropTarget()) {
-            byte[] payload = ImGui.acceptDragDropPayload("MASK_LIST_ENTRY");
+            Boolean payload = ImGui.acceptDragDropPayload("MASK_LIST_ENTRY");
             if (payload != null && listDragEntry != null) {
                 applyPositionalDrop(targetList, insertIndex);
             }
@@ -140,6 +140,7 @@ public class ToolMaskListWindow extends ToggleableWindow {
     }
 
     private void applyPositionalDrop(List<MaskEntry> targetList, int insertIndex) {
+        if (MaskDrop.contains(listDragEntry, targetList)) return;
         int sourceIndex = listDragSourceList != null ? listDragSourceList.indexOf(listDragEntry) : -1;
         if (listDragSourceList != null) listDragSourceList.remove(listDragEntry);
         int adjusted = insertIndex;
@@ -165,7 +166,7 @@ public class ToolMaskListWindow extends ToggleableWindow {
 
         // Folder header is also a drop target (move into this folder)
         if (ImGui.beginDragDropTarget()) {
-            byte[] payload = ImGui.acceptDragDropPayload("MASK_LIST_ENTRY");
+            Boolean payload = ImGui.acceptDragDropPayload("MASK_LIST_ENTRY");
             if (payload != null && listDragEntry != null && listDragEntry != folder) {
                 applyListDrop(folder.entries);
             }
@@ -226,18 +227,14 @@ public class ToolMaskListWindow extends ToggleableWindow {
         if (ImGui.beginDragDropSource()) {
             listDragEntry = entry;
             listDragSourceList = sourceList;
-            ImGui.setDragDropPayload("MASK_LIST_ENTRY", new byte[] {1});
+            ImGui.setDragDropPayload("MASK_LIST_ENTRY", Boolean.TRUE, ImGuiCond.Always);
             ImGui.text(entry.getName());
             ImGui.endDragDropSource();
         }
     }
 
     private void applyListDrop(List<MaskEntry> targetList) {
-        if (listDragSourceList != null) listDragSourceList.remove(listDragEntry);
-        if (!targetList.contains(listDragEntry)) targetList.add(listDragEntry);
-        listDragEntry = null;
-        listDragSourceList = null;
-        ToolMaskRegistry.INSTANCE.save();
+        applyPositionalDrop(targetList, targetList.size());
     }
 
     private void renderEntryContextMenu(MaskEntry entry) {

@@ -16,23 +16,31 @@ public final class SourceGuard {
     private SourceGuard() {}
 
     public static int[] expect(int[] op, SelectionState.BlockData data) {
+        boolean tile = data.snapshot() != 0;
+        return expect(op, tile ? data.snapshot() : packed(Block.getIdFromBlock(data.block()), data.meta()), tile);
+    }
+
+    /** Recheck Keep Existing on the server before writing a batch. */
+    public static int[] expectAir(int[] op) {
+        return expect(op, 0, false);
+    }
+
+    private static int[] expect(int[] op, int expected, boolean tile) {
         // Keep the placement prefix intact when a reflected copy overlaps the move source.
         if (op.length == 8) {
             int[] guarded = Arrays.copyOf(op, 10);
-            guarded[8] =
-                    data.snapshot() != 0 ? data.snapshot() : packed(Block.getIdFromBlock(data.block()), data.meta());
-            guarded[9] = data.snapshot() != 0 ? 1 : 0;
+            guarded[8] = expected;
+            guarded[9] = tile ? 1 : 0;
             return guarded;
         }
-        if (op.length != 5 || data.snapshot() != 0) {
+        if (op.length != 5 || tile) {
             int[] guarded = Arrays.copyOf(op, 9);
-            guarded[7] =
-                    data.snapshot() != 0 ? data.snapshot() : packed(Block.getIdFromBlock(data.block()), data.meta());
-            guarded[8] = op.length + (data.snapshot() != 0 ? 8 : 0);
+            guarded[7] = expected;
+            guarded[8] = op.length + (tile ? 8 : 0);
             return guarded;
         }
         int[] guarded = Arrays.copyOf(op, 7);
-        guarded[5] = packed(Block.getIdFromBlock(data.block()), data.meta());
+        guarded[5] = expected;
         guarded[6] = CHECK_SOURCE;
         return guarded;
     }

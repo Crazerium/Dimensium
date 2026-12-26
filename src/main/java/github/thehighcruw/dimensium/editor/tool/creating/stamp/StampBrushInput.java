@@ -15,7 +15,6 @@ import github.thehighcruw.dimensium.editor.pipeline.BlockMap;
 import github.thehighcruw.dimensium.editor.pipeline.PipelineContext;
 import github.thehighcruw.dimensium.editor.tool.BrushInput;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushState;
-import github.thehighcruw.dimensium.editor.tool.brushes.BrushUtil;
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapeMath;
 import github.thehighcruw.dimensium.editor.tool.creating.stamp.StampScatter.StampInstance;
 import github.thehighcruw.dimensium.shared.BlockSender;
@@ -68,9 +67,10 @@ public final class StampBrushInput implements BrushInput {
 
     @Override
     public boolean onBrushHeld(Minecraft mc, MovingObjectPosition mop) {
-        if (committedWhileDown) return true;
+        if (committedWhileDown || !StampToolState.INSTANCE.scatter) return true;
+        int previous = strokePositions.size();
         collectBrushPositions(Vec3DInt.from(mop.blockX, mop.blockY, mop.blockZ));
-        rebuildPreview();
+        if (previous != strokePositions.size()) rebuildPreview();
         return true;
     }
 
@@ -100,15 +100,17 @@ public final class StampBrushInput implements BrushInput {
                 && ops.stream().anyMatch(TileTransform::requiresApproval)) {
             StatusBar.INSTANCE.showMessage("dimensium.stamp.approximate");
         } else if (!ops.isEmpty())
-            BlockSender.sendChunked(ChangeProposal.fromBlockList(ops).toOps(), "Stamp");
+            BlockSender.sendFiltered(ChangeProposal.fromBlockList(ops).toOps(), state.keepExisting, "Stamp", null);
         return true;
     }
 
     private void collectBrushPositions(Vec3DInt center) {
-        BrushState bs = BrushState.INSTANCE;
-        BrushUtil.forBrush(bs, offset -> {
-            if (offset.y() != 0) return;
-            Vec3DInt pos = center.plus(offset.x(), 0, offset.z());
+        if (!StampToolState.INSTANCE.scatter) {
+            strokePositions.add(center);
+            return;
+        }
+        StampScatter.forLayer(BrushState.INSTANCE, offset -> {
+            Vec3DInt pos = center.plus(offset);
             long key = ChangeProposal.packKey(pos.x(), 0, pos.z());
             if (strokeSet.add(key)) strokePositions.add(pos);
         });
@@ -161,13 +163,13 @@ public final class StampBrushInput implements BrushInput {
                             turn == null ? delta : turn.mul(delta.toFloat()).round());
                     if (worldPos.y() < 0 || worldPos.y() > 255 || !ChangeProposal.withinSelection(worldPos)) continue;
                     if (e.getValue().length > 2) {
-                        if (!state.keepExisting || WorldUtils.getBlock(worldPos) == Blocks.air)
+                        if (placing || !state.keepExisting || WorldUtils.getBlock(worldPos) == Blocks.air)
                             ops.add(TileMaterial.operation(
                                     worldPos,
                                     turn == null ? copy.apply(e.getValue()) : rotate.apply(copy.apply(e.getValue()))));
                         continue;
                     }
-                    if (state.keepExisting) {
+                    if (!placing && state.keepExisting) {
                         Block existing = WorldUtils.getBlock(worldPos);
                         if (existing != null && existing != Blocks.air) continue;
                     }
@@ -208,7 +210,7 @@ public final class StampBrushInput implements BrushInput {
                 }
 
                 if (worldPos.y() < 0 || worldPos.y() > 255 || !ChangeProposal.withinSelection(worldPos)) continue;
-                if (state.keepExisting) {
+                if (!placing && state.keepExisting) {
                     Block existing = WorldUtils.getBlock(worldPos);
                     if (existing != null && existing != Blocks.air) continue;
                 }

@@ -96,6 +96,22 @@ public final class CameraTarget {
                         Vec3.createVectorHelper(end.x(), end.y(), end.z()));
     }
 
+    /** Sidebar clicks have no viewport cursor. Aim new measurements down the centre ray. */
+    public static Vec3DInt measurementPoint(FreecamEntity camera) {
+        var forward = FreecamUtils.cameraBasis(camera.rotationYaw, camera.rotationPitch)[0];
+        var hit = raycast(camera, forward);
+        if (hit != null && hit.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK)
+            return Vec3DInt.from(hit.blockX, hit.blockY, hit.blockZ);
+        return inFront(
+                Vec3DDouble.from(camera.posX, camera.posY + camera.getEyeHeight(), camera.posZ),
+                forward,
+                DimensiumConfig.directionalRadius);
+    }
+
+    static Vec3DInt inFront(Vec3DDouble eye, Vec3DDouble forward, int distance) {
+        return SelectionState.clampCorner(Vec3DInt.floor(eye.plus(forward.times(distance))));
+    }
+
     public static Vec3DInt pastePosition(Vec3DInt size) {
         FreecamEntity cam = FreecamState.INSTANCE.cameraEntity;
         Vec3DDouble ray = direction(cam);

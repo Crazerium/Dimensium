@@ -391,6 +391,7 @@ public class ServerEditQueue {
         int last = -1;
         if (batch.crafting.detach(world) && clearStructures(world, ops, batch.sources)) {
             for (int i = 0; i < ops.size(); i++) {
+                if (!batch.canPlace(world, i, ops.get(i))) break;
                 last = i;
                 if (!write(world, tiles, ops.get(i), before[i][3], false, batch)) break;
                 if (i == ops.size() - 1) {
@@ -494,6 +495,15 @@ public class ServerEditQueue {
     }
 
     // One chunk lookup per dense run. Use the modded Chunk setter for lighting hooks and extended IDs.
+    // A previous tick may have observed air here. Leave a newly occupied cell untouched
+    // and retain only the completed prefix for undo. Never roll the new block back to air.
+    private static boolean canContinue(PendingEdit edit, int[] op) {
+        if (edit.batch.canPlace(edit.world, edit.cursor, op)) return true;
+        edit.cancelRequested = true;
+        stopAtCursor(edit);
+        return false;
+    }
+
     private static boolean writeSection(PendingEdit edit, int end) {
         var first = edit.ops.get(edit.cursor);
         int x = first[0] >> 4, z = first[2] >> 4;
@@ -502,6 +512,10 @@ public class ServerEditQueue {
         while (edit.cursor < end) {
             int i = edit.cursor;
             var op = edit.ops.get(i);
+            if (!canContinue(edit, op)) {
+                chunk.setChunkModified();
+                return false;
+            }
             var pos = Vec3DInt.from(op[0], op[1], op[2]);
             var target = Block.getBlockById(op[3]);
             try {
@@ -538,6 +552,7 @@ public class ServerEditQueue {
             return true;
         }
         int[] op = edit.ops.get(edit.cursor);
+        if (!canContinue(edit, op)) return false;
         edit.affectedChunks.add(WorldUtils.packChunkKey(op[0] >> 4, op[2] >> 4));
         if (!write(edit.world, edit.tiles, op, edit.before[edit.cursor][3], true, edit.batch)) {
             // Previous ticks may already be visible. Retain the completed prefix in history.

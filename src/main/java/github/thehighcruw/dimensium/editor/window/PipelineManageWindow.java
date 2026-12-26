@@ -86,7 +86,7 @@ public class PipelineManageWindow extends ToggleableWindow {
         // Root drop target — move pipeline/folder to root
         ImGui.dummy(ImGui.getContentRegionAvailX(), 3f);
         if (ImGui.beginDragDropTarget()) {
-            byte[] payload = ImGui.acceptDragDropPayload("PIPELINE");
+            Boolean payload = ImGui.acceptDragDropPayload("PIPELINE");
             if (payload != null && dragPipeline != null) {
                 lib.moveToFolder(dragPipeline, null);
                 dragPipeline = null;
@@ -129,18 +129,18 @@ public class PipelineManageWindow extends ToggleableWindow {
                 boolean isBuiltinFolder = lib.isBuiltinFolder(fullPath);
                 if (!isBuiltinFolder && ImGui.beginDragDropSource()) {
                     dragFolder = fullPath;
-                    ImGui.setDragDropPayload("FOLDER", new byte[] {1});
+                    ImGui.setDragDropPayload("FOLDER", Boolean.TRUE, ImGuiCond.Always);
                     ImGui.text(segment);
                     ImGui.endDragDropSource();
                 }
 
                 if (ImGui.beginDragDropTarget()) {
-                    byte[] pipelinePayload = ImGui.acceptDragDropPayload("PIPELINE");
+                    Boolean pipelinePayload = ImGui.acceptDragDropPayload("PIPELINE");
                     if (pipelinePayload != null && dragPipeline != null) {
                         lib.moveToFolder(dragPipeline, fullPath);
                         dragPipeline = null;
                     }
-                    byte[] folderPayload = ImGui.acceptDragDropPayload("FOLDER");
+                    Boolean folderPayload = ImGui.acceptDragDropPayload("FOLDER");
                     if (folderPayload != null && dragFolder != null && !dragFolder.equals(fullPath)) {
                         String sourceFolder = dragFolder;
                         dragFolder = null;
@@ -192,7 +192,7 @@ public class PipelineManageWindow extends ToggleableWindow {
 
         if (ImGui.beginDragDropSource()) {
             dragPipeline = graph;
-            ImGui.setDragDropPayload("PIPELINE", new byte[] {1});
+            ImGui.setDragDropPayload("PIPELINE", Boolean.TRUE, ImGuiCond.Always);
             ImGui.text(graph.name);
             ImGui.endDragDropSource();
         }

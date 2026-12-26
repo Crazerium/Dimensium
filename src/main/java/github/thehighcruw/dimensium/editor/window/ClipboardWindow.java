@@ -7,9 +7,11 @@ package github.thehighcruw.dimensium.editor.window;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.DimensiumConfig;
+import github.thehighcruw.dimensium.editor.blueprint.Blueprint;
 import github.thehighcruw.dimensium.editor.handler.EditorActions;
 import github.thehighcruw.dimensium.editor.history.ClientEditHistory;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
+import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.window.imgui.ToggleableWindow;
 import github.thehighcruw.dimensium.editor.window.popup.BlueprintBrowserPopup;
@@ -136,6 +138,15 @@ public class ClipboardWindow extends ToggleableWindow {
             }
 
             if (hasClipboard) {
+                if (!placing && sel.tileCount > 0 && sel.tileArchive != null && sel.tileArchive.length != 0) {
+                    if (ImGui.button(I18n.format("dimensium.clipboard.reload_tiles"), w, 0)) {
+                        StatusBar.INSTANCE.showMessage(
+                                Blueprint.reloadClipboard(sel)
+                                        ? "dimensium.clipboard.tiles_sent"
+                                        : "dimensium.work.tile_archive");
+                    }
+                    if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.clipboard.reload_hint"));
+                }
                 ImGui.text(String.format("%d × %d × %d blocks", sel.clipDim.x(), sel.clipDim.y(), sel.clipDim.z()));
                 int texId = clipRenderer.getTexture(sel);
                 if (texId != -1) {

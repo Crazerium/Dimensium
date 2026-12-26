@@ -274,6 +274,34 @@ public final class ImageImportPopup {
         return false;
     }
 
+    private void paletteSelector() {
+        var palettes = PaletteRegistry.INSTANCE.getCategories();
+        if (!palettes.contains(restricted)) restricted = null;
+        String all = I18n.format("dimensium.image.all");
+        String label = restricted == null ? all : restricted.name + " (" + restricted.blocks.size() + ")";
+        ImGui.textUnformatted(I18n.format("dimensium.image.palette"));
+        boolean choose = ImGui.button(label + "###imagePalette", -1, 0);
+        if (ImGui.isItemClicked(1)) {
+            if (restricted == null) choose = true;
+            else restricted = null;
+        }
+        if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.image.palette_hint"));
+        if (choose) ImGui.openPopup("##imagePaletteChoices");
+        if (ImGui.beginPopup("##imagePaletteChoices")) {
+            if (ImGui.selectable(all, restricted == null)) restricted = null;
+            int index = 0;
+            for (var item : palettes) {
+                ImGui.pushID(index++);
+                ImGui.beginDisabled(item.blocks.isEmpty());
+                if (ImGui.selectable(item.name + " (" + item.blocks.size() + ")", restricted == item))
+                    restricted = item;
+                ImGui.endDisabled();
+                ImGui.popID();
+            }
+            ImGui.endPopup();
+        }
+    }
+
     private int scaled(int[] side) {
         return Math.max(1, Math.round(side[0] * scale[0]));
     }
@@ -333,20 +361,7 @@ public final class ImageImportPopup {
         ImGui.sameLine();
         if (ImGui.button(I18n.format("dimensium.image.load")))
             read(new File(path.get().trim()));
-        var palettes = PaletteRegistry.INSTANCE.getCategories();
-        if (!palettes.contains(restricted)) restricted = null;
-        if (ImGui.beginCombo(
-                I18n.format("dimensium.image.palette"),
-                restricted == null
-                        ? I18n.format("dimensium.image.all")
-                        : restricted.name + " (" + restricted.blocks.size() + ")")) {
-            if (ImGui.selectable(I18n.format("dimensium.image.all"), restricted == null)) restricted = null;
-            for (var item : palettes)
-                if (ImGui.selectable(item.name + " (" + item.blocks.size() + ")", restricted == item))
-                    restricted = item;
-            ImGui.endCombo();
-        }
-        if (ImGui.isItemClicked(1)) restricted = null;
+        paletteSelector();
         if (restricted != null) useLittleTiles = false;
         ImGui.beginDisabled(restricted != null || !Block.blockRegistry.containsKey(TileMaterial.LITTLE_BLOCK));
         if (ImGui.checkbox(I18n.format("dimensium.image.little"), useLittleTiles)) useLittleTiles = !useLittleTiles;

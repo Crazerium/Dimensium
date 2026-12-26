@@ -88,6 +88,13 @@ public class TranslationGizmo {
     /** Per-axis sign: 1 = arrow points in +axis direction, -1 = flipped. */
     public final float[] axisFlip = {1f, 1f, 1f};
 
+    /** In a one-block layer the two corner handles coincide on this axis. */
+    public int pairedAxes;
+
+    private boolean showArm(int arm, int onlyAxis) {
+        return visible(arm % 3, onlyAxis) && (arm < 3 || (pairedAxes & (1 << (arm - 3))) != 0);
+    }
+
     public GizmoProjection getProjection() {
         return proj;
     }
@@ -119,12 +126,13 @@ public class TranslationGizmo {
         RotationGizmo.beginRender(proj, pos, camPos, rot);
         Tessellator tessellator = Tessellator.instance;
 
-        for (int a = 0; a < 3; a++) {
-            if (!visible(a, onlyAxis)) continue;
+        for (int arm = 0; arm < (pairedAxes == 0 ? 3 : 6); arm++) {
+            if (!showArm(arm, onlyAxis)) continue;
+            int a = arm % 3;
             boolean hot = hoveredAxis == AXES[a];
             Vec3DFloat color = hot ? Vec3DFloat.ONE : AXIS_COL[a];
 
-            Vec3DFloat flippedDir = AXIS_DIR[a].times(axisFlip[a]);
+            Vec3DFloat flippedDir = AXIS_DIR[a].times(arm < 3 ? axisFlip[a] : -axisFlip[a]);
             Vec3DFloat base = flippedDir.times(0.23f);
             Vec3DFloat shaft = flippedDir.times(ARM_LEN);
             Vec3DFloat tip = shaft.plus(flippedDir.times(CONE_H));
@@ -222,9 +230,11 @@ public class TranslationGizmo {
         Axis best = Axis.NONE;
         double bestDist = (HIT_PX * DimensiumConfig.gizmoHit);
 
-        for (int a = 0; a < 3; a++) {
-            if (!visible(a, onlyAxis)) continue;
+        for (int arm = 0; arm < (pairedAxes == 0 ? 3 : 6); arm++) {
+            if (!showArm(arm, onlyAxis)) continue;
+            int a = arm % 3;
             Vec3DFloat dir = rotatedAxis(R, a);
+            if (arm >= 3) dir = dir.times(-1);
             Vec2DDouble tip = proj.project(pos.plus(dir.toDouble().times(scaledArm)));
             if (tip == null) continue;
 

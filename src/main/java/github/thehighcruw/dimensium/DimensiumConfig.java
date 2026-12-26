@@ -68,6 +68,10 @@ public class DimensiumConfig {
     public static String extraTileBlocks = "";
 
     public static boolean clearAfterMove = false;
+
+    @Config.Comment("Stay in Move after a successful operation. When disabled, return to Box Select.")
+    public static boolean keepMoving = true;
+
     public static boolean rmbConfirmPaste = true;
     public static boolean cancelOperatorShortcut;
     public static boolean hideOnScreenshot;

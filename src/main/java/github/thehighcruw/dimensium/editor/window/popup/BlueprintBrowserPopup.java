@@ -11,6 +11,7 @@ import github.thehighcruw.dimensium.editor.blueprint.BlueprintIO;
 import github.thehighcruw.dimensium.editor.blueprint.BlueprintRegistry;
 import github.thehighcruw.dimensium.editor.blueprint.BlueprintThumbnailCache;
 import github.thehighcruw.dimensium.editor.blueprint.BlueprintThumbnails;
+import github.thehighcruw.dimensium.editor.handler.EditorActions;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
@@ -89,8 +90,8 @@ public class BlueprintBrowserPopup {
     private static final float PAD = 8f;
     private static final float CELL = 120f;
     private static final int COLS = (int) ((POPUP_W - PAD * 2) / CELL);
-    private static final float SEARCH_AND_SEPARATOR_H = 86f;
-    private static final float TAG_CLOUD_H = 26f;
+    private final BlueprintTransfers transfers = new BlueprintTransfers();
+    private boolean selecting;
 
     private static final char[] SPINNER_CHARS = {'|', '/', '-', '\\'};
 
@@ -112,6 +113,9 @@ public class BlueprintBrowserPopup {
         open = true;
         pendingOpen = true;
         selectionCallback = callback;
+        selecting = false;
+        transfers.selected.clear();
+        nextRefresh = 0;
         actionFile = null;
         nameSearchBuf.set("");
         tagSearchBuf.set("");
@@ -167,8 +171,19 @@ public class BlueprintBrowserPopup {
         if (now >= nextRefresh) {
             nextRefresh = now + 1_000_000_000L;
             BlueprintRegistry.INSTANCE.refresh();
+            transfers.refresh();
         }
-        if (tagRevision != BlueprintRegistry.INSTANCE.revision()) buildTagCloud();
+        if (tagRevision != BlueprintRegistry.INSTANCE.revision()) {
+            buildTagCloud();
+            var present = new java.util.HashSet<File>();
+            for (var entry : BlueprintRegistry.INSTANCE.getAll()) present.add(entry.getKey());
+            transfers.selected.retainAll(present);
+        }
+        var imported = actionFile == null ? transfers.poll() : null;
+        if (imported != null && useFile(imported, true)) {
+            ImGui.endPopup();
+            return;
+        }
         generated.tick();
         renderSearchBar();
         renderTagCloud();
@@ -178,9 +193,22 @@ public class BlueprintBrowserPopup {
         boolean registryLoading = BlueprintRegistry.INSTANCE.isLoading();
         String dialogToOpen = null;
 
-        float usedH = SEARCH_AND_SEPARATOR_H + (tagCloud.isEmpty() ? 0f : TAG_CLOUD_H);
-        float gridH = POPUP_H - usedH;
-        ImGui.beginChild("##bb_grid", POPUP_W - PAD * 2, gridH, false);
+        if (ImGui.checkbox(I18n.format("dimensium.library.packSelect"), selecting)) {
+            selecting = !selecting;
+            transfers.selected.clear();
+        }
+        if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.library.packHint"));
+        if (selecting) {
+            ImGui.sameLine();
+            if (ImGui.smallButton(I18n.format("dimensium.library.packVisible"))) {
+                var files = new ArrayList<File>();
+                for (var entry : filtered) files.add(entry.getKey());
+                transfers.toggleGroup(files);
+            }
+            ImGui.sameLine();
+            if (ImGui.smallButton(I18n.format("dimensium.palette.unmark"))) transfers.selected.clear();
+        }
+        ImGui.beginChild("##bb_grid", 0, -transfers.height(), false);
 
         if (filtered.isEmpty()) {
             if (registryLoading) {
@@ -248,16 +276,19 @@ public class BlueprintBrowserPopup {
                 ImGui.getWindowDrawList().addText(pos.x + 2, pos.y + CELL, hovered ? 0xFFFFEEDD : 0xFFAA9988, label);
                 ImGui.getWindowDrawList().popClipRect();
 
-                if (clicked) {
-                    try {
-                        loadBlueprint(BlueprintIO.load(file));
-                    } catch (Exception ignored) {
-                    }
-                    ImGui.closeCurrentPopup();
-                    open = false;
+                if (clicked && (selecting || InputHandler.isCtrlDown())) {
+                    selecting = true;
+                    transfers.select(file, true);
+                } else if (clicked) {
                     ImGui.endChild();
+                    useFile(file, false);
                     ImGui.endPopup();
                     return;
+                }
+                if (transfers.selected.contains(file)) {
+                    ImGui.getWindowDrawList()
+                            .addRect(pos.x, pos.y, pos.x + CELL - 2, pos.y + cellHeight - 1, 0xff40cef9);
+                    ImGui.getWindowDrawList().addRectFilled(pos.x + 3, pos.y + 3, pos.x + 13, pos.y + 13, 0xff40cef9);
                 }
 
                 if (ImGui.beginPopupContextItem("##bb_ctx_" + file.getAbsolutePath())) {
@@ -297,6 +328,7 @@ public class BlueprintBrowserPopup {
         ImGui.endChild();
 
         // Modal IDs are scoped to the current ImGui window. Open them on the browser, outside the grid/context menu.
+        transfers.renderActions(() -> useFile(transfers.selected.iterator().next(), false));
         if (dialogToOpen != null) ImGui.openPopup(dialogToOpen);
         renderRenameModal();
         renderTagsModal();
@@ -325,6 +357,10 @@ public class BlueprintBrowserPopup {
 
     private void renderTagCloud() {
         if (tagCloud.isEmpty()) return;
+        ImGui.beginChild(
+                "##browserTags", 0, ImGui.getFrameHeightWithSpacing() * 2, false, ImGuiWindowFlags.HorizontalScrollbar);
+        if (ImGui.isWindowHovered())
+            ImGui.setScrollX(ImGui.getScrollX() - ImGui.getIO().getMouseWheel() * ImGui.getFontSize() * 3);
         var activeTags = TagQuery.parse(tagSearchBuf.get());
         for (String tag : tagCloud) {
             int count = tagCounts.getOrDefault(tag, 0);
@@ -345,6 +381,7 @@ public class BlueprintBrowserPopup {
             ImGui.sameLine(0, 4f);
         }
         ImGui.newLine();
+        ImGui.endChild();
     }
 
     // ── Filtering ─────────────────────────────────────────────────────────────
@@ -525,6 +562,23 @@ public class BlueprintBrowserPopup {
     private static char spinner() {
         int frame = (int) (System.currentTimeMillis() / 150) & 3;
         return SPINNER_CHARS[frame];
+    }
+
+    private boolean useFile(File file, boolean dropped) {
+        try {
+            var bp = dropped ? BlueprintIO.load(file, 1000000) : BlueprintIO.load(file);
+            boolean preview = dropped && selectionCallback == null && !ClipboardPlacementState.INSTANCE.active;
+            if (preview) {
+                if (!bp.copyToClipboard(SelectionState.INSTANCE)) return false;
+                EditorActions.paste();
+            } else loadBlueprint(bp);
+            ImGui.closeCurrentPopup();
+            close();
+            return true;
+        } catch (IOException | RuntimeException error) {
+            transfers.failure(error);
+            return false;
+        }
     }
 
     private void loadBlueprint(Blueprint bp) {

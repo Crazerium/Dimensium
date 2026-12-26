@@ -73,4 +73,15 @@ public class CameraTargetTest {
         sel.pendingPos2 = cursor;
         assertEquals(union, CameraTarget.selectionBounds(sel, Vec3DInt.ZERO));
     }
+
+    @Test
+    public void measurementFallbackUsesTheForwardRayAndBuildHeight() {
+        var eye = Vec3DDouble.from(-0.2, 70.5, 2.1);
+        assertEquals(Vec3DInt.from(-1, 70, 22), CameraTarget.inFront(eye, FreecamUtils.cameraBasis(0, 0)[0], 20));
+        assertEquals(Vec3DInt.from(-21, 70, 2), CameraTarget.inFront(eye, FreecamUtils.cameraBasis(90, 0)[0], 20));
+        assertEquals(
+                255,
+                CameraTarget.inFront(eye, FreecamUtils.cameraBasis(0, -90)[0], 500)
+                        .y());
+    }
 }

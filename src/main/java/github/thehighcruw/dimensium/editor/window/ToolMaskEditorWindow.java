@@ -7,6 +7,7 @@ package github.thehighcruw.dimensium.editor.window;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.DimensiumConfig;
+import github.thehighcruw.dimensium.editor.history.MaterialMatcher;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.overlay.OverlayRenderer;
 import github.thehighcruw.dimensium.editor.tool.mask.AboveMask;
@@ -198,7 +199,10 @@ public class ToolMaskEditorWindow extends ToggleableWindow {
         String str = editingMask.toMaskString();
         ImGui.pushStyleColor(ImGuiCol.FrameBg, 0.15f, 0.15f, 0.15f, 1f);
         ImGui.setNextItemWidth(-1f);
-        ImGui.inputText("##mask_str", new ImString(str, str.length() + 1), ImGuiInputTextFlags.ReadOnly);
+        ImGui.inputText(
+                "##mask_str",
+                new ImString(str, str.getBytes(StandardCharsets.UTF_8).length + 1),
+                ImGuiInputTextFlags.ReadOnly);
         ImGui.popStyleColor();
     }
 
@@ -257,14 +261,13 @@ public class ToolMaskEditorWindow extends ToggleableWindow {
     private void renderPaletteItem(String type) {
         ImGui.selectable(type);
         if (ImGui.beginDragDropSource()) {
-            ImGui.setDragDropPayload("MASK_PALETTE", type.getBytes(StandardCharsets.UTF_8));
+            ImGui.setDragDropPayload("MASK_PALETTE", type, ImGuiCond.Always);
             ImGui.text(type);
             ImGui.endDragDropSource();
         }
     }
 
-    private MaskNode createNodeForType(byte[] payload) {
-        String type = new String(payload, StandardCharsets.UTF_8);
+    private MaskNode createNodeForType(String type) {
         int airId = Block.getIdFromBlock(Blocks.air);
         return switch (type) {
             case "OR" -> new OrNode();
@@ -363,6 +366,13 @@ public class ToolMaskEditorWindow extends ToggleableWindow {
         return -1;
     }
 
+    private void addBlockFilter(LogicNode target, ItemStack stack) {
+        var node = new BlockMask(0, 0);
+        target.children.add(node);
+        selectedNode = node;
+        applyBlockPick(node, stack);
+    }
+
     private static void applyBlockPick(MaskNode node, ItemStack stack) {
         // null stack = Air (blockId 0, meta 0)
         int blockId = 0;
@@ -370,7 +380,7 @@ public class ToolMaskEditorWindow extends ToggleableWindow {
         if (stack != null) {
             Block block = Block.getBlockFromItem(stack.getItem());
             blockId = block != null ? Block.getIdFromBlock(block) : Item.getIdFromItem(stack.getItem());
-            meta = stack.getItemDamage();
+            meta = new MaterialMatcher().metadata(stack);
         }
         if (node instanceof BlockMask) {
             ((BlockMask) node).blockId = blockId;
@@ -476,26 +486,29 @@ public class ToolMaskEditorWindow extends ToggleableWindow {
     }
 
     private void renderDragDrop(MaskNode node, List<MaskNode> parentList, int indexInParent) {
-        if (parentList == null) return;
-
-        if (ImGui.beginDragDropSource()) {
+        if (parentList != null && ImGui.beginDragDropSource()) {
             dragNode = node;
             dragNodeParentList = parentList;
             dragNodeIndex = indexInParent;
-            ImGui.setDragDropPayload("MASK_NODE", new byte[] {1});
+            ImGui.setDragDropPayload("MASK_NODE", Boolean.TRUE, ImGuiCond.Always);
             ImGui.text(node.displayName());
             ImGui.endDragDropSource();
         }
 
         if (ImGui.beginDragDropTarget()) {
-            byte[] nodePayload = ImGui.acceptDragDropPayload("MASK_NODE");
-            if (nodePayload != null && dragNode != null && dragNode != node) {
+            Boolean nodePayload = ImGui.acceptDragDropPayload("MASK_NODE");
+            if (parentList != null && nodePayload != null && dragNode != null && dragNode != node) {
                 applyDrop(parentList, indexInParent);
             }
-            byte[] palPayload = ImGui.acceptDragDropPayload("MASK_PALETTE");
-            if (palPayload != null) {
+            String palPayload = ImGui.acceptDragDropPayload("MASK_PALETTE");
+            if (palPayload != null && parentList != null) {
                 MaskNode newNode = createNodeForType(palPayload);
                 if (newNode != null) parentList.add(indexInParent, newNode);
+            }
+            ItemStack block = ImGui.acceptDragDropPayload(PaletteWindow.DRAG_TYPE);
+            if (block != null) {
+                if (node instanceof LogicNode group) addBlockFilter(group, block);
+                else if (isBlockBased(node)) applyBlockPick(node, block);
             }
             ImGui.endDragDropTarget();
         }
@@ -504,26 +517,27 @@ public class ToolMaskEditorWindow extends ToggleableWindow {
     private void renderChildDropTarget(LogicNode target) {
         // Invisible drop zone at bottom of children list
         ImGui.pushID("##drop_bottom_" + System.identityHashCode(target));
-        ImGui.dummy(ImGui.getContentRegionAvailX(), ImGui.getFrameHeight());
+        ImGui.invisibleButton("##dropBlock", Math.max(1f, ImGui.getContentRegionAvailX()), ImGui.getFrameHeight());
+        if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.mask.drop_block"));
         if (ImGui.beginDragDropTarget()) {
-            byte[] nodePayload = ImGui.acceptDragDropPayload("MASK_NODE");
+            Boolean nodePayload = ImGui.acceptDragDropPayload("MASK_NODE");
             if (nodePayload != null && dragNode != null && dragNode != target) {
-                if (dragNodeParentList != null) dragNodeParentList.remove(dragNode);
-                target.children.add(dragNode);
-                dragNode = null;
+                applyDrop(target.children, target.children.size());
             }
-            byte[] palPayload = ImGui.acceptDragDropPayload("MASK_PALETTE");
+            String palPayload = ImGui.acceptDragDropPayload("MASK_PALETTE");
             if (palPayload != null) {
                 MaskNode newNode = createNodeForType(palPayload);
                 if (newNode != null) target.children.add(newNode);
             }
+            ItemStack block = ImGui.acceptDragDropPayload(PaletteWindow.DRAG_TYPE);
+            if (block != null) addBlockFilter(target, block);
             ImGui.endDragDropTarget();
         }
         ImGui.popID();
     }
 
     private void applyDrop(List<MaskNode> targetParent, int targetIndex) {
-        if (dragNodeParentList == null) return;
+        if (dragNodeParentList == null || MaskDrop.contains(dragNode, targetParent)) return;
         dragNodeParentList.remove(dragNode);
         int insertAt = targetIndex;
         if (targetParent == dragNodeParentList && insertAt > dragNodeIndex) insertAt--;

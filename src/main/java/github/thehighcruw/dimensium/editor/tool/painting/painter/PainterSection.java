@@ -46,18 +46,23 @@ public class PainterSection implements ToolSection {
         ImGui.endDisabled();
         if (ImGui.isItemHovered(imgui.flag.ImGuiHoveredFlags.AllowWhenDisabled))
             ImGui.setTooltip(I18n.format("dimensium.painter.restore"));
-        var mode = new imgui.type.ImInt(state.rgb ? 2 : state.usePalette ? 1 : 0);
+        int mode = state.rgb ? 2 : state.usePalette ? 1 : 0;
         String[] choices = {I18n.format("dimensium.painter.single"), I18n.format("dimensium.ui.painter.palette"), "RGB"
         };
-        if (ImGui.combo("##paintSource", mode, choices)) {
-            state.rgb = mode.get() == 2;
-            state.usePalette = mode.get() == 1;
-            if (state.rgb) {
-                state.blend = false;
-                state.painterTypeReplace = false;
+        if (ImGui.beginCombo("##paintSource", choices[mode])) {
+            for (int i = 0; i < choices.length; i++) {
+                if (ImGui.selectable(choices[i], i == mode)) {
+                    state.rgb = i == 2;
+                    state.usePalette = i == 1;
+                    if (state.rgb) {
+                        state.blend = false;
+                        state.painterTypeReplace = false;
+                    }
+                }
+                if (i == 1 && ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.painter.weighted_hint"));
             }
-        }
-        if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.painter.source"));
+            ImGui.endCombo();
+        } else if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.painter.source"));
         if (state.rgb) {
             ColourControls.INSTANCE.controls();
             if (ImGui.checkbox(I18n.format("dimensium.blend.restrict"), state.restrictColor))

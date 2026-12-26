@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.network;
 
 import static org.junit.Assert.*;
 
+import github.thehighcruw.dimensium.editor.history.SourceGuard;
 import io.netty.buffer.Unpooled;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -55,5 +56,28 @@ public class TileArchivePacketTest {
         List<int[]> decoded = PacketBlockList.decodeBlocks(buf);
         for (int i = 0; i < ops.size(); i++) assertArrayEquals(ops.get(i), decoded.get(i));
         buf.release();
+    }
+
+    @Test
+    public void keepExistingRechecksAirWithoutChangingMaterialOrLinks() throws Exception {
+        var ops = Arrays.asList(
+                new int[] {0, 24, 1, 1, 0},
+                new int[] {8, 27, 19, 99, 3, 111},
+                new int[] {-8, 20, 19, 99, 2, 112, 0x40000040},
+                new int[] {6, 3, 1, 1024, 32768, 123, 8, 7});
+        var guarded = new java.util.ArrayList<int[]>();
+        for (var op : ops) guarded.add(SourceGuard.expectAir(op));
+        var buf = new PacketBuffer(Unpooled.buffer());
+        try {
+            PacketBlockList.encodeBlocks(buf, guarded);
+            var decoded = PacketBlockList.decodeBlocks(buf);
+            for (int i = 0; i < ops.size(); i++) {
+                org.junit.Assert.assertTrue(SourceGuard.guarded(decoded.get(i)));
+                assertArrayEquals(guarded.get(i), decoded.get(i));
+                assertArrayEquals(ops.get(i), SourceGuard.placement(decoded.get(i)));
+            }
+        } finally {
+            buf.release();
+        }
     }
 }

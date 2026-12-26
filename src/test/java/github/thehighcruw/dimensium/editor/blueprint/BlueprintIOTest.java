@@ -7,6 +7,7 @@ package github.thehighcruw.dimensium.editor.blueprint;
 import static org.junit.Assert.*;
 
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardBlock;
+import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import java.io.File;
 import java.nio.ByteBuffer;
@@ -214,5 +215,32 @@ public class BlueprintIOTest {
         assertEquals("a", BlueprintIO.load(placed.toFile()).tags().get(0));
         var flat = BlueprintIO.organize(file, dir, "", Collections.emptyList());
         assertEquals("", BlueprintIO.storedFolder(flat));
+    }
+
+    @Test
+    public void failedUploadCanBeRetriedWithoutLosingArchiveOrSwappingTiles() {
+        var sel = new SelectionState();
+        byte[] archive = {4, 8, 7};
+        sel.beginArchive(31, 2, archive);
+        sel.clipboard = new java.util.HashMap<>();
+        sel.clipboard.put(0L, new SelectionState.BlockData(null, 4, 32));
+        sel.clipboard.put(1L, new SelectionState.BlockData(null, 5, 0));
+        sel.clipboard.put(2L, new SelectionState.BlockData(null, 6, 31));
+        var old = sel.clipboard;
+        sel.onArchive = () -> org.junit.Assert.fail("A failed transfer must not start Cut");
+        sel.completeArchive(new byte[0]);
+        org.junit.Assert.assertSame(archive, sel.tileArchive);
+        org.junit.Assert.assertTrue(Blueprint.rebaseClipboard(sel, 1200));
+        assertEquals(1201, sel.clipboard.get(0L).snapshot());
+        assertEquals(0, sel.clipboard.get(1L).snapshot());
+        assertEquals(1200, sel.clipboard.get(2L).snapshot());
+        assertEquals(32, old.get(0L).snapshot());
+        assertEquals(4, sel.clipboard.get(0L).meta());
+        sel.clipboard.remove(0L);
+        org.junit.Assert.assertFalse(Blueprint.rebaseClipboard(sel, 1300));
+        assertEquals(1200, sel.firstTile);
+        sel.beginArchive(1500, 1, null);
+        sel.completeArchive(new byte[0]);
+        assertEquals(0, sel.tileArchive.length);
     }
 }

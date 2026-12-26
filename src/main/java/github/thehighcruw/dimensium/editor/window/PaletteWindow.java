@@ -41,7 +41,7 @@ public class PaletteWindow extends ToggleableWindow {
     private final MultiPaletteSection editor = new MultiPaletteSection(PaletteState.INSTANCE);
     private boolean skipFirstFrame = false;
 
-    private static final String DRAG_TYPE = "PALETTE_BLOCK";
+    static final String DRAG_TYPE = "PALETTE_BLOCK";
     private static final int RECENT_COUNT = 16;
     private static final int COLS = 8;
     private static final float CELL_SIZE = 16f;
@@ -149,6 +149,7 @@ public class PaletteWindow extends ToggleableWindow {
                     if (DeferredItemRender.placeButton("##palcatblock_" + i + "_" + j, block, CELL_SIZE * scale))
                         setActive(block);
 
+                    blockSource(block, CELL_SIZE * scale);
                     acceptBlockDrop(i);
 
                     if (ImGui.beginPopupContextItem("##palcatblock_ctx_" + i + "_" + j)) {
@@ -238,11 +239,7 @@ public class PaletteWindow extends ToggleableWindow {
                 setActive(stack);
             }
 
-            if (ImGui.beginDragDropSource(ImGuiDragDropFlags.None)) {
-                ImGui.setDragDropPayload(DRAG_TYPE, stack);
-                DeferredItemRender.placeDummy(stack, cellSize);
-                ImGui.endDragDropSource();
-            }
+            blockSource(stack, cellSize);
 
             if (ImGui.beginPopupContextItem("##pal_recent_ctx_" + i)) {
                 if (ImGui.menuItem(I18n.format("dimensium.palette.context.set_active"))) {
@@ -291,6 +288,15 @@ public class PaletteWindow extends ToggleableWindow {
         SelectedBlockState.INSTANCE.selectedBlock = stack.copy();
         SelectedBlockState.INSTANCE.selectedIsAir = false;
         RecentBlockHistory.add(stack);
+    }
+
+    private static void blockSource(ItemStack stack, float cellSize) {
+        if (ImGui.beginDragDropSource(ImGuiDragDropFlags.None)) {
+            // The two-argument overload passes 0. Supply the payload condition explicitly.
+            ImGui.setDragDropPayload(DRAG_TYPE, stack, ImGuiCond.Always);
+            DeferredItemRender.placeDummy(stack, cellSize);
+            ImGui.endDragDropSource();
+        }
     }
 
     private void acceptBlockDrop(int categoryIndex) {

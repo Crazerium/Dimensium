@@ -1152,6 +1152,8 @@ public class SettingsModal {
                 "dimensium.settings.transforms",
                 "dimensium.settings.selectionTransforms",
                 "dimensium.settings.scaleOverridesMotion",
+                "dimensium.move.box",
+                "dimensium.move.handles",
                 "dimensium.settings.approximateTiles",
                 "dimensium.settings.extraDecorations",
                 "dimensium.settings.trustedTileNbt")) {
@@ -1344,6 +1346,7 @@ public class SettingsModal {
                 "dimensium.settings.palette",
                 "dimensium.settings.hotbarFirst",
                 "dimensium.settings.pickerColumns",
+                "dimensium.library.drag",
                 "dimensium.palette.history")) {
             live("dimensium.settings.hotbarFirst", pHotbarFirst, value -> DimensiumConfig.hotbarFirst = value);
             ImGui.text(I18n.format("dimensium.settings.pickerColumns"));

@@ -447,7 +447,7 @@ public class KeyHandler {
                     && (key == Keyboard.KEY_G
                             || key == Keyboard.KEY_R
                             || key == Keyboard.KEY_S && DimensiumConfig.scaleOverridesMotion)
-                    && SelectionState.INSTANCE.hasSelection()
+                    && (SelectionState.INSTANCE.hasSelection() || SelectionState.INSTANCE.boxConfirmed)
                     && !SelectionState.INSTANCE.pendingPos1
                     && !StackPlacement.INSTANCE.active()
                     && !ClipboardPlacementState.INSTANCE.active
@@ -455,10 +455,26 @@ public class KeyHandler {
                             || editor.getSelectedTool() == Tool.FREEHAND_SELECT
                             || editor.getSelectedTool() == Tool.MAGIC_SELECT
                             || editor.getSelectedTool() == Tool.LASSO_SELECT)) {
-                if (MoveSelectionState.INSTANCE.isAnyGizmoDragging()) GuiDimensiumOverlay.confirmMoveSelection();
+                var selection = SelectionState.INSTANCE;
+                if (selection.boxConfirmed) {
+                    var size = selection
+                            .pendingPos
+                            .minus(selection.pendingPos2)
+                            .abs()
+                            .plus(1);
+                    if (!SelectionState.fitsCopyLimit(size) || (long) size.x() * size.y() * size.z() > 1_048_576L) {
+                        StatusBar.INSTANCE.showMessage(
+                                "dimensium.selection.bounds", DimensiumConfig.maxCopyVolume, 1_048_576);
+                        return;
+                    }
+                    GuiDimensiumOverlay.commitBoxSelection(selection, BoxSelectToolState.INSTANCE);
+                } else if (MoveSelectionState.INSTANCE.active) GuiDimensiumOverlay.confirmMoveSelection();
                 MoveSelectionState.INSTANCE.cancel();
-                editor.selectTool(Tool.MOVE);
-                moveCommandTarget.activate(SelectionState.INSTANCE, mc.theWorld);
+                if (selection.hasSelection()) {
+                    editor.selectTool(Tool.MOVE);
+                    moveCommandTarget.activate(selection, mc.theWorld, key);
+                }
+                return;
             }
             if (moveCommandTarget.active
                     && !ClipboardPlacementState.INSTANCE.active

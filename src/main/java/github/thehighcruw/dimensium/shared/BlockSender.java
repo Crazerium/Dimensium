@@ -7,9 +7,11 @@ package github.thehighcruw.dimensium.shared;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.Dimensium;
+import github.thehighcruw.dimensium.editor.handler.RemoteSelection;
 import github.thehighcruw.dimensium.editor.history.ServerEditQueue;
 import github.thehighcruw.dimensium.editor.history.SourceGuard;
 import github.thehighcruw.dimensium.editor.history.TileTransform;
+import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMaskRegistry;
 import github.thehighcruw.dimensium.editor.tool.selecting.BooleanOp;
 import github.thehighcruw.dimensium.network.PacketBlockList;
@@ -127,6 +129,17 @@ public class BlockSender {
         while ((packet = session.packets.poll()) != null) {
             PacketHandler.CHANNEL.sendToServer(packet);
         }
+    }
+
+    public static boolean sendFiltered(
+            List<int[]> ops,
+            boolean keep,
+            String action,
+            java.util.function.BiConsumer<Integer, List<int[]>> onApplied) {
+        return RemoteSelection.filterDestinations(ops, keep, filtered -> {
+            if (filtered.isEmpty()) StatusBar.INSTANCE.showMessage("dimensium.work.filtered");
+            else sendChunkedLazy(() -> filtered, action, onApplied);
+        });
     }
 
     public static void sendChunked(final List<int[]> ops, final String action) {

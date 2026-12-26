@@ -413,7 +413,8 @@ public class SelectionRenderer {
             GL11.glPushMatrix();
             GL11.glTranslated(boxTrans.x(), boxTrans.y(), boxTrans.z());
             WorldLines.setEyeForTranslation(boxTrans);
-            drawLiveBox(mx.x() - mn.x(), mx.y() - mn.y(), mx.z() - mn.z(), 0.9f, subtract);
+            if (ViewState.INSTANCE.showSelection || gizmoDragging)
+                drawLiveBox(mx.x() - mn.x(), mx.y() - mn.y(), mx.z() - mn.z(), 0.9f, subtract);
             GL11.glPopMatrix();
             if (!cameraMoving || gizmoDragging) {
                 boxPos1Gizmo.axisFlip[0] = sel.pendingPos.x() <= sel.pendingPos2.x() ? -1f : 1f;
@@ -729,7 +730,7 @@ public class SelectionRenderer {
         if (!ms.active) return;
         ms.command.update(ms);
         ms.rebuildIfNeeded();
-        if (ms.preview != null) {
+        if (ms.preview != null && ViewState.INSTANCE.showSelection) {
             renderProposalPreview(mc, camPos, ms.preview);
         }
         if (ViewState.INSTANCE.showSelection && !ms.hideSource) {

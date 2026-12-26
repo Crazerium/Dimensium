@@ -381,6 +381,12 @@ public final class TileSnapshots {
         private boolean trusted;
         private GameProfile actor;
         final SpecialNeighbors neighbors = new SpecialNeighbors();
+        // Keep Existing must survive stripping the packet guards and reordering a linked batch.
+        final java.util.BitSet needsAir = new java.util.BitSet();
+
+        boolean canPlace(World world, int index, int[] op) {
+            return !needsAir.get(index) || world.getBlock(op[0], op[1], op[2]) == net.minecraft.init.Blocks.air;
+        }
 
         final Map<int[], NBTTagCompound> transformed = new java.util.IdentityHashMap<>();
         final LittleTileLinks sources = new LittleTileLinks(), destinations = new LittleTileLinks();
@@ -460,18 +466,22 @@ public final class TileSnapshots {
             int next = 0;
             List<int[]> other = new ArrayList<>();
             List<int[]> prior = new ArrayList<>();
+            var otherAir = new java.util.BitSet();
             for (int i = 0; i < ops.size(); i++) {
                 int[] row = ops.get(i);
                 Vec3DInt position = Vec3DInt.from(row[0], row[1], row[2]);
                 if (machines.contains(position) || sources.contains(position) || destinations.contains(position)) {
+                    needsAir.set(next, needsAir.get(i));
                     ops.set(next, row);
                     before[next++] = before[i];
                 } else {
+                    if (needsAir.get(i)) otherAir.set(other.size());
                     other.add(row);
                     prior.add(before[i]);
                 }
             }
             for (int i = 0; i < other.size(); i++) {
+                needsAir.set(next + i, otherAir.get(i));
                 ops.set(next + i, other.get(i));
                 before[next + i] = prior.get(i);
             }
@@ -612,6 +622,7 @@ public final class TileSnapshots {
                     if (previous.hasTileEntity(previousMeta)
                             || SourceGuard.expected(op)
                                     != SourceGuard.packed(Block.getIdFromBlock(previous), previousMeta)) return null;
+                    if (SourceGuard.expected(op) == 0) batch.needsAir.set(i);
                     op = SourceGuard.placement(op);
                     ops.set(i, op);
                 }
