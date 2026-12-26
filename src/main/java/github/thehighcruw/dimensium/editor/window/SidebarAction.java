@@ -138,6 +138,8 @@ public enum SidebarAction {
 
     public void menuItem() {
         if (ImGui.menuItem(I18n.format(label), SettingsModal.INSTANCE.shortcut(label), false, available())) run();
+        if (label.startsWith("dimensium.op.") && ImGui.isItemHovered(imgui.flag.ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.setTooltip(I18n.format(label + "_hint"));
     }
 
     public void button(float width) {

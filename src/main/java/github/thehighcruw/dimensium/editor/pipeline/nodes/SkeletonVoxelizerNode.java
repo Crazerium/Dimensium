@@ -38,7 +38,7 @@ public class SkeletonVoxelizerNode implements PipelineNode {
         Skeleton skeleton = inputs.get("skeleton", Skeleton.class);
         if (skeleton == null) return;
 
-        List<int[]> palette = params.getPalette("vox.palette", DEFAULT_PALETTE);
+        List<int[]> palette = params.materials("vox.palette", DEFAULT_PALETTE);
         Float radiusScaleInput = inputs.get("radiusScale", Float.class);
         float radiusScale = radiusScaleInput != null ? radiusScaleInput : 1.0f;
         Random rand = new Random(context.nodeSeed(1));
@@ -86,15 +86,13 @@ public class SkeletonVoxelizerNode implements PipelineNode {
         float rSq = radius * radius;
 
         int[] entry = palette.get(rand.nextInt(palette.size()));
-        int blockId = entry[0];
-        int meta = entry[1];
 
         Vec3DInt.forEachInclusive(min, max, pos -> {
             float dx = pos.x() - center.x();
             float dy = pos.y() - center.y();
             float dz = pos.z() - center.z();
             if (dx * dx + dy * dy + dz * dz <= rSq) {
-                map.put(pos, blockId, meta);
+                map.put(pos, entry);
             }
         });
     }

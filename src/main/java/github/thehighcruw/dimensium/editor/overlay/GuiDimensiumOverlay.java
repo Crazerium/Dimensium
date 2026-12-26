@@ -11,6 +11,8 @@ import github.thehighcruw.dimensium.editor.freecam.FreecamState;
 import github.thehighcruw.dimensium.editor.handler.ExtrudeHelper;
 import github.thehighcruw.dimensium.editor.handler.SelectionOps;
 import github.thehighcruw.dimensium.editor.history.ClientEditHistory;
+import github.thehighcruw.dimensium.editor.history.TileMaterial;
+import github.thehighcruw.dimensium.editor.history.TileTransform;
 import github.thehighcruw.dimensium.editor.tool.BrushInput;
 import github.thehighcruw.dimensium.editor.tool.BrushInputRegistry;
 import github.thehighcruw.dimensium.editor.tool.Tool;
@@ -62,7 +64,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.init.Blocks;
@@ -475,8 +476,11 @@ public final class GuiDimensiumOverlay {
         final float spiralSpacing = toolState.shapeSpiralSpacing;
         final float spiralTurns = toolState.shapeSpiralTurns;
         final float threshold = DimensiumConfig.shapeThreshold;
-        final int blockId = Block.getIdFromBlock(sbs.getPaintBlock());
-        final int meta = sbs.getPaintMeta();
+        final int[] material = sbs.material();
+        if (material == null) {
+            StatusBar.INSTANCE.showMessage("dimensium.ui.shape.no_material");
+            return;
+        }
         final boolean metaballBlend = toolState.metaballBlend;
         final int metaballBlendRadius = toolState.metaballBlendRadius;
         final String action =
@@ -525,7 +529,7 @@ public final class GuiDimensiumOverlay {
                             offset -> {
                                 Vec3DInt pos = anchor.plus(offset);
                                 if (keepExisting && existingNonAir != null && existingNonAir.contains(pos)) return true;
-                                ops.add(pos.toBlockOp(blockId, meta));
+                                ops.add(TileMaterial.operation(pos, material));
                                 return true;
                             });
 
@@ -542,7 +546,7 @@ public final class GuiDimensiumOverlay {
                                     .plus(Vec3DInt.from(metaballBlendRadius, metaballBlendRadius, metaballBlendRadius));
                             for (Vec3DInt pos : ShapeBlendUtil.computeBlendPositions(
                                     shapeVoxels, terrain, blendMin, blendMax, metaballBlendRadius)) {
-                                ops.add(pos.toBlockOp(blockId, meta));
+                                ops.add(TileMaterial.operation(pos, material));
                             }
                         }
                     }
@@ -622,28 +626,21 @@ public final class GuiDimensiumOverlay {
     }
 
     public static void applyPath() {
+        applyPath(false);
+    }
+
+    public static void applyPath(boolean approximate) {
         PathToolState pts = PathToolState.INSTANCE;
         ChangeProposal p = pts.preview;
         if (p == null || p.proposed.isEmpty()) return;
         String pathAction = I18n.format("dimensium.action.path", I18n.format(pts.curveType.labelKey));
         List<int[]> ops = proposalToOps(p, pts.keepExisting);
         if (ops.isEmpty()) return;
-        boolean stamp = pts.fillMode == PathToolState.PathFillMode.STAMP && pts.stampBlueprint != null;
-        int first = 0;
-        for (int[] op : ops) {
-            if (op.length < 6) continue;
-            if (op.length > 6 && op[6] >= 48) {
-                StatusBar.INSTANCE.showMessage("dimensium.clipboard.special_transform");
-                return;
-            }
-            if (stamp) {
-                if (first == 0) first = pts.stampBlueprint.firstHandle();
-                if (first <= 0) {
-                    StatusBar.INSTANCE.showMessage("dimensium.work.tile_archive");
-                    return;
-                }
-                op[5] += first - 1;
-            }
+        if (!approximate
+                && !DimensiumConfig.approximateTiles
+                && ops.stream().anyMatch(TileTransform::requiresApproval)) {
+            StatusBar.INSTANCE.showMessage("dimensium.clipboard.special_transform");
+            return;
         }
         Runnable restore = pts.restoreAction();
         BlockSender.sendChunked(ops, pathAction, (tx, done) -> ClientEditHistory.INSTANCE.rememberPath(tx, restore));
@@ -651,8 +648,18 @@ public final class GuiDimensiumOverlay {
     }
 
     public static void confirmModify() {
+        confirmModify(false);
+    }
+
+    public static void confirmModify(boolean approximate) {
         ModifyToolState mods = ModifyToolState.INSTANCE;
         if (mods.ghostBlocks == null || mods.ghostBlocks.isEmpty()) return;
+        if (!approximate
+                && !DimensiumConfig.approximateTiles
+                && mods.ghostBlocks.stream().anyMatch(TileTransform::requiresApproval)) {
+            StatusBar.INSTANCE.showMessage("dimensium.clipboard.special_transform");
+            return;
+        }
         String actionKey;
         switch (mods.mode) {
             case REVOLVE:
@@ -667,9 +674,11 @@ public final class GuiDimensiumOverlay {
         }
         if (mods.mode == ModifyToolState.ModifyMode.TWIST) {
             SelectionState sel = SelectionState.INSTANCE;
-            List<int[]> ops = new ArrayList<>();
-            ops.addAll(SelectionOps.selectionToAirOps(sel));
-            ops.addAll(mods.ghostBlocks);
+            List<int[]> ops = SelectionOps.guardedMove(sel, mods.ghostBlocks);
+            if (ops.isEmpty()) {
+                StatusBar.INSTANCE.showMessage("dimensium.clipboard.height");
+                return;
+            }
             BlockSender.sendChunked(ops, I18n.format(actionKey));
         } else {
             BlockSender.sendChunked(mods.ghostBlocks, I18n.format(actionKey));

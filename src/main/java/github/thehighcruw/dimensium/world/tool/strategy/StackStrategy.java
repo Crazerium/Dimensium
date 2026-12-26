@@ -31,10 +31,11 @@ public class StackStrategy implements BuilderToolStrategy {
         BlockSender.sendChunkedLazy(
                 () -> {
                     List<int[]> ops = new ArrayList<>(copies * clipSize);
+                    int[] group = {0};
                     Vec3DInt.forEachInclusive(stackMin, stackMax, (ix, iy, iz) -> {
                         if (ix == 0 && iy == 0 && iz == 0) return;
                         ops.addAll(SelectionOps.clipboardToPlacements(
-                                selSnap, base.plus(dims.times(Vec3DInt.from(ix, iy, iz)))));
+                                selSnap, base.plus(dims.times(Vec3DInt.from(ix, iy, iz))), ++group[0]));
                     });
                     return ops;
                 },

@@ -7,6 +7,8 @@ package github.thehighcruw.dimensium.editor.tool.state;
 import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.DimensiumEditorMode;
 import github.thehighcruw.dimensium.editor.freecam.FreecamState;
+import github.thehighcruw.dimensium.editor.history.TileMaterial;
+import github.thehighcruw.dimensium.editor.history.TileTransform;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.tool.Tool;
 import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
@@ -200,11 +202,18 @@ public final class MirrorOrigin {
     }
 
     /** Originals take precedence on overlaps. Never duplicate tile snapshot handles. */
+    static int[] reflectedMaterial(int[] data, int meta, int mask) {
+        if (data.length == 2) return new int[] {data[0], meta};
+        int code = data.length == 4 ? data[3] : 0;
+        if (TileMaterial.generated(code)) return data;
+        return new int[] {data[0], data[1], data[2], TileTransform.compose(code, null, mask), mask};
+    }
+
     public boolean expand(ChangeProposal proposal, World sculptWorld) {
         if (!enabled()) return true;
         if ((long) proposal.proposed.size() * (1 << Integer.bitCount(axes)) > DimensiumConfig.maxStackBlocks)
             return false;
-        for (int[] data : proposal.proposed.values()) if (data.length != 2) return false;
+        for (int[] data : proposal.proposed.values()) if (data.length < 2 || data.length > 4) return false;
         var source = new java.util.ArrayList<>(proposal.proposed.entrySet());
         for (int mask = axes; mask != 0; mask = (mask - 1) & axes) {
             for (var item : source) {
@@ -225,8 +234,10 @@ public final class MirrorOrigin {
                     if ((block == Blocks.air) == (dest == Blocks.air)) continue;
                     if (dest.hasTileEntity(sculptWorld.getBlockMetadata(pos.x(), pos.y(), pos.z()) & 15)
                             || sculptWorld.getTileEntity(pos.x(), pos.y(), pos.z()) != null) continue;
-                    proposal.stage(sculptWorld, pos, block, meta);
-                } else proposal.proposed.put(key, new int[] {data[0], meta});
+                    if (data.length == 3)
+                        proposal.stage(sculptWorld, pos, new int[] {data[0], data[1], data[2], mask, mask});
+                    else proposal.stage(sculptWorld, pos, block, meta);
+                } else proposal.proposed.put(key, reflectedMaterial(data, meta, mask));
             }
         }
         return true;

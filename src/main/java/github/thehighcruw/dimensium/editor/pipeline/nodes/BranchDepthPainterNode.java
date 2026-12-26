@@ -45,46 +45,44 @@ public class BranchDepthPainterNode implements PipelineNode {
         }
 
         int minDepth = params.getInt("branch.minDepth", 2);
-        List<int[]> palette = params.getPalette("branch.palette", DEFAULT_PALETTE);
+        List<int[]> palette = params.materials("branch.palette", DEFAULT_PALETTE);
         if (palette.isEmpty()) {
             outputs.set("blocks", blockMap);
             return;
         }
 
         int[] entry = palette.get(0);
-        int blockId = entry[0];
-        int meta = entry[1];
 
         for (SkeletonNode root : skeleton.roots) {
-            paintBranches(root, null, 0, minDepth, blockId, meta, blockMap);
+            paintBranches(root, null, 0, minDepth, entry, blockMap);
         }
         outputs.set("blocks", blockMap);
     }
 
     private static void paintBranches(
-            SkeletonNode node, SkeletonNode parent, int depth, int minDepth, int blockId, int meta, BlockMap map) {
+            SkeletonNode node, SkeletonNode parent, int depth, int minDepth, int[] entry, BlockMap map) {
 
         if (depth >= minDepth && parent != null) {
-            paintLine(parent.position, node.position, blockId, meta, map);
+            paintLine(parent.position, node.position, entry, map);
         }
         for (SkeletonNode child : node.children) {
-            paintBranches(child, node, depth + 1, minDepth, blockId, meta, map);
+            paintBranches(child, node, depth + 1, minDepth, entry, map);
         }
     }
 
-    private static void paintLine(Vec3DInt from, Vec3DInt to, int blockId, int meta, BlockMap map) {
+    private static void paintLine(Vec3DInt from, Vec3DInt to, int[] entry, BlockMap map) {
         Vec3DFloat start = from.toFloat();
         Vec3DFloat delta = to.toFloat().minus(start);
         float length = delta.length();
         if (length < 0.001f) {
-            map.put(from, blockId, meta);
+            map.put(from, entry);
             return;
         }
         int steps = Math.max(1, (int) Math.ceil(length));
         for (int step = 0; step <= steps; step++) {
             float t = (float) step / steps;
             Vec3DFloat pos = start.plus(delta.times(t));
-            map.put(Vec3DInt.from(Math.round(pos.x()), Math.round(pos.y()), Math.round(pos.z())), blockId, meta);
+            map.put(Vec3DInt.from(Math.round(pos.x()), Math.round(pos.y()), Math.round(pos.z())), entry);
         }
     }
 

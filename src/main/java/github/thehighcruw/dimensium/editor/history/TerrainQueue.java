@@ -132,8 +132,11 @@ public final class TerrainQueue {
                     refuse(player, id);
                     return;
                 }
-                for (int value : header.materials)
-                    if (!material(value)) {
+                for (int slot = 0; slot < header.materials.length; slot++)
+                    if (header.kind[slot] == 0
+                            ? !material(header.materials[slot])
+                            : !TileSnapshots.forPlayer(player)
+                                    .terrainMaterial(header.tileOperation(slot, header.x, header.y, header.z))) {
                         refuse(player, id);
                         return;
                     }
@@ -266,22 +269,30 @@ public final class TerrainQueue {
                 Block old = world.getBlock(x, y, z);
                 int meta = world.getBlockMetadata(x, y, z);
                 int oldId = Block.getIdFromBlock(old);
-                if (oldId < 0
-                        || oldId > 65535
-                        || meta < 0
-                        || meta > 15
-                        || old.hasTileEntity(meta)
-                        || world.getTileEntity(x, y, z) != null) return PacketTerrainStatus.BLOCKED;
+                if (oldId < 0 || oldId > 65535 || meta < 0 || meta > 15) return PacketTerrainStatus.BLOCKED;
                 int current = (oldId << 4) | meta;
-                int selected = plan.material(index);
+                int slotIndex = plan.materialSlot(index);
+                int selected = plan.materials[slotIndex];
+                boolean special = plan.kind[slotIndex] != 0;
+                boolean undoTile = special && action == PacketTerrain.UNDO && current == selected;
+                boolean hasTile = old.hasTileEntity(meta) || world.getTileEntity(x, y, z) != null;
+                if (hasTile && !undoTile && !(special && action == PacketTerrain.REDO && current == selected))
+                    return PacketTerrainStatus.BLOCKED;
                 int target = action == PacketTerrain.UNDO ? reader.value : selected;
                 if (target != current) {
                     if (reader != null && current != (action == PacketTerrain.UNDO ? selected : reader.value))
                         return PacketTerrainStatus.BLOCKED;
                     Block block = Block.getBlockById(target >>> 4);
-                    if (block == null || block.hasTileEntity(target & 15)) return PacketTerrainStatus.BLOCKED;
+                    if (block == null || block.hasTileEntity(target & 15) != (special && !undoTile))
+                        return PacketTerrainStatus.BLOCKED;
                     if (reader == null) journal.prepare(index, current);
-                    if (!world.setBlock(x, y, z, block, target & 15, 2)) return PacketTerrainStatus.BLOCKED;
+                    if (special) {
+                        var row = plan.tileOperation(slotIndex, x, y, z);
+                        var op = undoTile ? new int[] {x, y, z, target >>> 4, target & 15} : row;
+                        if (!TileSnapshots.forPlayer(player)
+                                .replay(world, java.util.Collections.singletonList(op), undoTile ? row : null))
+                            return PacketTerrainStatus.BLOCKED;
+                    } else if (!world.setBlock(x, y, z, block, target & 15, 2)) return PacketTerrainStatus.BLOCKED;
                     if (reader == null) journal.commitCell();
                 }
                 processed++;

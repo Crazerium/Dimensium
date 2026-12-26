@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.tool.brushes;
 
 import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.history.TileMaterial;
+import github.thehighcruw.dimensium.editor.tool.selecting.SelectedBlockState;
 import github.thehighcruw.dimensium.editor.tool.state.PaletteTiles;
 import github.thehighcruw.dimensium.shared.math.Vec2DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
@@ -24,12 +25,21 @@ public final class BrushUtil {
 
     private BrushUtil() {}
 
+    public static void writeSelected(World world, Vec3DInt pos) {
+        var selected = SelectedBlockState.INSTANCE;
+        if (selected.selectedIsAir || selected.selectedBlock == null)
+            ChangeProposal.write(world, pos, selected.getPaintBlock(), 0);
+        else writeFromItem(world, pos, selected.selectedBlock);
+    }
+
     public static void writeFromItem(World world, Vec3DInt pos, ItemStack item) {
         if (item == null) return;
         Block blk = Block.getBlockFromItem(item.getItem());
-        if ((TileMaterial.shape(blk) || PaletteTiles.has(item)) && ChangeProposal.getActiveDrag() != null) {
+        if (TileMaterial.shape(blk) || PaletteTiles.has(item)) {
+            if (ChangeProposal.getActiveDrag() == null) return;
             if (pos.y() >= 0 && pos.y() < world.getHeight() && ChangeProposal.testDestination(world, pos)) {
                 var row = TileMaterial.palette(pos, item);
+                if (row == null) return;
                 ChangeProposal.getActiveDrag()
                         .proposed
                         .put(ChangeProposal.packKey(pos), java.util.Arrays.copyOfRange(row, 3, row.length));

@@ -40,7 +40,7 @@ public class TranslateBlocksNode implements PipelineNode {
         for (Map.Entry<Long, int[]> entry : input.entries().entrySet()) {
             Vec3DInt pos = BlockMap.unpackKey(entry.getKey());
             Vec3DInt shifted = pos.plus(new Vec3DInt(offsetX, offsetY, offsetZ));
-            result.put(shifted, entry.getValue()[0], entry.getValue()[1]);
+            result.put(shifted, entry.getValue());
         }
         outputs.set("blocks", result);
     }

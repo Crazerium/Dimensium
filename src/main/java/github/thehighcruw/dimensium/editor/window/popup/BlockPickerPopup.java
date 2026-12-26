@@ -372,7 +372,10 @@ public class BlockPickerPopup {
                 for (int slot = hotbar ? 0 : 9; slot < (hotbar ? 9 : 36); slot++) {
                     ItemStack entry =
                             Minecraft.getMinecraft().thePlayer.inventory.getStackInSlot(slot);
-                    available.add(entry != null && entry.getItem() instanceof ItemBlock ? entry : null);
+                    available.add(
+                            entry != null && entry.getItem() instanceof ItemBlock
+                                    ? PaletteTiles.fromInventory(entry)
+                                    : null);
                 }
                 if (section == 1) ImGui.spacing();
                 int chosen =

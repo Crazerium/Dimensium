@@ -175,6 +175,16 @@ public final class ImageImportPopup {
         if (!little) {
             var cache = BlockColorCache.INSTANCE;
             cache.init();
+            if (restricted != null) {
+                for (var item : restricted.blocks) {
+                    var data = TileMaterial.data(item);
+                    if (data == null || data.length < 3 || data.length == 3 && data[2] <= 0) continue;
+                    var name = Block.blockRegistry.getNameForObject(Block.getBlockById(data[0]));
+                    if (name == null) continue;
+                    int rgb = cache.materialColor(data);
+                    colors.add(new ImageMosaic.Material(name, data[1], rgb, data[2], data.length == 4 ? data[3] : 0));
+                }
+            }
             for (int[] row : cache.getColourFieldCandidates()) {
                 if (row[3] != BlockColorCache.CAT_SOLID) continue;
                 if (restricted != null
@@ -248,7 +258,8 @@ public final class ImageImportPopup {
                                 placed, scaled(width), scaled(height), FreecamState.INSTANCE.cameraEntity.rotationYaw);
                 var origin = CameraTarget.pastePosition(size);
                 origin = origin.withAxis(1, Math.max(0, Math.min(256 - size.y(), origin.y())));
-                ClipboardPlacementState.INSTANCE.startImage(placed, size, origin, mc.theWorld);
+                if (model != null) ClipboardPlacementState.INSTANCE.startVolume(placed, size, origin, mc.theWorld);
+                else ClipboardPlacementState.INSTANCE.startImage(placed, size, origin, mc.theWorld);
                 open = false;
                 return true;
             }

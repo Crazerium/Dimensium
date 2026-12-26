@@ -47,7 +47,7 @@ public class MoveRenderMaskTest {
                         if (instruction instanceof MethodInsnNode call
                                 && call.owner.startsWith("github/thehighcruw/dimensium/")) {
                             assertEquals(
-                                    suffix.startsWith("entity") ? "renderEntityStatic" : "renderTileEntity",
+                                    suffix.startsWith("entity") ? "renderEntityStatic" : "renderTileEntityAt",
                                     method.name);
                             calls++;
                         }

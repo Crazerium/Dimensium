@@ -9,8 +9,6 @@ import github.thehighcruw.dimensium.shared.BlockSender;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import github.thehighcruw.dimensium.tool.BuilderToolState;
-import java.util.ArrayList;
-import java.util.List;
 
 public class MoveStrategy implements BuilderToolStrategy {
 
@@ -24,16 +22,7 @@ public class MoveStrategy implements BuilderToolStrategy {
         Vec3DInt origin = sel.min().plus(bts.offset);
 
         // Snapshot air ops now — clearSelection() runs right after confirm() returns.
-        final List<int[]> airOps = SelectionOps.selectionToAirOps(sel);
-        final SelectionState selSnap = sel;
-        BlockSender.sendChunkedLazy(
-                () -> {
-                    List<int[]> ops =
-                            new ArrayList<>(airOps.size() + (selSnap.clipboard == null ? 0 : selSnap.clipboard.size()));
-                    ops.addAll(airOps);
-                    ops.addAll(SelectionOps.clipboardToPlacements(selSnap, origin));
-                    return ops;
-                },
-                "Move");
+        var ops = SelectionOps.guardedMove(sel, SelectionOps.clipboardToPlacements(sel, origin));
+        if (!ops.isEmpty()) BlockSender.sendChunked(ops, "Move");
     }
 }

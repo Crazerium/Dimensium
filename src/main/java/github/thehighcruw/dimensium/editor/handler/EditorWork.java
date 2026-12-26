@@ -12,6 +12,7 @@ import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.SelectionTransforms;
 import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
+import github.thehighcruw.dimensium.tool.TileSources;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -101,6 +102,15 @@ public final class EditorWork {
             IntFunction<int[]> operation,
             String action,
             java.util.function.BiConsumer<Integer, List<int[]>> onApplied) {
+        place(total, operation, action, onApplied, null);
+    }
+
+    public static void place(
+            int total,
+            IntFunction<int[]> operation,
+            String action,
+            java.util.function.BiConsumer<Integer, List<int[]>> onApplied,
+            TileSources sources) {
         World world = Minecraft.getMinecraft().theWorld;
         ToolMask mask = ToolMaskRegistry.INSTANCE.getActiveMask();
         boolean filter = mask != null && mask.getRole().appliesToDestination();
@@ -113,7 +123,10 @@ public final class EditorWork {
                     if (op == null) return;
                     if (!filter || mask.test(world, Vec3DInt.from(op[0], op[1], op[2]))) result.add(op);
                 },
-                () -> BlockSender.sendChunkedLazy(() -> result, action, onApplied),
+                () -> {
+                    if (sources != null && !result.isEmpty()) sources.request();
+                    BlockSender.sendChunkedLazy(() -> result, action, onApplied);
+                },
                 result::clear);
     }
 

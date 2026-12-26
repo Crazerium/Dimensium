@@ -8,6 +8,7 @@ import com.github.bsideup.jabel.Desugar;
 import github.thehighcruw.dimensium.editor.blueprint.Blueprint;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardBlock;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardUtils;
+import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.tool.gizmo.WithAxisTranslationGizmo;
 import github.thehighcruw.dimensium.editor.tool.gizmo.WithPlaneTranslationGizmo;
 import github.thehighcruw.dimensium.editor.tool.state.PaletteState;
@@ -105,12 +106,31 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
 
     @Desugar
     private record Snapshot(
-            List<PathPoint> points, int selected, Vec3DInt offset, boolean sameRadius, boolean sameMaterial) {}
+            List<PathPoint> points,
+            int selected,
+            Vec3DInt offset,
+            boolean sameRadius,
+            boolean sameMaterial,
+            PathStampOptions stampOptions,
+            Blueprint blueprint,
+            float spacing,
+            boolean yaw,
+            boolean pitch) {}
 
     private Snapshot snapshot() {
         List<PathPoint> copy = new ArrayList<>();
         for (PathPoint point : points) copy.add(point.copy());
-        return new Snapshot(copy, selectedIndex, stampOffset, sameRadius, sameMaterial);
+        return new Snapshot(
+                copy,
+                selectedIndex,
+                stampOffset,
+                sameRadius,
+                sameMaterial,
+                options.copy(),
+                stampBlueprint,
+                stampSpacing,
+                orientYaw,
+                orientPitch);
     }
 
     private long revision;
@@ -148,6 +168,11 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
         points.clear();
         for (var point : target.points()) points.add(point.copy());
         stampOffset = target.offset();
+        options.restore(target.stampOptions());
+        stampBlueprint = target.blueprint();
+        stampSpacing = target.spacing();
+        orientYaw = target.yaw();
+        orientPitch = target.pitch();
         sameRadius = target.sameRadius();
         sameMaterial = target.sameMaterial();
         selectedIndex = target.selected();
@@ -382,6 +407,7 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
             catenarySlack = slack;
             for (var p : saved.points()) points.add(p.copy());
             stampOffset = saved.offset();
+            options.restore(saved.stampOptions());
             sameRadius = saved.sameRadius();
             sameMaterial = saved.sameMaterial();
             selectedIndex = saved.selected();
@@ -418,6 +444,14 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
         List<SplinePoint> spline = PathMath.buildFullSpline(this);
         for (SplinePoint point : spline) curve.add(point.pos().plus(0.5));
         if (orientYaw && spline.size() > 1) firstRotation = PathMath.tangentRotation(spline, 0, orientPitch);
+        if (fillMode == PathFillMode.STAMP && stampBlueprint != null) {
+            activeClipboard = stampBlueprint.placementOffsets();
+            if (activeClipboard == null) {
+                preview = null;
+                StatusBar.INSTANCE.showMessage("dimensium.work.tile_archive");
+                return;
+            }
+        }
         List<int[]> blocks = fillMode == PathFillMode.STAMP
                 ? PathMath.computeStampPathBlocks(this, activeClipboard, activeClipDim, spline)
                 : PathMath.computePathBlocks(this, activeBlock);
@@ -469,10 +503,17 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
                     .append(pt.radius)
                     .append(',');
             ItemStack blockForPoint = pt.block != null ? pt.block : activeBlock;
+            if (pt.palette != null) {
+                sb.append(System.identityHashCode(pt.palette));
+                for (var stack : pt.palette.palette) sb.append(':').append(System.identityHashCode(stack));
+                sb.append(pt.palette.paletteWeights);
+            }
             if (blockForPoint != null) {
                 sb.append(Block.getIdFromBlock(Block.getBlockFromItem(blockForPoint.getItem())))
                         .append(',')
                         .append(blockForPoint.getItemDamage())
+                        .append(':')
+                        .append(System.identityHashCode(blockForPoint.getTagCompound()))
                         .append(';');
             } else {
                 sb.append("null;");

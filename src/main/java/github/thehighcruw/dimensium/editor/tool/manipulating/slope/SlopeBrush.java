@@ -84,7 +84,10 @@ public class SlopeBrush implements BrushStrategy {
                 Block source = world.getBlock(cx, topY, cz);
                 int meta = world.getBlockMetadata(cx, topY, cz);
                 if (source == null || source == Blocks.air) source = Blocks.dirt;
-                ChangeProposal.write(world, Vec3DInt.from(cx, y, cz), source, meta);
+                var pos = Vec3DInt.from(cx, y, cz);
+                var drag = ChangeProposal.getActiveDrag();
+                if (drag != null) drag.copyFrom(world, pos, Vec3DInt.from(cx, topY, cz), source, meta);
+                else if (!source.hasTileEntity(meta)) ChangeProposal.write(world, pos, source, meta);
             }
         } else if (topY > flattenY && mode != SlopeToolState.SlopeApplyMode.RAISE) {
             for (int y = topY; y > flattenY; y--) {

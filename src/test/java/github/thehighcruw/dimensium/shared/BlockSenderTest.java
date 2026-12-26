@@ -22,7 +22,14 @@ public class BlockSenderTest {
         BlockSender.Session session = new BlockSender.Session();
         List<int[]> ops = new ArrayList<>();
         for (int i = 0; i < 3200; i++)
-            ops.add(i % 2 == 0 ? new int[] {i, 60, 8, 121, 3, i + 1, 0x40000040} : new int[] {i, 60, 8, 121, 3, i + 1});
+            ops.add(
+                    i % 4 == 0
+                            ? new int[] {i, 60, 8, 121, 3, i + 1, 0x40000040, 1 + i / 4}
+                            : i % 4 == 1
+                                    ? new int[] {i, 60, 8, 121, 3, i + 1, 0, 1 + i / 4}
+                                    : i % 4 == 2
+                                            ? new int[] {i, 60, 8, 121, 3, i + 1, 0x40000040}
+                                            : new int[] {i, 60, 8, 121, 3, i + 1});
         session.stageChunks(ops, "Move", 33, false);
         int n = 0;
         for (PacketBlockList packet : session.packets) {
@@ -113,5 +120,28 @@ public class BlockSenderTest {
         assertTrue(last.skipHistory);
         assertTrue(last.isFinalChunk);
         assertEquals(1, last.blocks.size());
+    }
+
+    @Test
+    public void guardedCopiesFitPacketsAndKeepTheGroupInHistory() {
+        var session = new BlockSender.Session();
+        List<int[]> rows = new ArrayList<>();
+        for (int i = 0; i < 1800; i++) rows.add(new int[] {i, 3, 10, 5, 0, 17, 0x40000040, i + 1, 36, 1});
+        session.stageChunks(rows, "Move", 54, false);
+        int count = 0;
+        for (var packet : session.packets) {
+            var buf = Unpooled.buffer();
+            try {
+                packet.toBytes(buf);
+                assertTrue(buf.readableBytes() + 1 < 32767);
+                count += packet.blocks.size();
+            } finally {
+                buf.release();
+            }
+        }
+        assertEquals(rows.size(), count);
+        var history = session.pendingAfterOps.get(54);
+        for (int i = 0; i < rows.size(); i++)
+            assertArrayEquals(java.util.Arrays.copyOf(rows.get(i), 8), history.get(i));
     }
 }

@@ -35,7 +35,7 @@ public class DensityPaletteNode implements PipelineNode {
         BlockMap blockMap = inputs.get("blocks", BlockMap.class);
         if (blockMap == null) return;
 
-        List<int[]> palette = params.getPalette("dp2.palette", DEFAULT_PALETTE);
+        List<int[]> palette = params.materials("dp2.palette", DEFAULT_PALETTE);
         if (palette.isEmpty()) {
             outputs.set("blocks", blockMap);
             return;
@@ -52,7 +52,7 @@ public class DensityPaletteNode implements PipelineNode {
 
             int index = Math.min(palette.size() - 1, (int) (density * palette.size()));
             int[] chosen = palette.get(index);
-            blockMap.put(pos, chosen[0], chosen[1]);
+            blockMap.put(pos, chosen);
         }
 
         outputs.set("blocks", blockMap);

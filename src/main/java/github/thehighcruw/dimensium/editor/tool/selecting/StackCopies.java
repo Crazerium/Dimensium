@@ -54,7 +54,8 @@ final class StackCopies extends AbstractList<int[]> {
         if (index < 0 || index >= size) throw new IndexOutOfBoundsException();
         int n = 1 + index / source.size();
         int[] block = source.get(index % source.size());
-        int[] copy = block.clone();
+        int[] copy = block.length == 6 ? java.util.Arrays.copyOf(block, 8) : block.clone();
+        if (copy.length == 8) copy[7] = n;
         copy[0] += step.x() * (n % nx);
         copy[1] += step.y() * (n / nx % ny);
         copy[2] += step.z() * (n / nx / ny);

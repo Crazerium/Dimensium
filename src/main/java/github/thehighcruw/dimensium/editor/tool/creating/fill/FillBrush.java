@@ -5,11 +5,11 @@
 package github.thehighcruw.dimensium.editor.tool.creating.fill;
 
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushStrategy;
+import github.thehighcruw.dimensium.editor.tool.brushes.BrushUtil;
 import github.thehighcruw.dimensium.editor.tool.selecting.SelectedBlockState;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import github.thehighcruw.dimensium.shared.util.BlockUtils;
 import github.thehighcruw.dimensium.shared.util.WorldUtils;
-import github.thehighcruw.dimensium.tool.ChangeProposal;
 import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.Queue;
@@ -22,13 +22,16 @@ public class FillBrush implements BrushStrategy {
 
     @Override
     public void apply(World world, MovingObjectPosition mop) {
-        SelectedBlockState s = SelectedBlockState.INSTANCE;
+
         Vec3DInt start = WorldUtils.mopToCoord(mop);
 
         Block target = WorldUtils.getBlock(world, start);
-        Block paint = s.getPaintBlock();
-        int meta = s.getPaintMeta();
-        if (target == paint) return;
+
+        var data = SelectedBlockState.INSTANCE.material();
+        if (data == null
+                || data.length == 2
+                        && Block.getIdFromBlock(target) == data[0]
+                        && WorldUtils.getBlockMetadata(world, start) == data[1]) return;
 
         Queue<Vec3DInt> queue = new LinkedList<>();
         Set<String> visited = new HashSet<>();
@@ -41,7 +44,7 @@ public class FillBrush implements BrushStrategy {
             Vec3DInt pos = queue.poll();
             if (WorldUtils.getBlock(world, pos) != target) continue;
 
-            ChangeProposal.write(world, pos, paint, meta);
+            BrushUtil.writeSelected(world, pos);
             count++;
 
             for (Vec3DInt offset : BlockUtils.NEIGHBOUR_OFFSETS) {

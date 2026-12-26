@@ -51,6 +51,7 @@ public class MirrorBlocksNode implements PipelineNode {
         BlockMap result = new BlockMap();
         if (keepOriginal) result.merge(input);
 
+        var copy = context.copyMaterials(null, 1 << axis);
         for (Map.Entry<Long, int[]> entry : input.entries().entrySet()) {
             Vec3DInt pos = BlockMap.unpackKey(entry.getKey());
             int dx = pos.x() - origin.x();
@@ -62,7 +63,7 @@ public class MirrorBlocksNode implements PipelineNode {
             int mdz = axis == AXIS_Z ? -dz : dz;
 
             Vec3DInt mirrored = Vec3DInt.from(origin.x() + mdx, origin.y() + mdy, origin.z() + mdz);
-            result.put(mirrored, entry.getValue()[0], entry.getValue()[1]);
+            result.put(mirrored, copy.apply(entry.getValue()));
         }
         outputs.set("blocks", result);
     }

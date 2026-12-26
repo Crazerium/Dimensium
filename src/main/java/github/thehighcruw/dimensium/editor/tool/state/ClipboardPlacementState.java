@@ -57,13 +57,14 @@ public class ClipboardPlacementState
     public final TransformPivot pivot = new TransformPivot();
 
     private boolean imagePreview;
+    private boolean volumePreview;
     public boolean showPreview = true;
     public boolean outlineOnly;
 
     public void resize(Vec3DFloat next) {
         Vec3DFloat oldSize = TransformPivot.dimensions(clipDim, scale);
         Vec3DFloat newSize = TransformPivot.dimensions(clipDim, next);
-        if (imagePreview && (newSize.max() > 256 || newSize.x() * newSize.y() * newSize.z() > 65536)) return;
+        if (!validImportSize(newSize, imagePreview, volumePreview, clipDim)) return;
         if (newSize.max() > 4096 || newSize.x() * newSize.y() * newSize.z() > 16777216) return;
         anchorF = anchorF.plus(oldSize.minus(newSize).times(.5f)).plus(pivot.shift(clipDim, scale, next, rot));
         anchor = anchorF.floor();
@@ -211,12 +212,25 @@ public class ClipboardPlacementState
         startBlocks(ClipboardUtils.toOffsets(sel.clipboard), sel.clipDim, pos, world, false);
     }
 
+    static boolean validImportSize(Vec3DFloat size, boolean image, boolean volume, Vec3DInt original) {
+        if (!image && !volume) return true;
+        long cells = Math.round(size.x()) * (long) Math.round(size.y()) * Math.round(size.z());
+        long limit = volume ? Math.max(1048576L, (long) original.x() * original.y() * original.z()) : 65536L;
+        return size.max() <= (image ? 256 : 2048) && cells <= limit;
+    }
+
+    public void startVolume(List<ClipboardBlock> blocks, Vec3DInt size, Vec3DInt pos, World world) {
+        startBlocks(blocks, size, pos, world, false);
+        volumePreview = true;
+    }
+
     public void startImage(List<ClipboardBlock> blocks, Vec3DInt size, Vec3DInt pos, World world) {
         startBlocks(blocks, size, pos, world, true);
     }
 
     private void startBlocks(List<ClipboardBlock> blocks, Vec3DInt size, Vec3DInt pos, World world, boolean image) {
         imagePreview = image;
+        volumePreview = false;
         showPreview = true;
         outlineOnly = false;
         command.reset();
@@ -241,6 +255,7 @@ public class ClipboardPlacementState
     public void cancel() {
         pivot.stopPicking();
         imagePreview = false;
+        volumePreview = false;
         MirrorOrigin.PASTE.clear();
         active = false;
         command.reset();
@@ -379,7 +394,7 @@ public class ClipboardPlacementState
             }
         }
         for (var item : offsets) {
-            if (!singles.unique(item.snapshot())) continue;
+            if (!singles.unique(item.handle())) continue;
             var data = clipLookup.get(ChangeProposal.packKey(item.offset()));
             if (data == null) continue;
             var local = item.offset()
@@ -414,9 +429,10 @@ public class ClipboardPlacementState
     public boolean validTilePlacement(List<int[]> ops, boolean approximate) {
         if (offsets == null) return true;
         java.util.Set<Integer> handles = new java.util.HashSet<>();
-        for (ClipboardBlock offset : offsets) if (offset.snapshot() > 0) handles.add(offset.snapshot());
+        for (ClipboardBlock offset : offsets) if (offset.handle() > 0) handles.add(offset.handle());
         boolean exact = TileTransform.encode(ShapeMath.buildRotationMatrix(rot.x(), rot.y(), rot.z()), scale) < 48;
-        return TileTransform.validHandles(handles, ops, exact, approximate);
+        return TileTransform.validHandles(
+                handles, ops, exact, approximate || (exact && (imagePreview || volumePreview)));
     }
 
     public boolean isOutsideWorld() {
@@ -434,7 +450,8 @@ public class ClipboardPlacementState
             Vec3DInt world = anchor.plus(o.offset());
             Block block = Block.getBlockFromName(o.registryName());
             if (block == null) continue;
-            ops.add(new SelectionState.BlockData(block, o.meta(), o.snapshot()).operation(world, o.meta()));
+            ops.add(ChangeProposal.toOperation(
+                    ChangeProposal.packKey(world), o.blockData(Block.getIdFromBlock(block))));
         }
         return ops;
     }

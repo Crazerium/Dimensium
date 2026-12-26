@@ -104,4 +104,38 @@ public class PathToolStateTest {
                 Vec3DInt.from(-2, -1, -3),
                 PathMath.centeredOffset(Vec3DInt.ZERO, size, Vec3DInt.ZERO, Mat3DFloat.IDENTITY));
     }
+
+    @Test
+    public void undoAndRestoreCopyRotationAndRandomRanges() throws Exception {
+        var path = new PathToolState();
+        path.addPoint(new PathToolState.PathPoint(Vec3DInt.ZERO, 4, null));
+        var fields = PathStampOptions.class;
+        var random = fields.getDeclaredField("random");
+        random.setAccessible(true);
+        random.setBoolean(path.options, true);
+        String start = path.options.signature();
+        path.remember();
+        for (String name : new String[] {"angles", "low", "high"}) {
+            var field = fields.getDeclaredField(name);
+            field.setAccessible(true);
+            ((float[]) field.get(path.options))[1] = 37;
+        }
+        path.stampSpacing = 15.5f;
+        path.orientYaw = true;
+        String changed = path.options.signature();
+        assertNotEquals(start, changed);
+        var restore = path.restoreAction();
+        assertTrue(path.changeStep(false));
+        assertEquals(start, path.options.signature());
+        assertFalse(path.orientYaw);
+        assertEquals(4f, path.stampSpacing, 0f);
+        assertTrue(path.changeStep(true));
+        assertEquals(changed, path.options.signature());
+        assertTrue(path.orientYaw);
+        assertEquals(15.5f, path.stampSpacing, 0f);
+        path.finishPath();
+        random.setBoolean(path.options, false);
+        restore.run();
+        assertEquals(changed, path.options.signature());
+    }
 }

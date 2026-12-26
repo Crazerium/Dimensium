@@ -7,6 +7,7 @@ package github.thehighcruw.dimensium.editor.history;
 import static org.junit.Assert.*;
 
 import github.thehighcruw.dimensium.network.PacketTerrain;
+import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import io.netty.buffer.Unpooled;
 import java.util.Arrays;
 import java.util.BitSet;
@@ -68,7 +69,10 @@ public class TerrainTest {
 
     @Test
     public void fragmentsFitForgePayload() throws Exception {
-        var plan = make(2048, 2048, 256, false);
+        checkPackets(make(2048, 2048, 256, false));
+    }
+
+    private void checkPackets(TerrainPlan plan) throws Exception {
         for (int i = 0; i < plan.levels.length; i += PacketTerrain.PART) {
             var buf = new PacketBuffer(Unpooled.buffer());
             try {
@@ -122,5 +126,44 @@ public class TerrainTest {
                 }
             }
         }
+    }
+
+    @Test
+    public void fullMixedPaletteFitsOnWireAndRetainsTemplatesDuringReplay() throws Exception {
+        int[] materials = new int[256], weights = new int[256], detail = new int[256], kind = new int[256];
+        for (int i = 0; i < 256; i++) {
+            materials[i] = (i + 1) << 4;
+            weights[i] = i % 100 + 1;
+            detail[i] = i + 1000;
+            kind[i] = TerrainPlan.SNAPSHOT;
+        }
+        detail[0] = 0xfff00005;
+        kind[0] = TileMaterial.SHAPE;
+        var plan =
+                new TerrainPlan(0, 0, 0, 256, 256, 1, false, false, materials, weights, new byte[65536], detail, kind);
+        checkPackets(plan);
+        var replay = plan.forReplay();
+        assertArrayEquals(new int[] {1, 2, 3, 1, 0, 0xfff00005, TileMaterial.SHAPE}, replay.tileOperation(0, 1, 2, 3));
+        assertArrayEquals(new int[] {2, 3, 4, 256, 0, 1255}, replay.tileOperation(255, 2, 3, 4));
+        for (int i = 0; i < 1024; i++) assertEquals(plan.materialSlot(i), replay.materialSlot(i));
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void terrainRejectsHistoryHandlesFromClient() {
+        new TerrainPlan(
+                0, 0, 0, 1, 1, 1, false, false, new int[] {16}, new int[] {1}, new byte[1], new int[] {-1}, new int[] {
+                    TerrainPlan.SNAPSHOT
+                });
+    }
+
+    @Test
+    public void compactTerrainUndoChecksTheOriginalColorNotAHandle() {
+        var state =
+                new TileSnapshots.State(null, 0, TileSnapshots.LITTLE, TileMaterial.colorTag(0x123456), Vec3DInt.ZERO);
+        assertTrue(TileSnapshots.matchesCompactColor(state, 0x123456));
+        assertFalse(TileSnapshots.matchesCompactColor(state, 0x123457));
+        assertFalse(TileSnapshots.matchesCompactColor(null, 0x123456));
+        state.data.getCompoundTag("t0").setString("block", "minecraft:stone");
+        assertFalse(TileSnapshots.matchesCompactColor(state, 0x123456));
     }
 }

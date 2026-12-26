@@ -69,8 +69,8 @@ public class PipelinePreviewRenderer {
         double sumX = 0, sumY = 0, sumZ = 0;
         for (long key : blocks.keySet()) {
             sumX += key & 0x3FFFFFF;
-            sumY += (key >> 26) & 0x3FFFFFF;
-            sumZ += (key >> 52) & 0x3FFFFFF;
+            sumY += (key >> 26) & 4095;
+            sumZ += (key >>> 38) & 0x3FFFFFF;
         }
         float cx = (float) (sumX / count);
         float cy = (float) (sumY / count);
@@ -81,8 +81,8 @@ public class PipelinePreviewRenderer {
         int di = 0;
         for (long key : blocks.keySet()) {
             float dx = (key & 0x3FFFFFF) - cx;
-            float dy = ((key >> 26) & 0x3FFFFFF) - cy;
-            float dz = ((key >> 52) & 0x3FFFFFF) - cz;
+            float dy = ((key >> 26) & 4095) - cy;
+            float dz = ((key >>> 38) & 0x3FFFFFF) - cz;
             distances[di++] = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
         }
         Arrays.sort(distances);
@@ -377,13 +377,13 @@ public class PipelinePreviewRenderer {
             for (Map.Entry<Long, int[]> entry : localBlocks.entrySet()) {
                 long key = entry.getKey();
                 int lx = (int) (key & 0x3FFFFFF);
-                int ly = (int) ((key >> 26) & 0x3FFFFFF);
-                int lz = (int) ((key >> 52) & 0x3FFFFFF);
+                int ly = (int) ((key >> 26) & 4095);
+                int lz = (int) ((key >>> 38) & 0x3FFFFFF);
                 int[] bd = entry.getValue();
                 if (bd != null) {
                     Block block = Block.getBlockById(bd[0]);
                     if (block != null && block != Blocks.air) {
-                        rb.renderBlockByRenderType(block, lx, ly, lz);
+                        bAccess.render(rb, block, Vec3DInt.from(lx, ly, lz));
                     }
                 }
             }

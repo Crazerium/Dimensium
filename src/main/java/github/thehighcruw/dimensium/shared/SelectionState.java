@@ -9,11 +9,14 @@ import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.history.TileArchive;
 import github.thehighcruw.dimensium.editor.history.TileSnapshots;
+import github.thehighcruw.dimensium.editor.history.TileTransform;
 import github.thehighcruw.dimensium.editor.history.TileVisuals;
 import github.thehighcruw.dimensium.editor.tool.selecting.BooleanOp;
 import github.thehighcruw.dimensium.editor.tool.selecting.magic.MagicSelectToolState;
 import github.thehighcruw.dimensium.network.PacketTileArchive;
 import github.thehighcruw.dimensium.network.PacketTileCapture;
+import github.thehighcruw.dimensium.shared.math.Mat3DFloat;
+import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import github.thehighcruw.dimensium.shared.util.BlockUtils;
 import github.thehighcruw.dimensium.shared.util.WorldUtils;
@@ -662,6 +665,14 @@ public class SelectionState {
             return snapshot == 0
                     ? pos.toBlockOp(id, transformedMeta)
                     : new int[] {pos.x(), pos.y(), pos.z(), id, meta, snapshot};
+        }
+
+        public int[] copy(Vec3DInt dest, int targetMeta, Mat3DFloat rotation, int group) {
+            var op = operation(dest, targetMeta);
+            if (snapshot == 0) return op;
+            int code = rotation == null ? 0 : TileTransform.stamp(rotation, Vec3DFloat.ONE);
+            if (group <= 0) return TileTransform.operation(op, code);
+            return new int[] {op[0], op[1], op[2], op[3], op[4], snapshot, code, group};
         }
 
         public static final BlockData AIR = new BlockData(Blocks.air, 0);

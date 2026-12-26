@@ -50,7 +50,13 @@ public final class RemoteSelection {
         this.receive = receive;
     }
 
+    private boolean allowEmpty;
+
     public static boolean request(Consumer<Map<Long, SelectionState.BlockData>> receive) {
+        return request(false, receive);
+    }
+
+    public static boolean request(boolean allowEmpty, Consumer<Map<Long, SelectionState.BlockData>> receive) {
         var sel = SelectionState.INSTANCE;
         if (!sel.hasSelection()
                 || sel.size() > 4194304
@@ -61,6 +67,7 @@ public final class RemoteSelection {
             return true;
         }
         var job = new RemoteSelection(receive);
+        job.allowEmpty = allowEmpty;
         for (long key : sel.getSelectedBlocks()) {
             var p = SelectionState.unpack(key);
             var base = Vec3DInt.from(p.x() & ~15, 0, p.z() & ~15);
@@ -79,7 +86,7 @@ public final class RemoteSelection {
     private void next() {
         started = System.nanoTime();
         if (slices.isEmpty()) {
-            if (blocks.isEmpty()) {
+            if (blocks.isEmpty() && !allowEmpty) {
                 fail("dimensium.clipboard.empty");
                 return;
             }

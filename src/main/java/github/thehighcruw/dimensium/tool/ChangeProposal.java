@@ -36,6 +36,23 @@ public class ChangeProposal {
     /** Mask snapshot taken at drag-start. Null means no mask is active. */
     private final ToolMask dragMask;
 
+    private TileSources sources;
+
+    private void requestTiles() {
+        if (sources != null) sources.request();
+    }
+
+    public void copyFrom(World world, Vec3DInt target, Vec3DInt source, Block block, int meta) {
+        if (!block.hasTileEntity(meta)) {
+            stage(world, target, block, meta);
+            return;
+        }
+        if (!allowsSource(world, source)) return;
+        if (sources == null) sources = new TileSources();
+        int[] material = sources.material(world, source, block, meta);
+        if (material != null) stage(world, target, material);
+    }
+
     private ChangeProposal(ToolMask mask) {
         this.dragMask = mask;
     }
@@ -107,6 +124,7 @@ public class ChangeProposal {
         var drag = getActiveDrag();
         if (drag == null || drag.proposed.size() < 4096 || EditorWork.active()) return false;
         ActiveDragState.INSTANCE.activeDrag = null;
+        drag.requestTiles();
         boolean restricted = BrushLimits.restricted() && SelectionState.INSTANCE.hasSelection();
         var selected = SelectionState.INSTANCE;
         var entries = drag.proposed.entrySet().iterator();
@@ -131,6 +149,7 @@ public class ChangeProposal {
         // Some tools add whole preview lists directly, bypassing stage().
         if (BrushLimits.restricted() && SelectionState.INSTANCE.hasSelection())
             drag.proposed.keySet().retainAll(SelectionState.INSTANCE.getSelectedBlocks());
+        drag.requestTiles();
         return drag.toOps();
     }
 
@@ -178,9 +197,14 @@ public class ChangeProposal {
 
     /** Always stage on this proposal, even if a drag was cancelled between work slices. */
     public void stage(World world, Vec3DInt coord, Block block, int meta) {
+        stage(world, coord, new int[] {Block.getIdFromBlock(block), meta});
+    }
+
+    public void stage(World world, Vec3DInt coord, int[] material) {
+        if (coord.y() < 0 || coord.y() >= world.getHeight()) return;
         if (!withinSelection(coord)) return;
         if (dragMask != null && dragMask.getRole().appliesToDestination() && !dragMask.test(world, coord)) return;
-        proposed.put(packKey(coord), new int[] {Block.getIdFromBlock(block), meta});
+        proposed.put(packKey(coord), material);
     }
 
     // ── Position packing (same layout as ExtrudeHelper.extrudeKey) ───────────

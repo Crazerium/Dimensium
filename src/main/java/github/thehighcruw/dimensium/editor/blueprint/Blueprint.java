@@ -55,6 +55,20 @@ public record Blueprint(
         return first;
     }
 
+    /** The renderer and server both address snapshots by session handle, never by file index. */
+    public List<ClipboardBlock> placementOffsets() {
+        int first = firstHandle();
+        if (first < 0) return null;
+        if (first == 0 || first == 1) return offsets;
+        List<ClipboardBlock> result = new java.util.ArrayList<>(offsets.size());
+        for (var o : offsets)
+            result.add(
+                    o.snapshot() == 0
+                            ? o
+                            : new ClipboardBlock(o.offset(), o.registryName(), o.meta(), first + o.snapshot() - 1));
+        return result;
+    }
+
     public int tileCount() {
         int n = 0;
         for (ClipboardBlock offset : offsets) if (offset.snapshot() != 0) n++;

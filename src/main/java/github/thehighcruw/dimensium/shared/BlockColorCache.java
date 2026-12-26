@@ -8,6 +8,8 @@ import com.gtnewhorizon.gtnhlib.color.RGBColor;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.editor.history.TileMaterial;
+import github.thehighcruw.dimensium.editor.history.TileVisuals;
 import github.thehighcruw.dimensium.shared.util.BlockUtils;
 import java.nio.IntBuffer;
 import java.util.ArrayList;
@@ -133,6 +135,34 @@ public class BlockColorCache {
     public Map<Integer, Integer> snapshot() {
         init();
         return new HashMap<>(colorByKey);
+    }
+
+    public int materialColor(int[] data) {
+        if (data == null) return -1;
+        if (data.length > 3 && data[3] == TileMaterial.RGB) return data[2] & 0xffffff;
+        if (data.length > 3 && data[3] == TileMaterial.SHAPE) return blockColor(data[2] & 65535, data[2] >>> 16 & 15);
+        var visual = data.length > 2 ? TileVisuals.INSTANCE.find(data[2], 0) : null;
+        if (visual != null) {
+            var shape = visual.shape();
+            if (shape != null)
+                return blockColor(
+                        Block.getIdFromBlock(Block.getBlockFromName(shape.getString("BaseName"))),
+                        shape.getInteger("BaseData"));
+            long red = 0, green = 0, blue = 0, total = 0;
+            for (var part : visual.parts()) {
+                int color = part.rgb();
+                if (color < 0)
+                    color = blockColor(Block.getIdFromBlock(Block.getBlockFromName(part.material())), part.meta());
+                if (color < 0) continue;
+                int weight = (part.maxX() - part.x()) * (part.maxY() - part.y()) * (part.maxZ() - part.z());
+                red += (color >> 16 & 255) * (long) weight;
+                green += (color >> 8 & 255) * (long) weight;
+                blue += (color & 255) * (long) weight;
+                total += weight;
+            }
+            if (total > 0) return (int) (red / total) << 16 | (int) (green / total) << 8 | (int) (blue / total);
+        }
+        return blockColor(data[0], data[1]);
     }
 
     public int blockColor(int blockId, int meta) {

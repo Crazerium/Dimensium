@@ -151,7 +151,6 @@ public class OperationsWindow extends ToggleableWindow {
             SidebarAction.DRAIN.button(w);
             SidebarAction.GRAVITY.button(w);
             SidebarAction.UPDATES.button(w);
-            if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.op.updates_hint"));
 
             ImGui.separator();
 

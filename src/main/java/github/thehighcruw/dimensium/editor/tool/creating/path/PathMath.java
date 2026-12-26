@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.tool.creating.path;
 
 import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardBlock;
+import github.thehighcruw.dimensium.editor.history.TileMaterial;
 import github.thehighcruw.dimensium.editor.history.TileTransform;
 import github.thehighcruw.dimensium.editor.tool.creating.modelling.ModellingMath;
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapeMath;
@@ -15,8 +16,8 @@ import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
 import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import github.thehighcruw.dimensium.shared.util.BlockFamilyRegistry;
+import github.thehighcruw.dimensium.shared.util.BlockMetaMirror;
 import github.thehighcruw.dimensium.shared.util.BlockMetaRotator;
-import github.thehighcruw.dimensium.shared.util.BlockUtils;
 import github.thehighcruw.dimensium.shared.util.StairSlabSmoother;
 import github.thehighcruw.dimensium.shared.util.StairSlabSmoother.SphereSample;
 import github.thehighcruw.dimensium.shared.util.WorldUtils;
@@ -181,7 +182,7 @@ public class PathMath {
 
     private static int[] sample(PaletteState palette, Vec3DInt position, long seed) {
         double value = voxelHash(position.x(), position.y(), position.z(), seed) + 0.5;
-        return BlockUtils.blockToIdMeta(palette.samplePaletteAt((int) (value * palette.totalPaletteWeight())));
+        return TileMaterial.data(palette.samplePaletteAt((int) (value * palette.totalPaletteWeight())));
     }
 
     /**
@@ -407,7 +408,7 @@ public class PathMath {
             ItemStack activeBlock,
             long seed) {
         PaletteState palette = point.palette;
-        int[] bm = palette == null ? BlockUtils.blockToIdMeta(point.block != null ? point.block : activeBlock) : null;
+        int[] bm = palette == null ? TileMaterial.data(point.block != null ? point.block : activeBlock) : null;
         if (palette == null && bm == null) return;
         if (radius <= 0f) {
             if (palette != null) bm = sample(palette, Vec3DInt.from(cx, cy, cz), seed);
@@ -454,9 +455,9 @@ public class PathMath {
         double arcSoFar = 0;
         double spacing = Math.max(.5, state.stampSpacing);
         double nextStamp = spacing;
-        long index = 0;
+        int group = 1;
         SplinePoint prev = spline.get(0);
-        placeStamp(out, offsets, clipDim, prev, options(state, spline, 0, index++));
+        placeStamp(out, offsets, clipDim, prev, options(state, spline, 0, group - 1), group++);
         for (int i = 1; i < spline.size(); i++) {
             SplinePoint cur = spline.get(i);
             var delta = cur.pos().minus(prev.pos());
@@ -464,7 +465,7 @@ public class PathMath {
             while (segment > 0 && nextStamp <= arcSoFar + segment) {
                 double t = (nextStamp - arcSoFar) / segment;
                 var point = SplinePoint.of(prev.pos().plus(delta.times(t)), t);
-                placeStamp(out, offsets, clipDim, point, options(state, spline, i, index++));
+                placeStamp(out, offsets, clipDim, point, options(state, spline, i, group - 1), group++);
                 nextStamp += spacing;
             }
             arcSoFar += segment;
@@ -508,7 +509,8 @@ public class PathMath {
             List<ClipboardBlock> offsets,
             Vec3DInt clipDim,
             SplinePoint center,
-            PathStampOptions.Transform options) {
+            PathStampOptions.Transform options,
+            int group) {
         Mat3DFloat axes = options.rotation();
         Vec3DFloat centerOffset = clipDim.minus(1).toFloat().times(.5f);
         int transform = -1;
@@ -520,16 +522,17 @@ public class PathMath {
                     center.pos().plus(axes.mul(offset).plus(options.shift()).toDouble()));
             if (position.y() < 0 || position.y() > 255) continue;
             if (cb.snapshot() != 0) {
-                if (transform < 0)
-                    transform = DimensiumConfig.approximateTiles
-                            ? TileTransform.nearest(axes, options.scale())
-                            : TileTransform.encode(axes, options.scale());
+                if (transform < 0) transform = TileTransform.stamp(axes, options.scale());
                 out.put(
                         ChangeProposal.packKey(position),
-                        new int[] {Block.getIdFromBlock(block), cb.meta(), cb.snapshot(), transform});
+                        new int[] {Block.getIdFromBlock(block), cb.meta(), cb.snapshot(), transform, group});
                 continue;
             }
-            int meta = BlockMetaRotator.rotateOrKeep(block, cb.meta(), axes);
+            int meta = cb.meta();
+            if (options.scale().x() < 0) meta = BlockMetaMirror.mirrorX(block, meta);
+            if (options.scale().y() < 0) meta = BlockMetaMirror.mirrorY(block, meta);
+            if (options.scale().z() < 0) meta = BlockMetaMirror.mirrorZ(block, meta);
+            meta = BlockMetaRotator.rotateOrKeep(block, meta, axes);
             out.put(ChangeProposal.packKey(position), new int[] {Block.getIdFromBlock(block), meta});
         }
     }
@@ -595,7 +598,7 @@ public class PathMath {
             int minY = ChangeProposal.unpackY(minOutKey);
             int[] bm = out.get(minOutKey);
             // Stairs/slabs are not valid at the bottom when extending to ground — resolve to base solid.
-            int[] resolved = BlockFamilyRegistry.resolveToBase(bm[0], bm[1]);
+            int[] resolved = bm.length == 2 ? BlockFamilyRegistry.resolveToBase(bm[0], bm[1]) : null;
             int[] fillBlock = resolved != null ? resolved : bm;
             if (resolved != null) {
                 out.put(minOutKey, fillBlock);

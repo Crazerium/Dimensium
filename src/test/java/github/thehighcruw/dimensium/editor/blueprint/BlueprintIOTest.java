@@ -200,4 +200,19 @@ public class BlueprintIOTest {
         int headerLength = ByteBuffer.wrap(bytes).getInt(4);
         return Arrays.copyOfRange(bytes, 8 + headerLength, bytes.length);
     }
+
+    @Test
+    public void singleFileDropKeepsRelativeFolderTagsAndSidecar() throws Exception {
+        var dir = folder.newFolder("from");
+        var other = folder.newFolder("to");
+        BlueprintIO.save(blueprint("Дом", 6), dir);
+        var file = BlueprintIO.organize(new File(dir, "Дом.dblueprint"), dir, "Town/街", Collections.singletonList("a"));
+        var placed = BlueprintPack.importDrop(other.toPath(), file.toPath());
+        assertTrue(placed.endsWith("Town/街/Дом.dblueprint"));
+        assertTrue(placed.startsWith(other.toPath().toRealPath()));
+        assertTrue(BlueprintIO.sidecarFor(placed.toFile()).exists());
+        assertEquals("a", BlueprintIO.load(placed.toFile()).tags().get(0));
+        var flat = BlueprintIO.organize(file, dir, "", Collections.emptyList());
+        assertEquals("", BlueprintIO.storedFolder(flat));
+    }
 }

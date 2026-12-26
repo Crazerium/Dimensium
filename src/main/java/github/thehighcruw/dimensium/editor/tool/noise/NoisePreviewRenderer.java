@@ -4,6 +4,7 @@
  */
 package github.thehighcruw.dimensium.editor.tool.noise;
 
+import github.thehighcruw.dimensium.editor.history.TileMaterial;
 import github.thehighcruw.dimensium.editor.tool.painting.noise.NoiseParams;
 import github.thehighcruw.dimensium.editor.tool.state.PaletteState;
 import github.thehighcruw.dimensium.shared.BlockColorCache;
@@ -90,7 +91,7 @@ public class NoisePreviewRenderer {
         if (stack == null || stack.getItem() == null) return 0;
         Block block = Block.getBlockFromItem(stack.getItem());
         if (block == null) return 0;
-        int rgb = BlockColorCache.INSTANCE.blockColor(Block.getIdFromBlock(block), stack.getItemDamage());
+        int rgb = BlockColorCache.INSTANCE.materialColor(TileMaterial.data(stack));
         return rgb == -1 ? 0 : rgb;
     }
 }

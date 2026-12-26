@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.history;
 
 import static org.junit.Assert.*;
 
+import github.thehighcruw.dimensium.shared.BlockColorCache;
 import net.minecraft.nbt.NBTTagCompound;
 import org.junit.Test;
 
@@ -68,5 +69,30 @@ public class TileSnapshotsTest {
         assertFalse(LittleTileLinks.supported(tag));
         tag.setInteger("tilesCount", 5000);
         assertFalse(LittleTileLinks.supported(tag));
+    }
+
+    @Test
+    public void paletteColorsUseTheVolumeOfEachColoredTile() throws Exception {
+        var data = TileMaterial.colorTag(0xff0000);
+        data.setInteger("tilesCount", 2);
+        data.getCompoundTag("t0").setInteger("bBox0maxX", 4);
+        var blue = TileMaterial.colorTag(0x0000ff).getCompoundTag("t0");
+        blue.setInteger("bBox0minX", 4);
+        data.setTag("t1", blue);
+        var entry = new NBTTagCompound();
+        entry.setString("type", TileSnapshots.LITTLE);
+        entry.setString("block", TileMaterial.LITTLE_BLOCK);
+        entry.setTag("data", data);
+        var list = new net.minecraft.nbt.NBTTagList();
+        list.appendTag(entry);
+        var root = new NBTTagCompound();
+        root.setInteger("version", 1);
+        root.setTag("tiles", list);
+        try {
+            TileVisuals.INSTANCE.load(400, 1, TileArchive.seal(root, new byte[32]));
+            assertEquals(0x3f00bf, BlockColorCache.INSTANCE.materialColor(new int[] {10, 0, 400}));
+        } finally {
+            TileVisuals.INSTANCE.clear();
+        }
     }
 }

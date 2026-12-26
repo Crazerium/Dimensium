@@ -172,7 +172,12 @@ public class BlueprintIO {
                 if (!dir.toRealPath().startsWith(base)) throw new IOException("Outside blueprint library");
             }
         File target = dir.resolve(file.getName()).toFile();
-        updateHeader(file, target, header -> writeTags(header, tags));
+        String relative = base.relativize(dir).toString().replace(File.separatorChar, '/');
+        updateHeader(file, target, header -> {
+            writeTags(header, tags);
+            if (relative.isEmpty()) header.removeTag("folder");
+            else header.setString("folder", relative);
+        });
         return target;
     }
 
@@ -237,6 +242,12 @@ public class BlueprintIO {
     }
 
     /** Reads only name/tags/dims. O(header size), not O(block count). */
+    static String storedFolder(File file) throws IOException {
+        try (DataInputStream in = new DataInputStream(new FileInputStream(file))) {
+            return readHeaderTag(in).getString("folder");
+        }
+    }
+
     public static Blueprint loadHeader(File file) throws IOException {
         try (DataInputStream in = new DataInputStream(new FileInputStream(file))) {
             return readHeader(in);

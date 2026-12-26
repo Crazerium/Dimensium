@@ -94,11 +94,16 @@ public class PacketBlockList implements IPacket {
             // Negative wire IDs flag an additional server-side snapshot handle.
             // The upper byte of an extended record carries its signed axis permutation.
             boolean wide = b.length > 6 && TileTransform.detailed(b[6]);
-            int extended = b.length > 6 ? ((b.length == 9 ? 126 : wide ? 127 : b[6]) << 24) | b[3] : b[3];
+            int extended = b.length > 6
+                    ? ((b.length == 10 ? 124 : b.length == 9 ? 126 : b.length == 8 ? 125 : wide ? 127 : b[6]) << 24)
+                            | b[3]
+                    : b[3];
             buf.writeInt(b.length > 5 ? ~extended : b[3]);
             buf.writeShort(b[4]);
             if (b.length > 5) buf.writeInt(b[5]);
-            if (b.length == 9) buf.writeInt(b[6]).writeInt(b[7]).writeByte(b[8]);
+            if (b.length == 10) buf.writeInt(b[6]).writeInt(b[7]).writeInt(b[8]).writeByte(b[9]);
+            else if (b.length == 9) buf.writeInt(b[6]).writeInt(b[7]).writeByte(b[8]);
+            else if (b.length == 8) buf.writeInt(b[6]).writeInt(b[7]);
             else if (wide) buf.writeInt(b[6]);
         }
     }
@@ -118,6 +123,23 @@ public class PacketBlockList implements IPacket {
                 int code = (~id) >>> 24;
                 int block = (~id) & 0xffffff;
                 int handle = buf.readInt();
+                if (code == 124 || code == 125) {
+                    if (buf.readableBytes() < 8) throw new IOException("Missing stamp group");
+                    int transform = buf.readInt(), group = buf.readInt();
+                    if (group <= 0
+                            || handle <= 0
+                            || transform < 0
+                            || transform >= 48 && !TileTransform.detailed(transform))
+                        throw new IOException("Invalid stamp group");
+                    if (code == 124) {
+                        if (buf.readableBytes() < 5) throw new IOException("Missing mirrored source guard");
+                        int expected = buf.readInt(), tile = buf.readUnsignedByte();
+                        if (tile > 1 || tile == 1 && expected <= 0)
+                            throw new IOException("Invalid mirrored source guard");
+                        list.add(new int[] {x, y, z, block, meta, handle, transform, group, expected, tile});
+                    } else list.add(new int[] {x, y, z, block, meta, handle, transform, group});
+                    continue;
+                }
                 if (code == 126) {
                     if (buf.readableBytes() < 9) throw new IOException("Missing source guard");
                     int transform = buf.readInt(), expected = buf.readInt(), flags = buf.readUnsignedByte();

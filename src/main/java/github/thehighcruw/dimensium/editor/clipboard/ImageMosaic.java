@@ -30,7 +30,16 @@ public final class ImageMosaic {
     public static final int MAX_SIDE = 256;
 
     @Desugar
-    public record Material(String name, int meta, int rgb) {}
+    public record Material(String name, int meta, int rgb, int snapshot, int kind) {
+
+        public Material(String name, int meta, int rgb) {
+            this(name, meta, rgb, 0, 0);
+        }
+
+        ClipboardBlock at(Vec3DInt pos) {
+            return new ClipboardBlock(pos, name, meta, snapshot, kind);
+        }
+    }
 
     public static BufferedImage load(File file) throws IOException {
         if (!file.isFile() || file.length() > 64L * 1024 * 1024)
@@ -119,7 +128,7 @@ public final class ImageMosaic {
                     ? width - 1 - entry.offset().x()
                     : entry.offset().x();
             var pos = Vec3DInt.from(alongZ ? 0 : column, entry.offset().y(), alongZ ? column : 0);
-            blocks.set(i, new ClipboardBlock(pos, entry.registryName(), entry.meta(), entry.snapshot()));
+            blocks.set(i, entry.at(pos));
         }
         return Vec3DInt.from(alongZ ? 1 : width, height, alongZ ? width : 1);
     }
@@ -150,7 +159,7 @@ public final class ImageMosaic {
                     continue;
                 }
                 var material = colors.computeIfAbsent(argb & 0xffffff, key -> closest(key, palette));
-                blocks.add(new ClipboardBlock(offset, material.name(), material.meta()));
+                blocks.add(material.at(offset));
             }
         }
         return blocks;

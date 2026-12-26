@@ -9,11 +9,9 @@ import github.thehighcruw.dimensium.editor.tool.brushes.BrushStrategy;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushUtil;
 import github.thehighcruw.dimensium.editor.tool.noise.NoiseSampler;
 import github.thehighcruw.dimensium.editor.tool.painting.noise.NoiseParams;
-import github.thehighcruw.dimensium.editor.tool.selecting.SelectedBlockState;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import github.thehighcruw.dimensium.shared.util.WorldUtils;
 import github.thehighcruw.dimensium.tool.ChangeProposal;
-import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
 import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.world.World;
@@ -24,7 +22,6 @@ public class ShatterBrush implements BrushStrategy {
     public void apply(World world, MovingObjectPosition mop) {
         ShatterToolState s = ShatterToolState.INSTANCE;
         BrushState bs = BrushState.INSTANCE;
-        SelectedBlockState sel = SelectedBlockState.INSTANCE;
 
         Vec3DInt coord = WorldUtils.mopToCoord(mop);
 
@@ -36,9 +33,8 @@ public class ShatterBrush implements BrushStrategy {
             if (edge >= s.crackWidth) return;
 
             if (s.fillMode) {
-                Block blk = sel.getPaintBlock();
-                int meta = sel.getPaintMeta();
-                ChangeProposal.write(world, pos, blk, meta);
+
+                BrushUtil.writeSelected(world, pos);
             } else {
                 ChangeProposal.write(world, pos, Blocks.air, 0);
             }

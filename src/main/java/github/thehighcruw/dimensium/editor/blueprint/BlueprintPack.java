@@ -99,16 +99,23 @@ public final class BlueprintPack {
         String name = file.getFileName().toString();
         if (!name.endsWith(".dblueprint")) throw new IOException("Expected .dblueprint");
         Path stage = Files.createTempDirectory(incoming, ".unpack-");
-        Path temp = checked(stage, name);
         try {
+            Path temp = checked(stage, name);
             Files.copy(file, temp);
             BlueprintIO.load(temp.toFile(), 1000000);
+            String relative = BlueprintIO.storedFolder(temp.toFile());
+            Path placed = relative.isEmpty() ? temp : checked(stage, relative + "/" + name);
+            Files.createDirectories(placed.getParent());
+            if (!placed.equals(temp)) Files.move(temp, placed);
+            var thumbnail = BlueprintIO.sidecarFor(file.toFile()).toPath();
+            if (Files.isRegularFile(thumbnail, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                    && Files.size(thumbnail) <= LIMIT - Files.size(placed))
+                Files.copy(thumbnail, BlueprintIO.sidecarFor(placed.toFile()).toPath());
             Path folder = root.resolve(stage.getFileName().toString().replace(".unpack-", "drop-"));
             Files.move(stage, folder);
-            return folder.resolve(name);
+            return folder.resolve(stage.relativize(placed));
         } finally {
-            Files.deleteIfExists(temp);
-            Files.deleteIfExists(stage);
+            clearStage(stage);
         }
     }
 
@@ -126,12 +133,16 @@ public final class BlueprintPack {
             Files.move(stage, target);
             return target.getFileName().toString();
         } finally {
-            if (Files.exists(stage)) {
-                try (var paths = Files.walk(stage)) {
-                    for (Path path :
-                            paths.sorted(java.util.Comparator.reverseOrder()).toArray(Path[]::new))
-                        Files.deleteIfExists(path);
-                }
+            clearStage(stage);
+        }
+    }
+
+    private static void clearStage(Path stage) throws IOException {
+        if (Files.exists(stage)) {
+            try (var paths = Files.walk(stage)) {
+                for (Path path :
+                        paths.sorted(java.util.Comparator.reverseOrder()).toArray(Path[]::new))
+                    Files.deleteIfExists(path);
             }
         }
     }

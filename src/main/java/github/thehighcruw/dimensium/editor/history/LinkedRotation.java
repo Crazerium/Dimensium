@@ -18,6 +18,8 @@ import net.minecraft.nbt.NBTTagCompound;
  */
 final class LinkedRotation {
 
+    Vec3DInt failure;
+
     private static final String[] UPPER = {"X", "Y", "Z"}, LOWER = {"x", "y", "z"};
 
     @Desugar
@@ -132,8 +134,16 @@ final class LinkedRotation {
     }
 
     boolean finish(LittleTileLinks destinations) {
-        if (!source.complete()) return false;
-        for (var main : mains) if (!rebuild(main)) return false;
+        if (!source.complete()) {
+            failure = source.failure;
+            if (hosts.containsKey(failure)) failure = hosts.get(failure).dest;
+            return false;
+        }
+        for (var main : mains)
+            if (!rebuild(main)) {
+                failure = hosts.get(main.block).dest;
+                return false;
+            }
         for (var host : hosts.values()) destinations.add(host.dest, host.out, host.out, 0);
         return true;
     }

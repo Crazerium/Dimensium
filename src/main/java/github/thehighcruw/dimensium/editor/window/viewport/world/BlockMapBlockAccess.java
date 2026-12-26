@@ -4,20 +4,22 @@
  */
 package github.thehighcruw.dimensium.editor.window.viewport.world;
 
+import github.thehighcruw.dimensium.editor.history.TileMaterial;
+import github.thehighcruw.dimensium.editor.history.TileVisuals;
+import github.thehighcruw.dimensium.editor.pipeline.BlockMap;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import java.util.Map;
 import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
-import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.IBlockAccess;
 import net.minecraft.world.biome.BiomeGenBase;
 import net.minecraftforge.common.util.ForgeDirection;
 
 /**
  * Fake {@link IBlockAccess} backed by a normalized (0-based) int[] map of (blockId, meta) pairs.
- * Keys use the same bit-pack scheme as {@link github.thehighcruw.dimensium.tool.ChangeProposal}.
+ * Normalized keys share the pipeline block map layout.
  */
-class BlockMapBlockAccess implements IBlockAccess {
+class BlockMapBlockAccess extends PreviewBlockAccess {
 
     private final Map<Long, int[]> data;
     private final Vec3DInt dims;
@@ -28,7 +30,7 @@ class BlockMapBlockAccess implements IBlockAccess {
     }
 
     static long packKey(int x, int y, int z) {
-        return ((long) (x & 0x3FFFFFF)) | (((long) (y & 0x3FFFFFF)) << 26) | (((long) (z & 0x3FFFFFF)) << 52);
+        return BlockMap.packKey(x, y, z);
     }
 
     @Override
@@ -53,8 +55,12 @@ class BlockMapBlockAccess implements IBlockAccess {
     }
 
     @Override
-    public TileEntity getTileEntity(int x, int y, int z) {
-        return null;
+    TileVisuals.Visual visual(int x, int y, int z) {
+        int[] row = data.get(packKey(x, y, z));
+        if (row == null || row.length < 3) return null;
+        if (row.length >= 4 && TileMaterial.generated(row[3]))
+            return TileVisuals.material(getBlock(x, y, z), row[3], row[2]);
+        return TileVisuals.INSTANCE.find(row[2], row.length > 3 ? row[3] : 0);
     }
 
     @Override

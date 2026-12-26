@@ -37,7 +37,7 @@ public class DepthPaletteNode implements PipelineNode {
         BlockMap blockMap = inputs.get("blocks", BlockMap.class);
         if (blockMap == null) return;
 
-        List<int[]> palette = params.getPalette("dp.palette", DEFAULT_PALETTE);
+        List<int[]> palette = params.materials("dp.palette", DEFAULT_PALETTE);
         if (palette.isEmpty()) {
             outputs.set("blocks", blockMap);
             return;
@@ -68,7 +68,7 @@ public class DepthPaletteNode implements PipelineNode {
 
             int paletteIndex = Math.min(palette.size() - 1, (int) (t * palette.size()));
             int[] blockEntry = palette.get(paletteIndex);
-            blockMap.put(pos, blockEntry[0], blockEntry[1]);
+            blockMap.put(pos, blockEntry);
         }
 
         outputs.set("blocks", blockMap);

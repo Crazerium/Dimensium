@@ -53,4 +53,21 @@ public class SectionNotificationTest {
         }
         org.junit.Assert.assertTrue(pending.isEmpty());
     }
+
+    @Test
+    public void sectionPacketStillFlagsEveryTileAndCountsDuplicatesOnlyOnce() {
+        Map<Long, Deque<int[]>> pending = new LinkedHashMap<>();
+        var section = new ArrayDeque<int[]>();
+        pending.put(0L, section);
+        for (int i = 0; i < 4096; i++) section.add(new int[] {i >> 8, (i >> 4) & 15, i & 15});
+        section.addFirst(new int[] {0, 0, 0});
+        var calls = new java.util.ArrayList<int[]>();
+        int sent = ServerEditQueue.drainNotifications(pending, calls::add, 64, op -> op[0] == 10 && op[1] == 2);
+        org.junit.Assert.assertEquals(4096, sent);
+        org.junit.Assert.assertEquals(65 + 16, calls.size());
+        org.junit.Assert.assertArrayEquals(new int[] {10, 2, 15}, calls.get(calls.size() - 1));
+        calls.clear();
+        org.junit.Assert.assertEquals(1, ServerEditQueue.drainNotifications(pending, calls::add, 64, op -> false));
+        org.junit.Assert.assertEquals(1, calls.size());
+    }
 }

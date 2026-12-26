@@ -11,6 +11,7 @@ import github.thehighcruw.dimensium.editor.pipeline.PipelineContext;
 import github.thehighcruw.dimensium.editor.pipeline.PipelineNode;
 import github.thehighcruw.dimensium.editor.pipeline.PortType;
 import github.thehighcruw.dimensium.editor.pipeline.PortValues;
+import github.thehighcruw.dimensium.shared.math.Mat3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import java.util.Map;
 
@@ -43,6 +44,12 @@ public class RotateBlocksNode implements PipelineNode {
 
         Vec3DInt origin = context.origin;
         BlockMap result = new BlockMap();
+        var copy = context.copyMaterials(
+                Mat3DFloat.fromEulerDeg(
+                        axis == AXIS_X ? -90 * turns : 0,
+                        axis == AXIS_Y ? 90 * turns : 0,
+                        axis == AXIS_Z ? -90 * turns : 0),
+                0);
         for (Map.Entry<Long, int[]> entry : input.entries().entrySet()) {
             Vec3DInt pos = BlockMap.unpackKey(entry.getKey());
             int dx = pos.x() - origin.x();
@@ -73,7 +80,7 @@ public class RotateBlocksNode implements PipelineNode {
             }
 
             Vec3DInt rotated = Vec3DInt.from(origin.x() + dx, origin.y() + dy, origin.z() + dz);
-            result.put(rotated, entry.getValue()[0], entry.getValue()[1]);
+            result.put(rotated, copy.apply(entry.getValue()));
         }
         outputs.set("blocks", result);
     }

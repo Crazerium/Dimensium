@@ -4,6 +4,14 @@ All notable changes to Dimensium will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com). Run `scripts/release.sh <version>` to cut a release.
 
 ## [Unreleased]
+### Editor changes for 0.17.0
+- Keep server tile snapshots through Stamp, Path, Modify, Stack, mirrored copies, brush strokes, palette fills, pipelines and image, model and terrain imports. Group linked parts per copy and preserve source checks when mirrored copies overlap their source.
+- Use Ctrl+Enter for one approximate Path or Modify transform. For Stamp, hold Ctrl on release or press Ctrl+Enter during the stroke. Undo Path stamp settings along with points.
+- Read Stack sources in existing chunks beyond the client view, including air and supported source masks. Reduce duplicate Forge update work in dense sections. Preserve individual tile updates.
+- Cache the exposed surface of large opaque imports, cull internal RGB faces and hide moving tile renderers at the dispatcher. Fix truncated pipeline Z coordinates.
+- Preserve the library folder on single blueprint drops. Show operation descriptions in the sidebar and menus. Check tile data before undoing a heightmap.
+- Update both client and server together for the extended placement and terrain packets.
+
 ### Editor changes for 0.16.0
 - Rotate the clipped surfaces of LittleTiles cutouts, including compound shapes, for approximate Move and Paste. Sample preview and placement on the same 16³ grid. Preserve native cutouts on exact quarter turns.
 - Move active AE2 crafting jobs with a complete CPU. Validate patterns, membership, destination and network before removing the source. Keep live orders out of clipboard snapshots, blueprints and history.

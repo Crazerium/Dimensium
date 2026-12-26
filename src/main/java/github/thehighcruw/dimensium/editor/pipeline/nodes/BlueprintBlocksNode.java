@@ -4,6 +4,7 @@
  */
 package github.thehighcruw.dimensium.editor.pipeline.nodes;
 
+import com.github.bsideup.jabel.Desugar;
 import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.editor.blueprint.Blueprint;
 import github.thehighcruw.dimensium.editor.blueprint.BlueprintIO;
@@ -49,20 +50,41 @@ public class BlueprintBlocksNode implements PipelineNode {
         }
 
         BlockMap blockMap = new BlockMap();
-        for (ClipboardBlock clipboardBlock : blueprint.offsets()) {
+        var offsets = blueprint.placementOffsets();
+        if (offsets == null) {
+            outputs.set("blocks", blockMap);
+            return;
+        }
+        var copy = context.copyMaterials(null, 0);
+        for (ClipboardBlock clipboardBlock : offsets) {
             Block block = Block.getBlockFromName(clipboardBlock.registryName());
             if (block == null || block == Blocks.air) continue;
-            blockMap.put(clipboardBlock.offset(), block, clipboardBlock.meta());
+            blockMap.put(
+                    context.origin.plus(clipboardBlock.offset()),
+                    copy.apply(clipboardBlock.blockData(Block.getIdFromBlock(block))));
         }
         outputs.set("blocks", blockMap);
     }
 
-    private static Blueprint resolveBlueprint(String name) {
+    private static final Map<File, java.lang.ref.SoftReference<Cached>> cache = new java.util.WeakHashMap<>();
+
+    @Desugar
+    private record Cached(Blueprint header, long modified, Blueprint body) {}
+
+    private static synchronized Blueprint resolveBlueprint(String name) {
         List<Map.Entry<File, Blueprint>> all = BlueprintRegistry.INSTANCE.getAll();
         for (Map.Entry<File, Blueprint> entry : all) {
             if (entry.getValue().name().equals(name)) {
                 try {
-                    return BlueprintIO.load(entry.getKey());
+                    var header = entry.getValue();
+                    var file = entry.getKey();
+                    var ref = cache.get(file);
+                    var cached = ref == null ? null : ref.get();
+                    if (cached == null || cached.header() != header || cached.modified() != file.lastModified()) {
+                        cached = new Cached(header, file.lastModified(), BlueprintIO.load(file));
+                        cache.put(file, new java.lang.ref.SoftReference<>(cached));
+                    }
+                    return cached.body();
                 } catch (Exception exception) {
                     Dimensium.logger.warn("BlueprintBlocksNode: failed to load blueprint '{}'", name, exception);
                     return null;

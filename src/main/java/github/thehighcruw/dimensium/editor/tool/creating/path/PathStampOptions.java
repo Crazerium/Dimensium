@@ -21,6 +21,19 @@ final class PathStampOptions {
     private boolean random;
     private static final String[] LABELS = {"dimensium.path.rotate", "dimensium.path.position", "dimensium.path.scale"};
 
+    PathStampOptions copy() {
+        var copy = new PathStampOptions();
+        copy.restore(this);
+        return copy;
+    }
+
+    void restore(PathStampOptions saved) {
+        System.arraycopy(saved.angles, 0, angles, 0, angles.length);
+        System.arraycopy(saved.low, 0, low, 0, low.length);
+        System.arraycopy(saved.high, 0, high, 0, high.length);
+        random = saved.random;
+    }
+
     String signature() {
         return Arrays.toString(angles) + random + Arrays.toString(low) + Arrays.toString(high);
     }
@@ -43,23 +56,28 @@ final class PathStampOptions {
         return new Transform(rot, vec(values, 6), tangent.mul(shift.toFloat().plus(vec(values, 3))));
     }
 
-    void render() {
-        for (int i = 0; i < 3; i++) slider(angles, i, "", -360, 360);
-        if (ImGui.checkbox(I18n.format("dimensium.path.random"), random)) random = !random;
+    void render(PathToolState state) {
+        for (int i = 0; i < 3; i++) slider(state, angles, i, "", -360, 360);
+        if (ImGui.checkbox(I18n.format("dimensium.path.random"), random)) {
+            state.remember();
+            random = !random;
+        }
         if (!random) return;
         for (int i = 0; i < 9; i++) {
             int min = i < 3 ? -360 : i < 6 ? DimensiumConfig.pathPositionMin : DimensiumConfig.pathScaleMin;
             int max = i < 3 ? 360 : i < 6 ? DimensiumConfig.pathPositionMax : DimensiumConfig.pathScaleMax;
-            slider(low, i, " min", Math.min(min, max), Math.max(min, max));
-            slider(high, i, " max", Math.min(min, max), Math.max(min, max));
+            slider(state, low, i, " min", Math.min(min, max), Math.max(min, max));
+            slider(state, high, i, " max", Math.min(min, max), Math.max(min, max));
         }
     }
 
-    private static void slider(float[] values, int i, String suffix, int min, int max) {
+    private static void slider(PathToolState state, float[] values, int i, String suffix, int min, int max) {
         int axis = DimensiumConfig.mapAxis(i % 3);
         int j = i / 3 * 3 + axis;
         float[] value = {values[j]};
         String label = I18n.format(LABELS[i / 3]) + " " + "XYZ".charAt(i % 3) + suffix;
-        if (EditorSlider.sliderFloat(label, value, min, max, "%.2f")) values[j] = value[0];
+        boolean changed = EditorSlider.sliderFloat(label, value, min, max, "%.2f");
+        if (ImGui.isItemActivated()) state.remember();
+        if (changed) values[j] = value[0];
     }
 }

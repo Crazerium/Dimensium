@@ -11,7 +11,6 @@ import github.thehighcruw.dimensium.shared.math.Vec2DInt;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import github.thehighcruw.dimensium.tool.ChangeProposal;
 import java.util.HashMap;
-import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
 import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.world.World;
@@ -136,25 +135,20 @@ public class ElevationBrush implements BrushStrategy {
     }
 
     private static void placeTerrainBlock(World world, Vec3DInt pos, int sourceY, boolean continuous) {
-        Block fillWith;
-        int fillMeta;
         ChangeProposal drag = ActiveDragState.INSTANCE.activeDrag;
+        var source = Vec3DInt.from(pos.x(), sourceY, pos.z());
         if (continuous && drag != null) {
-            long key = ChangeProposal.packKey(pos.x(), sourceY, pos.z());
-            int[] bm = drag.proposed.get(key);
-            if (bm != null && bm[0] != 0) {
-                fillWith = Block.getBlockById(bm[0]);
-                fillMeta = bm[1];
-            } else {
-                fillWith = world.getBlock(pos.x(), sourceY, pos.z());
-                fillMeta = world.getBlockMetadata(pos.x(), sourceY, pos.z());
+            var data = drag.proposed.get(ChangeProposal.packKey(source));
+            if (data != null && data[0] != 0) {
+                drag.stage(world, pos, data);
+                return;
             }
-        } else {
-            fillWith = world.getBlock(pos.x(), sourceY, pos.z());
-            fillMeta = world.getBlockMetadata(pos.x(), sourceY, pos.z());
         }
-        if (fillWith == null || fillWith == Blocks.air) fillWith = Blocks.dirt;
-        ChangeProposal.write(world, pos, fillWith, fillMeta);
+        var block = world.getBlock(pos.x(), sourceY, pos.z());
+        if (block == null || block == Blocks.air) block = Blocks.dirt;
+        int meta = world.getBlockMetadata(pos.x(), sourceY, pos.z());
+        if (drag != null) drag.copyFrom(world, pos, source, block, meta);
+        else if (!block.hasTileEntity(meta)) ChangeProposal.write(world, pos, block, meta);
     }
 
     private static int getEffectiveTopY(World world, Vec2DInt column) {

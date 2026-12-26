@@ -8,6 +8,7 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.overlay.OverlayRenderer;
+import github.thehighcruw.dimensium.editor.pipeline.PipelineMaterial;
 import github.thehighcruw.dimensium.editor.tool.state.PaletteState;
 import github.thehighcruw.dimensium.editor.window.imgui.DeferredItemRender;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
@@ -46,15 +47,14 @@ public final class PipelineBlockPaletteWidget {
             for (int[] entry : palette) {
                 Block block = Block.getBlockById(entry[0]);
                 if (block != null && Item.getItemFromBlock(block) != null) {
-                    current.palette.add(new ItemStack(block, 1, entry[1]));
+                    current.palette.add(PipelineMaterial.stack(entry));
                     current.setWeight(current.palette.size() - 1, 50);
                 }
             }
             PaletteBrowser.INSTANCE.open(current, category -> {
                 palette.clear();
                 for (ItemStack stack : category.blocks) {
-                    Block block = Block.getBlockFromItem(stack.getItem());
-                    palette.add(new int[] {Block.getIdFromBlock(block), stack.getItemDamage()});
+                    palette.add(PipelineMaterial.pick(stack));
                 }
                 if (onChanged != null) onChanged.run();
             });
@@ -72,16 +72,14 @@ public final class PipelineBlockPaletteWidget {
         for (int i = 0; i < palette.size(); i++) {
             int[] entry = palette.get(i);
             Block block = Block.getBlockById(entry[0]);
-            Item item = block != null ? Item.getItemFromBlock(block) : null;
-            ItemStack stack = item != null ? new ItemStack(item, 1, entry[1]) : null;
+            ItemStack stack = PipelineMaterial.stack(entry);
 
             if (stack != null) {
                 if (DeferredItemRender.placeButton("##pip_pal_" + paramKey + "_" + i, stack, buttonSize)) {
                     final int idx = i;
                     OverlayRenderer.picker.open(picked -> {
                         if (picked != null) {
-                            Block picked_block = Block.getBlockFromItem(picked.getItem());
-                            palette.set(idx, new int[] {Block.getIdFromBlock(picked_block), picked.getItemDamage()});
+                            palette.set(idx, PipelineMaterial.pick(picked));
                             if (onChanged != null) onChanged.run();
                         }
                     });
@@ -117,8 +115,7 @@ public final class PipelineBlockPaletteWidget {
         if (ImGui.button(I18n.format("dimensium.ui.pipeline.palette.add") + "##pip_pal_add_" + paramKey)) {
             OverlayRenderer.picker.open(picked -> {
                 if (picked != null) {
-                    Block picked_block = Block.getBlockFromItem(picked.getItem());
-                    palette.add(new int[] {Block.getIdFromBlock(picked_block), picked.getItemDamage()});
+                    palette.add(PipelineMaterial.pick(picked));
                     if (onChanged != null) onChanged.run();
                 }
             });

@@ -11,6 +11,7 @@ import github.thehighcruw.dimensium.editor.freecam.CameraTarget;
 import github.thehighcruw.dimensium.editor.handler.EditorWork;
 import github.thehighcruw.dimensium.editor.history.ClientEditHistory;
 import github.thehighcruw.dimensium.editor.history.TerrainPlan;
+import github.thehighcruw.dimensium.editor.history.TileMaterial;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.tool.Tool;
@@ -80,13 +81,22 @@ public final class TerrainClient {
         if (n == 0 || n > TerrainPlan.PALETTE) return false;
         var materials = new int[n];
         var weights = new int[n];
+        int[] detail = new int[n], kind = new int[n];
         for (int i = 0; i < n; i++) {
             var stack = palette ? ps.palette.get(i) : SelectedBlockState.INSTANCE.selectedBlock;
             if (stack == null) return false;
-            Block block = Block.getBlockFromItem(stack.getItem());
-            int meta = stack.getItemDamage(), id = Block.getIdFromBlock(block);
-            if (block == null || id < 1 || id > 65535 || meta < 0 || meta > 15 || block.hasTileEntity(meta))
+
+            var data = TileMaterial.data(stack);
+            if (data == null) return false;
+            int id = data[0], meta = data[1];
+            Block block = Block.getBlockById(id);
+            if (id < 1 || id > 65535 || meta < 0 || meta > 15 || block.hasTileEntity(meta) != (data.length > 2))
                 return false;
+            if (data.length > 2) {
+                if (data.length == 3 && data[2] <= 0) return false;
+                detail[i] = data[2];
+                kind[i] = data.length == 3 ? TerrainPlan.SNAPSHOT : data[3];
+            }
             materials[i] = id << 4 | meta;
             weights[i] = palette ? ps.getWeight(i) : 1;
         }
@@ -104,7 +114,7 @@ public final class TerrainClient {
                         && DimensiumEditorMode.INSTANCE.getSelectedTool() == Tool.ELEVATION,
                 i -> levels[i] = (byte) image.level(i % w, i / w, w, d, h),
                 () -> {
-                    var plan = new TerrainPlan(0, 0, 0, w, d, h, fill, false, materials, weights, levels);
+                    var plan = new TerrainPlan(0, 0, 0, w, d, h, fill, false, materials, weights, levels, detail, kind);
                     cells = plan.count();
                     preview = plan;
                 },
@@ -136,7 +146,9 @@ public final class TerrainClient {
                     generate,
                     p.materials,
                     p.weights,
-                    p.levels);
+                    p.levels,
+                    p.detail,
+                    p.kind);
             transaction = java.util.concurrent.ThreadLocalRandom.current().nextLong(1, Long.MAX_VALUE);
             processed = offset = 0;
             total = cells;

@@ -15,6 +15,7 @@ import github.thehighcruw.dimensium.shared.util.RenderUtils;
 import github.thehighcruw.dimensium.shared.util.WorldUtils;
 import github.thehighcruw.dimensium.tool.BuilderToolState;
 import github.thehighcruw.dimensium.tool.ChangeProposal;
+import github.thehighcruw.dimensium.tool.TileSources;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedList;
@@ -121,7 +122,7 @@ public class ExtrudeHelper {
         int maxPreview = DimensiumConfig.maxGhostBlocks;
         int limit = Math.min(face.size(), Math.max(1, maxPreview / layers));
         BuilderToolState.INSTANCE.extrudePreview = ChangeProposal.fromBlockList(buildExtrudeOps(
-                heldWorld, expanding, layers, displace, face.subList(0, limit), direction, material, metadata));
+                heldWorld, expanding, layers, displace, face.subList(0, limit), direction, material, metadata, false));
     }
 
     public void release() {
@@ -129,8 +130,8 @@ public class ExtrudeHelper {
         try {
             if (heldWorld != Minecraft.getMinecraft().theWorld) return;
             Extrusion stroke = new Extrusion(
-                    heldWorld, expanding, layers, displace, face, direction, Block.getIdFromBlock(material), metadata);
-            EditorWork.place(stroke.size(), stroke::operation, action);
+                    heldWorld, expanding, layers, displace, face, direction, material, metadata, new TileSources());
+            EditorWork.place(stroke.size(), stroke::operation, action, null, stroke.sources);
         } finally {
             cancelHold();
         }
@@ -159,7 +160,7 @@ public class ExtrudeHelper {
                 floodFillFace(world, target, dir, targetBlock, targetMeta, s.extrudeLimit, s.extrudeCorners);
 
         List<int[]> ops =
-                buildExtrudeOps(world, expand, count, s.extrudeDisplace, connected, dir, targetBlock, targetMeta);
+                buildExtrudeOps(world, expand, count, s.extrudeDisplace, connected, dir, targetBlock, targetMeta, true);
 
         if (!ops.isEmpty())
             BlockSender.sendChunked(
@@ -229,14 +230,16 @@ public class ExtrudeHelper {
             List<Vec3DInt> connected,
             Vec3DInt dir,
             Block targetBlock,
-            int targetMeta) {
+            int targetMeta,
+            boolean submit) {
         Extrusion stroke = new Extrusion(
-                world, expand, count, displace, connected, dir, Block.getIdFromBlock(targetBlock), targetMeta);
+                world, expand, count, displace, connected, dir, targetBlock, targetMeta, new TileSources());
         List<int[]> ops = new ArrayList<>();
         for (int i = 0; i < stroke.size(); i++) {
             int[] op = stroke.operation(i);
             if (op != null) ops.add(op);
         }
+        if (submit && !ops.isEmpty()) stroke.sources.request();
         return ops;
     }
 
@@ -249,8 +252,9 @@ public class ExtrudeHelper {
             boolean displace,
             List<Vec3DInt> face,
             Vec3DInt normal,
-            int id,
-            int meta) {
+            Block block,
+            int meta,
+            TileSources sources) {
 
         int size() {
             return face.size() * (layers + (!expand && displace ? 1 : 0));
@@ -262,10 +266,10 @@ public class ExtrudeHelper {
             Vec3DInt target = source.plus(normal.times(expand ? layer + 1 : -layer));
             if (target.y() < 0 || target.y() > 255) return null;
             boolean air = WorldUtils.getBlock(world, target) == Blocks.air;
-            if (expand) return air ? target.toBlockOp(id, meta) : null;
+            if (expand) return air ? sources.operation(world, source, target, block, meta, layer + 1) : null;
             if (layer < layers) return air ? null : target.toBlockOp(0, 0);
             return air && WorldUtils.getBlock(world, target.plus(normal)) != Blocks.air
-                    ? target.toBlockOp(id, meta)
+                    ? sources.operation(world, source, target, block, meta, layer + 1)
                     : null;
         }
     }
@@ -332,17 +336,7 @@ public class ExtrudeHelper {
         List<Vec3DInt> connected = floodFillFace(
                 mc.theWorld, target, dir, targetBlock, targetMeta, Math.min(s.extrudeLimit, 4096), s.extrudeCorners);
 
-        ChangeProposal p = ChangeProposal.forPreview();
-        for (int[] op : buildExtrudeOps(
-                mc.theWorld, expand, count, s.extrudeDisplace, connected, dir, targetBlock, targetMeta)) {
-            Vec3DInt opPos = Vec3DInt.from(op[0], op[1], op[2]);
-            if (op[3] == 0) {
-                p.proposed.put(ChangeProposal.packKey(opPos), new int[] {0, 0});
-            } else {
-                p.proposed.put(ChangeProposal.packKey(opPos), new int[] {op[3], op[4]});
-            }
-        }
-
-        bts.extrudePreview = p;
+        bts.extrudePreview = ChangeProposal.fromBlockList(buildExtrudeOps(
+                mc.theWorld, expand, count, s.extrudeDisplace, connected, dir, targetBlock, targetMeta, false));
     }
 }

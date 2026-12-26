@@ -32,9 +32,13 @@ public final class PaletteTiles {
 
     private static final String KEY = "DimensiumTile";
     // Painter may ask for the same large snapshot once per output block.
+    private static final Map<byte[], int[]> materials = new java.util.WeakHashMap<>();
     private static final Map<byte[], Integer> handles = new java.util.WeakHashMap<>();
     private static final Map<ByteBuffer, Integer> loaded = new LinkedHashMap<>();
     private static final PacketTileArchive.Receiver receiver = new PacketTileArchive.Receiver();
+    // Never put tile archives in Minecraft inventory packets. Attach the editor material to
+    // the local stack identity while it survives. A replacement from the server ends the link.
+    private static final Map<ItemStack, ItemStack> inventory = new java.util.WeakHashMap<>();
     private static int pending;
     private static Consumer<ItemStack> receive;
     private static ItemStack picked;
@@ -46,6 +50,8 @@ public final class PaletteTiles {
         receive = null;
         picked = null;
         loaded.clear();
+        materials.clear();
+        inventory.clear();
         handles.clear();
     }
 
@@ -62,7 +68,6 @@ public final class PaletteTiles {
         Block block = world.getBlock(hit.blockX, hit.blockY, hit.blockZ);
         int meta = world.getBlockMetadata(hit.blockX, hit.blockY, hit.blockZ);
         if (!block.hasTileEntity(meta)
-                || TileMaterial.shape(block)
                 || (!DimensiumConfig.trustedTileNbt
                         && !TileSnapshots.supported(world.getTileEntity(hit.blockX, hit.blockY, hit.blockZ)))) {
             callback.accept(stack);
@@ -86,7 +91,7 @@ public final class PaletteTiles {
         pending = 0;
         if (archive.length == 0 || archive.length > TileArchive.PALETTE_BYTES) {
             StatusBar.INSTANCE.showMessage("dimensium.work.tile_archive");
-            callback.accept(null);
+            callback.accept(TileMaterial.shape(Block.getBlockFromItem(stack.getItem())) ? stack : null);
             return true;
         }
         if (!stack.hasTagCompound()) stack.setTagCompound(new NBTTagCompound());
@@ -118,6 +123,26 @@ public final class PaletteTiles {
         TileVisuals.INSTANCE.load(handle, 1, archive);
     }
 
+    // Machine item damage often encodes a subtype instead of the placed block metadata.
+    public static synchronized int[] operation(Vec3DInt pos, ItemStack stack) {
+        byte[] archive = archive(stack);
+        int[] material = materials.get(archive);
+        if (material == null) {
+            if (archive.length > TileArchive.PALETTE_BYTES) return null;
+            try {
+                var entry = TileVisuals.entries(archive, 1).getCompoundTagAt(0);
+                Block block = Block.getBlockFromName(entry.getString("block"));
+                int meta = entry.getInteger("meta");
+                if (block == null || block == net.minecraft.init.Blocks.air || meta < 0 || meta > 15) return null;
+                material = new int[] {Block.getIdFromBlock(block), meta};
+                materials.put(archive, material);
+            } catch (java.io.IOException | RuntimeException invalid) {
+                return null;
+            }
+        }
+        return new int[] {pos.x(), pos.y(), pos.z(), material[0], material[1], handle(stack)};
+    }
+
     public static synchronized int handle(ItemStack stack) {
         byte[] archive = stack.getTagCompound().getByteArray(KEY);
         if (archive.length == 0 || archive.length > TileArchive.PALETTE_BYTES) return 0;
@@ -132,6 +157,21 @@ public final class PaletteTiles {
         PacketTileArchive.upload(handle, 1, archive);
         remember(archive, handle);
         return handle;
+    }
+
+    public static ItemStack fromInventory(ItemStack stack) {
+        if (stack == null) return null;
+        var item = inventory.get(stack);
+        if (item == null) return stack;
+        if (item.getItem() != stack.getItem() || item.getItemDamage() != stack.getItemDamage()) {
+            inventory.remove(stack);
+            return stack;
+        }
+        return item;
+    }
+
+    public static void link(ItemStack stack, ItemStack original) {
+        if (stack != null && has(original)) inventory.put(stack, original);
     }
 
     public static void strip(ItemStack stack) {

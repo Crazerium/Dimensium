@@ -12,6 +12,7 @@ import github.thehighcruw.dimensium.editor.pipeline.PipelineContext;
 import github.thehighcruw.dimensium.editor.pipeline.PipelineNode;
 import github.thehighcruw.dimensium.editor.pipeline.PortType;
 import github.thehighcruw.dimensium.editor.pipeline.PortValues;
+import github.thehighcruw.dimensium.shared.math.Mat3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import java.util.List;
@@ -59,6 +60,11 @@ public class CurveScatterNode implements PipelineNode {
                 sinYaw = Math.sin(yaw);
             }
 
+            var copy = context.copyMaterials(
+                    alignToCurve
+                            ? Mat3DFloat.fromEulerDeg(0, (float) -Math.toDegrees(Math.atan2(sinYaw, cosYaw)), 0)
+                            : null,
+                    0);
             for (Map.Entry<Long, int[]> entry : input.entries().entrySet()) {
                 Vec3DInt pos = BlockMap.unpackKey(entry.getKey());
                 int dx = pos.x() - inputOrigin.x();
@@ -72,7 +78,7 @@ public class CurveScatterNode implements PipelineNode {
                         inputOrigin.x() + rotatedDx + shiftX,
                         inputOrigin.y() + dy + shiftY,
                         inputOrigin.z() + rotatedDz + shiftZ);
-                result.put(placed, entry.getValue()[0], entry.getValue()[1]);
+                result.put(placed, copy.apply(entry.getValue()));
             }
         }
         outputs.set("blocks", result);

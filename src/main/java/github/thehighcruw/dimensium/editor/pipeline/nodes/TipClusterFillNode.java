@@ -49,7 +49,7 @@ public class TipClusterFillNode implements PipelineNode {
             return;
         }
 
-        List<int[]> palette = params.getPalette("cluster.palette", DEFAULT_PALETTE);
+        List<int[]> palette = params.materials("cluster.palette", DEFAULT_PALETTE);
         float clusterRadius = params.getFloat("cluster.radius", 4.0f);
         float noisiness = params.getFloat("cluster.noisiness", 0.5f);
 
@@ -101,7 +101,7 @@ public class TipClusterFillNode implements PipelineNode {
 
             if (density >= FILL_THRESHOLD && !map.contains(pos)) {
                 int[] entry = palette.get(rand.nextInt(palette.size()));
-                map.put(pos, entry[0], entry[1]);
+                map.put(pos, entry);
             }
         });
     }

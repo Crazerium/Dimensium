@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.window.popup;
 
 import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
+import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.tool.state.PaletteRegistry;
 import github.thehighcruw.dimensium.editor.tool.state.PaletteRegistry.PaletteCategory;
 import github.thehighcruw.dimensium.editor.tool.state.PaletteTiles;
@@ -131,17 +132,33 @@ final class PaletteItems {
         }
     }
 
+    private static boolean fitsInventoryPacket(ItemStack stack) {
+        if (stack == null || !stack.hasTagCompound()) return true;
+        try {
+            return net.minecraft.nbt.CompressedStreamTools.compress(stack.getTagCompound()).length <= 32000;
+        } catch (java.io.IOException invalid) {
+            return false;
+        }
+    }
+
     private void inventory(PaletteCategory cat) {
         var mc = Minecraft.getMinecraft();
         var player = mc.thePlayer;
         var list = selected.isEmpty() ? cat : subset(cat, true);
         int n = Math.min(36, list.blocks.size());
         ItemStack[] before = new ItemStack[n], after = new ItemStack[n];
+        ItemStack[] previous = new ItemStack[n], supplied = new ItemStack[n];
         for (int i = 0; i < n; i++) {
             before[i] = ItemStack.copyItemStack(player.inventory.mainInventory[i]);
-            after[i] = list.blocks.get(i).copy();
+            previous[i] = ItemStack.copyItemStack(PaletteTiles.fromInventory(player.inventory.mainInventory[i]));
+            supplied[i] = list.blocks.get(i).copy();
+            after[i] = supplied[i].copy();
             PaletteTiles.strip(after[i]);
             after[i].stackSize = 1;
+            if (!fitsInventoryPacket(before[i]) || !fitsInventoryPacket(after[i])) {
+                StatusBar.INSTANCE.showMessage("dimensium.work.tile_archive");
+                return;
+            }
         }
         perform(forward -> {
             if (player != mc.thePlayer
@@ -152,6 +169,7 @@ final class PaletteItems {
                 if (!ItemStack.areItemStacksEqual(expected[i], player.inventory.mainInventory[i])) return false;
             for (int i = 0; i < n; i++) {
                 ItemStack stack = ItemStack.copyItemStack(next[i]);
+                PaletteTiles.link(stack, forward ? supplied[i] : previous[i]);
                 player.inventory.setInventorySlotContents(i, stack);
                 mc.playerController.sendSlotPacket(stack, i < 9 ? 36 + i : i);
             }

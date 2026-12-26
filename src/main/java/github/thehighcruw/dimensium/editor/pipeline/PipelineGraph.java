@@ -222,6 +222,9 @@ public class PipelineGraph {
                     pair.add(new JsonPrimitive(entry[0]));
                 }
                 pair.add(new JsonPrimitive(entry[1]));
+                if (entry.length > 2)
+                    pair.add(new JsonPrimitive(
+                            java.util.Base64.getEncoder().encodeToString(PipelineMaterial.bytes(entry))));
                 arr.add(pair);
             }
             return arr;
@@ -290,7 +293,12 @@ public class PipelineGraph {
                 } else {
                     blockId = idElement.getAsInt();
                 }
-                palette.add(new int[] {blockId, pair.get(1).getAsInt()});
+                int meta = pair.get(1).getAsInt();
+                palette.add(
+                        pair.size() > 2
+                                ? PipelineMaterial.load(
+                                        blockId, meta, pair.get(2).getAsString())
+                                : new int[] {blockId, meta});
             }
             return palette;
         }

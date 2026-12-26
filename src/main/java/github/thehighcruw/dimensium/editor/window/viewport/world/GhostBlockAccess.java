@@ -7,6 +7,7 @@ package github.thehighcruw.dimensium.editor.window.viewport.world;
 import github.thehighcruw.dimensium.editor.history.TileMaterial;
 import github.thehighcruw.dimensium.editor.history.TileVisuals;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
+import github.thehighcruw.dimensium.shared.util.BlockUtils;
 import github.thehighcruw.dimensium.tool.ChangeProposal;
 import java.util.Map;
 import net.minecraft.block.Block;
@@ -65,6 +66,15 @@ class GhostBlockAccess extends PreviewBlockAccess {
     @Override
     public boolean isAirBlock(int x, int y, int z) {
         return getBlock(x, y, z) == Blocks.air;
+    }
+
+    @Override
+    boolean hiddenFace(int x, int y, int z, int side) {
+        var row = at(x, y, z);
+        if (row == null || row.length != 4 || row[3] != TileMaterial.RGB) return false;
+        var dir = BlockUtils.NEIGHBOUR_OFFSETS[side];
+        var neighbor = at(x + dir.x(), y + dir.y(), z + dir.z());
+        return neighbor != null && neighbor.length == 4 && neighbor[3] == TileMaterial.RGB;
     }
 
     @Override

@@ -7,11 +7,14 @@ package github.thehighcruw.dimensium.editor.handler;
 import com.github.bsideup.jabel.Desugar;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.editor.history.SourceGuard;
+import github.thehighcruw.dimensium.editor.history.TileMaterial;
 import github.thehighcruw.dimensium.shared.BlockColorCache;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import github.thehighcruw.dimensium.shared.util.BlockUtils;
 import github.thehighcruw.dimensium.shared.util.WorldUtils;
+import github.thehighcruw.dimensium.tool.TileSources;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -42,14 +45,34 @@ public class SelectionOps {
     }
 
     public static List<int[]> clipboardToPlacements(SelectionState sel, Vec3DInt origin) {
+        return clipboardToPlacements(sel, origin, 0);
+    }
+
+    public static List<int[]> clipboardToPlacements(SelectionState sel, Vec3DInt origin, int group) {
         if (sel.clipboard == null) return new ArrayList<>();
         List<int[]> ops = new ArrayList<>(sel.clipboard.size());
         for (Map.Entry<Long, SelectionState.BlockData> e : sel.clipboard.entrySet()) {
             Vec3DInt dest = origin.plus(SelectionState.decodeClipboardKey(e.getKey()));
             SelectionState.BlockData bd = e.getValue();
-            ops.add(dest.toBlockOp(Block.getIdFromBlock(bd.block()), bd.meta()));
+            ops.add(bd.copy(dest, bd.meta(), null, group));
         }
         return ops;
+    }
+
+    public static List<int[]> guardedMove(SelectionState sel, List<int[]> targets) {
+        var rows = new java.util.LinkedHashMap<Long, int[]>();
+        for (int[] op : targets) {
+            if (op[1] < 0 || op[1] > 255) return java.util.Collections.emptyList();
+            rows.put(SelectionState.pack(Vec3DInt.from(op[0], op[1], op[2])), op);
+        }
+        var origin = sel.min();
+        for (var entry : sel.clipboard.entrySet()) {
+            var pos = origin.plus(SelectionState.decodeClipboardKey(entry.getKey()));
+            var key = SelectionState.pack(pos);
+            var target = rows.get(key);
+            rows.put(key, SourceGuard.expect(target == null ? pos.toBlockOp(0, 0) : target, entry.getValue()));
+        }
+        return new ArrayList<>(rows.values());
     }
 
     public static List<int[]> drainOps(SelectionState sel, World world) {
@@ -65,13 +88,14 @@ public class SelectionOps {
     }
 
     public static List<int[]> fillNearestOps(SelectionState sel, World world) {
+        var sources = new TileSources();
         Set<Long> selected = sel.getSelectedBlocks();
         List<int[]> ops = new ArrayList<>();
         for (long key : selected) {
             Vec3DInt cv = SelectionState.unpack(key);
             if (WorldUtils.getBlock(world, cv) != Blocks.air) continue;
-            Block[] nearest = {null};
-            int[] nearestMeta = {0};
+            Vec3DInt[] nearest = {null};
+
             for (int r = 1; r <= 16; r++) {
                 final int fr = r;
                 boolean found =
@@ -81,8 +105,8 @@ public class SelectionOps {
                             if (!selected.contains(SelectionState.pack(neighbor))) return false;
                             Block nb = WorldUtils.getBlock(world, neighbor);
                             if (nb != Blocks.air) {
-                                nearest[0] = nb;
-                                nearestMeta[0] = WorldUtils.getBlockMetadata(world, neighbor);
+                                nearest[0] = neighbor;
+
                                 return true;
                             }
                             return false;
@@ -90,9 +114,17 @@ public class SelectionOps {
                 if (found) break;
             }
             if (nearest[0] != null) {
-                ops.add(cv.toBlockOp(Block.getIdFromBlock(nearest[0]), nearestMeta[0]));
+                var op = sources.operation(
+                        world,
+                        nearest[0],
+                        cv,
+                        WorldUtils.getBlock(world, nearest[0]),
+                        WorldUtils.getBlockMetadata(world, nearest[0]),
+                        0);
+                if (op != null) ops.add(op);
             }
         }
+        sources.request();
         return ops;
     }
 
@@ -115,7 +147,8 @@ public class SelectionOps {
         return ops;
     }
 
-    public static List<int[]> fillGapsOps(SelectionState sel, World world, Block fillBlock, int fillMeta) {
+    public static List<int[]> fillGapsOps(SelectionState sel, World world, int[] material) {
+        if (material == null) return new ArrayList<>();
         Set<Long> selected = sel.getSelectedBlocks();
         if (selected.isEmpty()) return new ArrayList<>();
 
@@ -149,13 +182,14 @@ public class SelectionOps {
             if (selected.contains(SelectionState.pack(pos))) return;
             int i = pos.minus(origin).toIndex(dims);
             if (!visited[i] && WorldUtils.getBlock(world, pos) == Blocks.air) {
-                ops.add(pos.toBlockOp(Block.getIdFromBlock(fillBlock), fillMeta));
+                ops.add(TileMaterial.operation(pos, material));
             }
         });
         return ops;
     }
 
     public static List<int[]> simulateGravityOps(SelectionState sel, World world) {
+        var sources = new TileSources();
         Set<Long> selected = sel.getSelectedBlocks();
         List<int[]> ops = new ArrayList<>();
 
@@ -194,14 +228,17 @@ public class SelectionOps {
             }
 
             if (dropY != pos.y()) {
+                Vec3DInt dropPos = Vec3DInt.from(pos.x(), dropY, pos.z());
+                var op = sources.operation(world, pos, dropPos, Block.getBlockById(blockId), meta, 0);
+                if (op == null) continue;
                 // Move block down: source becomes air, target gets block.
                 state.put(SelectionState.pack(pos), new int[] {0, 0});
-                Vec3DInt dropPos = Vec3DInt.from(pos.x(), dropY, pos.z());
                 state.put(SelectionState.pack(dropPos), new int[] {blockId, meta});
                 ops.add(pos.toBlockOp(0, 0));
-                ops.add(dropPos.toBlockOp(blockId, meta));
+                ops.add(op);
             }
         }
+        sources.request();
         return ops;
     }
 

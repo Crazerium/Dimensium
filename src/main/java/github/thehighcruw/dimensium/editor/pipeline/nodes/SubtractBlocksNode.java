@@ -46,7 +46,7 @@ public class SubtractBlocksNode implements PipelineNode {
         for (Map.Entry<Long, int[]> entry : blockMapA.entries().entrySet()) {
             if (!bEntries.containsKey(entry.getKey())) {
                 Vec3DInt pos = BlockMap.unpackKey(entry.getKey());
-                result.put(pos, entry.getValue()[0], entry.getValue()[1]);
+                result.put(pos, entry.getValue());
             }
         }
         outputs.set("blocks", result);

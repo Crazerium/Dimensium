@@ -376,7 +376,9 @@ public final class TileSnapshots {
         final LittleTileLinks sources = new LittleTileLinks(), destinations = new LittleTileLinks();
 
         final java.util.Set<Vec3DInt> machines = new java.util.HashSet<>();
-        final LinkedRotation rotated = new LinkedRotation();
+        final Map<Integer, LinkedRotation> rotations = new HashMap<>();
+        final Map<Integer, MachineLinks> stampBuses = new HashMap<>();
+        Vec3DInt failure;
         final MachineLinks machineLinks = new MachineLinks();
         final MachineLinks sourceBuses = new MachineLinks();
         final CraftingTransfer crafting = new CraftingTransfer();
@@ -407,11 +409,26 @@ public final class TileSnapshots {
                     Long ticks = counters.get(op[5]);
                     if (ticks != null && tag.hasKey("mTotalRunTime", 4)) tag.setLong("mTotalRunTime", ticks);
                 });
-            return sources.complete()
-                    && sourceBuses.complete()
-                    && rotated.finish(destinations)
-                    && destinations.complete()
-                    && machineLinks.resolve();
+            if (!sources.complete()) failure = sources.failure;
+            else if (!sourceBuses.complete()) failure = sourceBuses.failure;
+            else {
+                for (var rotation : rotations.values())
+                    if (!rotation.finish(destinations)) {
+                        failure = rotation.failure;
+                        return false;
+                    }
+                if (!destinations.complete()) failure = destinations.failure;
+                else if (!machineLinks.resolve()) failure = machineLinks.failure;
+                else {
+                    for (var links : stampBuses.values())
+                        if (!links.resolve()) {
+                            failure = links.failure;
+                            return false;
+                        }
+                    return true;
+                }
+            }
+            return false;
         }
 
         boolean linked() {
@@ -454,6 +471,7 @@ public final class TileSnapshots {
             } else if (state.type.startsWith(TrustedTile.PREFIX)) {
                 if (!trusted) return false;
             } else if (!nativeAdapter(state.type) && !DecorativeTiles.accepts(state.block)) return false;
+            int group = op.length == 8 ? op[7] : 0;
             int code = op.length > 6 ? op[6] : 0;
             if (code < 0 || (code >= 48 && !TileTransform.detailed(code))) return false;
             if (machine) {
@@ -473,8 +491,9 @@ public final class TileSnapshots {
                 }
                 if (op[5] > 0) {
                     var to = Vec3DInt.from(op[0], op[1], op[2]);
-                    machineLinks.add(kind, state.pos, to, transform, copy);
-                    machineLinks.grid.add(descriptor, state.pos, to, transform, copy);
+                    var links = group == 0 ? machineLinks : stampBuses.computeIfAbsent(group, k -> new MachineLinks());
+                    links.add(kind, state.pos, to, transform, copy);
+                    links.grid.add(descriptor, state.pos, to, transform, copy);
                 }
                 transformed.put(op, copy);
                 return true;
@@ -487,7 +506,9 @@ public final class TileSnapshots {
                     if (MicroRotation.apply(state.data, tag, code)) return true;
                     for (int i = 0; i < state.data.getInteger("tilesCount"); i++)
                         if (state.data.getCompoundTag("t" + i).getBoolean("isStructure"))
-                            return rotated.add(state.pos, Vec3DInt.from(op[0], op[1], op[2]), state.data, tag, code);
+                            return rotations
+                                    .computeIfAbsent(group, k -> new LinkedRotation())
+                                    .add(state.pos, Vec3DInt.from(op[0], op[1], op[2]), state.data, tag, code);
                 }
                 code = TileTransform.orthogonal(code);
             }
@@ -550,15 +571,15 @@ public final class TileSnapshots {
                 Block target = Block.getBlockById(op[3]);
                 if (target == null || Block.getIdFromBlock(target) != op[3]) return null;
                 int expectedTile = 0;
-                if (op.length == 9 && op[8] >= 8) {
-                    expectedTile = op[7];
+                if (SourceGuard.expectsTile(op)) {
+                    expectedTile = SourceGuard.expected(op);
                     op = SourceGuard.placement(op);
                     ops.set(i, op);
                 } else if (SourceGuard.guarded(op)) {
                     Block previous = world.getBlock(x, y, z);
                     int previousMeta = world.getBlockMetadata(x, y, z);
                     if (previous.hasTileEntity(previousMeta)
-                            || (op.length == 9 ? op[7] : op[5])
+                            || SourceGuard.expected(op)
                                     != SourceGuard.packed(Block.getIdFromBlock(previous), previousMeta)) return null;
                     op = SourceGuard.placement(op);
                     ops.set(i, op);
@@ -637,7 +658,10 @@ public final class TileSnapshots {
                 return null;
             }
             if (!batch.complete()) {
-                Dimensium.logger.warn("Edit rejected because the selection includes only part of a linked structure");
+                var p = batch.failure;
+                if (p != null) failedOperation = new int[] {p.x(), p.y(), p.z()};
+                Dimensium.logger.warn(
+                        "Edit rejected because the selection includes only part of a linked structure at {}", p);
                 return null;
             }
             ready = true;
@@ -653,14 +677,65 @@ public final class TileSnapshots {
         }
     }
 
+    // Large terrain jobs send only references to server-validated, reusable palette entries.
+    boolean terrainMaterial(int[] row) {
+        Block block = Block.getBlockById(row[3]);
+        if (block == null || !block.hasTileEntity(row[4])) return false;
+        if (row.length == 7) return TileMaterial.valid(block, row[4], row[6], row[5]);
+        State state = saved.get(row[5]);
+        if (state == null || state.block != block || state.meta != row[4] || DATA.equals(state.type)) return false;
+        Batch batch = new Batch();
+        batch.actor = actor;
+        batch.trusted = trusted;
+        return batch.add(row, state, false) && batch.complete();
+    }
+
+    static boolean matchesCompactColor(State template, int color) {
+        return template != null
+                && LITTLE.equals(template.type)
+                && color >= 0
+                && TileMaterial.compactColor(template.data) == color;
+    }
+
+    private boolean matchesTerrain(int[] row, int[] before) {
+        if (before.length < 6 || before[3] != row[3] || before[4] != row[4]) return false;
+        if (before.length == 7 && before[6] == TileMaterial.RGB)
+            return row.length == 6 && matchesCompactColor(saved.get(row[5]), before[5]);
+        State current = saved.get(before[5]);
+        if (current == null) return false;
+        if (row.length == 7) {
+            if (!ARCH.equals(current.type) || row[6] != TileMaterial.SHAPE) return false;
+            var expected = TileMaterial.shapeTag(row[5]);
+            var actual = current.data;
+            return actual.getInteger("Shape") == expected.getInteger("Shape")
+                    && actual.getInteger("BaseData") == expected.getInteger("BaseData")
+                    && actual.getString("BaseName").equals(expected.getString("BaseName"))
+                    && actual.getInteger("side") == 0
+                    && actual.getInteger("turn") == 0
+                    && actual.getInteger("offsetX") == 0
+                    && actual.getInteger("Disconnected") == 0
+                    && actual.getString("Name2").isEmpty();
+        }
+        var original = saved.get(row[5]);
+        if (original == null || !original.type.equals(current.type)) return false;
+        return original.data.equals(current.data)
+                || MachineSnapshot.onlyRuntimeChanged(original.type, original.data, current.data);
+    }
+
     /** Undo/redo needs a rollback copy only until the replay returns. */
     boolean replay(World world, List<int[]> ops) {
+        return replay(world, ops, null);
+    }
+
+    boolean replay(World world, List<int[]> ops, int[] expectedTerrain) {
         int initialKey = nextHistoryKey, initialWeight = weight;
         try {
             Batch batch = new Batch();
             batch.replay = true;
             int[][] before = prepare(world, ops, batch);
-            return before != null && ServerEditQueue.applyImmediately(world, this, ops, before, batch);
+            return before != null
+                    && (expectedTerrain == null || before.length == 1 && matchesTerrain(expectedTerrain, before[0]))
+                    && ServerEditQueue.applyImmediately(world, this, ops, before, batch);
         } finally {
             while (nextHistoryKey < initialKey) saved.remove(++nextHistoryKey);
             weight = initialWeight;

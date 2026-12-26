@@ -11,6 +11,7 @@ import github.thehighcruw.dimensium.editor.history.MaterialMatcher;
 import github.thehighcruw.dimensium.editor.history.TileMaterial;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.overlay.OverlayRenderer;
+import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.tool.painting.MultiPaletteSection;
 import github.thehighcruw.dimensium.editor.tool.state.PaletteState;
 import github.thehighcruw.dimensium.editor.window.imgui.DeferredItemRender;
@@ -98,6 +99,9 @@ abstract class AbstractReplaceWindow extends ToggleableWindow {
             int worldMeta = WorldUtils.getBlockMetadata(world, coord);
             for (BlockMapping mapping : completeMappings) {
                 if (Block.getBlockFromItem(mapping.source().getItem()) != worldBlock
+                        || this instanceof ReplaceSelectionWindow
+                                && flag
+                                && worldMeta != matcher.metadata(mapping.source())
                         || !matcher.matches(mapping.source(), world, coord)) continue;
                 int[] op = buildBlockOp(coord, worldBlock, worldMeta, mapping);
                 if (op != null) {
@@ -127,7 +131,7 @@ abstract class AbstractReplaceWindow extends ToggleableWindow {
             if (variants == null) continue;
             boolean found = false;
             for (var variant : variants) {
-                if (flag && variant.getItemDamage() != WorldUtils.getBlockMetadata(world, pos)) continue;
+                if (flag && matcher.metadata(variant) != WorldUtils.getBlockMetadata(world, pos)) continue;
                 if (matcher.matches(variant, world, pos)) {
                     found = true;
                     break;
@@ -136,7 +140,14 @@ abstract class AbstractReplaceWindow extends ToggleableWindow {
             if (!found) continue;
             var target = replacement.samplePaletteAt(random.nextInt(weight));
             var block = Block.getBlockFromItem(target.getItem());
-            if (block != null) ops.add(TileMaterial.palette(pos, target));
+            if (block != null) {
+                var op = TileMaterial.palette(pos, target);
+                if (op == null) {
+                    StatusBar.INSTANCE.showMessage("dimensium.work.tile_archive");
+                    return;
+                }
+                ops.add(op);
+            }
         }
         BlockSender.sendChunked(ops, I18n.format(applyActionKey()));
     }

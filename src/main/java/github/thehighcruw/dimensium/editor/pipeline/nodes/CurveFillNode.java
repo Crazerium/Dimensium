@@ -38,7 +38,7 @@ public class CurveFillNode implements PipelineNode {
         if (curve == null || curve.points.isEmpty()) return;
 
         float radius = params.getFloat("curveFill.radius", 1.5f);
-        List<int[]> palette = params.getPalette("curveFill.palette", DEFAULT_PALETTE);
+        List<int[]> palette = params.materials("curveFill.palette", DEFAULT_PALETTE);
         Random rand = new Random(context.nodeSeed(0));
 
         int r = (int) Math.ceil(radius);
@@ -57,7 +57,7 @@ public class CurveFillNode implements PipelineNode {
                 float dz = pos.z() - point.z();
                 if (dx * dx + dy * dy + dz * dz <= rSq) {
                     int[] entry = palette.get(rand.nextInt(palette.size()));
-                    map.put(pos, entry[0], entry[1]);
+                    map.put(pos, entry);
                 }
             });
         }

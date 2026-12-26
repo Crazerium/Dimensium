@@ -29,11 +29,32 @@ public final class TileMaterial {
         return block != null && ARCH_BLOCK.equals(block.getClass().getName());
     }
 
+    /** The same data row is used in proposals, ghost rendering and the final placement. */
+    public static int[] data(ItemStack stack) {
+        if (stack == null) return null;
+        Block block = Block.getBlockFromItem(stack.getItem());
+        if (block == null || block == Blocks.air) return null;
+        if (!shape(block) && !PaletteTiles.has(stack))
+            return new int[] {Block.getIdFromBlock(block), stack.getItemDamage()};
+        int[] op = palette(Vec3DInt.ZERO, stack);
+        return op == null ? null : java.util.Arrays.copyOfRange(op, 3, op.length);
+    }
+
+    public static int[] operation(Vec3DInt pos, int[] material) {
+        if (material.length == 2) return pos.toBlockOp(material[0], material[1]);
+        var op = new int[material.length + 3];
+        op[0] = pos.x();
+        op[1] = pos.y();
+        op[2] = pos.z();
+        System.arraycopy(material, 0, op, 3, material.length);
+        return op;
+    }
+
     public static int[] palette(Vec3DInt pos, ItemStack stack) {
         Block block = Block.getBlockFromItem(stack.getItem());
         int id = Block.getIdFromBlock(block);
         if (PaletteTiles.has(stack)) {
-            return new int[] {pos.x(), pos.y(), pos.z(), id, stack.getItemDamage(), PaletteTiles.handle(stack)};
+            return PaletteTiles.operation(pos, stack);
         }
         if (shape(block) && stack.hasTagCompound()) {
             var nbt = stack.getTagCompound();

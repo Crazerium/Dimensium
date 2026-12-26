@@ -17,6 +17,8 @@ import net.minecraft.nbt.NBTTagCompound;
  */
 final class MachineLinks {
 
+    Vec3DInt failure;
+
     final GridLinks grid = new GridLinks();
     private final Map<Vec3DInt, List<Vec3DInt>> masters = new HashMap<>();
     private final List<Slave> slaves = new ArrayList<>();
@@ -68,12 +70,16 @@ final class MachineLinks {
 
     boolean complete() {
         for (var slave : slaves)
-            if (!masters.containsKey(slave.original.plus(read(slave.tag.getCompoundTag("master"))))) return false;
-        return grid.resolve(false);
+            if (!masters.containsKey(slave.original.plus(read(slave.tag.getCompoundTag("master"))))) {
+                failure = slave.original;
+                return false;
+            }
+        return finish(false);
     }
 
     boolean resolve() {
         for (var slave : slaves) {
+            failure = slave.placed;
             var link = slave.tag.getCompoundTag("master");
             var d = read(link);
             var targets = masters.get(slave.original.plus(d));
@@ -86,6 +92,12 @@ final class MachineLinks {
             }
             write(link, target.minus(slave.placed));
         }
-        return grid.resolve(true);
+        return finish(true);
+    }
+
+    private boolean finish(boolean apply) {
+        boolean ok = grid.resolve(apply);
+        failure = grid.failure;
+        return ok;
     }
 }

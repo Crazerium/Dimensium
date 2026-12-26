@@ -9,6 +9,7 @@ import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.editor.blueprint.Blueprint;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.overlay.OverlayRenderer;
+import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.tool.ToolSection;
 import github.thehighcruw.dimensium.editor.tool.creating.path.PathToolState.CurveType;
 import github.thehighcruw.dimensium.editor.tool.creating.path.PathToolState.PathFillMode;
@@ -167,6 +168,7 @@ public class PathSection implements ToolSection {
 
             if (ImGui.button(I18n.format("dimensium.ui.path.stamp_pick_blueprint") + "##path_stamp_bp")) {
                 BlueprintBrowserPopup.INSTANCE.open(bp -> {
+                    state.remember();
                     state.stampBlueprint = bp;
                     state.invalidatePath();
                 });
@@ -175,17 +177,24 @@ public class PathSection implements ToolSection {
             if (ImGui.button(I18n.format("dimensium.ui.path.stamp_use_clipboard") + "##path_stamp_clip")) {
                 SelectionState sel2 = SelectionState.INSTANCE;
                 if (sel2.clipboard != null && !sel2.clipboard.isEmpty()) {
-                    state.stampBlueprint = Blueprint.fromClipboard(
-                            I18n.format("dimensium.stamp.clipboard_name"),
-                            new ArrayList<>(),
-                            sel2.clipboard,
-                            sel2.clipDim,
-                            null);
+                    if (sel2.tileCount > 0 && (sel2.tileArchive == null || sel2.tileArchive.length == 0)) {
+                        StatusBar.INSTANCE.showMessage(
+                                sel2.tileArchive == null ? "dimensium.stamp.pending" : "dimensium.work.tile_archive");
+                    } else {
+                        state.remember();
+                        state.stampBlueprint = Blueprint.fromClipboard(
+                                I18n.format("dimensium.stamp.clipboard_name"),
+                                new ArrayList<>(),
+                                sel2.clipboard,
+                                sel2.clipDim,
+                                null);
+                    }
                     state.invalidatePath();
                 }
             }
 
             if (state.stampBlueprint != null && ImGui.button(I18n.format("dimensium.ui.path.clear_blueprint"))) {
+                state.remember();
                 state.stampBlueprint = null;
                 state.invalidatePath();
             }
@@ -202,20 +211,23 @@ public class PathSection implements ToolSection {
                 state.stampOffset = Vec3DInt.ZERO;
                 state.invalidatePath();
             }
-            if (state.adjustStamp) state.options.render();
+            if (state.adjustStamp) state.options.render(state);
             stampSpacingBuf[0] = state.stampSpacing;
-            if (EditorSlider.sliderFloat(
+            boolean spacingChanged = EditorSlider.sliderFloat(
                     I18n.format("dimensium.ui.path.stamp_spacing") + "##path_stamp_sp",
                     stampSpacingBuf,
                     .5f,
                     64,
-                    "%.1f")) {
+                    "%.1f");
+            if (ImGui.isItemActivated()) state.remember();
+            if (spacingChanged) {
                 state.stampSpacing = Math.max(.5f, Math.round(stampSpacingBuf[0] * 2) * .5f);
                 state.invalidatePath();
             }
 
             ImBoolean orientYaw = new ImBoolean(state.orientYaw);
             if (ImGui.checkbox(I18n.format("dimensium.ui.path.stamp_orient_yaw") + "##path_orient_yaw", orientYaw)) {
+                state.remember();
                 state.orientYaw = orientYaw.get();
                 if (!state.orientYaw) state.orientPitch = false;
                 state.invalidatePath();
@@ -225,6 +237,7 @@ public class PathSection implements ToolSection {
                 ImBoolean orientPitch = new ImBoolean(state.orientPitch);
                 if (ImGui.checkbox(
                         I18n.format("dimensium.ui.path.stamp_orient_pitch") + "##path_orient_pitch", orientPitch)) {
+                    state.remember();
                     state.orientPitch = orientPitch.get();
                     state.invalidatePath();
                 }

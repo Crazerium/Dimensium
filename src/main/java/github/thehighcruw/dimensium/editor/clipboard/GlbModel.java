@@ -460,7 +460,7 @@ public final class GlbModel {
                 result.add(new ClipboardBlock(pos, TileMaterial.LITTLE_BLOCK, 0, Integer.MIN_VALUE | e.getValue()));
             else {
                 var block = mapped.computeIfAbsent(e.getValue(), rgb -> ImageMosaic.closest(rgb, palette));
-                result.add(new ClipboardBlock(pos, block.name(), block.meta()));
+                result.add(block.at(pos));
             }
         }
         return result;

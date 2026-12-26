@@ -17,6 +17,8 @@ import net.minecraft.nbt.NBTTagCompound;
 /** Resolve only connections internal to the selected group. No world lookups or chunk loads. */
 final class GridLinks {
 
+    Vec3DInt failure;
+
     @com.github.bsideup.jabel.Desugar
     private record End(Vec3DInt from, Vec3DInt to, TileTransform transform, NBTTagCompound data) {
 
@@ -117,11 +119,17 @@ final class GridLinks {
             for (var end : group)
                 if (end.data.getBoolean("output")) {
                     var in = match(end, inputs);
-                    if (in == null) return false;
+                    if (in == null) {
+                        failure = end.to;
+                        return false;
+                    }
                     unpaired.remove(in);
                     if (apply) end.data.setLong("freq", newIds.get(in));
                 }
-            if (!unpaired.isEmpty()) return false;
+            if (!unpaired.isEmpty()) {
+                failure = unpaired.iterator().next().to;
+                return false;
+            }
             if (apply) for (var in : inputs) in.data.setLong("freq", newIds.get(in));
         }
         return true;
@@ -132,6 +140,7 @@ final class GridLinks {
         Map<Vec3DInt, Set<Vec3DInt>> edges = new HashMap<>();
         for (var group : radios.values())
             for (var end : group) {
+                failure = end.to;
                 var links = new HashSet<Vec3DInt>();
                 if (edges.put(end.to, links) != null) return false;
                 for (var link : targets(end.data)) {
@@ -140,8 +149,12 @@ final class GridLinks {
                     if (apply) MachineLinks.write(link, target.to.minus(end.to));
                 }
             }
-        for (var entry : edges.entrySet())
-            for (var peer : entry.getValue()) if (!edges.get(peer).contains(entry.getKey())) return false;
+        for (var entry : edges.entrySet()) {
+            failure = entry.getKey();
+            for (var peer : entry.getValue())
+                if (!edges.containsKey(peer) || !edges.get(peer).contains(entry.getKey())) return false;
+        }
+        failure = null;
         return true;
     }
 }

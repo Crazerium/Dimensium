@@ -77,9 +77,15 @@ public class BlockSender {
                 int bytes = 0;
                 for (int i = start; i < end; i++) {
                     var row = ops.get(i);
-                    bytes += row.length == 9
-                            ? 31
-                            : row.length < 6 ? 18 : row.length > 6 && TileTransform.detailed(row[6]) ? 26 : 22;
+                    bytes += row.length == 10
+                            ? 35
+                            : row.length == 9
+                                    ? 31
+                                    : row.length == 8
+                                            ? 30
+                                            : row.length < 6
+                                                    ? 18
+                                                    : row.length > 6 && TileTransform.detailed(row[6]) ? 26 : 22;
                     if (bytes > 30800) {
                         end = i;
                         break;

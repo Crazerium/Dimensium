@@ -69,9 +69,10 @@ public class SmearStrategy implements BuilderToolStrategy {
         List<int[]> ops = new ArrayList<>();
         for (int i = 1; i <= steps; i++) {
             Vec3DInt base = origin.plus(step.times(i));
+            final int group = i;
             forEachSmearBlock(sel, base, (dest, bd) -> {
                 if (!inOriginalSelection(dest, sel) && WorldUtils.getBlock(world, dest) != Blocks.air) return;
-                ops.add(dest.toBlockOp(Block.getIdFromBlock(bd.block()), bd.meta()));
+                ops.add(bd.copy(dest, bd.meta(), null, group));
             });
             if (ops.size() > DimensiumConfig.smearBlockCap) break;
         }
@@ -102,11 +103,15 @@ public class SmearStrategy implements BuilderToolStrategy {
         boolean[] done = {false};
         for (int i = 1; i <= steps && !done[0]; i++) {
             Vec3DInt base = origin.plus(step.times(i));
+            final int group = i;
             forEachSmearBlock(sel, base, (dest, bd) -> {
                 if (done[0]) return;
                 if (!inOriginalSelection(dest, sel)) {
                     p.proposed.put(
-                            ChangeProposal.packKey(dest), new int[] {Block.getIdFromBlock(bd.block()), bd.meta()});
+                            ChangeProposal.packKey(dest),
+                            bd.snapshot() == 0
+                                    ? new int[] {Block.getIdFromBlock(bd.block()), bd.meta()}
+                                    : new int[] {Block.getIdFromBlock(bd.block()), bd.meta(), bd.snapshot(), 0, group});
                 }
                 if (p.proposed.size() > DimensiumConfig.smearBlockCap) done[0] = true;
             });

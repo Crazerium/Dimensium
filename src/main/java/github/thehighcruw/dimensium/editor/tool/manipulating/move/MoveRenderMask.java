@@ -45,11 +45,16 @@ public final class MoveRenderMask {
                 && blocks.contains(SelectionState.pack(Vec3DInt.from(x, y, z)));
     }
 
-    public static void render(Object dispatcher, Object value, double x, double y, double z, float partial) {
+    public static void render(Object renderer, Object value, double x, double y, double z, float partial) {
         var tile = (net.minecraft.tileentity.TileEntity) value;
         var mask = current;
-        if (mask != null && mask.hidden(tile.xCoord, tile.yCoord, tile.zCoord)) return;
-        ((net.minecraft.client.renderer.tileentity.TileEntityRendererDispatcher) dispatcher)
+        var world = tile.getWorldObj();
+        if (mask != null
+                && world != null
+                && world == Minecraft.getMinecraft().theWorld
+                && mask.hidden(tile.xCoord, tile.yCoord, tile.zCoord)
+                && world.getTileEntity(tile.xCoord, tile.yCoord, tile.zCoord) == tile) return;
+        ((net.minecraft.client.renderer.tileentity.TileEntitySpecialRenderer) renderer)
                 .renderTileEntityAt(tile, x, y, z, partial);
     }
 

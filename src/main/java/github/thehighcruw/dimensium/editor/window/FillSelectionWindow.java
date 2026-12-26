@@ -9,6 +9,7 @@ import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.editor.history.TileMaterial;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.overlay.OverlayRenderer;
+import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.tool.painting.MultiPaletteSection;
 import github.thehighcruw.dimensium.editor.tool.state.PaletteState;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
@@ -125,7 +126,14 @@ public class FillSelectionWindow extends ToggleableWindow {
             if (matchesFillMode(selected, cv, fillMode.get())) {
                 var stack = palette.samplePaletteAt(random.nextInt(weight));
                 var block = Block.getBlockFromItem(stack.getItem());
-                if (block != null) ops.add(TileMaterial.palette(cv, stack));
+                if (block != null) {
+                    var op = TileMaterial.palette(cv, stack);
+                    if (op == null) {
+                        StatusBar.INSTANCE.showMessage("dimensium.work.tile_archive");
+                        return;
+                    }
+                    ops.add(op);
+                }
             }
         }
 

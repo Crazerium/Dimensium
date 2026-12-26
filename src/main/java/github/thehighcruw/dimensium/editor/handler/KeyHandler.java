@@ -25,6 +25,7 @@ import github.thehighcruw.dimensium.editor.tool.Tool;
 import github.thehighcruw.dimensium.editor.tool.creating.modelling.ModellingToolState;
 import github.thehighcruw.dimensium.editor.tool.creating.path.PathToolState;
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapePlacementState;
+import github.thehighcruw.dimensium.editor.tool.creating.stamp.StampBrushInput;
 import github.thehighcruw.dimensium.editor.tool.manipulating.elevation.TerrainClient;
 import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
 import github.thehighcruw.dimensium.editor.tool.manipulating.slope.SlopeToolState;
@@ -224,6 +225,15 @@ public class KeyHandler {
                 GuiDimensiumOverlay.confirmMove(true);
                 return true;
             }
+            if (selected == Tool.PATH) {
+                GuiDimensiumOverlay.applyPath(true);
+                return true;
+            }
+            if (selected == Tool.MODIFY) {
+                GuiDimensiumOverlay.confirmModify(true);
+                return true;
+            }
+            if (selected == Tool.STAMP && StampBrushInput.INSTANCE.confirmStroke()) return true;
         }
 
         // Confirm — box selection gizmo phase, shape placement, clipboard paste, path, or modelling.

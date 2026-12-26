@@ -282,7 +282,10 @@ public class ServerEditQueue {
                 PerfTrace.begin("[SERVER] notifyBlocks sections=" + edit.pendingNotify.size());
                 PerfTrace.push("markBlockForUpdate");
                 edit.notified += drainNotifications(
-                        edit.pendingNotify, op -> edit.world.markBlockForUpdate(op[0], op[1], op[2]));
+                        edit.pendingNotify,
+                        op -> edit.world.markBlockForUpdate(op[0], op[1], op[2]),
+                        net.minecraftforge.common.ForgeModContainer.clumpingThreshold,
+                        op -> op.length > 5 || edit.world.getTileEntity(op[0], op[1], op[2]) != null);
                 PerfTrace.pop();
                 PerfTrace.end(10);
                 if (edit.pendingNotify.isEmpty()) {
@@ -301,13 +304,36 @@ public class ServerEditQueue {
     }
 
     static int drainNotifications(Map<Long, Deque<int[]>> sections, java.util.function.Consumer<int[]> notify) {
+        return drainNotifications(sections, notify, Integer.MAX_VALUE, op -> false);
+    }
+
+    // Forge 1.7.10 sends a section packet at clumpingThreshold, but sends tile descriptions
+    // only for explicitly flagged positions. Count distinct positions within this tick.
+    static int drainNotifications(
+            Map<Long, Deque<int[]>> sections,
+            java.util.function.Consumer<int[]> notify,
+            int clumpingThreshold,
+            java.util.function.Predicate<int[]> needsDescription) {
         int sent = 0;
+        int threshold = Math.max(2, clumpingThreshold);
         var it = sections.values().iterator();
         while (it.hasNext() && sent < NOTIFY_BUDGET) {
             var ops = it.next();
             if (sent != 0 && ops.size() > NOTIFY_BUDGET - sent) break;
+            java.util.BitSet seen = ops.size() > threshold ? new java.util.BitSet(4096) : null;
+            int unique = 0;
             while (!ops.isEmpty() && sent < NOTIFY_BUDGET) {
-                notify.accept(ops.removeFirst());
+                var op = ops.removeFirst();
+                if (seen == null || unique < threshold || needsDescription.test(op)) {
+                    notify.accept(op);
+                    if (seen != null && unique < threshold) {
+                        int key = ((op[0] & 15) << 8) | ((op[1] & 15) << 4) | (op[2] & 15);
+                        if (!seen.get(key)) {
+                            seen.set(key);
+                            unique++;
+                        }
+                    }
+                }
                 sent++;
             }
             if (ops.isEmpty()) it.remove();

@@ -74,8 +74,8 @@ public class DistortBrush implements BrushStrategy {
             Block block = WorldUtils.getBlock(world, srcPos);
             if (block == null || block == Blocks.air) return;
             int meta = WorldUtils.getBlockMetadata(world, srcPos);
-            if (stroke != null) stroke.stage(world, worldPos, block, meta);
-            else changes.add(worldPos.toBlockOp(Block.getIdFromBlock(block), meta));
+            if (stroke != null) stroke.copyFrom(world, worldPos, srcPos, block, meta);
+            else if (!block.hasTileEntity(meta)) changes.add(worldPos.toBlockOp(Block.getIdFromBlock(block), meta));
         };
         if (stroke != null) {
             EditorWork.start(dims.product(), () -> ChangeProposal.getActiveDrag() == stroke, sample, () -> {}, () -> {

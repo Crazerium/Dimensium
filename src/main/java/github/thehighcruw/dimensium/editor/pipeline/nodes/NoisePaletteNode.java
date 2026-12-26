@@ -36,7 +36,7 @@ public class NoisePaletteNode implements PipelineNode {
         BlockMap blockMap = inputs.get("blocks", BlockMap.class);
         if (blockMap == null) return;
 
-        List<int[]> palette = params.getPalette("np.palette", DEFAULT_PALETTE);
+        List<int[]> palette = params.materials("np.palette", DEFAULT_PALETTE);
         if (palette.isEmpty()) {
             outputs.set("blocks", blockMap);
             return;
@@ -54,7 +54,7 @@ public class NoisePaletteNode implements PipelineNode {
 
             int index = Math.min(palette.size() - 1, (int) (noise * palette.size()));
             int[] chosen = palette.get(index);
-            blockMap.put(pos, chosen[0], chosen[1]);
+            blockMap.put(pos, chosen);
         }
 
         outputs.set("blocks", blockMap);

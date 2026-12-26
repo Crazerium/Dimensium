@@ -173,12 +173,15 @@ public class ShapePlacementState
             preview = null;
             return;
         }
-        int meta = sbs.getPaintMeta();
-        int blockId = Block.getIdFromBlock(sbs.getPaintBlock());
+        int[] material = sbs.material();
+        if (material == null) {
+            preview = null;
+            return;
+        }
         Map<Long, int[]> blockMap = new HashMap<>();
         for (Vec3DInt offset : ghostBlocks) {
             Vec3DInt pos = anchor.plus(offset);
-            blockMap.put(ChangeProposal.packKey(pos), new int[] {blockId, meta});
+            blockMap.put(ChangeProposal.packKey(pos), material);
         }
 
         ShapeToolState toolState = ShapeToolState.INSTANCE;
@@ -221,7 +224,7 @@ public class ShapePlacementState
                 });
                 for (Vec3DInt pos :
                         ShapeBlendUtil.computeBlendPositions(shapeVoxels, terrain, blendMin, blendMax, blendRadius)) {
-                    p.proposed.put(ChangeProposal.packKey(pos), new int[] {blockId, meta});
+                    p.proposed.put(ChangeProposal.packKey(pos), material);
                 }
             }
         }
@@ -265,6 +268,8 @@ public class ShapePlacementState
         SelectedBlockState paint = SelectedBlockState.INSTANCE;
         return Block.getIdFromBlock(paint.getPaintBlock()) + ","
                 + paint.getPaintMeta()
+                + ","
+                + System.identityHashCode(paint.selectedBlock == null ? null : paint.selectedBlock.getTagCompound())
                 + ","
                 + s.useStairsAndSlabs
                 + ","

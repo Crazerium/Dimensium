@@ -20,7 +20,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import net.minecraft.block.Block;
 import net.minecraft.world.World;
 
 public class ModifyToolState implements WithAxisTranslationGizmo, WithPlaneTranslationGizmo {
@@ -175,7 +174,7 @@ public class ModifyToolState implements WithAxisTranslationGizmo, WithPlaneTrans
             return;
         }
 
-        boolean selChanged = sel.renderVersion != lastSelVersion;
+        boolean selChanged = sel.renderVersion != lastSelVersion || sel.clipboardVersion != lastClipboardVersion;
         if (selChanged) {
             if (sel.captureFromWorld(world) != SelectionState.CaptureResult.SUCCESS) {
                 cancel();
@@ -252,18 +251,12 @@ public class ModifyToolState implements WithAxisTranslationGizmo, WithPlaneTrans
             for (Map.Entry<Long, SelectionState.BlockData> entry : sel.clipboard.entrySet()) {
                 Vec3DInt dest = copyOrigin.plus(SelectionState.decodeClipboardKey(entry.getKey()));
                 SelectionState.BlockData bd = entry.getValue();
-                blocks.add(dest.toBlockOp(Block.getIdFromBlock(bd.block()), bd.meta()));
+                blocks.add(bd.copy(dest, bd.meta(), null, i));
             }
         }
         ghostBlocks = blocks;
 
-        ChangeProposal proposal = ChangeProposal.forPreview();
-        for (int[] block : blocks) {
-            proposal.proposed.put(
-                    ChangeProposal.packKey(Vec3DInt.from(block[0], block[1], block[2])),
-                    new int[] {block[3], block[4]});
-        }
-        preview = proposal;
+        preview = ChangeProposal.fromBlockList(blocks);
     }
 
     private Vec3DInt computeStep(SelectionState sel) {
@@ -441,20 +434,14 @@ public class ModifyToolState implements WithAxisTranslationGizmo, WithPlaneTrans
                                 Vec3DInt.from(srcBlockX - selMin.x(), srcBlockY - selMin.y(), srcBlockZ - selMin.z()));
                         if (bd == SelectionState.BlockData.AIR) continue;
                         int rotatedMeta = BlockMetaRotator.rotateOrKeep(bd.block(), bd.meta(), metaRotation);
-                        blocks.add(new int[] {dx, dy, dz, Block.getIdFromBlock(bd.block()), rotatedMeta});
+                        blocks.add(bd.copy(Vec3DInt.from(dx, dy, dz), rotatedMeta, metaRotation, copyIndex));
                     }
                 }
             }
         }
         ghostBlocks = blocks;
 
-        ChangeProposal proposal = ChangeProposal.forPreview();
-        for (int[] block : blocks) {
-            proposal.proposed.put(
-                    ChangeProposal.packKey(Vec3DInt.from(block[0], block[1], block[2])),
-                    new int[] {block[3], block[4]});
-        }
-        preview = proposal;
+        preview = ChangeProposal.fromBlockList(blocks);
     }
 
     private void rebuildTwistPreview(SelectionState sel) {
@@ -497,7 +484,7 @@ public class ModifyToolState implements WithAxisTranslationGizmo, WithPlaneTrans
             int rotatedMeta = BlockMetaRotator.rotateOrKeep(bd.block(), bd.meta(), rotation);
             destMap.put(
                     ChangeProposal.packKey(Vec3DInt.from(dx, dy, dz)),
-                    new int[] {dx, dy, dz, Block.getIdFromBlock(bd.block()), rotatedMeta});
+                    bd.copy(Vec3DInt.from(dx, dy, dz), rotatedMeta, rotation, 0));
         }
 
         // Destination AABB: forward-rotate each of the 8 source corners with its own rotation.
@@ -574,7 +561,7 @@ public class ModifyToolState implements WithAxisTranslationGizmo, WithPlaneTrans
                     if (bd == SelectionState.BlockData.AIR) continue;
 
                     int rotatedMeta = BlockMetaRotator.rotateOrKeep(bd.block(), bd.meta(), rotation);
-                    destMap.put(key, new int[] {dx, dy, dz, Block.getIdFromBlock(bd.block()), rotatedMeta});
+                    destMap.put(key, bd.copy(Vec3DInt.from(dx, dy, dz), rotatedMeta, rotation, 0));
                 }
             }
         }
@@ -582,13 +569,7 @@ public class ModifyToolState implements WithAxisTranslationGizmo, WithPlaneTrans
         List<int[]> blocks = new ArrayList<>(destMap.values());
         ghostBlocks = blocks;
 
-        ChangeProposal proposal = ChangeProposal.forPreview();
-        for (int[] block : blocks) {
-            proposal.proposed.put(
-                    ChangeProposal.packKey(Vec3DInt.from(block[0], block[1], block[2])),
-                    new int[] {block[3], block[4]});
-        }
-        preview = proposal;
+        preview = ChangeProposal.fromBlockList(blocks);
     }
 
     private void invalidate() {

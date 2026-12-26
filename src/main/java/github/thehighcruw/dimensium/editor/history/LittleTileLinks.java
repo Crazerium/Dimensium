@@ -15,6 +15,8 @@ import net.minecraft.nbt.NBTTagCompound;
  */
 final class LittleTileLinks {
 
+    Vec3DInt failure;
+
     private static final String[] UPPER = {"X", "Y", "Z"}, LOWER = {"x", "y", "z"};
     private final Map<Vec3DInt, Map<Integer, Part>> parts = new HashMap<>();
     private boolean linked;
@@ -97,6 +99,7 @@ final class LittleTileLinks {
         for (Map<Integer, Part> block : parts.values())
             for (Part part : block.values()) {
                 if (!part.original.getBoolean("main")) continue;
+                failure = part.position;
                 int count = part.original.getInteger("count");
                 if (count <= 0 || count > TileArchive.MAX_TILES) return false;
                 for (int i = 0; i < count; i++) {
@@ -108,9 +111,11 @@ final class LittleTileLinks {
             }
         for (Map<Integer, Part> block : parts.values())
             for (Part part : block.values()) {
+                failure = part.position;
                 if (!part.original.getBoolean("main") && (part.root == null || resolve(part, "") != part.root))
                     return false;
             }
+        failure = null;
         return true;
     }
 

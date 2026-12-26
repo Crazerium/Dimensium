@@ -45,6 +45,10 @@ public class TileArchivePacketTest {
                 new int[] {12, 1, 2, 0, 0, 543, 49},
                 new int[] {13, 1, 2, 30, 0, 65, 0x40000040, 35, 15},
                 new int[] {3, 4, 5, 12, 0, -70},
+                new int[] {7, 8, 9, 13, 1, 25, 0x40000040, 3},
+                new int[] {7, 8, 10, 13, 1, 25, 0, 4},
+                new int[] {8, 8, 10, 13, 1, 25, 6, 3, 111, 1},
+                new int[] {9, 8, 10, 13, 1, 25, 7, 5, 0, 0},
                 new int[] {0, 0, 0, 1, 0});
         PacketBuffer buf = new PacketBuffer(Unpooled.buffer());
         PacketBlockList.encodeBlocks(buf, ops);

@@ -245,6 +245,7 @@ public final class StairSlabSmoother {
         for (Map.Entry<Long, int[]> entry : blocks.entrySet()) {
             long key = entry.getKey();
             int[] bm = entry.getValue();
+            if (bm.length > 2) continue;
 
             Vec3DInt blockPos = ChangeProposal.unpackKey(key);
             BlockFamilyRegistry.BlockFamily family = BlockFamilyRegistry.lookup(bm[0], bm[1]);
@@ -408,6 +409,7 @@ public final class StairSlabSmoother {
         for (Map.Entry<Long, int[]> entry : blocks.entrySet()) {
             long key = entry.getKey();
             int[] bm = entry.getValue();
+            if (bm.length > 2) continue;
 
             Vec3DInt blockPos = ChangeProposal.unpackKey(key);
             BlockFamilyRegistry.BlockFamily family = BlockFamilyRegistry.lookup(bm[0], bm[1]);

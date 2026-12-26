@@ -4,11 +4,13 @@
  */
 package github.thehighcruw.dimensium.editor.tool.painting.painter;
 
+import github.thehighcruw.dimensium.editor.history.TileMaterial;
 import github.thehighcruw.dimensium.editor.tool.state.PaletteState;
 import github.thehighcruw.dimensium.shared.BlockColorCache;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import github.thehighcruw.dimensium.shared.util.BlockUtils;
 import github.thehighcruw.dimensium.shared.util.WorldUtils;
+import github.thehighcruw.dimensium.tool.ChangeProposal;
 import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
@@ -21,6 +23,7 @@ final class PainterBlend {
     private final int[] colors;
     private final Block[] blocks;
     private final int[] metadata;
+    private final int[][] materials;
     private final boolean usePalette;
     private int count;
 
@@ -30,9 +33,22 @@ final class PainterBlend {
         colors = usePalette ? new int[palette.palette.size()] : samples;
         blocks = new Block[colors.length];
         metadata = new int[colors.length];
+        materials = new int[colors.length][];
         if (usePalette) {
             for (ItemStack item : palette.palette) {
-                if (item != null) add(Block.getBlockFromItem(item.getItem()), item.getItemDamage());
+                var data = TileMaterial.data(item);
+                if (data == null) continue;
+                var block = Block.getBlockById(data[0]);
+                if (data.length == 2) {
+                    add(block, data[1]);
+                    continue;
+                }
+                int color = BlockColorCache.INSTANCE.materialColor(data);
+                if (color < 0) continue;
+                materials[count] = data;
+                colors[count] = color;
+                blocks[count] = block;
+                metadata[count++] = data[1];
             }
         }
     }
@@ -70,8 +86,7 @@ final class PainterBlend {
         }
         if (n < 2 || count == 0) return;
         int best = nearest(samples, n, colors, count);
-        if (existing == blocks[best] && PainterBrush.blendMetadata(world, pos) == metadata[best]) return;
-        PainterBrush.paint(world, pos, existing, blocks[best], metadata[best], replaceType);
+        place(world, pos, existing, best, replaceType);
     }
 
     void gradient(World world, Vec3DInt pos, Block existing, int from, int to, int step) {
@@ -79,8 +94,16 @@ final class PainterBlend {
         java.util.Arrays.fill(samples, 0, 8 - step, from);
         java.util.Arrays.fill(samples, 8 - step, 8, to);
         int best = nearest(samples, 8, colors, count);
-        if (existing != blocks[best] || PainterBrush.blendMetadata(world, pos) != metadata[best])
-            PainterBrush.paint(world, pos, existing, blocks[best], metadata[best], false);
+        place(world, pos, existing, best, false);
+    }
+
+    private void place(World world, Vec3DInt pos, Block existing, int best, boolean replaceType) {
+        if (materials[best] != null) {
+            var drag = ChangeProposal.getActiveDrag();
+            if (drag != null) drag.stage(world, pos, materials[best]);
+        } else if (existing != blocks[best] || PainterBrush.blendMetadata(world, pos) != metadata[best]) {
+            PainterBrush.paint(world, pos, existing, blocks[best], metadata[best], replaceType);
+        }
     }
 
     static int nearest(int[] samples, int n, int[] colors, int count) {

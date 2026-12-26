@@ -376,6 +376,7 @@ public class SettingsModal {
             hint += "\n" + I18n.format("dimensium.stack.directions");
         if (label.equals("dimensium.op.stack") && MoveToolState.INSTANCE.active)
             hint += "\n" + I18n.format("dimensium.stack.move");
+        if (label.startsWith("dimensium.op.")) hint = I18n.format(label + "_hint") + "\n" + hint;
         ImGui.setTooltip(hint);
         if (!ImGui.isMouseClicked(1)) return;
         for (int i = 0; i < ACTIONS.size(); i++) {

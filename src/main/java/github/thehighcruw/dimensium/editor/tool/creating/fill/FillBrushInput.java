@@ -8,6 +8,7 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.DimensiumEditorMode;
 import github.thehighcruw.dimensium.editor.handler.ExtrudeHelper;
+import github.thehighcruw.dimensium.editor.history.TileMaterial;
 import github.thehighcruw.dimensium.editor.overlay.GuiDimensiumOverlay;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.overlay.OverlayRenderer;
@@ -134,14 +135,14 @@ public class FillBrushInput implements BrushInput {
         if (picked == null && !hoverOnly) return null;
         Block paintBlock = picked == null ? Blocks.air : Block.getBlockFromItem(picked.getItem());
         if (paintBlock == null || paintBlock == Blocks.air && !hoverOnly) return null;
-        int paintMeta = picked == null ? 0 : picked.getItemDamage();
-        int paintId = Block.getIdFromBlock(paintBlock);
+        int[] data = TileMaterial.data(picked);
+        if (data == null) data = new int[] {0, 0};
 
         ChangeProposal p = ChangeProposal.forPreview();
         for (long key : airBlocks) {
             Vec3DInt bv = SelectionState.unpack(key);
             if (!ChangeProposal.withinSelection(bv)) continue;
-            p.proposed.put(ChangeProposal.packKey(bv), new int[] {paintId, paintMeta});
+            p.proposed.put(ChangeProposal.packKey(bv), data);
         }
         return p.proposed.isEmpty() ? null : p;
     }

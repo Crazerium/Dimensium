@@ -12,6 +12,7 @@ import github.thehighcruw.dimensium.DimensiumEditorMode;
 import github.thehighcruw.dimensium.editor.freecam.CameraTarget;
 import github.thehighcruw.dimensium.editor.history.ClientEditHistory;
 import github.thehighcruw.dimensium.editor.history.SourceGuard;
+import github.thehighcruw.dimensium.editor.history.TileMaterial;
 import github.thehighcruw.dimensium.editor.overlay.GuiDimensiumOverlay;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.overlay.OverlayRenderer;
@@ -237,10 +238,10 @@ public final class EditorActions {
             });
             return;
         }
-        int id = Block.getIdFromBlock(active.getPaintBlock()), meta = active.getPaintMeta();
+        var material = active.material();
+        if (material == null) return;
         List<int[]> ops = new ArrayList<>(sel.size());
-        for (long key : sel.getSelectedBlocks())
-            ops.add(SelectionState.unpack(key).toBlockOp(id, meta));
+        for (long key : sel.getSelectedBlocks()) ops.add(TileMaterial.operation(SelectionState.unpack(key), material));
         BlockSender.sendChunked(ops, I18n.format("dimensium.action.fill"));
     }
 
@@ -342,8 +343,7 @@ public final class EditorActions {
         World world = Minecraft.getMinecraft().theWorld;
         SelectedBlockState sbs = SelectedBlockState.INSTANCE;
         BlockSender.sendChunked(
-                SelectionOps.fillGapsOps(sel, world, sbs.getPaintBlock(), sbs.getPaintMeta()),
-                I18n.format("dimensium.action.op.fill_gaps"));
+                SelectionOps.fillGapsOps(sel, world, sbs.material()), I18n.format("dimensium.action.op.fill_gaps"));
     }
 
     public static void simulateGravity() {

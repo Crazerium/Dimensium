@@ -6,7 +6,10 @@ package github.thehighcruw.dimensium.editor.tool.state;
 
 import static org.junit.Assert.*;
 
+import github.thehighcruw.dimensium.editor.clipboard.ClipboardBlock;
+import github.thehighcruw.dimensium.editor.history.TileMaterial;
 import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
+import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import org.junit.Test;
 
 public class ClipboardPlacementStateTest {
@@ -45,5 +48,29 @@ public class ClipboardPlacementStateTest {
         assertEquals(128, history.steps());
         assertEquals(Vec3DFloat.from(12, 0, 0), history.changeStep(-128).position());
         assertNull(history.changeStep(-1));
+    }
+
+    @Test
+    public void volumeCanResizeAboveFlatImportLimit() {
+        var cube = Vec3DFloat.from(100, 100, 100);
+        assertTrue(ClipboardPlacementState.validImportSize(cube, false, true, Vec3DInt.ONE));
+        assertFalse(ClipboardPlacementState.validImportSize(cube, true, false, Vec3DInt.ONE));
+        assertFalse(ClipboardPlacementState.validImportSize(Vec3DFloat.from(200, 100, 100), false, true, Vec3DInt.ONE));
+        assertTrue(ClipboardPlacementState.validImportSize(
+                Vec3DFloat.from(200, 100, 100), false, true, Vec3DInt.from(100, 200, 100)));
+    }
+
+    @Test
+    public void importedShapesKeepTheirTypeWhenMoved() {
+        for (int payload : new int[] {0xfff00005, 0x01000005}) {
+            var material = new int[] {14, 0, payload, TileMaterial.SHAPE};
+            var block =
+                    ClipboardBlock.material(Vec3DInt.ZERO, "shape", material).at(Vec3DInt.ONE);
+            assertEquals(0, block.handle());
+            assertArrayEquals(material, block.blockData(14));
+            assertArrayEquals(
+                    new int[] {1, 1, 1, 14, 0, payload, TileMaterial.SHAPE},
+                    TileMaterial.operation(block.offset(), material));
+        }
     }
 }

@@ -15,12 +15,9 @@ public class BlockMap {
 
     private final Map<Long, int[]> blocks = new HashMap<>();
 
-    /**
-     * Packs (x, y, z) into a long key using 26 signed bits per component.
-     * Supports coordinates in [-33554432, 33554431] — handles negative Y from trunk base spheres.
-     */
+    // Signed 26-bit X/Z and 12-bit Y. Placing Z above bit 51 used to truncate world coordinates.
     public static long packKey(int x, int y, int z) {
-        return ((long) (x & 0x3FFFFFF)) | (((long) (y & 0x3FFFFFF)) << 26) | (((long) (z & 0x3FFFFFF)) << 52);
+        return ((long) (x & 0x3ffffff)) | ((long) (y & 4095) << 26) | ((long) (z & 0x3ffffff) << 38);
     }
 
     public static long packKey(Vec3DInt v) {
@@ -28,13 +25,11 @@ public class BlockMap {
     }
 
     public static Vec3DInt unpackKey(long k) {
-        return Vec3DInt.from(
-                signExtend26((int) (k & 0x3FFFFFF)), signExtend26((int) ((k >> 26) & 0x3FFFFFF)), signExtend26((int)
-                        ((k >> 52) & 0x3FFFFFF)));
+        return Vec3DInt.from((int) (k << 38 >> 38), (int) (k << 26 >> 52), (int) (k >> 38));
     }
 
-    private static int signExtend26(int v) {
-        return (v << 6) >> 6;
+    public void put(Vec3DInt pos, int[] material) {
+        if (material != null && material[0] > 0) blocks.put(packKey(pos), material);
     }
 
     public void put(Vec3DInt pos, Block block, int meta) {
@@ -63,7 +58,10 @@ public class BlockMap {
             Vec3DInt pos = unpackKey(entry.getKey());
             Block block = Block.getBlockById(entry.getValue()[0]);
             int meta = entry.getValue()[1];
-            ChangeProposal.write(world, pos, block, meta);
+            if (entry.getValue().length > 2) {
+                var drag = ChangeProposal.getActiveDrag();
+                if (drag != null) drag.stage(world, pos, entry.getValue());
+            } else ChangeProposal.write(world, pos, block, meta);
         }
     }
 

@@ -6,7 +6,9 @@ package github.thehighcruw.dimensium.editor.tool.creating.stamp;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardBlock;
+import github.thehighcruw.dimensium.editor.history.TileMaterial;
 import github.thehighcruw.dimensium.editor.history.TileTransform;
 import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.pipeline.BlockMap;
@@ -17,6 +19,7 @@ import github.thehighcruw.dimensium.editor.tool.brushes.BrushUtil;
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapeMath;
 import github.thehighcruw.dimensium.editor.tool.creating.stamp.StampScatter.StampInstance;
 import github.thehighcruw.dimensium.shared.BlockSender;
+import github.thehighcruw.dimensium.shared.InputHandler;
 import github.thehighcruw.dimensium.shared.math.Mat3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
@@ -45,6 +48,8 @@ public final class StampBrushInput implements BrushInput {
     private final Set<Long> strokeSet = new HashSet<>();
     private final List<Vec3DInt> strokePositions = new ArrayList<>();
 
+    private boolean committedWhileDown;
+
     private StampBrushInput() {}
 
     @Override
@@ -54,6 +59,7 @@ public final class StampBrushInput implements BrushInput {
 
     @Override
     public void onBrushDragStart(Minecraft mc, MovingObjectPosition mop) {
+        committedWhileDown = false;
         strokeSet.clear();
         strokePositions.clear();
         collectBrushPositions(Vec3DInt.from(mop.blockX, mop.blockY, mop.blockZ));
@@ -62,6 +68,7 @@ public final class StampBrushInput implements BrushInput {
 
     @Override
     public boolean onBrushHeld(Minecraft mc, MovingObjectPosition mop) {
+        if (committedWhileDown) return true;
         collectBrushPositions(Vec3DInt.from(mop.blockX, mop.blockY, mop.blockZ));
         rebuildPreview();
         return true;
@@ -69,19 +76,32 @@ public final class StampBrushInput implements BrushInput {
 
     @Override
     public void onBrushRelease(Minecraft mc) {
+        if (!committedWhileDown) finish(InputHandler.isCtrlDown());
+        committedWhileDown = false;
+    }
+
+    public boolean confirmStroke() {
+        if (!finish(true)) return false;
+        committedWhileDown = true;
+        return true;
+    }
+
+    private boolean finish(boolean approximate) {
+        if (strokePositions.isEmpty()) return false;
         dragPreview = null;
         StampToolState state = StampToolState.INSTANCE;
-        if (state.blueprints.isEmpty() || strokePositions.isEmpty()) {
-            strokeSet.clear();
-            strokePositions.clear();
-            return;
-        }
         List<StampInstance> instances = StampScatter.scatter(strokePositions, state, state.toolSeed);
         strokeSet.clear();
         strokePositions.clear();
-        if (instances.isEmpty()) return;
+        if (instances.isEmpty()) return true;
         List<int[]> ops = buildOps(instances, state, true);
-        if (!ops.isEmpty()) BlockSender.sendChunked(ops, "Stamp");
+        if (!approximate
+                && !DimensiumConfig.approximateTiles
+                && ops.stream().anyMatch(TileTransform::requiresApproval)) {
+            StatusBar.INSTANCE.showMessage("dimensium.stamp.approximate");
+        } else if (!ops.isEmpty())
+            BlockSender.sendChunked(ChangeProposal.fromBlockList(ops).toOps(), "Stamp");
+        return true;
     }
 
     private void collectBrushPositions(Vec3DInt center) {
@@ -105,23 +125,23 @@ public final class StampBrushInput implements BrushInput {
             dragPreview = null;
             return;
         }
-        ChangeProposal p = ChangeProposal.forPreview();
-        List<int[]> ops = buildOps(instances, state, false);
-        for (int[] op : ops) {
-            long key = ChangeProposal.packKey(Vec3DInt.from(op[0], op[1], op[2]));
-            p.proposed.put(key, new int[] {op[3], op[4]});
-        }
-        dragPreview = p;
+        dragPreview = ChangeProposal.fromBlockList(buildOps(instances, state, false));
     }
 
     private List<int[]> buildOps(List<StampInstance> instances, StampToolState state, boolean placing) {
         List<int[]> ops = new ArrayList<>();
+        int group = 0;
         for (StampInstance inst : instances) {
+            group++;
             StampEntry entry = state.blueprints.get(inst.entryIdx);
 
             if (entry.isPipeline()) {
-                PipelineContext context = new PipelineContext(inst.anchor, inst.locationSeed);
+                PipelineContext context = new PipelineContext(inst.anchor, inst.locationSeed, group);
                 BlockMap blockMap = entry.pipeline.execute(context);
+                int flip = (inst.flipX ? 1 : 0) | (inst.flipY ? 2 : 0) | (inst.flipZ ? 4 : 0);
+                var copy = context.copyMaterials(null, flip);
+                var turn = inst.yaw == 0 ? null : ShapeMath.buildRotationMatrix(0f, inst.yaw, 0f);
+                var rotate = context.copyMaterials(turn, 0);
                 int minY = Integer.MAX_VALUE, maxY = Integer.MIN_VALUE;
                 if (inst.flipY) {
                     for (long key : blockMap.entries().keySet()) {
@@ -133,15 +153,33 @@ public final class StampBrushInput implements BrushInput {
                 for (Map.Entry<Long, int[]> e : blockMap.entries().entrySet()) {
                     Vec3DInt worldPos = BlockMap.unpackKey(e.getKey());
                     if (inst.flipY) worldPos = Vec3DInt.from(worldPos.x(), minY + maxY - worldPos.y(), worldPos.z());
-                    if (!ChangeProposal.withinSelection(worldPos)) continue;
+                    var delta = worldPos.minus(inst.anchor);
+                    if (inst.flipX || inst.flipZ)
+                        delta = Vec3DInt.from(
+                                inst.flipX ? -delta.x() : delta.x(), delta.y(), inst.flipZ ? -delta.z() : delta.z());
+                    worldPos = inst.anchor.plus(
+                            turn == null ? delta : turn.mul(delta.toFloat()).round());
+                    if (worldPos.y() < 0 || worldPos.y() > 255 || !ChangeProposal.withinSelection(worldPos)) continue;
+                    if (e.getValue().length > 2) {
+                        if (!state.keepExisting || WorldUtils.getBlock(worldPos) == Blocks.air)
+                            ops.add(TileMaterial.operation(
+                                    worldPos,
+                                    turn == null ? copy.apply(e.getValue()) : rotate.apply(copy.apply(e.getValue()))));
+                        continue;
+                    }
                     if (state.keepExisting) {
                         Block existing = WorldUtils.getBlock(worldPos);
                         if (existing != null && existing != Blocks.air) continue;
                     }
                     int id = e.getValue()[0], meta = e.getValue()[1];
-                    if (inst.flipY) meta = BlockMetaMirror.mirrorY(Block.getBlockById(id), meta);
+                    var material = Block.getBlockById(id);
+                    if (inst.flipX) meta = BlockMetaMirror.mirrorX(material, meta);
+                    if (inst.flipY) meta = BlockMetaMirror.mirrorY(material, meta);
+                    if (inst.flipZ) meta = BlockMetaMirror.mirrorZ(material, meta);
+                    if (turn != null) meta = BlockMetaRotator.rotateOrKeep(material, meta, turn);
                     ops.add(worldPos.toBlockOp(id, meta));
                 }
+                group = context.lastGroup();
                 continue;
             }
 
@@ -169,7 +207,7 @@ public final class StampBrushInput implements BrushInput {
                     worldPos = inst.anchor.plus(lx, ly, lz);
                 }
 
-                if (!ChangeProposal.withinSelection(worldPos)) continue;
+                if (worldPos.y() < 0 || worldPos.y() > 255 || !ChangeProposal.withinSelection(worldPos)) continue;
                 if (state.keepExisting) {
                     Block existing = WorldUtils.getBlock(worldPos);
                     if (existing != null && existing != Blocks.air) continue;
@@ -178,20 +216,12 @@ public final class StampBrushInput implements BrushInput {
                 Block blk = Block.getBlockFromName(o.registryName());
                 if (blk == null) continue;
                 if (o.snapshot() != 0) {
-                    if (!placing) {
-                        ops.add(worldPos.toBlockOp(Block.getIdFromBlock(blk), o.meta()));
-                        continue;
-                    }
                     if (transform < 0)
-                        transform = TileTransform.encode(
+                        transform = TileTransform.stamp(
                                 R, Vec3DFloat.from(inst.flipX ? -1 : 1, inst.flipY ? -1 : 1, inst.flipZ ? -1 : 1));
-                    if (transform >= 48) {
-                        StatusBar.INSTANCE.showMessage("dimensium.clipboard.special_transform");
-                        return java.util.Collections.emptyList();
-                    }
                     if (first == 0) first = entry.blueprint.firstHandle();
                     if (first <= 0) {
-                        StatusBar.INSTANCE.showMessage("dimensium.work.tile_archive");
+                        if (placing) StatusBar.INSTANCE.showMessage("dimensium.work.tile_archive");
                         return java.util.Collections.emptyList();
                     }
                     ops.add(new int[] {
@@ -201,7 +231,8 @@ public final class StampBrushInput implements BrushInput {
                         Block.getIdFromBlock(blk),
                         o.meta(),
                         first + o.snapshot() - 1,
-                        transform
+                        transform,
+                        group
                     });
                     continue;
                 }

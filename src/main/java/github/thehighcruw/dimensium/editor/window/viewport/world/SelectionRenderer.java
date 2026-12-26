@@ -1324,7 +1324,11 @@ public class SelectionRenderer {
             GL11.glColor4f(1, 1, 1, 1);
             boolean cached = largeImport
                     && proposed == drag.proposed
-                    && PLACEMENT.draw(drag, () -> renderAdditions(t, proposed, origin));
+                    && PLACEMENT.draw(
+                            drag,
+                            origin,
+                            positions -> GhostRenderer.renderBlocksPass(
+                                    t, new GhostBlockAccess(proposed, origin), positions));
             if (!cached) {
                 // Pass 0: removals — orange tint over existing blocks, exterior faces only.
                 GL11.glDisable(GL11.GL_TEXTURE_2D);

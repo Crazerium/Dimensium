@@ -4,11 +4,11 @@
  */
 package github.thehighcruw.dimensium.editor.tool.creating.modelling;
 
+import github.thehighcruw.dimensium.editor.history.TileMaterial;
 import github.thehighcruw.dimensium.editor.tool.creating.modelling.ModellingToolState.ModelPoint;
 import github.thehighcruw.dimensium.shared.math.TriIntConsumer;
 import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
-import github.thehighcruw.dimensium.shared.util.BlockUtils;
 import github.thehighcruw.dimensium.tool.ChangeProposal;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -23,7 +23,7 @@ import net.minecraft.item.ItemStack;
 public class ModellingMath {
 
     public static List<int[]> computeBlocks(ModellingToolState state, ItemStack activeBlock) {
-        int[] bm = BlockUtils.blockToIdMeta(activeBlock);
+        int[] bm = TileMaterial.data(activeBlock);
         if (bm == null) return Collections.emptyList();
 
         Map<Long, int[]> out = new HashMap<>();
@@ -38,13 +38,7 @@ public class ModellingMath {
             case BEZIER -> computeLoftedBezier(out, state.rows, bm);
         }
 
-        List<int[]> result = new ArrayList<>(out.size());
-        for (Map.Entry<Long, int[]> e : out.entrySet()) {
-            long key = e.getKey();
-            Vec3DInt pos = ChangeProposal.unpackKey(key);
-            result.add(pos.toBlockOp(e.getValue()[0], e.getValue()[1]));
-        }
-        return result;
+        return ChangeProposal.mapToOps(out);
     }
 
     // ── Shape modes ───────────────────────────────────────────────────────────

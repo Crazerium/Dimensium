@@ -61,7 +61,6 @@ public class ReplaceSelectionWindow extends AbstractReplaceWindow {
     protected int[] buildBlockOp(Vec3DInt coord, Block worldBlock, int worldMeta, BlockMapping mapping) {
         Block findBlock = Block.getBlockFromItem(mapping.source().getItem());
         if (worldBlock != findBlock) return null;
-        if (flag && worldMeta != mapping.source().getItemDamage()) return null;
         return TileMaterial.palette(coord, mapping.target());
     }
 }

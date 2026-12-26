@@ -5,6 +5,7 @@
 package github.thehighcruw.dimensium.editor.tool.painting.painter;
 
 import github.thehighcruw.dimensium.editor.history.ClientEditHistory;
+import github.thehighcruw.dimensium.editor.history.SourceGuard;
 import github.thehighcruw.dimensium.editor.history.TileMaterial;
 import github.thehighcruw.dimensium.editor.tool.ActiveDragState;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushState;
@@ -18,6 +19,7 @@ import github.thehighcruw.dimensium.editor.tool.state.PaletteState;
 import github.thehighcruw.dimensium.editor.tool.state.PaletteTiles;
 import github.thehighcruw.dimensium.shared.BlockColorCache;
 import github.thehighcruw.dimensium.shared.InputHandler;
+import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import github.thehighcruw.dimensium.shared.util.BlockFamilyRegistry;
 import github.thehighcruw.dimensium.shared.util.WorldUtils;
@@ -41,8 +43,9 @@ public class PainterBrush implements BrushStrategy {
             coordinates.clear();
             for (int i = 0; i < Math.min(stroke.before().length, stroke.after().length); i++) {
                 int[] from = stroke.before()[i], to = stroke.after()[i];
-                if (from.length != 5
-                        || to.length != 5
+                if (from.length < 5
+                        || from.length > 7
+                        || (to.length != 5 && !(to.length == 6 && to[5] > 0))
                         || from[3] == 0
                         || to[3] == 0
                         || from[0] != to[0]
@@ -58,7 +61,13 @@ public class PainterBrush implements BrushStrategy {
             int[] to = stroke.after()[index], from = stroke.before()[index];
             if (Block.getIdFromBlock(WorldUtils.getBlock(world, pos)) == to[3]
                     && WorldUtils.getBlockMetadata(world, pos) == to[4]) {
-                ChangeProposal.write(world, pos, Block.getBlockById(from[3]), from[4]);
+                var drag = ChangeProposal.getActiveDrag();
+                if (drag == null) return;
+                int[] restore = to.length == 6
+                        ? SourceGuard.expect(
+                                from, new SelectionState.BlockData(Block.getBlockById(to[3]), to[4], to[5]))
+                        : from;
+                drag.stage(world, pos, java.util.Arrays.copyOfRange(restore, 3, restore.length));
             }
         });
     }
@@ -92,8 +101,7 @@ public class PainterBrush implements BrushStrategy {
         ItemStack best = null;
         int distance = Integer.MAX_VALUE;
         for (var item : palette.palette) {
-            var block = Block.getBlockFromItem(item.getItem());
-            int col = cache.blockColor(Block.getIdFromBlock(block), item.getItemDamage());
+            int col = cache.materialColor(TileMaterial.data(item));
             if (col < 0) continue;
             int dr = (col >> 16) - (rgb >> 16),
                     dg = (col >> 8 & 255) - (rgb >> 8 & 255),
@@ -127,6 +135,7 @@ public class PainterBrush implements BrushStrategy {
         boolean local =
                 s.blend && (s.blendNeighbours || (s.usePalette ? total == 0 : paint == null || paint == Blocks.air));
         PainterBlend blend = local ? new PainterBlend(total > 0 ? palette : null) : null;
+        var sampledColors = new java.util.IdentityHashMap<ItemStack, Integer>();
         PainterBlend limited = !local && s.blend && s.restrictBlend && total > 0 ? new PainterBlend(palette) : null;
         BrushUtil.forBrush(bs, offset -> {
             Vec3DInt pos = coord.plus(offset);
@@ -145,20 +154,17 @@ public class PainterBrush implements BrushStrategy {
                 return;
             }
             if (s.blend && !local) {
-                Block target = paint;
-                int targetMeta = meta;
-                if (s.usePalette) {
-                    var item = palette.samplePaletteAt(Math.floorMod(pos.hashCode(), total));
-                    if (item == null) return;
-                    target = Block.getBlockFromItem(item.getItem());
-                    targetMeta = item.getItemDamage();
-                }
-                if (target == null || target == Blocks.air) return;
+                var target = s.usePalette
+                        ? palette.samplePaletteAt(Math.floorMod(pos.hashCode(), total))
+                        : SelectedBlockState.INSTANCE.selectedBlock;
+                if (target == null && paint == Blocks.air) return;
                 BlockColorCache cache = BlockColorCache.INSTANCE;
                 int from = cache.blockColor(
                         Block.getIdFromBlock(existing),
                         staged == null ? WorldUtils.getBlockMetadata(world, pos) : staged[1]);
-                int to = cache.blockColor(Block.getIdFromBlock(target), targetMeta);
+                int to = target == null
+                        ? cache.blockColor(Block.getIdFromBlock(paint), meta)
+                        : sampledColors.computeIfAbsent(target, t -> cache.materialColor(TileMaterial.data(t)));
                 double radius = Math.max(1, bs.brushRadius + 1);
                 int step =
                         Math.max(1, (int) Math.round(4 * (1 - offset.toDouble().length() / radius)));

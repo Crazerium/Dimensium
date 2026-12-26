@@ -51,6 +51,16 @@ public class NodeParams {
         return value instanceof List ? (List<int[]>) value : defaultValue;
     }
 
+    public List<int[]> materials(String key, List<int[]> defaults) {
+        var entries = getPalette(key, defaults);
+        var resolved = new java.util.ArrayList<int[]>(entries.size());
+        for (int[] entry : entries) {
+            var data = PipelineMaterial.resolve(entry);
+            if (data != null) resolved.add(data);
+        }
+        return resolved;
+    }
+
     public void setPortExposed(String key, boolean exposed) {
         if (exposed) {
             exposedPorts.add(key);

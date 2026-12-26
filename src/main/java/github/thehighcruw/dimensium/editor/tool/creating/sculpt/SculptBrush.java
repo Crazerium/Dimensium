@@ -161,8 +161,9 @@ public class SculptBrush implements BrushStrategy {
                 int surfMeta = WorldUtils.getBlockMetadata(world, surf);
                 if (surfBlock == null
                         || surfBlock == Blocks.air
-                        || surfBlock.hasTileEntity(surfMeta & 15)
-                        || world.getTileEntity(surf.x(), surf.y(), surf.z()) != null) continue;
+                        || (surfBlock.hasTileEntity(surfMeta)
+                                ? proposal == null
+                                : world.getTileEntity(surf.x(), surf.y(), surf.z()) != null)) continue;
                 Vec3DInt prev = surf;
                 for (int d = 1; d <= depth; d++) {
                     Vec3DInt t = surf.plus(normal.times(d).round());
@@ -170,7 +171,7 @@ public class SculptBrush implements BrushStrategy {
                     if (t.equals(prev)) continue;
                     prev = t;
                     if (!world.blockExists(t.x(), t.y(), t.z()) || WorldUtils.getBlock(world, t) != Blocks.air) break;
-                    if (proposal != null) proposal.stage(world, t, surfBlock, surfMeta);
+                    if (proposal != null) proposal.copyFrom(world, t, surf, surfBlock, surfMeta);
                     else ChangeProposal.write(world, t, surfBlock, surfMeta);
                 }
             } else {

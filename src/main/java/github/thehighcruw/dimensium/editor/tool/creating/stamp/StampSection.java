@@ -8,6 +8,7 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.editor.blueprint.Blueprint;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
+import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.pipeline.PipelinePresets;
 import github.thehighcruw.dimensium.editor.tool.ToolSection;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushSection;
@@ -153,6 +154,11 @@ public class StampSection implements ToolSection {
     private void addFromClipboard() {
         SelectionState sel = SelectionState.INSTANCE;
         if (sel.clipboard == null || sel.clipboard.isEmpty()) return;
+        if (sel.tileCount > 0 && (sel.tileArchive == null || sel.tileArchive.length == 0)) {
+            StatusBar.INSTANCE.showMessage(
+                    sel.tileArchive == null ? "dimensium.stamp.pending" : "dimensium.work.tile_archive");
+            return;
+        }
 
         Blueprint bp = Blueprint.fromClipboard(
                 I18n.format("dimensium.stamp.clipboard_name"), new ArrayList<>(), sel.clipboard, sel.clipDim, null);

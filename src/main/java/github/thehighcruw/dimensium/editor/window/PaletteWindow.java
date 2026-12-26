@@ -17,6 +17,7 @@ import github.thehighcruw.dimensium.editor.tool.selecting.SelectedBlockState;
 import github.thehighcruw.dimensium.editor.tool.state.PaletteRegistry;
 import github.thehighcruw.dimensium.editor.tool.state.PaletteRegistry.PaletteCategory;
 import github.thehighcruw.dimensium.editor.tool.state.PaletteState;
+import github.thehighcruw.dimensium.editor.tool.state.PaletteTiles;
 import github.thehighcruw.dimensium.editor.window.imgui.DeferredItemRender;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.imgui.ToggleableWindow;
@@ -82,7 +83,7 @@ public class PaletteWindow extends ToggleableWindow {
             for (int i = 0; i < (inventory ? 36 : 9); i++) {
                 ItemStack stack = Minecraft.getMinecraft().thePlayer.inventory.getStackInSlot(i);
                 if (stack != null && stack.getItem() instanceof ItemBlock) {
-                    ItemStack copy = stack.copy();
+                    ItemStack copy = PaletteTiles.fromInventory(stack).copy();
                     copy.stackSize = 1;
                     source.palette.add(copy);
                 }

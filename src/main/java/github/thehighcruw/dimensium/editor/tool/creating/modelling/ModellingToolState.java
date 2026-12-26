@@ -257,7 +257,9 @@ public class ModellingToolState implements WithAxisTranslationGizmo, WithPlaneTr
         if (activeBlock != null) {
             sb.append(Block.getIdFromBlock(Block.getBlockFromItem(activeBlock.getItem())))
                     .append(',')
-                    .append(activeBlock.getItemDamage());
+                    .append(activeBlock.getItemDamage())
+                    .append(':')
+                    .append(System.identityHashCode(activeBlock.getTagCompound()));
         }
         sb.append('|');
         for (List<ModelPoint> row : rows) {

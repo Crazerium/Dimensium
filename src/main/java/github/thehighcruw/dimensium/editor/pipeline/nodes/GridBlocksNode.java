@@ -60,10 +60,11 @@ public class GridBlocksNode implements PipelineNode {
                 int shiftX = baseShiftX + Math.round(column * spacingX - halfGridX);
                 int shiftZ = baseShiftZ + Math.round(row * spacingZ - halfGridZ);
 
+                var copy = context.copyMaterials(null, 0);
                 for (Map.Entry<Long, int[]> entry : input.entries().entrySet()) {
                     Vec3DInt pos = BlockMap.unpackKey(entry.getKey());
                     Vec3DInt shifted = Vec3DInt.from(pos.x() + shiftX, pos.y() + shiftY, pos.z() + shiftZ);
-                    result.put(shifted, entry.getValue()[0], entry.getValue()[1]);
+                    result.put(shifted, copy.apply(entry.getValue()));
                 }
             }
         }

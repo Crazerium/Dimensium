@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.clipboard;
 
 import github.thehighcruw.dimensium.editor.freecam.CameraTarget;
 import github.thehighcruw.dimensium.editor.freecam.FreecamState;
+import github.thehighcruw.dimensium.editor.history.TileMaterial;
 import github.thehighcruw.dimensium.editor.tool.manipulating.elevation.HeightmapData;
 import github.thehighcruw.dimensium.editor.tool.selecting.SelectedBlockState;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
@@ -59,9 +60,17 @@ public final class BlockPatterns {
         ItemStack stack =
                 palette ? PaletteState.INSTANCE.samplePalette(random) : SelectedBlockState.INSTANCE.selectedBlock;
         if (stack == null) return null;
-        Block block = Block.getBlockFromItem(stack.getItem());
-        int meta = stack.getItemDamage();
-        if (block == null || block == Blocks.air || block.hasTileEntity(meta)) return null;
+        var data = TileMaterial.data(stack);
+        if (data == null) return null;
+        Block block = Block.getBlockById(data[0]);
+        int meta = data[1];
+        if (block == null || block == Blocks.air) return null;
+        if (block.hasTileEntity(meta)) {
+
+            var name = Block.blockRegistry.getNameForObject(block);
+            if (name == null || data.length < 3 || data.length == 3 && data[2] <= 0) return null;
+            return ClipboardBlock.material(pos, name, data);
+        }
         var family = shape == 15 ? null : BlockFamilyRegistry.lookup(Block.getIdFromBlock(block), meta);
         if (family != null && (shape == 3 || shape == 12) && family.slab() != null) {
             block = family.slab();
@@ -119,7 +128,7 @@ public final class BlockPatterns {
         if (blocks.isEmpty() || ClipboardPlacementState.INSTANCE.active || dims.y() > 256) return false;
         var origin = CameraTarget.pastePosition(dims);
         origin = origin.withAxis(1, Math.max(0, Math.min(256 - dims.y(), origin.y())));
-        ClipboardPlacementState.INSTANCE.startImage(blocks, dims, origin, Minecraft.getMinecraft().theWorld);
+        ClipboardPlacementState.INSTANCE.startVolume(blocks, dims, origin, Minecraft.getMinecraft().theWorld);
         return true;
     }
 }

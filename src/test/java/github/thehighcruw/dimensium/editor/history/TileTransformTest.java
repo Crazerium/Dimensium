@@ -336,6 +336,7 @@ public class TileTransformTest {
                 new TileSnapshots.State(null, 0, TileSnapshots.LITTLE, part(true, 2), Vec3DInt.ZERO),
                 false));
         assertFalse(batch.complete());
+        assertEquals(Vec3DInt.from(10, 20, 30), batch.failure);
     }
 
     @Test
@@ -354,5 +355,39 @@ public class TileTransformTest {
         assertNull(plan.place(5, center));
         assertNull(plan.place(1, Vec3DFloat.from(0, 63, 0)));
         assertNull(plan.place(6, Vec3DFloat.from(10, 256, 10)));
+    }
+
+    @Test
+    public void independentStampsRelinkDoorsWithDifferentAngles() {
+        var batch = new TileSnapshots.Batch();
+        for (int i = 1; i <= 2; i++) {
+            int code = TileTransform.stamp(Mat3DFloat.fromEulerDeg(0, i * 27, 0), Vec3DFloat.ONE);
+            for (int a = 0; a < 2; a++) {
+                int[] op = {10 * i + a, 20, 30, 1, 0, a + 1, code, i};
+                assertTrue(TileTransform.requiresApproval(op));
+                assertTrue(batch.add(
+                        op,
+                        new TileSnapshots.State(
+                                null, 0, TileSnapshots.LITTLE, part(a == 0, a == 0 ? 2 : 6), Vec3DInt.from(a, 0, 0)),
+                        false));
+            }
+        }
+        assertTrue(batch.complete());
+        assertNull(batch.failure);
+        assertEquals(TURN, TileTransform.stamp(Mat3DFloat.fromEulerDeg(0, 90, 0), Vec3DFloat.ONE));
+    }
+
+    @Test
+    public void pipelineCompositionPreservesOrientationAndReflections() {
+        var turn = Mat3DFloat.fromEulerDeg(0, 90, 0);
+        for (int original = 0; original < 48; original++) {
+            int code = original;
+            for (int step = 0; step < 4; step++) code = TileTransform.compose(code, turn, 0);
+            assertEquals(original, code);
+            assertEquals(original, TileTransform.compose(TileTransform.compose(code, null, 2), null, 2));
+        }
+        var diagonal = TileTransform.compose(0, Mat3DFloat.fromEulerDeg(0, 45, 0), 0);
+        assertTrue(TileTransform.detailed(diagonal));
+        assertEquals(TURN, TileTransform.compose(diagonal, Mat3DFloat.fromEulerDeg(0, 45, 0), 0));
     }
 }

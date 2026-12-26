@@ -5,7 +5,10 @@
 package github.thehighcruw.dimensium.editor.window.viewport.world;
 
 import github.thehighcruw.dimensium.editor.history.TileMaterial;
+import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import github.thehighcruw.dimensium.tool.ChangeProposal;
+import java.util.ArrayList;
+import java.util.List;
 import net.minecraft.block.Block;
 import org.lwjgl.opengl.GL11;
 
@@ -27,8 +30,13 @@ final class PlacementPreview {
         eligible = false;
     }
 
+    private static final int MAX_SURFACE = 131072;
+
     static boolean cacheable(ChangeProposal proposal) {
-        if (proposal.proposed.size() > 131072) return false;
+        return solid(proposal) && surface(proposal, Vec3DInt.ZERO) != null;
+    }
+
+    private static boolean solid(ChangeProposal proposal) {
         for (var data : proposal.proposed.values()) {
             if (data[0] == 0) return false;
             if (data.length == 4 && data[3] == TileMaterial.RGB) continue;
@@ -40,16 +48,40 @@ final class PlacementPreview {
         return true;
     }
 
-    boolean draw(ChangeProposal preview, Runnable render) {
+    // Only called after checking that every occupied cell is an opaque full cube.
+    static List<Vec3DInt> surface(ChangeProposal proposal, Vec3DInt origin) {
+        var blocks = proposal.proposed;
+        var positions = new ArrayList<Vec3DInt>(Math.min(MAX_SURFACE, blocks.size()));
+        for (long key : blocks.keySet()) {
+            int y = ChangeProposal.unpackY(key);
+            if (y != 0
+                    && y != 255
+                    && blocks.containsKey(key + (1L << 34))
+                    && blocks.containsKey(key - (1L << 34))
+                    && blocks.containsKey(key + 1)
+                    && blocks.containsKey(key - 1)
+                    && blocks.containsKey(key + (1L << 26))
+                    && blocks.containsKey(key - (1L << 26))) continue;
+            if (positions.size() == MAX_SURFACE) return null;
+            positions.add(ChangeProposal.unpackKey(key).minus(origin));
+        }
+        return positions;
+    }
+
+    boolean draw(ChangeProposal preview, Vec3DInt origin, java.util.function.Consumer<List<Vec3DInt>> render) {
         if (current != preview) {
             retain(preview);
             current = preview;
-            eligible = cacheable(preview);
-            // Avoid rebuilding a display list on every mouse move.
+            eligible = solid(preview);
             return false;
         }
         if (!eligible) return false;
         if (list == 0) {
+            var positions = surface(preview, origin);
+            if (positions == null) {
+                eligible = false;
+                return false;
+            }
             list = GL11.glGenLists(1);
             if (list == 0) {
                 eligible = false;
@@ -58,7 +90,7 @@ final class PlacementPreview {
             boolean complete = false;
             GL11.glNewList(list, GL11.GL_COMPILE);
             try {
-                render.run();
+                render.accept(positions);
                 complete = true;
             } finally {
                 GL11.glEndList();

@@ -81,8 +81,10 @@ public class SmoothBrush implements BrushStrategy {
         float[] density = new float[posCount];
         int[] bestId = new int[posCount];
         int[] bestMeta = new int[posCount];
+        int[] bestSource = new int[posCount];
 
         final int BT_CAP = 16;
+        int[] sourceIndex = new int[BT_CAP];
         int[] btId = new int[BT_CAP], btCnt = new int[BT_CAP], btMeta = new int[BT_CAP];
 
         boolean melt = s.smoothModifier == SmoothToolState.SmoothModifier.MELT;
@@ -133,6 +135,7 @@ public class SmoothBrush implements BrushStrategy {
                     btId[btC[0]] = bid;
                     btCnt[btC[0]] = 1;
                     btMeta[btC[0]] = snapMeta[idx];
+                    sourceIndex[btC[0]] = idx;
                     btC[0]++;
                 }
             });
@@ -143,6 +146,7 @@ public class SmoothBrush implements BrushStrategy {
                     bC = btCnt[t];
                     bId = btId[t];
                     bM = btMeta[t];
+                    bestSource[i] = sourceIndex[t];
                 }
                 btCnt[t] = 0;
             }
@@ -180,7 +184,15 @@ public class SmoothBrush implements BrushStrategy {
                 }
                 Block blk = Block.getBlockById(bestId[i]);
                 if (blk != null) {
-                    if (proposal != null) proposal.stage(world, wp, blk, bestMeta[i]);
+                    if (proposal != null && blk.hasTileEntity(bestMeta[i]))
+                        proposal.copyFrom(
+                                world,
+                                wp,
+                                origin.plus(Vec3DInt.fromIndex(bestSource[i], dims))
+                                        .minus(snapHalf),
+                                blk,
+                                bestMeta[i]);
+                    else if (proposal != null) proposal.stage(world, wp, blk, bestMeta[i]);
                     else ChangeProposal.write(world, wp, blk, bestMeta[i]);
                     solidAssigned++;
                 }

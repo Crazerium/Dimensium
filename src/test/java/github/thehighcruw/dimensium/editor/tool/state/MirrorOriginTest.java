@@ -6,6 +6,9 @@ package github.thehighcruw.dimensium.editor.tool.state;
 
 import static org.junit.Assert.*;
 
+import github.thehighcruw.dimensium.editor.history.SourceGuard;
+import github.thehighcruw.dimensium.editor.history.TileTransform;
+import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import org.junit.Test;
 
@@ -30,5 +33,23 @@ public class MirrorOriginTest {
             assertEquals(pos, MirrorOrigin.reflect(reflected, origin, mask));
             assertEquals(origin, MirrorOrigin.reflect(origin, origin, mask));
         }
+    }
+
+    @Test
+    public void mirrorsReuseTheSourceSnapshotButRemainSeparateCopies() {
+        int[] original = {14, 2, 91, 16};
+        var reflected = MirrorOrigin.reflectedMaterial(original, 7, 3);
+        assertArrayEquals(new int[] {14, 2, 91, 19, 3}, reflected);
+        int[] normal = {1, 2, 3, 14, 2, 91, 16};
+        int[] mirrored = {2, 2, 3, 14, 2, 91, 19, 3};
+        var handles = java.util.Collections.singleton(91);
+        assertTrue(TileTransform.validHandles(handles, java.util.Arrays.asList(normal, mirrored), true, false));
+        assertFalse(
+                TileTransform.validHandles(handles, java.util.Arrays.asList(normal, mirrored, mirrored), true, false));
+        var guard = SourceGuard.expect(mirrored, new SelectionState.BlockData(null, 0, 39));
+        assertTrue(SourceGuard.guarded(guard));
+        assertEquals(39, guard[8]);
+        assertEquals(1, guard[9]);
+        assertArrayEquals(mirrored, SourceGuard.placement(guard));
     }
 }

@@ -6,6 +6,10 @@ package github.thehighcruw.dimensium.editor.tool.selecting;
 
 import static org.junit.Assert.*;
 
+import github.thehighcruw.dimensium.editor.tool.mask.AndNode;
+import github.thehighcruw.dimensium.editor.tool.mask.BlockMask;
+import github.thehighcruw.dimensium.editor.tool.mask.OrNode;
+import github.thehighcruw.dimensium.editor.tool.mask.YMask;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -20,7 +24,7 @@ public class StackCopiesTest {
         int[] from = {2, 12, 16, 42, 1, 123};
         StackCopies grid = new StackCopies(
                 java.util.Collections.singletonList(from), Vec3DInt.from(4, 4, 4), Vec3DInt.from(-2, 0, 0));
-        org.junit.Assert.assertArrayEquals(new int[] {-6, 12, 16, 42, 1, 123}, grid.get(1));
+        org.junit.Assert.assertArrayEquals(new int[] {-6, 12, 16, 42, 1, 123, 0, 2}, grid.get(1));
         org.junit.Assert.assertEquals(2, from[0]);
     }
 
@@ -35,7 +39,7 @@ public class StackCopiesTest {
         assertEquals(2, up.size());
         var copies = new StackCopies(up, Vec3DInt.from(1, 1, 1), Vec3DInt.from(0, 2, 0));
         assertArrayEquals(new int[] {10, 22, 30, 0, 0}, copies.get(0));
-        assertArrayEquals(new int[] {12, 23, 30, 50, 2, 14}, copies.get(3));
+        assertArrayEquals(new int[] {12, 23, 30, 50, 2, 14, 0, 2}, copies.get(3));
         assertEquals(
                 1, StackCopies.layer(rows, lo, size, Vec3DInt.from(0, -1, 0)).size());
         assertEquals(
@@ -91,5 +95,21 @@ public class StackCopiesTest {
         assertNull(StackDirection.resolve('f', 45, 0));
         assertNull(StackDirection.resolve('l', 90, 87));
         assertNull(StackDirection.resolve('x', 90, 0));
+    }
+
+    @Test
+    public void remoteCaptureEvaluatesMasksIncludingAirAndMetadata() {
+        var root = new AndNode();
+        root.children.add(new YMask(YMask.Op.GREATER, 4));
+        var allowed = new OrNode();
+        allowed.children.add(new BlockMask(0, -1));
+        allowed.children.add(new BlockMask(90, 2));
+        root.children.add(allowed);
+        var pos = Vec3DInt.from(3, 5, 7);
+        assertTrue(StackPlacement.supportsRemoteMask(root));
+        assertTrue(StackPlacement.matchesRemote(root, pos, 90, 2));
+        assertFalse(StackPlacement.matchesRemote(root, pos, 90, 1));
+        assertTrue(StackPlacement.matchesRemote(root, pos, 0, 0));
+        assertFalse(StackPlacement.matchesRemote(root, Vec3DInt.ZERO, 0, 0));
     }
 }

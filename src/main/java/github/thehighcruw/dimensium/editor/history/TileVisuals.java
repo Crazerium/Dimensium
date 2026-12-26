@@ -183,7 +183,7 @@ public final class TileVisuals {
         for (var entry : read(archive, count).entrySet()) put(first + entry.getKey() - 1, entry.getValue());
     }
 
-    static net.minecraft.nbt.NBTTagList entries(byte[] archive, int count) throws IOException {
+    public static net.minecraft.nbt.NBTTagList entries(byte[] archive, int count) throws IOException {
         if (archive == null
                 || archive.length <= 32
                 || archive.length > TileArchive.MAX_BYTES

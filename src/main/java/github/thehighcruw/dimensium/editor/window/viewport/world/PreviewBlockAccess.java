@@ -74,6 +74,10 @@ public abstract class PreviewBlockAccess implements IBlockAccess {
         renderer.setRenderBounds(0, 0, 0, 1, 1, 1);
     }
 
+    boolean hiddenFace(int x, int y, int z, int side) {
+        return false;
+    }
+
     private void draw(RenderBlocks rb, int x, int y, int z, TileVisuals.Box box) {
         Block material = Block.getBlockFromName(box.material());
         if (material == null || material == Blocks.air) material = Blocks.stone;
@@ -104,6 +108,7 @@ public abstract class PreviewBlockAccess implements IBlockAccess {
             return;
         }
         for (int side = 0; side < 6; side++) {
+            if (hiddenFace(x, y, z, side)) continue;
             float shade = (side == 0 ? .5f : side == 1 ? 1f : side < 4 ? .8f : .6f) / 255;
             t.setColorOpaque_F(((color >> 16) & 255) * shade, ((color >> 8) & 255) * shade, (color & 255) * shade);
             var icon = material.getIcon(side, box.meta());

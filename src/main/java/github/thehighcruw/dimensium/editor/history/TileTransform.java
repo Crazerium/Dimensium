@@ -88,6 +88,50 @@ public final class TileTransform {
         return precise(m, scale);
     }
 
+    /** Mark non-unit stamp scales as approximate even for an axis-aligned rotation. */
+    public static int stamp(Mat3DFloat rotation, Vec3DFloat scale) {
+        int exact = encode(rotation, scale);
+        return exact < 48 ? exact : precise(rotation, scale);
+    }
+
+    /** Compose a world-space rotation or mirror with an existing pipeline material. */
+    public static int compose(int code, Mat3DFloat after, int flip) {
+        if (after == null && !detailed(code)) return code ^ flip;
+        Mat3DFloat matrix;
+        boolean reverse;
+        if (detailed(code)) {
+            var scale = mirrors(code);
+            matrix = rotation(code).mul(new Mat3DFloat(scale.x(), 0, 0, 0, scale.y(), 0, 0, 0, scale.z()));
+            reverse = scale.x() * scale.y() * scale.z() < 0;
+        } else {
+            var old = new TileTransform(code);
+            int[] x = old.map(DIRECTIONS[5], 0), y = old.map(DIRECTIONS[1], 0), z = old.map(DIRECTIONS[3], 0);
+            matrix = new Mat3DFloat(x[0], y[0], z[0], x[1], y[1], z[1], x[2], y[2], z[2]);
+            reverse = old.reflected();
+        }
+        if (after != null) matrix = after.mul(matrix);
+        if (flip != 0) {
+            matrix = new Mat3DFloat(
+                            (flip & 1) == 0 ? 1 : -1,
+                            0,
+                            0,
+                            0,
+                            (flip & 2) == 0 ? 1 : -1,
+                            0,
+                            0,
+                            0,
+                            (flip & 4) == 0 ? 1 : -1)
+                    .mul(matrix);
+            reverse ^= (Integer.bitCount(flip) & 1) != 0;
+        }
+        if (reverse) matrix = matrix.mul(new Mat3DFloat(-1, 0, 0, 0, 1, 0, 0, 0, 1));
+        return stamp(matrix, reverse ? Vec3DFloat.from(-1, 1, 1) : Vec3DFloat.ONE);
+    }
+
+    public static boolean requiresApproval(int[] op) {
+        return op.length > 6 && detailed(op[6]);
+    }
+
     public static int precise(Mat3DFloat m, Vec3DFloat scale) {
         var a = (m == null ? Mat3DFloat.IDENTITY : m).toEulerDeg();
         return 1 << 30
@@ -115,11 +159,15 @@ public final class TileTransform {
 
     public static boolean validHandles(Set<Integer> source, List<int[]> ops, boolean exact, boolean approximate) {
         Set<Integer> seen = new HashSet<>();
+        Set<Long> copies = new HashSet<>();
         for (int[] op : ops) {
             if (op.length < 6 || (op.length > 6 && TileMaterial.generated(op[6]))) continue;
             if (!source.contains(op[5]) || (op.length > 6 && (op[6] < 0 || op[6] >= 48 && !detailed(op[6]))))
                 return false;
-            if (!seen.add(op[5]) && !approximate) return false;
+            if (op.length == 8) {
+                if (op[7] <= 0) return false;
+                if (!approximate && !copies.add(((long) op[7] << 32) | (op[5] & 0xffffffffL))) return false;
+            } else if (!seen.add(op[5]) && !approximate) return false;
         }
         return seen.size() == source.size() && (source.isEmpty() || exact || approximate);
     }

@@ -128,7 +128,7 @@ public class EntityRendererTransformer implements IClassTransformer {
         new ClassReader(bytes).accept(node, 0);
         String mapped = tile ? "Lnet/minecraft/tileentity/TileEntity;" : "Lnet/minecraft/entity/Entity;";
         String raw = tile ? "Laor;" : "Lsa;";
-        String source = tile ? "F)V" : "FZ)Z";
+        String source = tile ? "DDDF)V" : "FZ)Z";
         String args = tile ? "DDDF)V" : "DDDFFZ)Z";
         boolean patched = false;
         for (var method : node.methods) {
@@ -136,10 +136,14 @@ public class EntityRendererTransformer implements IClassTransformer {
             for (var instruction : method.instructions.toArray()) {
                 if (!(instruction instanceof MethodInsnNode call)
                         || call.getOpcode() != Opcodes.INVOKEVIRTUAL
-                        || !call.owner.equals(node.name)) continue;
+                        || !(tile
+                                ? call.owner.equals("bml")
+                                        || call.owner.equals(
+                                                "net/minecraft/client/renderer/tileentity/TileEntitySpecialRenderer")
+                                : call.owner.equals(node.name))) continue;
                 if (!call.desc.equals("(" + mapped + args) && !call.desc.equals("(" + raw + args)) continue;
                 if (!call.name.equals("a")
-                        && !call.name.equals(tile ? "func_147549_a" : "func_147939_a")
+                        && !call.name.equals(tile ? "func_147500_a" : "func_147939_a")
                         && !(tile && call.name.equals("renderTileEntityAt"))) continue;
                 method.instructions.set(
                         call,

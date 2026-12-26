@@ -45,9 +45,12 @@ public final class PacketTerrain implements IPacket {
             buf.writeInt(plan.x).writeInt(plan.y).writeInt(plan.z);
             buf.writeInt(plan.width).writeInt(plan.depth).writeInt(plan.height);
             buf.writeBoolean(plan.fill).writeBoolean(plan.generate);
-            buf.writeShort(plan.materials.length);
-            for (int i = 0; i < plan.materials.length; i++)
+            boolean tiles = plan.hasTiles();
+            buf.writeShort(plan.materials.length | (tiles ? 0x8000 : 0));
+            for (int i = 0; i < plan.materials.length; i++) {
                 buf.writeInt(plan.materials[i]).writeByte(plan.weights[i]);
+                if (tiles) buf.writeByte(plan.kind[i]).writeInt(plan.detail[i]);
+            }
         }
         buf.writeBytes(piece);
     }
@@ -70,15 +73,23 @@ public final class PacketTerrain implements IPacket {
                     height = buf.readInt();
             boolean fill = buf.readBoolean(), generate = buf.readBoolean();
             int size = buf.readUnsignedShort();
+            boolean tiles = (size & 0x8000) != 0;
+            size &= 0x7fff;
             if (!TerrainPlan.valid(x, y, z, width, depth, height) || size < 1 || size > TerrainPlan.PALETTE)
                 throw new IOException("Invalid terrain plan");
-            int[] materials = new int[size], weights = new int[size];
+            int[] materials = new int[size], weights = new int[size], detail = new int[size], kind = new int[size];
+            if (buf.readableBytes() <= size * (tiles ? 10 : 5)) throw new IOException("Incomplete terrain palette");
             for (int i = 0; i < size; i++) {
                 materials[i] = buf.readInt();
                 weights[i] = buf.readUnsignedByte();
+                if (tiles) {
+                    kind[i] = buf.readUnsignedByte();
+                    detail[i] = buf.readInt();
+                }
             }
             try {
-                plan = new TerrainPlan(x, y, z, width, depth, height, fill, generate, materials, weights, new byte[0]);
+                plan = new TerrainPlan(
+                        x, y, z, width, depth, height, fill, generate, materials, weights, new byte[0], detail, kind);
             } catch (IllegalArgumentException ex) {
                 throw new IOException(ex);
             }

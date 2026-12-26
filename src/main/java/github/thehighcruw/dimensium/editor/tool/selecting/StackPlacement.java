@@ -10,13 +10,21 @@ import github.thehighcruw.dimensium.editor.freecam.FreecamState;
 import github.thehighcruw.dimensium.editor.handler.EditorActions;
 import github.thehighcruw.dimensium.editor.handler.EditorWork;
 import github.thehighcruw.dimensium.editor.handler.NumericInput;
+import github.thehighcruw.dimensium.editor.handler.RemoteSelection;
 import github.thehighcruw.dimensium.editor.history.ClientEditHistory;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapePlacementState;
 import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
+import github.thehighcruw.dimensium.editor.tool.mask.AndNode;
+import github.thehighcruw.dimensium.editor.tool.mask.BlockMask;
+import github.thehighcruw.dimensium.editor.tool.mask.InSelectionMask;
+import github.thehighcruw.dimensium.editor.tool.mask.MaskNode;
+import github.thehighcruw.dimensium.editor.tool.mask.NotNode;
+import github.thehighcruw.dimensium.editor.tool.mask.OrNode;
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMask;
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMaskRegistry;
+import github.thehighcruw.dimensium.editor.tool.mask.YMask;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.window.viewport.world.TranslationGizmo;
 import github.thehighcruw.dimensium.shared.BlockSender;
@@ -30,6 +38,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
+import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
 import net.minecraft.entity.EntityLivingBase;
 import org.lwjgl.input.Keyboard;
@@ -45,6 +54,8 @@ public final class StackPlacement {
     private String sourceMask;
     private boolean singleLayer;
     private long version;
+    private long captureId;
+    private Draft pendingDraft;
     private Vec3DDouble center;
     private Vec3DInt size;
     private int gap;
@@ -101,18 +112,40 @@ public final class StackPlacement {
         SelectionState sel = SelectionState.INSTANCE;
         cancel();
         expanding = expand;
-        if (expand) source = java.util.Collections.emptyList();
-        else if (!captureSource()) return;
         version = sel.renderVersion;
         size = Vec3DInt.from(sel.width(), sel.height(), sel.depth());
         center = sel.min().toDouble().plus(size.toDouble().times(0.5));
+        if (expand) source = java.util.Collections.emptyList();
+        else captureSource();
     }
 
     private static String sourceMaskName(ToolMask mask) {
         return mask != null && mask.getRole().appliesToSource() ? mask.toMaskString() : null;
     }
 
+    static boolean supportsRemoteMask(MaskNode node) {
+        if (node == null || node instanceof BlockMask || node instanceof YMask || node instanceof InSelectionMask)
+            return true;
+        if (!(node instanceof AndNode || node instanceof OrNode || node instanceof NotNode)) return false;
+        for (var child : node.children()) if (!supportsRemoteMask(child)) return false;
+        return true;
+    }
+
+    static boolean matchesRemote(MaskNode node, Vec3DInt pos, int id, int meta) {
+        if (node == null || node instanceof InSelectionMask) return true;
+        if (node instanceof BlockMask b) return b.blockId == id && (b.meta < 0 || b.meta == meta);
+        if (node instanceof YMask) return node.test(null, pos);
+        for (var child : node.children()) {
+            boolean hit = matchesRemote(child, pos, id, meta);
+            if (node instanceof OrNode && hit || node instanceof NotNode && !hit) return true;
+            if (node instanceof AndNode && !hit) return false;
+        }
+        return node instanceof AndNode
+                || node instanceof NotNode && node.children().isEmpty();
+    }
+
     private boolean captureSource() {
+        long request = ++captureId;
         var world = Minecraft.getMinecraft().theWorld;
         var mask = ToolMaskRegistry.INSTANCE.getActiveMask();
         sourceMask = sourceMaskName(mask);
@@ -122,6 +155,43 @@ public final class StackPlacement {
                 (pos, data) -> blocks.add(data.operation(pos, data.meta())),
                 DimensiumConfig.stackIncludeAir,
                 sourceMask == null ? null : pos -> mask.test(world, pos));
+        if (result == SelectionState.CaptureResult.UNLOADED) {
+            var root = sourceMask == null ? null : mask.getRoot();
+            if (!supportsRemoteMask(root)) {
+                StatusBar.INSTANCE.showMessage("dimensium.stack.remote_mask");
+                cancel();
+                return false;
+            }
+            boolean air = DimensiumConfig.stackIncludeAir;
+            String name = sourceMask;
+            source = snapshot = null;
+            preview = null;
+            if (RemoteSelection.request(air, data -> {
+                if (captureId != request || !available()) return;
+                if (air != DimensiumConfig.stackIncludeAir
+                        || !java.util.Objects.equals(name, sourceMaskName(ToolMaskRegistry.INSTANCE.getActiveMask()))) {
+                    StatusBar.INSTANCE.showMessage("dimensium.stack.mask_changed");
+                    cancel();
+                    return;
+                }
+                var rows = new ArrayList<int[]>();
+                for (long key : SelectionState.INSTANCE.getSelectedBlocks()) {
+                    var item = data.get(key);
+                    if (item == null && !air) continue;
+                    if (item == null) item = SelectionState.BlockData.AIR;
+                    var pos = SelectionState.unpack(key);
+                    if (matchesRemote(root, pos, Block.getIdFromBlock(item.block()), item.meta()))
+                        rows.add(item.operation(pos, item.meta()));
+                }
+                source = snapshot = rows;
+                singleLayer = DimensiumConfig.stackSingleLayer;
+                layerSigns = null;
+                if (pendingDraft != null) restoreCounts(pendingDraft);
+                pendingDraft = null;
+                updateLayer();
+                refreshPreview();
+            })) return false;
+        }
         if (result != SelectionState.CaptureResult.SUCCESS && result != SelectionState.CaptureResult.EMPTY) {
             EditorActions.reportCaptureFailure(result);
             cancel();
@@ -436,7 +506,14 @@ public final class StackPlacement {
                 || !draft.min().equals(selection.min())
                 || !draft.max().equals(selection.max())) return;
         start();
-        if (!active()) return;
+        if (!active()) {
+            pendingDraft = draft;
+            return;
+        }
+        restoreCounts(draft);
+    }
+
+    private void restoreCounts(Draft draft) {
         if (DimensiumConfig.stackUndoResets
                 || draft.layer() != singleLayer
                 || draft.air() != DimensiumConfig.stackIncludeAir) return;
@@ -538,6 +615,8 @@ public final class StackPlacement {
     }
 
     public void cancel() {
+        captureId++;
+        pendingDraft = null;
         source = snapshot = null;
         singleLayer = false;
         layerSigns = null;

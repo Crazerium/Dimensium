@@ -30,6 +30,12 @@ public final class MaterialMatcher {
         }
     }
 
+    public int metadata(ItemStack source) {
+        return PaletteTiles.has(source)
+                ? samples.computeIfAbsent(source, MaterialMatcher::sample).getInteger("meta")
+                : source.getItemDamage();
+    }
+
     public boolean matches(ItemStack source, World world, Vec3DInt pos) {
         if (!source.hasTagCompound()) return true;
         var block = Block.getBlockFromItem(source.getItem());
@@ -48,12 +54,21 @@ public final class MaterialMatcher {
             if (!expected.hasKey("data", 10)
                     || !expected.getString("block").equals(Block.blockRegistry.getNameForObject(block))) return false;
             NBTTagCompound actual;
-            if (expected.getString("type").startsWith(TrustedTile.PREFIX)) {
+            String type = expected.getString("type");
+            if (type.startsWith(MachineSnapshot.PREFIX)) {
+                String descriptor = type.substring(MachineSnapshot.PREFIX.length());
+                if (!MachineSnapshot.matches(descriptor, GridSnapshot.tileClass(tile.getClass()))) return false;
+                var full = new NBTTagCompound();
+                tile.writeToNBT(full);
+                actual = MachineSnapshot.capture(full, descriptor, world.provider.dimensionId, false);
+            } else if (type.startsWith(TrustedTile.PREFIX)) {
                 var complete = new NBTTagCompound();
                 tile.writeToNBT(complete);
                 actual = TrustedTile.payload(complete, true);
             } else actual = TileSnapshots.extract(tile, false);
-            return expected.getCompoundTag("data").equals(actual);
+            var original = expected.getCompoundTag("data");
+            return actual != null
+                    && (original.equals(actual) || MachineSnapshot.onlyRuntimeChanged(type, original, actual));
         } catch (ReflectiveOperationException | RuntimeException failure) {
             return false;
         }
