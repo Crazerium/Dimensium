@@ -12,6 +12,22 @@ import org.junit.Test;
 public class PacketEditProgressTest {
 
     @Test
+    public void processorRejectionKeepsTheOriginalWireSize() {
+        var buf = new PacketBuffer(Unpooled.buffer());
+        try {
+            var at = Vec3DInt.from(4, 56, -17);
+            PacketEditProgress.craftingRejected(42, at).encode(buf);
+            org.junit.Assert.assertEquals(25, buf.readableBytes());
+            var packet = new PacketEditProgress();
+            packet.decode(buf);
+            org.junit.Assert.assertTrue(packet.craftingFailure());
+            org.junit.Assert.assertEquals(at, packet.failurePosition());
+        } finally {
+            buf.release();
+        }
+    }
+
+    @Test
     public void rejectionPositionIsOptionalAndPreservesSignedCoordinates() {
         Vec3DInt failure = Vec3DInt.from(-29999999, 255, 140);
         for (Vec3DInt expected : new Vec3DInt[] {null, failure}) {

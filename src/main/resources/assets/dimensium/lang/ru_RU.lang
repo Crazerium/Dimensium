@@ -643,3 +643,6 @@ dimensium.changes.edition15=Сетевые связи и превью LittleTile
 dimensium.changes.edition15.body=Копируйте группы P2P и пары беспроводных соединителей. Оператор может разрешить отдельные устройства с проверкой владельца. В превью видны вырезы LittleTiles. Добавлены внешние текстуры GLB, вставка файлов из буфера обмена и поддержка крупных архивов и палитр.
 dimensium.library.pasteFiles=Вставить файлы из буфера обмена
 dimensium.library.noFiles=Сначала скопируйте файл .dblueprint или ZIP
+dimensium.work.cpu_at=Не удалось перенести процессор AE2 (%s, %s, %s). Переместите его целиком в одном экземпляре в пределах той же сети.
+dimensium.changes.edition16=Поворот LittleTiles и процессоры крафта AE2
+dimensium.changes.edition16.body=Ctrl+Enter поворачивает сложные вырезы LittleTiles на сетке 16³. Через Move можно перенести весь работающий процессор AE2 в той же сети. В копии и чертежи попадает только оборудование.

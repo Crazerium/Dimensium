@@ -5,6 +5,8 @@
 package github.thehighcruw.dimensium.editor.history;
 
 import com.github.bsideup.jabel.Desugar;
+import github.thehighcruw.dimensium.shared.math.Mat3DFloat;
+import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -13,11 +15,19 @@ import java.util.Collections;
 import java.util.List;
 import net.minecraft.nbt.NBTTagCompound;
 
-/** A client-only snapshot of a LittleTiles cutout. Native mesh construction stays on the client thread. */
+/** Geometry only. LittleTiles 1.7.15 initializes these mesh templates during common mod initialization. */
 public final class LittleMesh {
 
     @Desugar
     public record Vertex(double x, double y, double z) {
+
+        Vertex rotate(Mat3DFloat m, Vec3DFloat sign) {
+            double u = (x - .5) * sign.x(), v = (y - .5) * sign.y(), w = (z - .5) * sign.z();
+            return new Vertex(
+                    .5 + m.r00() * u + m.r01() * v + m.r02() * w,
+                    .5 + m.r10() * u + m.r11() * v + m.r12() * w,
+                    .5 + m.r20() * u + m.r21() * v + m.r22() * w);
+        }
 
         public double depth() {
             return x + y + z;
@@ -78,14 +88,10 @@ public final class LittleMesh {
         return new LittleMesh(shape);
     }
 
-    LittleMesh turn(TileVisuals.Box box, TileTransform transform) {
+    LittleMesh turn(int[] box, TileTransform transform) {
         var tag = (NBTTagCompound) shape.copy();
         try {
-            LittleCutout.turn(
-                    tag,
-                    new int[] {box.x(), box.y(), box.z()},
-                    new int[] {box.maxX(), box.maxY(), box.maxZ()},
-                    transform);
+            LittleCutout.turn(tag, new int[] {box[0], box[1], box[2]}, new int[] {box[3], box[4], box[5]}, transform);
             return new LittleMesh(tag);
         } catch (IllegalArgumentException | ArithmeticException invalid) {
             return null;
@@ -95,6 +101,35 @@ public final class LittleMesh {
     /** MiEx's legacy block models accept cuboids. Intersect each row of 16 voxel centres with the mesh. */
     static List<int[]> voxelize(List<Triangle> faces) {
         int[] grid = new int[4096];
+        fill(faces, grid, 1);
+        return MicroRotation.merge(grid);
+    }
+
+    /** Rotate the actual clipped surface before sampling. The same calculation runs for preview and placement. */
+    static boolean rasterize(List<Triangle> triangles, Mat3DFloat m, Vec3DFloat sign, int[] grid, int id) {
+        List<Triangle> faces = new ArrayList<>(triangles.size());
+        for (var f : triangles) {
+            var face = Triangle.of(f.a.rotate(m, sign), f.b.rotate(m, sign), f.c.rotate(m, sign));
+            if (face != null) faces.add(face);
+        }
+        if (fill(faces, grid, id)) return true;
+        // A very thin tip may miss every cell centre. Keep one cell on its surface, never the full clip box.
+        for (var f : faces) {
+            int x = pixel(f.a.x + f.b.x + f.c.x), y = pixel(f.a.y + f.b.y + f.c.y), z = pixel(f.a.z + f.b.z + f.c.z);
+            int i = x + 16 * y + 256 * z;
+            if (grid[i] != 0) continue;
+            grid[i] = id;
+            return true;
+        }
+        return false;
+    }
+
+    private static int pixel(double sum) {
+        return Math.max(0, Math.min(15, (int) Math.floor(sum * (16d / 3))));
+    }
+
+    private static boolean fill(List<Triangle> faces, int[] grid, int id) {
+        boolean any = false;
         double[] hits = new double[faces.size()];
         for (int z = 0; z < 16; z++)
             for (int y = 0; y < 16; y++) {
@@ -114,17 +149,21 @@ public final class LittleMesh {
                 for (int i = 1; i < count; i += 2)
                     for (int x = 0; x < 16; x++) {
                         double p = (x + .5) / 16;
-                        if (p >= hits[i - 1] && p < hits[i]) grid[x + 16 * y + 256 * z] = 1;
+                        int cell = x + 16 * y + 256 * z;
+                        if (p >= hits[i - 1] && p < hits[i] && grid[cell] == 0) {
+                            grid[cell] = id;
+                            any = true;
+                        }
                     }
             }
-        return MicroRotation.merge(grid);
+        return any;
     }
 
     public List<Triangle> triangles() {
         return triangles == null ? Collections.emptyList() : triangles;
     }
 
-    public void prepare(TileVisuals.Box box) {
+    void prepare(int[] box) {
         if (triangles != null) return;
         try {
             if (Holder.API != null) triangles = Holder.API.build(box, shape);
@@ -181,10 +220,10 @@ public final class LittleMesh {
             return new Vertex(a, b, c);
         }
 
-        List<Triangle> build(TileVisuals.Box box, NBTTagCompound tag) throws ReflectiveOperationException {
+        List<Triangle> build(int[] box, NBTTagCompound tag) throws ReflectiveOperationException {
             Object shape = load.invoke(null, tag);
             if (shape == null) return Collections.emptyList();
-            var clip = bounds.newInstance(box.x(), box.y(), box.z(), box.maxX(), box.maxY(), box.maxZ());
+            var clip = bounds.newInstance(box[0], box[1], box[2], box[3], box[4], box[5]);
             var raw = (List<?>) faces.invoke(mesh.invoke(null, clip, shape));
             if (raw.size() > 8192) return Collections.emptyList();
             var out = new ArrayList<Triangle>(raw.size());

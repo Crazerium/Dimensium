@@ -335,7 +335,12 @@ public class ServerEditQueue {
     }
 
     public static void rejectInvalidData(EntityPlayerMP player, int txId, boolean supportsProgress) {
-        reject(player, txId, supportsProgress, TileSnapshots.forPlayer(player).failurePosition());
+        var tiles = TileSnapshots.forPlayer(player);
+        if (supportsProgress && tiles.cpuFailure) {
+            PacketHandler.CHANNEL.sendTo(PacketEditProgress.craftingRejected(txId, tiles.failurePosition()), player);
+            return;
+        }
+        reject(player, txId, supportsProgress, tiles.failurePosition());
     }
 
     public static void reject(EntityPlayerMP player, int txId, boolean supportsProgress) {
@@ -354,11 +359,12 @@ public class ServerEditQueue {
         // BlockTile.breakBlock removes the other members of the old structure. Finish that
         // cascade before placing any new member (especially for an overlapping move).
         int last = -1;
-        if (clearStructures(world, ops, batch.sources)) {
+        if (batch.crafting.detach(world) && clearStructures(world, ops, batch.sources)) {
             for (int i = 0; i < ops.size(); i++) {
                 last = i;
                 if (!write(world, tiles, ops.get(i), before[i][3], false, batch)) break;
                 if (i == ops.size() - 1) {
+                    if (!batch.crafting.resume(world, false, tiles.cpuHistory)) break;
                     if (ops.size() == before.length) batch.neighbors.finish(world);
                     return true;
                 }
@@ -370,10 +376,12 @@ public class ServerEditQueue {
         for (int i = ops.size() - 1; i >= 0; i--) {
             int[] old = before[i];
             if (i <= last
+                    || batch.crafting.restoreSource(old)
                     || (batch.sources.linked() && batch.sources.contains(Vec3DInt.from(old[0], old[1], old[2])))) {
                 write(world, tiles, old, ops.get(i)[3], false, batch);
             }
         }
+        batch.crafting.resume(world, true, tiles.cpuHistory);
         batch.neighbors.finish(world);
         return false;
     }

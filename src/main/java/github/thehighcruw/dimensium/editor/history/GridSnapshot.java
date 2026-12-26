@@ -64,6 +64,9 @@ final class GridSnapshot {
     static boolean supported(String type) {
         return switch (type) {
             case CABLE,
+                    CraftingTransfer.UNIT,
+                    CraftingTransfer.STORAGE,
+                    CraftingTransfer.MONITOR,
                     SECURITY,
                     ACCESS,
                     HUB,

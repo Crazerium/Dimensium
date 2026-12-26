@@ -35,6 +35,7 @@ public final class TileSnapshots {
     private static final String PIPE = GregTechParts.PIPE;
     private static final Map<UUID, TileSnapshots> sessions = new HashMap<>();
     private final SnapshotStore saved = new SnapshotStore();
+    final Map<Integer, CraftingTransfer.Route> cpuHistory = new HashMap<>();
     // An undo may remove an energized lamp only while the same tile placed by this
     // session still exists. Unloaded tiles and replacement blocks lose this privilege.
     private final Map<TileEntity, NBTTagCompound> placedLamps = new java.util.WeakHashMap<>();
@@ -378,6 +379,7 @@ public final class TileSnapshots {
         final LinkedRotation rotated = new LinkedRotation();
         final MachineLinks machineLinks = new MachineLinks();
         final MachineLinks sourceBuses = new MachineLinks();
+        final CraftingTransfer crafting = new CraftingTransfer();
         private java.util.function.LongSupplier gridIds;
         final Map<Integer, Long> counters = new HashMap<>();
 
@@ -460,6 +462,8 @@ public final class TileSnapshots {
                 if (gridIds == null && (GridSnapshot.supported(descriptor) || state.data.hasKey("proxy")))
                     gridIds = GridSnapshot.allocator();
                 if (before) return true;
+                if (CraftingTransfer.cpu(descriptor))
+                    crafting.target(op[5], state.pos, Vec3DInt.from(op[0], op[1], op[2]), descriptor);
                 var kind = GregTechParts.kind(descriptor);
                 var transform = new TileTransform(TileTransform.orthogonal(code));
                 var copy = (NBTTagCompound) state.data.copy();
@@ -511,6 +515,7 @@ public final class TileSnapshots {
     }
 
     private int[] failedOperation;
+    boolean cpuFailure;
 
     Vec3DInt failurePosition() {
         return failedOperation == null || failedOperation.length < 3
@@ -521,6 +526,7 @@ public final class TileSnapshots {
     /** Validate the entire batch before clearing even one source position. */
     int[][] prepare(World world, List<int[]> ops, Batch batch) {
         failedOperation = null;
+        cpuFailure = false;
         batch.trusted = trusted;
         batch.actor = actor;
         int initialKey = nextHistoryKey;
@@ -607,6 +613,11 @@ public final class TileSnapshots {
                     before[i] = new int[] {x, y, z, id, meta, key};
                     State prior = saved.get(key);
                     if (!batch.add(before[i], prior, true)) return null;
+                    if (prior.type.startsWith(MachineSnapshot.PREFIX)) {
+                        String descriptor = prior.type.substring(MachineSnapshot.PREFIX.length());
+                        if (CraftingTransfer.cpu(descriptor))
+                            batch.crafting.source(prior.pos, expectedTile, key, descriptor);
+                    }
                     if (checkedCut || expectedTile != 0) {
                         int handle = expectedTile == 0 ? op[5] : expectedTile;
                         if (!batch.sourceMatches(handle, saved.get(handle), prior)) return null;
@@ -617,6 +628,14 @@ public final class TileSnapshots {
                 }
             }
             failedOperation = null;
+            if (!batch.crafting.prepare(world, ops, batch.replay, cpuHistory)) {
+                cpuFailure = true;
+                var p = batch.crafting.failure;
+                if (p != null) failedOperation = new int[] {p.x(), p.y(), p.z()};
+                Dimensium.logger.warn(
+                        "Cannot move crafting CPU. Select the complete cluster once and keep its requester on the original network.");
+                return null;
+            }
             if (!batch.complete()) {
                 Dimensium.logger.warn("Edit rejected because the selection includes only part of a linked structure");
                 return null;

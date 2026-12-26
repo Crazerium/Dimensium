@@ -56,15 +56,7 @@ final class LinkedRotation {
         transform = code;
         source.add(original, tag, tag, 0);
         int count = tag.getInteger("tilesCount");
-        var boxes = new ArrayList<int[]>(count);
-        boolean cutout = false;
-        for (int i = 0; i < count; i++) {
-            var part = tag.getCompoundTag("t" + i);
-            if (part.getInteger("bSize") != 1) return false;
-            cutout |= part.hasKey("cutoutType");
-            boxes.add(MicroRotation.box(part));
-        }
-        var rotated = cutout ? null : MicroRotation.rotate(boxes, code);
+        var rotated = MicroRotation.rotate(tag, code, true);
         int length = rotated == null ? count : rotated.size();
         if ((pieces += length) > TileArchive.MAX_TILES) return false;
         int nearest = TileTransform.orthogonal(code);

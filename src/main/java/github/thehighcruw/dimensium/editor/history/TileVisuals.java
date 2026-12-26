@@ -37,8 +37,12 @@ public final class TileVisuals {
             this(x, y, z, maxX, maxY, maxZ, material, meta, rgb, null);
         }
 
+        int[] bounds() {
+            return new int[] {x, y, z, maxX, maxY, maxZ};
+        }
+
         public void prepare() {
-            if (mesh != null) mesh.prepare(this);
+            if (mesh != null && mesh.triangles().isEmpty()) mesh.prepare(bounds());
         }
 
         Box transform(TileTransform transform) {
@@ -53,7 +57,7 @@ public final class TileVisuals {
                     material,
                     meta,
                     rgb,
-                    mesh == null ? null : mesh.turn(this, transform));
+                    mesh == null ? null : mesh.turn(bounds(), transform));
         }
     }
 
@@ -71,8 +75,12 @@ public final class TileVisuals {
         public Visual transform(int code) {
             if (simple && TileTransform.detailed(code)) {
                 List<int[]> boxes = new ArrayList<>(parts.size());
-                for (Box b : parts) boxes.add(new int[] {b.x, b.y, b.z, b.maxX, b.maxY, b.maxZ});
-                var rotated = MicroRotation.rotate(boxes, code);
+                List<LittleMesh> cuts = new ArrayList<>(parts.size());
+                for (Box b : parts) {
+                    boxes.add(b.bounds());
+                    cuts.add(b.mesh);
+                }
+                var rotated = MicroRotation.rotate(boxes, cuts, code);
                 if (rotated != null) {
                     List<Box> result = new ArrayList<>(rotated.size());
                     for (var b : rotated) {
@@ -219,7 +227,7 @@ public final class TileVisuals {
         List<Box> result = new ArrayList<>();
         for (int i = 0; i < data.getInteger("tilesCount"); i++) {
             var part = data.getCompoundTag("t" + i);
-            simple &= MicroRotation.boxOnly(part);
+            simple &= MicroRotation.supported(part);
             linked |= part.getBoolean("isStructure");
             int size = part.getInteger("bSize");
             if (size < 1 || size > 4096 - result.size()) return null;

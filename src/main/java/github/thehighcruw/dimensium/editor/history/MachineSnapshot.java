@@ -62,7 +62,8 @@ final class MachineSnapshot {
 
     static NBTTagCompound capture(NBTTagCompound source, String descriptor, int dimension, boolean rollback) {
         if (source.getString("id").isEmpty()) return null;
-        var copy = (NBTTagCompound) source.copy();
+        var copy =
+                CraftingTransfer.cpu(descriptor) ? CraftingTransfer.hardware(source) : (NBTTagCompound) source.copy();
         var kind = GregTechParts.kind(descriptor);
         try {
             if (kind == GregTechParts.Kind.SLAVE) MachineLinks.relative(source, copy);
@@ -108,6 +109,8 @@ final class MachineSnapshot {
 
     private static boolean safe(NBTTagCompound tag, boolean gt, int depth) {
         if (depth > 32) return false;
+        // A requester embedded in a machine must not be cloned while it still owns an order.
+        if (tag.hasKey("CraftID") && !tag.getBoolean("canceled") && !tag.getBoolean("done")) return false;
         // Never preserve storage or security IDs from an unrecognized AE proxy (e.g. on a cover).
         if (tag.hasKey("g", 4) && (tag.hasKey("k", 4) || tag.hasKey("p", 3))) return false;
         for (Object key : tag.func_150296_c()) {

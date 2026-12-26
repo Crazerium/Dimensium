@@ -4,6 +4,11 @@ All notable changes to Dimensium will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com). Run `scripts/release.sh <version>` to cut a release.
 
 ## [Unreleased]
+### Editor changes for 0.16.0
+- Rotate the clipped surfaces of LittleTiles cutouts, including compound shapes, for approximate Move and Paste. Sample preview and placement on the same 16³ grid. Preserve native cutouts on exact quarter turns.
+- Move active AE2 crafting jobs with a complete CPU. Validate patterns, membership, destination and network before removing the source. Keep live orders out of clipboard snapshots, blueprints and history.
+- Show the CPU position when a move fails validation. Check the current order ID on Undo and Redo and reject a different reservation.
+
 ### Editor changes for 0.15.0
 - Reconnect selected AE2 P2P tunnels and wireless links at their new positions. Add owner checks for security stations and supported wireless hatches. Allocate fresh station keys and tunnel frequencies for copies.
 - Raise signed archive limits to 131,072 tiles and 64 MiB compressed. Allow 16 MiB tile snapshots in palettes.

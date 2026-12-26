@@ -200,6 +200,47 @@ public class TileTransformTest {
         }
     }
 
+    @Test
+    public void arbitraryCutTurnsTheSurfaceBeforeSamplingAndKeepsOtherMaterials() {
+        var wedge = new java.util.ArrayList<LittleMesh.Triangle>();
+        // Unit triangular prism occupying x + y <= 1.
+        var points = new LittleMesh.Vertex[6];
+        for (int z = 0; z < 2; z++) {
+            points[3 * z] = new LittleMesh.Vertex(0, 0, z);
+            points[3 * z + 1] = new LittleMesh.Vertex(1, 0, z);
+            points[3 * z + 2] = new LittleMesh.Vertex(0, 1, z);
+        }
+        for (var face :
+                new int[][] {{0, 1, 2}, {3, 5, 4}, {0, 1, 3}, {1, 4, 3}, {1, 4, 2}, {2, 4, 5}, {2, 5, 0}, {0, 5, 3}})
+            wedge.add(LittleMesh.Triangle.of(points[face[0]], points[face[1]], points[face[2]]));
+        int[] first = new int[4096], second = new int[4096];
+        first[8 + 16 * 3 + 256 * 7] = 9;
+        assertTrue(LittleMesh.rasterize(wedge, Mat3DFloat.fromEulerDeg(0, 0, 45), Vec3DFloat.ONE, first, 1));
+        assertEquals(9, first[8 + 16 * 3 + 256 * 7]);
+        assertTrue(LittleMesh.rasterize(wedge, Mat3DFloat.fromEulerDeg(0, 0, 22), Vec3DFloat.ONE, second, 1));
+        assertTrue(java.util.stream.IntStream.range(0, 4096)
+                        .filter(i -> first[i] != second[i])
+                        .count()
+                > 100);
+        assertEquals(1, first[8 + 16 * 4 + 256 * 7]);
+        assertEquals(0, first[8 + 16 * 12 + 256 * 7]);
+        assertTrue(MicroRotation.merge(second).size() > 1);
+    }
+
+    @Test
+    public void mergedFragmentsDoNotRetainClippingInstructions() {
+        var cut = part(false, 3).getCompoundTag("t0");
+        cutout(cut, 1);
+        cut.setInteger("color", 42);
+        cut.setTag("cutoutFurtherShapes", new net.minecraft.nbt.NBTTagList());
+        MicroRotation.writeBox(cut, new int[] {1, 2, 3, 7, 9, 13});
+        assertFalse(cut.hasKey("cutoutType"));
+        assertFalse(cut.hasKey("cutoutFurtherShapes"));
+        assertEquals(42, cut.getInteger("color"));
+        assertTrue(cut.getBoolean("isStructure"));
+        assertEquals(2, cut.getInteger("cVecy"));
+    }
+
     private static void cutout(NBTTagCompound tag, int type) {
         tag.setByte("cutoutType", (byte) type);
         tag.setByte("cutoutOrientation", (byte) 0);

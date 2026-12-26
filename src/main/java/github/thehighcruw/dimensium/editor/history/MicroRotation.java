@@ -9,7 +9,7 @@ import java.util.List;
 import net.minecraft.nbt.NBTTagCompound;
 
 /**
- * Rasterize ordinary parts together so that adjacent materials never claim the same cell.
+ * Rasterize boxes and clipped surfaces together so that adjacent materials never claim the same cell.
  * LittleTiles 1.7.15 reads bBox0 only. Emit one independent tile for each merged box.
  */
 final class MicroRotation {
@@ -18,12 +18,8 @@ final class MicroRotation {
 
     private static final String[] AXES = {"X", "Y", "Z"};
 
-    static boolean simple(NBTTagCompound part) {
-        return !part.getBoolean("isStructure") && boxOnly(part);
-    }
-
-    static boolean boxOnly(NBTTagCompound part) {
-        return part.getInteger("bSize") == 1 && !part.hasKey("cutoutType");
+    static boolean supported(NBTTagCompound part) {
+        return part.getInteger("bSize") == 1 && (!part.hasKey("cutoutType") || part.hasKey("cutoutType", 1));
     }
 
     static int[] box(NBTTagCompound part) {
@@ -36,14 +32,7 @@ final class MicroRotation {
     }
 
     static boolean apply(NBTTagCompound source, NBTTagCompound out, int code) {
-        List<int[]> boxes = new ArrayList<>();
-        int count = source.getInteger("tilesCount");
-        for (int i = 0; i < count; i++) {
-            var part = source.getCompoundTag("t" + i);
-            if (!simple(part)) return false;
-            boxes.add(box(part));
-        }
-        var result = rotate(boxes, code);
+        var result = rotate(source, code, false);
         if (result == null) return false;
         int n = 0;
         for (var box : result) {
@@ -55,7 +44,25 @@ final class MicroRotation {
         return true;
     }
 
+    static List<int[]> rotate(NBTTagCompound source, int code, boolean linked) {
+        int count = source.getInteger("tilesCount");
+        if (count < 1 || count > 4096) return null;
+        List<int[]> boxes = new ArrayList<>(count);
+        List<LittleMesh> cuts = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            var part = source.getCompoundTag("t" + i);
+            if ((!linked && part.getBoolean("isStructure")) || !supported(part)) return null;
+            boxes.add(box(part));
+            cuts.add(LittleMesh.read(part));
+        }
+        return rotate(boxes, cuts, code);
+    }
+
     static void writeBox(NBTTagCompound part, int[] box) {
+        if (part.hasKey("cutoutType")) {
+            for (Object key : new ArrayList<>(part.func_150296_c()))
+                if (key.toString().startsWith("cutout")) part.removeTag(key.toString());
+        }
         for (int i = 0; i < 3; i++) {
             part.setInteger("bBox0min" + AXES[i], box[i]);
             part.setInteger("bBox0max" + AXES[i], box[i + 3]);
@@ -63,12 +70,17 @@ final class MicroRotation {
         }
     }
 
-    static List<int[]> rotate(List<int[]> boxes, int code) {
+    static List<int[]> rotate(List<int[]> boxes, List<LittleMesh> cuts, int code) {
         if (boxes.isEmpty() || boxes.size() > 4096) return null;
         int[] source = new int[4096], grid = new int[4096];
         for (int id = 0; id < boxes.size(); id++) {
             var b = boxes.get(id);
             for (int i = 0; i < 3; i++) if (b[i] < 0 || b[i + 3] > 16 || b[i] >= b[i + 3]) return null;
+            if (cuts.get(id) != null) {
+                // Precise transforms can encode a quarter turn. Preserve native cutout NBT exactly in that case.
+                if ((code & (127 | 127 << 9 | 127 << 18)) == 0) return null;
+                continue;
+            }
             for (int z = b[2]; z < b[5]; z++)
                 for (int y = b[1]; y < b[4]; y++)
                     for (int x = b[0]; x < b[3]; x++) {
@@ -88,6 +100,13 @@ final class MicroRotation {
             if ((a | b | c) >>> 4 != 0) continue;
             grid[i] = source[a + 16 * b + 256 * c];
             seen[grid[i]] = true;
+        }
+        for (int id = 1; id < seen.length; id++) {
+            var cut = cuts.get(id - 1);
+            if (cut == null) continue;
+            cut.prepare(boxes.get(id - 1));
+            if (!LittleMesh.rasterize(cut.triangles(), m, sign, grid, id)) return null;
+            seen[id] = true;
         }
         // Inverse sampling can miss a thin strip entirely. Project just the missed parts
         // back onto the host, without overwriting any other material. Bound work to 16³ cells.

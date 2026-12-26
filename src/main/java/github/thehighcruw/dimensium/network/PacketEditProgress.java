@@ -27,6 +27,17 @@ public class PacketEditProgress implements IPacket {
         return packet;
     }
 
+    // The total field was unused on rejections. Older clients still display the coordinate.
+    public static PacketEditProgress craftingRejected(int txId, Vec3DInt failure) {
+        var packet = rejected(txId, failure);
+        packet.total = 1;
+        return packet;
+    }
+
+    boolean craftingFailure() {
+        return phase == REJECTED && total == 1;
+    }
+
     Vec3DInt failurePosition() {
         return failure;
     }
@@ -69,7 +80,10 @@ public class PacketEditProgress implements IPacket {
             if (phase == REJECTED) {
                 if (failure != null)
                     StatusBar.INSTANCE.showMessage(
-                            "dimensium.work.unsupported_at", failure.x(), failure.y(), failure.z());
+                            craftingFailure() ? "dimensium.work.cpu_at" : "dimensium.work.unsupported_at",
+                            failure.x(),
+                            failure.y(),
+                            failure.z());
                 else StatusBar.INSTANCE.showMessage("dimensium.work.unsupported");
             }
         } else {

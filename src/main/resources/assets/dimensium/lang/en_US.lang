@@ -1528,3 +1528,6 @@ dimensium.changes.edition15=Network links and LittleTiles previews
 dimensium.changes.edition15.body=Copy complete P2P groups and paired wireless links. Operators can allow specific owner-bound devices. Preview LittleTiles cutouts, import GLB textures from local folders and paste blueprint files from the clipboard. Larger tile archives and palettes are supported.
 dimensium.library.pasteFiles=Paste files from clipboard
 dimensium.library.noFiles=Copy a .dblueprint or ZIP file first
+dimensium.work.cpu_at=Cannot transfer the AE2 CPU at (%s, %s, %s). Move the complete CPU once and keep it on its original network.
+dimensium.changes.edition16=LittleTiles angles and AE2 crafting CPUs
+dimensium.changes.edition16.body=Ctrl+Enter turns complex LittleTiles cuts on a 16³ grid. Move a whole active AE2 crafting CPU on the same network. Only its hardware goes into copies and blueprints.
