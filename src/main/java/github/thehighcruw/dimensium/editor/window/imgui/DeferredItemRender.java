@@ -77,7 +77,7 @@ public final class DeferredItemRender {
         if (selected && hovered) bg = COL_BG_SELECTED_HOVERED;
         else if (selected) bg = COL_BG_SELECTED;
         else if (hovered) bg = COL_BG_HOVERED;
-        else if (hint != null) bg = expanded ? 0xFF76452C : 0xFF96562E;
+        else if (hint != null) bg = expanded ? 0xFF482918 : 0xFF96562E;
         else bg = COL_BG_NORMAL;
 
         ImGui.getWindowDrawList()

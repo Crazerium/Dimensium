@@ -5,6 +5,7 @@
 package github.thehighcruw.dimensium.editor.tool.selecting;
 
 import github.thehighcruw.dimensium.DimensiumConfig;
+import github.thehighcruw.dimensium.DimensiumEditorMode;
 import github.thehighcruw.dimensium.editor.freecam.FreecamState;
 import github.thehighcruw.dimensium.editor.handler.EditorActions;
 import github.thehighcruw.dimensium.editor.handler.EditorWork;
@@ -39,6 +40,10 @@ public final class StackPlacement {
     public static final StackPlacement INSTANCE = new StackPlacement();
     public final TranslationGizmo arrows = new TranslationGizmo();
     private List<int[]> source;
+    private List<int[]> snapshot;
+    private Vec3DInt layerSigns;
+    private String sourceMask;
+    private boolean singleLayer;
     private long version;
     private Vec3DDouble center;
     private Vec3DInt size;
@@ -56,7 +61,7 @@ public final class StackPlacement {
     }
 
     private Vec3DInt stride() {
-        return size.plus(gap);
+        return singleLayer ? Vec3DInt.from(1 + gap, 1 + gap, 1 + gap) : size.plus(gap);
     }
 
     private Vec3DInt counts = Vec3DInt.ZERO;
@@ -94,28 +99,57 @@ public final class StackPlacement {
         if (!available() || !EditorActions.prepareCopySelection()) return;
         if (MoveSelectionState.INSTANCE.autoEdit) MoveSelectionState.INSTANCE.cancel();
         SelectionState sel = SelectionState.INSTANCE;
-        List<int[]> snapshot = new ArrayList<>();
-        if (!expand) {
-            SelectionState.CaptureResult result = sel.readSelection(
-                    Minecraft.getMinecraft().theWorld, (pos, data) -> snapshot.add(data.operation(pos, data.meta())));
-            if (result != SelectionState.CaptureResult.SUCCESS) {
-                switch (result) {
-                    case UNSUPPORTED -> StatusBar.INSTANCE.showMessage("dimensium.work.unsupported");
-                    case UNLOADED -> StatusBar.INSTANCE.showMessage("dimensium.clipboard.unloaded");
-                    case TOO_LARGE ->
-                        StatusBar.INSTANCE.showMessage("dimensium.clipboard.too_large", DimensiumConfig.maxCopyVolume);
-                    default -> StatusBar.INSTANCE.showMessage("dimensium.clipboard.empty");
-                }
-                return;
-            }
-        }
-        // Keep the tool selected. Stack owns input until confirmation or cancellation.
         cancel();
         expanding = expand;
-        source = snapshot;
+        if (expand) source = java.util.Collections.emptyList();
+        else if (!captureSource()) return;
         version = sel.renderVersion;
         size = Vec3DInt.from(sel.width(), sel.height(), sel.depth());
         center = sel.min().toDouble().plus(size.toDouble().times(0.5));
+    }
+
+    private static String sourceMaskName(ToolMask mask) {
+        return mask != null && mask.getRole().appliesToSource() ? mask.toMaskString() : null;
+    }
+
+    private boolean captureSource() {
+        var world = Minecraft.getMinecraft().theWorld;
+        var mask = ToolMaskRegistry.INSTANCE.getActiveMask();
+        sourceMask = sourceMaskName(mask);
+        var blocks = new ArrayList<int[]>();
+        var result = SelectionState.INSTANCE.readStack(
+                world,
+                (pos, data) -> blocks.add(data.operation(pos, data.meta())),
+                DimensiumConfig.stackIncludeAir,
+                sourceMask == null ? null : pos -> mask.test(world, pos));
+        if (result != SelectionState.CaptureResult.SUCCESS && result != SelectionState.CaptureResult.EMPTY) {
+            EditorActions.reportCaptureFailure(result);
+            cancel();
+            return false;
+        }
+        source = snapshot = blocks;
+        layerSigns = null;
+        singleLayer = DimensiumConfig.stackSingleLayer;
+        return true;
+    }
+
+    public void restartLayer() {
+        resetDraft();
+        singleLayer = DimensiumConfig.stackSingleLayer;
+        layerSigns = null;
+        source = snapshot;
+    }
+
+    public void refreshSource() {
+        if (captureSource()) refreshPreview();
+    }
+
+    private void updateLayer() {
+        if (!singleLayer) return;
+        var signs = counts.signum();
+        if (signs.equals(layerSigns)) return;
+        layerSigns = signs;
+        source = StackCopies.layer(snapshot, SelectionState.INSTANCE.min(), size, signs);
     }
 
     public BoxFace face;
@@ -253,7 +287,8 @@ public final class StackPlacement {
             return true;
         }
         int dim = dir.x() != 0 ? 0 : dir.y() != 0 ? 1 : 2;
-        Vec3DInt next = (expanding ? Vec3DInt.ZERO : counts).withAxis(dim, Math.round(value) * dir.get(dim));
+        Vec3DInt next =
+                (expanding || singleLayer ? Vec3DInt.ZERO : counts).withAxis(dim, Math.round(value) * dir.get(dim));
         if (next.equals(counts)) return true;
         movingFace = null;
         prefix = expanding ? "" : digits + Character.toUpperCase(c) + " ";
@@ -296,9 +331,10 @@ public final class StackPlacement {
                         Math.min(999999, Math.ceil(Math.abs(distance) / (expanding ? 1 : stride().get(axis)))),
                         distance);
         int n = Math.max(-999999, Math.min(999999, dragBase.get(axis) + delta));
-        Vec3DInt next = delta == 0 ? dragBase : (expanding ? Vec3DInt.ZERO : dragBase).withAxis(axis, n);
+        Vec3DInt next = delta == 0 ? dragBase : (expanding || singleLayer ? Vec3DInt.ZERO : dragBase).withAxis(axis, n);
         if (next.equals(counts)) return;
         counts = next;
+        updateLayer();
         if (DimensiumConfig.liveStackPreview) refreshPreview();
         else preview = null;
     }
@@ -308,7 +344,8 @@ public final class StackPlacement {
         arrows.endDrag();
         if (!counts.equals(dragBase)) {
             remember(dragBase);
-            if (expanding ? DimensiumConfig.expandOnRelease : DimensiumConfig.stackConfirmRelease) {
+            if (!DimensiumEditorMode.INSTANCE.isInputSuspended()
+                    && (expanding ? DimensiumConfig.expandOnRelease : DimensiumConfig.stackConfirmRelease)) {
                 confirm();
                 return;
             }
@@ -356,6 +393,7 @@ public final class StackPlacement {
     }
 
     private void refreshPreview() {
+        updateLayer();
         preview = null;
         if (expanding
                 || count() == 0
@@ -366,6 +404,7 @@ public final class StackPlacement {
     }
 
     public String error() {
+        if (!expanding && source != null && source.isEmpty()) return "dimensium.stack.empty";
         if (!expanding)
             for (int a = 0; a < 3; a++)
                 if (Math.abs((long) counts.get(a) * stride().get(a)) > 29999999) return "dimensium.stack.limit";
@@ -378,7 +417,15 @@ public final class StackPlacement {
     }
 
     @com.github.bsideup.jabel.Desugar
-    public record Draft(Vec3DInt min, Vec3DInt max, int selected, Vec3DInt copies, int gap, List<Vec3DInt> steps) {}
+    public record Draft(
+            Vec3DInt min,
+            Vec3DInt max,
+            int selected,
+            Vec3DInt copies,
+            int gap,
+            List<Vec3DInt> steps,
+            boolean layer,
+            boolean air) {}
 
     private Draft restored;
 
@@ -390,6 +437,9 @@ public final class StackPlacement {
                 || !draft.max().equals(selection.max())) return;
         start();
         if (!active()) return;
+        if (DimensiumConfig.stackUndoResets
+                || draft.layer() != singleLayer
+                || draft.air() != DimensiumConfig.stackIncludeAir) return;
         restored = draft;
         counts = draft.copies();
         gap = draft.gap();
@@ -412,6 +462,12 @@ public final class StackPlacement {
             digits = "";
         }
         if (typing()) return;
+        if (!expanding
+                && !java.util.Objects.equals(sourceMask, sourceMaskName(ToolMaskRegistry.INSTANCE.getActiveMask()))) {
+            refreshSource();
+            if (active()) StatusBar.INSTANCE.showMessage("dimensium.stack.mask_changed");
+            return;
+        }
         if (error() != null) {
             StatusBar.INSTANCE.showMessage(error(), DimensiumConfig.maxStackBlocks);
             return;
@@ -437,6 +493,7 @@ public final class StackPlacement {
             }
             cancel();
             sel.applyOp(extra, resizing ? BooleanOp.REPLACE : BooleanOp.ADD);
+            if (DimensiumConfig.keepExpanding && sel.hasSelection()) start(true);
             return;
         }
         StackCopies copies = new StackCopies(source, stride(), counts);
@@ -449,21 +506,47 @@ public final class StackPlacement {
                 selection.getSelectedBlocks().size(),
                 counts,
                 gap,
-                new ArrayList<>(undo));
+                new ArrayList<>(undo),
+                singleLayer,
+                DimensiumConfig.stackIncludeAir);
+        long originalVersion = selection.renderVersion;
+        boolean keep = DimensiumConfig.stackKeep;
         var onSelect = DimensiumConfig.selectOnStack ? BlockSender.selectAfter(true) : null;
         java.util.function.BiConsumer<Integer, List<int[]>> select = (tx, rows) -> {
             ClientEditHistory.INSTANCE.rememberStack(tx, draft);
+            boolean restart = keep
+                    && selection.renderVersion == originalVersion
+                    && DimensiumEditorMode.INSTANCE.isActive()
+                    && version == originalVersion
+                    && source != null
+                    && count() == 0
+                    && !typing()
+                    && !arrows.isDragging();
             if (onSelect != null) onSelect.accept(tx, rows);
+            if (restart && selection.renderVersion != originalVersion) {
+                cancel();
+                start();
+            }
         };
         if (mask != null && mask.getRole().appliesToDestination())
             EditorWork.place(copies.size(), copies::get, action, select);
         else BlockSender.sendChunkedLazy(() -> new ArrayList<>(copies), action, select);
-        cancel();
+        if (keep) {
+            resetDraft();
+            updateLayer();
+        } else cancel();
     }
 
     public void cancel() {
+        source = snapshot = null;
+        singleLayer = false;
+        layerSigns = null;
+        sourceMask = null;
+        resetDraft();
+    }
+
+    private void resetDraft() {
         restored = null;
-        source = null;
         due = 0;
         prefix = "";
         preview = null;

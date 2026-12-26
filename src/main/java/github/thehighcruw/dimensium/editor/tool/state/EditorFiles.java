@@ -34,6 +34,18 @@ public final class EditorFiles {
         });
     }
 
+    public static void openLocal(String relative, boolean directory) {
+        File target = new File(Minecraft.getMinecraft().mcDataDir, relative);
+        java.awt.EventQueue.invokeLater(() -> {
+            try {
+                if (directory) Files.createDirectories(target.toPath());
+                java.awt.Desktop.getDesktop().open(target);
+            } catch (IOException | RuntimeException error) {
+                Dimensium.logger.warn("Cannot open {}", target, error);
+            }
+        });
+    }
+
     // Keep originals for older installations. Never resurrect files deleted after migration.
     static void migrate(Path old, Path target) throws IOException {
         Files.createDirectories(target.getParent());

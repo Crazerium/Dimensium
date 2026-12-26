@@ -8,6 +8,7 @@ import github.thehighcruw.dimensium.editor.blueprint.Blueprint;
 import github.thehighcruw.dimensium.editor.freecam.FreecamState;
 import github.thehighcruw.dimensium.editor.handler.EditorWork;
 import github.thehighcruw.dimensium.editor.handler.ExtrudeHelper;
+import github.thehighcruw.dimensium.editor.handler.KeyHandler;
 import github.thehighcruw.dimensium.editor.history.ClientEditHistory;
 import github.thehighcruw.dimensium.editor.overlay.EditingModeScreen;
 import github.thehighcruw.dimensium.editor.overlay.GuiDimensiumOverlay;
@@ -24,6 +25,7 @@ import github.thehighcruw.dimensium.editor.tool.selecting.magic.MagicSelectToolS
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.tool.state.MirrorOrigin;
 import github.thehighcruw.dimensium.editor.tool.utility.ruler.RulerToolState;
+import github.thehighcruw.dimensium.editor.window.SelectionWindow;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.popup.BlueprintBrowserPopup;
 import github.thehighcruw.dimensium.editor.window.popup.CreateBlueprintPopup;
@@ -64,6 +66,7 @@ public class DimensiumEditorMode {
     }
 
     public void selectTool(Tool tool) {
+        if (tool == Tool.MOVE) MoveToolState.INSTANCE.failedVersion = -1;
         if (selectedTool != tool) {
             MagicSelectToolState.INSTANCE.finish(false);
             SelectionState.INSTANCE.endStroke();
@@ -93,6 +96,8 @@ public class DimensiumEditorMode {
             ExtrudeHelper.INSTANCE.cancelHold();
             logFocus("Focus lost, keeping editor open");
             FreecamState.INSTANCE.resetMouseDragState();
+            KeyHandler.resetChords();
+            OverlayRenderer.cancelScreenshot();
             FreecamState.INSTANCE.orbiting = false;
             GuiDimensiumOverlay.handleRelease(KeyConstants.LMB);
             ImGuiManager.INSTANCE.releaseInput();
@@ -151,7 +156,9 @@ public class DimensiumEditorMode {
     public void deactivate(boolean explicitExit) {
         if (!active) return;
         MirrorOrigin.reset();
-        if (explicitExit && DimensiumConfig.exitAtCamera) FreecamState.INSTANCE.updateBody(true);
+        if (explicitExit) FreecamState.INSTANCE.updateBody(true);
+        KeyHandler.resetChords();
+        OverlayRenderer.cancelScreenshot();
         FreecamState.INSTANCE.deactivate();
         ShapePlacementState.INSTANCE.cancel();
         EditorWork.cancel();
@@ -194,6 +201,7 @@ public class DimensiumEditorMode {
     public void fullReset() {
         MirrorOrigin.reset();
         MoveToolState.INSTANCE.submittedVersion = -1;
+        MoveToolState.INSTANCE.failedVersion = -1;
         SelectionState.INSTANCE.onChange = null;
         SelectionState.INSTANCE.endStroke();
         active = false;
@@ -201,9 +209,12 @@ public class DimensiumEditorMode {
         builderToolsActive = false;
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.thePlayer != null) mc.thePlayer.setInvisible(false);
+        KeyHandler.resetChords();
+        OverlayRenderer.cancelScreenshot();
         FreecamState.INSTANCE.deactivate();
         GradientToolState.INSTANCE.clearAxis();
         RulerToolState.INSTANCE.clear();
+        SelectionWindow.INSTANCE.clearSavedZone();
         LassoSelectToolState.INSTANCE.cancel();
         PathToolState.INSTANCE.clear();
         ModellingToolState.INSTANCE.clear();

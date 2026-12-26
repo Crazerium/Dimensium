@@ -48,7 +48,9 @@ final class PainterBlend {
 
     private int sample(World world, Vec3DInt pos, Block block, int n) {
         if (block == null || block == Blocks.air) return n;
-        int meta = WorldUtils.getBlockMetadata(world, pos);
+        var staged = PainterBrush.stagedAt(pos);
+        if (staged != null) block = Block.getBlockById(staged[0]);
+        int meta = staged == null ? WorldUtils.getBlockMetadata(world, pos) : staged[1];
         if (!usePalette) {
             add(block, meta);
             return count;
@@ -68,7 +70,7 @@ final class PainterBlend {
         }
         if (n < 2 || count == 0) return;
         int best = nearest(samples, n, colors, count);
-        if (existing == blocks[best] && WorldUtils.getBlockMetadata(world, pos) == metadata[best]) return;
+        if (existing == blocks[best] && PainterBrush.blendMetadata(world, pos) == metadata[best]) return;
         PainterBrush.paint(world, pos, existing, blocks[best], metadata[best], replaceType);
     }
 
@@ -77,7 +79,7 @@ final class PainterBlend {
         java.util.Arrays.fill(samples, 0, 8 - step, from);
         java.util.Arrays.fill(samples, 8 - step, 8, to);
         int best = nearest(samples, 8, colors, count);
-        if (existing != blocks[best] || WorldUtils.getBlockMetadata(world, pos) != metadata[best])
+        if (existing != blocks[best] || PainterBrush.blendMetadata(world, pos) != metadata[best])
             PainterBrush.paint(world, pos, existing, blocks[best], metadata[best], false);
     }
 

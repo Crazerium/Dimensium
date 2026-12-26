@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.tool.state;
 
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardBlock;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardUtils;
+import github.thehighcruw.dimensium.editor.handler.MoveCommand;
 import github.thehighcruw.dimensium.editor.history.TileTransform;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapeMath;
@@ -34,7 +35,11 @@ import net.minecraft.block.Block;
 import net.minecraft.world.World;
 
 public class ClipboardPlacementState
-        implements WithAxisTranslationGizmo, WithPlaneTranslationGizmo, WithRotationGizmo, WithScalingGizmo {
+        implements MoveCommand.Target,
+                WithAxisTranslationGizmo,
+                WithPlaneTranslationGizmo,
+                WithRotationGizmo,
+                WithScalingGizmo {
 
     public static final ClipboardPlacementState INSTANCE = new ClipboardPlacementState();
 
@@ -51,6 +56,8 @@ public class ClipboardPlacementState
     public final TransformPivot pivot = new TransformPivot();
 
     private boolean imagePreview;
+    public boolean showPreview = true;
+    public boolean outlineOnly;
 
     public void resize(Vec3DFloat next) {
         Vec3DFloat oldSize = TransformPivot.dimensions(clipDim, scale);
@@ -87,6 +94,16 @@ public class ClipboardPlacementState
 
     public boolean snapToGround;
 
+    public final MoveCommand command = new MoveCommand();
+
+    public PasteHistory.Pose pose() {
+        return new PasteHistory.Pose(anchorF, rot, scale);
+    }
+
+    public boolean useWorldRotation() {
+        return worldRotation;
+    }
+
     private final PasteHistory history = new PasteHistory();
 
     public Vec3DFloat translationRotation() {
@@ -114,6 +131,10 @@ public class ClipboardPlacementState
         if (!active || isAnyGizmoDragging()) return;
         PasteHistory.Pose pose = history.changeStep(delta);
         if (pose == null) return;
+        restorePose(pose);
+    }
+
+    public void restorePose(PasteHistory.Pose pose) {
         anchorF = pose.position();
         anchor = Vec3DInt.floor(anchorF);
         rot = pose.rotation();
@@ -195,6 +216,9 @@ public class ClipboardPlacementState
 
     private void startBlocks(List<ClipboardBlock> blocks, Vec3DInt size, Vec3DInt pos, World world, boolean image) {
         imagePreview = image;
+        showPreview = true;
+        outlineOnly = false;
+        command.reset();
         history.clear();
         active = true;
         anchor = pos;
@@ -217,6 +241,7 @@ public class ClipboardPlacementState
         imagePreview = false;
         MirrorOrigin.PASTE.clear();
         active = false;
+        command.reset();
         history.clear();
         offsets = null;
         preview = null;

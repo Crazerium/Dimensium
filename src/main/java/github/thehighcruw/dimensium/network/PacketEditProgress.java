@@ -10,6 +10,7 @@ import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.editor.history.ClientEditHistory;
 import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.shared.BlockSender;
+import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import net.minecraft.client.network.NetHandlerPlayClient;
 import net.minecraft.network.PacketBuffer;
 
@@ -18,6 +19,17 @@ public class PacketEditProgress implements IPacket {
 
     public static final int WRITING = 0, CANCELLED = 1, UPDATING = 2, DONE = 3, REJECTED = 4, REPLAYED = 5;
     private int txId, phase, completed, total;
+    private Vec3DInt failure;
+
+    public static PacketEditProgress rejected(int txId, Vec3DInt failure) {
+        var packet = new PacketEditProgress(txId, REJECTED, 0, 0);
+        packet.failure = failure;
+        return packet;
+    }
+
+    Vec3DInt failurePosition() {
+        return failure;
+    }
 
     public PacketEditProgress() {}
 
@@ -34,6 +46,7 @@ public class PacketEditProgress implements IPacket {
         buf.writeByte(phase);
         buf.writeInt(completed);
         buf.writeInt(total);
+        if (failure != null) buf.writeInt(failure.x()).writeInt(failure.y()).writeInt(failure.z());
     }
 
     @Override
@@ -42,6 +55,10 @@ public class PacketEditProgress implements IPacket {
         phase = buf.readUnsignedByte();
         completed = buf.readInt();
         total = buf.readInt();
+        // Clients can still read rejections from servers predating the optional position.
+        failure = phase == REJECTED && buf.readableBytes() >= 12
+                ? Vec3DInt.from(buf.readInt(), buf.readInt(), buf.readInt())
+                : null;
     }
 
     @Override
@@ -49,7 +66,12 @@ public class PacketEditProgress implements IPacket {
     public IPacket executeClient(NetHandlerPlayClient handler) {
         if (phase == REJECTED || phase == REPLAYED) {
             BlockSender.complete(txId, phase == REPLAYED);
-            if (phase == REJECTED) StatusBar.INSTANCE.showMessage("dimensium.work.unsupported");
+            if (phase == REJECTED) {
+                if (failure != null)
+                    StatusBar.INSTANCE.showMessage(
+                            "dimensium.work.unsupported_at", failure.x(), failure.y(), failure.z());
+                else StatusBar.INSTANCE.showMessage("dimensium.work.unsupported");
+            }
         } else {
             ClientEditHistory.INSTANCE.updateProgress(txId, phase, completed, total);
             if (phase == DONE) ClientEditHistory.INSTANCE.finishEdit(txId, completed);

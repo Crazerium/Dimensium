@@ -18,10 +18,11 @@ import github.thehighcruw.dimensium.editor.tool.Tool;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushState;
 import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
 import github.thehighcruw.dimensium.editor.tool.selecting.magic.MagicSelectToolState;
+import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
+import github.thehighcruw.dimensium.editor.tool.utility.ruler.ProtractorOverlay;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiWindowRegistry;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportPanel;
-import github.thehighcruw.dimensium.editor.window.viewport.world.ScalingGizmo;
 import github.thehighcruw.dimensium.shared.InputHandler;
 import github.thehighcruw.dimensium.shared.KeyConstants;
 import github.thehighcruw.dimensium.shared.util.RenderUtils;
@@ -73,16 +74,25 @@ public class EditorMouseHandler {
         int mx = (int) fs.cursorX;
         int my = (int) fs.cursorY;
 
+        var paste = ClipboardPlacementState.INSTANCE;
         var target = MoveToolState.INSTANCE;
-        if (target.command.active()
-                && target.command.scaling
-                && event.buttonstate
-                && event.button == KeyConstants.LMB
-                && target.getScalingGizmo().hoveredAxis != ScalingGizmo.Axis.NONE
-                && ViewportPanel.INSTANCE.isHovered()) target.command.reset();
-        if (MoveToolState.INSTANCE.command.active()) {
-            event.setCanceled(true);
-            return true;
+        var transform = paste.active ? paste.command : target.command;
+        if (transform.active()) {
+            if (event.buttonstate
+                    && (event.button == KeyConstants.LMB || event.button == KeyConstants.RMB)
+                    && ViewportPanel.INSTANCE.isHovered()) {
+                transform.reset();
+                if (paste.active) paste.recordPose();
+                else target.recordPose();
+                // Pass LMB through so a visible handle can take over the drag.
+                if (event.button != KeyConstants.LMB) {
+                    event.setCanceled(true);
+                    return true;
+                }
+            } else {
+                event.setCanceled(true);
+                return true;
+            }
         }
         if (MagicSelectToolState.INSTANCE.picking && event.buttonstate && event.button >= 0) {
             MagicSelectToolState.INSTANCE.finish(event.button == KeyConstants.LMB);
@@ -102,6 +112,10 @@ public class EditorMouseHandler {
                 || MenuBar.INSTANCE.containsMouse(pmx, pmy, mc.displayWidth)
                 || ImGuiWindowRegistry.INSTANCE.anyContainsMouse(pmx, pmy);
 
+        if (ProtractorOverlay.mouse(event.button, event.buttonstate, pmx, pmy, onPanel)) {
+            event.setCanceled(true);
+            return true;
+        }
         if (ViewState.INSTANCE.showKeyPresses && (event.buttonstate || event.dwheel != 0)) {
             String label = event.dwheel != 0
                     ? (event.dwheel > 0 ? "Wheel Up" : "Wheel Down")

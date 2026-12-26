@@ -6,6 +6,8 @@ package github.thehighcruw.dimensium.editor.tool.mask;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.DimensiumConfig;
+import github.thehighcruw.dimensium.editor.window.ToolMaskEditorWindow;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import java.util.ArrayList;
@@ -31,6 +33,7 @@ public final class ToolMaskRegistry {
 
     public void setActiveMask(ToolMask mask) {
         activeMask = mask;
+        if (DimensiumConfig.syncMaskEditor) ToolMaskEditorWindow.INSTANCE.selectMask(mask);
     }
 
     /** Filter a packed-coordinate selection set by the active mask. Skipped if no mask or mask role is source-only. */

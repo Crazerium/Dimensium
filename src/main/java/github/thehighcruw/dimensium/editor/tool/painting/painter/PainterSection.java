@@ -63,6 +63,8 @@ public class PainterSection implements ToolSection {
         if (ImGui.checkbox(I18n.format("dimensium.ui.painter.blend"), blend)) state.blend = blend.get();
         if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.blend.air"));
         if (state.blend) {
+            if (ImGui.checkbox(I18n.format("dimensium.blend.single"), state.singleBlend))
+                state.singleBlend = !state.singleBlend;
             if (state.usePalette && !PaletteState.INSTANCE.palette.isEmpty()) {
                 ImBoolean restrict = new ImBoolean(state.restrictBlend);
                 if (ImGui.checkbox(I18n.format("dimensium.blend.restrict"), restrict))

@@ -294,6 +294,7 @@ public class SelectionState {
             int limit,
             int range,
             boolean surfaceOnly,
+            int side,
             boolean corners,
             MagicSelectToolState.MagicCompareType compareType,
             MagicSelectToolState.MagicDirection direction) {
@@ -322,6 +323,7 @@ public class SelectionState {
             for (int r = 1; r <= range; r++) {
                 for (Vec3DInt d : allDirs) {
                     // direction filter
+                    if (surfaceOnly && !inFacePlane(d, side)) continue;
                     if (direction == MagicSelectToolState.MagicDirection.UP_ONLY && d.y() < 0) continue;
                     if (direction == MagicSelectToolState.MagicDirection.DOWN_ONLY && d.y() > 0) continue;
 
@@ -337,6 +339,15 @@ public class SelectionState {
             }
         }
         return result;
+    }
+
+    static boolean inFacePlane(Vec3DInt delta, int side) {
+        return switch (side) {
+            case 0, 1 -> delta.y() == 0;
+            case 2, 3 -> delta.z() == 0;
+            case 4, 5 -> delta.x() == 0;
+            default -> false;
+        };
     }
 
     private static boolean matches(
@@ -399,9 +410,21 @@ public class SelectionState {
         return result;
     }
 
+    public static Vec3DInt clampCorner(Vec3DInt pos) {
+        return pos.withAxis(1, Math.max(0, Math.min(255, pos.y())));
+    }
+
+    public static Vec3DInt clampTranslation(Vec3DInt a, Vec3DInt b, Vec3DInt delta) {
+        int dy = Math.max(-Math.min(a.y(), b.y()), Math.min(255 - Math.max(a.y(), b.y()), delta.y()));
+        return delta.withAxis(1, dy);
+    }
+
     public static Set<Long> aabbBlocks(Vec3DInt p1, Vec3DInt p2) {
         Set<Long> set = new HashSet<>();
-        Vec3DInt.forEachInclusive(p1.min(p2), p1.max(p2), coord -> set.add(pack(coord)));
+        Vec3DInt lo = p1.min(p2), hi = p1.max(p2);
+        // Y occupies eight bits in packed selections. Out-of-range bits would corrupt X.
+        if (hi.y() < 0 || lo.y() > 255) return set;
+        Vec3DInt.forEachInclusive(clampCorner(lo), clampCorner(hi), coord -> set.add(pack(coord)));
         return set;
     }
 
@@ -446,7 +469,7 @@ public class SelectionState {
         Map<Long, BlockData> map = new HashMap<>();
         Vec3DInt origin = min();
         CaptureResult result =
-                readSelection(world, (pos, data) -> map.put(clipboardKey(pos.minus(origin)), data), true);
+                readSelection(world, (pos, data) -> map.put(clipboardKey(pos.minus(origin)), data), true, false, null);
         if (result != CaptureResult.SUCCESS) return result;
         clipDim = Vec3DInt.from(width(), height(), depth());
         clipboard = map;
@@ -456,11 +479,26 @@ public class SelectionState {
 
     /** Readonly snapshot for clipboard and stack. Callers discard partial results on failure. */
     public CaptureResult readSelection(World world, java.util.function.BiConsumer<Vec3DInt, BlockData> sink) {
-        return readSelection(world, sink, false);
+        return readSelection(world, sink, false, false, null);
+    }
+
+    public Vec3DInt captureFailure;
+
+    public CaptureResult readStack(
+            World world,
+            java.util.function.BiConsumer<Vec3DInt, BlockData> sink,
+            boolean includeAir,
+            java.util.function.Predicate<Vec3DInt> filter) {
+        return readSelection(world, sink, false, includeAir, filter);
     }
 
     private CaptureResult readSelection(
-            World world, java.util.function.BiConsumer<Vec3DInt, BlockData> sink, boolean archive) {
+            World world,
+            java.util.function.BiConsumer<Vec3DInt, BlockData> sink,
+            boolean archive,
+            boolean includeAir,
+            java.util.function.Predicate<Vec3DInt> filter) {
+        captureFailure = null;
         if (!hasSelection()) return CaptureResult.EMPTY;
         Vec3DInt size = Vec3DInt.from(width(), height(), depth());
         if (!fitsCopyLimit(size)) return CaptureResult.TOO_LARGE;
@@ -471,11 +509,19 @@ public class SelectionState {
             Vec3DInt pos = unpack(key);
             // ChunkProviderClient.chunkExists always returns true, even for its blank placeholder.
             if (world.getChunkFromBlockCoords(pos.x(), pos.z()) instanceof EmptyChunk) {
+                captureFailure = pos;
                 return CaptureResult.UNLOADED;
             }
             Block block = WorldUtils.getBlock(world, pos);
-            if (block == null) return CaptureResult.UNLOADED;
-            if (block != Blocks.air) {
+            if (block == null) {
+                captureFailure = pos;
+                return CaptureResult.UNLOADED;
+            }
+            if (filter != null && !filter.test(pos)) continue;
+            if (block == Blocks.air && includeAir) {
+                sink.accept(pos, BlockData.AIR);
+                empty = false;
+            } else if (block != Blocks.air) {
                 int meta = WorldUtils.getBlockMetadata(world, pos);
                 int snapshot = 0;
                 if (block.hasTileEntity(meta)) {
@@ -487,6 +533,7 @@ public class SelectionState {
                                 meta,
                                 pos,
                                 tile == null ? "missing" : tile.getClass().getName());
+                        captureFailure = pos;
                         return CaptureResult.UNSUPPORTED;
                     }
                     if (captures.size() >= TileArchive.MAX_TILES) return CaptureResult.TOO_LARGE;

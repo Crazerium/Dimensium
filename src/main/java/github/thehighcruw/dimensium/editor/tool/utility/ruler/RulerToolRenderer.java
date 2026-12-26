@@ -8,7 +8,9 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.editor.tool.ToolRenderer;
 import github.thehighcruw.dimensium.editor.window.viewport.world.BrushPreviewRenderer;
+import github.thehighcruw.dimensium.shared.math.Mat3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
+import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import java.util.List;
 import net.minecraft.client.Minecraft;
@@ -35,9 +37,35 @@ public class RulerToolRenderer implements ToolRenderer {
         GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_CURRENT_BIT | GL11.GL_LINE_BIT | GL11.GL_DEPTH_BUFFER_BIT);
         GL11.glDisable(GL11.GL_DEPTH_TEST);
         GL11.glDepthMask(false);
-        for (List<Vec3DInt> line : state.pinned) renderLine(mc, camPos, line);
+        for (var guide : state.pinned) {
+            if (guide.mode == RulerToolState.Mode.CIRCLE) drawCircle(guide, camPos);
+            else if (guide.mode == RulerToolState.Mode.DEFAULT) renderLine(mc, camPos, guide.points);
+        }
         renderLine(mc, camPos, state.points);
         GL11.glPopAttrib();
+    }
+
+    private static void drawCircle(RulerToolState.Guide guide, Vec3DDouble camPos) {
+        Vec3DDouble center = guide.points.get(0).toDouble().plus(.5).minus(camPos);
+        float[] r = guide.rotation;
+        var matrix = Mat3DFloat.fromEulerDeg(r[0], r[1], r[2]);
+        var u = matrix.mul(Vec3DFloat.from(guide.radii[0], 0, 0)).toDouble();
+        var v = matrix.mul(Vec3DFloat.from(0, 0, guide.radii[1])).toDouble();
+        GL11.glDisable(GL11.GL_TEXTURE_2D);
+        GL11.glLineWidth(2f);
+        GL11.glColor4f(1, .85f, .1f, .95f);
+        GL11.glBegin(GL11.GL_LINE_LOOP);
+        int segments = Math.max(64, Math.min(512, (int) Math.ceil(Math.max(guide.radii[0], guide.radii[1]) * 4)));
+        for (int i = 0; i < segments; i++) {
+            double angle = 2 * Math.PI * i / segments;
+            double x = Math.cos(angle), z = Math.sin(angle);
+            GL11.glVertex3d(
+                    center.x() + x * u.x() + z * v.x(),
+                    center.y() + x * u.y() + z * v.y(),
+                    center.z() + x * u.z() + z * v.z());
+        }
+        GL11.glEnd();
+        GL11.glEnable(GL11.GL_TEXTURE_2D);
     }
 
     private static void renderLine(Minecraft mc, Vec3DDouble camPos, List<Vec3DInt> points) {

@@ -101,6 +101,7 @@ public final class CameraTarget {
 
     static float[] viewAngles(int key, boolean reverse, float yaw, float pitch) {
         return switch (key) {
+            case Keyboard.KEY_NUMPAD9 -> new float[] {yaw + 180, -pitch};
             case Keyboard.KEY_NUMPAD1 -> new float[] {reverse ? 180 : 0, 0};
             case Keyboard.KEY_NUMPAD3 -> new float[] {reverse ? -90 : 90, 0};
             case Keyboard.KEY_NUMPAD7 -> new float[] {Math.round(yaw / 90f) * 90f, reverse ? -90 : 90};
@@ -142,7 +143,8 @@ public final class CameraTarget {
             focus();
             return;
         }
-        var point = points.get(points.size() - 1);
+        int index = PathToolState.INSTANCE.selectedIndex;
+        var point = points.get(index >= 0 && index < points.size() ? index : points.size() - 1);
         fs.selectionFocus = false;
         frame(
                 fs,

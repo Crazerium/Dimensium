@@ -18,7 +18,6 @@ import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import imgui.ImGui;
 import imgui.flag.ImGuiCol;
 import imgui.flag.ImGuiCond;
-import imgui.flag.ImGuiHoveredFlags;
 import imgui.flag.ImGuiStyleVar;
 import imgui.flag.ImGuiTabItemFlags;
 import imgui.flag.ImGuiWindowFlags;
@@ -58,6 +57,7 @@ public final class ViewportPanel {
      * sw/sh are physical pixels (matching ImGui display units).
      */
     public void render(int sw, int sh) {
+        hovered = false;
         if (!open) return;
         if (ViewportRegistry.INSTANCE.viewports.isEmpty()) return;
 
@@ -87,7 +87,6 @@ public final class ViewportPanel {
         int flags = ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse;
 
         ImGui.begin(I18n.format("dimensium.ui.panel.viewport"), flags);
-        hovered = ImGui.isWindowHovered(ImGuiHoveredFlags.ChildWindows);
 
         if (ImGui.beginTabBar("##viewportTabs")) {
             for (int i = 0; i < ViewportRegistry.INSTANCE.viewports.size(); i++) {
@@ -141,6 +140,8 @@ public final class ViewportPanel {
                                 u1 = tmp;
                             }
                             ImGui.image(texId, imgW, imgH, u0, v0, u1, v1);
+                            // Window title and tab drags belong to ImGui, not to the camera.
+                            hovered = ImGui.isItemHovered();
                             AxisCompass.draw(vp);
                             FreecamState fs = FreecamState.INSTANCE;
                             if (fs.focusedPivot) {

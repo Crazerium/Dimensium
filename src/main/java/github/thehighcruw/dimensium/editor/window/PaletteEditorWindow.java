@@ -43,7 +43,6 @@ public class PaletteEditorWindow extends ToggleableWindow {
     private static final float MIN_RIGHT = 120f;
     private static final float CELL_SIZE = 14f;
     private static final float ITEM_GAP = 2f;
-    private static final int COLS = 7;
 
     private float splitPx = -1f;
 
@@ -211,12 +210,14 @@ public class PaletteEditorWindow extends ToggleableWindow {
             PaletteCategory cat = cats.get(selectedCategory);
             List<ItemStack> blocks = cat.blocks;
             float cellSize = CELL_SIZE * scale;
+            int columns = Math.max(1, (int) ((ImGui.getContentRegionAvailX() + ITEM_GAP)
+                    / (cellSize * 2 + DeferredItemRender.ITEM_PAD * 2 + ITEM_GAP)));
 
             int pendingRemoveBlock = -1;
             int pendingReplaceBlock = -1;
 
             for (int j = 0; j < blocks.size(); j++) {
-                int col = j % COLS;
+                int col = j % columns;
                 if (col != 0) ImGui.sameLine(0, ITEM_GAP);
                 ItemStack block = blocks.get(j);
 

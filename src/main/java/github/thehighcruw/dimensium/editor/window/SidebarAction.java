@@ -186,6 +186,10 @@ public enum SidebarAction {
         }
         CLEAR.key = Keyboard.KEY_D;
         CLEAR.mods = Dimensium.MOD_CTRL;
+        STACK.key = Keyboard.KEY_S;
+        STACK.mods = Dimensium.MOD_SHIFT;
+        EXTEND.key = Keyboard.KEY_E;
+        EXTEND.mods = Dimensium.MOD_CTRL;
         for (String token : bindings.split(",")) {
             String[] parts = token.split(":");
             if (parts.length != 3) continue;
@@ -210,7 +214,7 @@ public enum SidebarAction {
         this.mods = mods;
         StringJoiner joined = new StringJoiner(",");
         for (SidebarAction action : values()) {
-            if (action.key != Keyboard.KEY_NONE || action == CLEAR)
+            if (action.key != Keyboard.KEY_NONE || action == CLEAR || action == STACK || action == EXTEND)
                 joined.add(action.name() + ":" + action.key + ":" + action.mods);
         }
         DimensiumConfig.sidebarBindings = joined.toString();

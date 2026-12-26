@@ -24,6 +24,12 @@ The Elevation tool raises, lowers, or flattens terrain within a circular brush b
 | Rate | Applications per second in Continuous mode (0.1–32) |
 | Strength | How many blocks are moved per application (1–32) |
 
+## Heightmaps
+
+Open **Elevation → Heightmap** in the tool options. Click a thumbnail to use it as the brush profile. To add your own map, put a PNG in `.minecraft/dimensium/heightmaps` and click **Reload** in the browser. The folder belongs to the current Minecraft instance.
+
+The brush scales the map to its radius. White pixels preserve the full brush strength, black pixels leave terrain unchanged and gray pixels reduce the effect. The falloff setting also applies. Start with **Once** and **Flat** to see a single imprint. This tool modifies existing terrain and cannot import a whole map as a new block volume.
+
 ## Tips
 
 - `Peak` falloff creates pointed hills; `Normal` produces a Gaussian bell curve shape.

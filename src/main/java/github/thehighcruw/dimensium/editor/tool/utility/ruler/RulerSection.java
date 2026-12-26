@@ -6,14 +6,19 @@ package github.thehighcruw.dimensium.editor.tool.utility.ruler;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.DimensiumConfig;
+import github.thehighcruw.dimensium.editor.freecam.CameraTarget;
+import github.thehighcruw.dimensium.editor.freecam.FreecamState;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.tool.ToolSection;
 import github.thehighcruw.dimensium.editor.tool.utility.ruler.RulerToolState.Mode;
-import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
+import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
+import github.thehighcruw.dimensium.shared.util.RenderUtils;
 import imgui.ImGui;
 import imgui.type.ImInt;
-import java.util.List;
+import imgui.type.ImString;
+import java.util.Locale;
 
 @SideOnly(Side.CLIENT)
 public class RulerSection implements ToolSection {
@@ -21,58 +26,111 @@ public class RulerSection implements ToolSection {
     private final RulerToolState state;
     private final ImInt modeIdx = new ImInt();
     private final Mode[] modes = Mode.values();
-    private final String[] modeLabels;
-    private final String sectionLabel;
-    private final String modeComboLabel;
-    private final String clearButtonLabel;
-    private final String distanceLabel;
-    private final String hintLabel;
+    private final ImString search = new ImString(128);
+    private final ImString rename = new ImString(256);
+    private final ImInt[] position = {new ImInt(), new ImInt(), new ImInt()};
 
     public RulerSection(RulerToolState state) {
         this.state = state;
-        this.modeLabels = new String[modes.length];
-        for (int i = 0; i < modes.length; i++) modeLabels[i] = I18n.format(modes[i].label);
-        this.sectionLabel = I18n.format("dimensium.ui.section.ruler");
-        this.modeComboLabel = I18n.format("dimensium.ui.ruler.mode") + "##ruler_mode";
-        this.clearButtonLabel = I18n.format("dimensium.ui.ruler.clear_points") + "##ruler_clear";
-        this.distanceLabel = I18n.format("dimensium.ui.ruler.distance");
-        this.hintLabel = I18n.format("dimensium.ui.ruler.hint");
     }
 
     @Override
     public void render() {
         ImGui.separator();
-        ImGui.text(sectionLabel);
-
+        ImGui.text(I18n.format("dimensium.ui.section.ruler"));
         modeIdx.set(state.mode.ordinal());
-        if (ImGui.combo(modeComboLabel, modeIdx, modeLabels)) {
+        String[] names = new String[modes.length];
+        for (int i = 0; i < modes.length; i++) names[i] = I18n.format(modes[i].label);
+        ImGui.setNextItemWidth(Math.max(60, ImGui.getContentRegionAvailX() - ImGui.getFrameHeight() - 10));
+        if (ImGui.combo("##ruler_mode", modeIdx, names)) {
+            state.pin();
             state.mode = modes[modeIdx.get()];
         }
-
-        ImGui.textWrapped(hintLabel);
-        List<Vec3DInt> pts = state.points;
+        ImGui.sameLine();
+        if (ImGui.button("+##addGuide")) {
+            var camera = FreecamState.INSTANCE.cameraEntity;
+            if (camera != null) {
+                var hit = RenderUtils.raycastAtCursor();
+                var point =
+                        hit == null || hit.typeOfHit != net.minecraft.util.MovingObjectPosition.MovingObjectType.BLOCK
+                                ? CameraTarget.pointAtDistance(camera, DimensiumConfig.directionalRadius)
+                                : Vec3DInt.from(hit.blockX, hit.blockY, hit.blockZ);
+                state.spawn(point);
+            }
+        }
+        ImGui.textWrapped(
+                I18n.format(state.mode == Mode.DEFAULT ? "dimensium.ui.ruler.hint" : state.mode.label + ".hint"));
+        var pts = state.points;
         if (!pts.isEmpty()) {
             if (ImGui.button(I18n.format("dimensium.ui.ruler.undo"))) state.removeLast();
-            if (ImGui.button(clearButtonLabel)) pts.clear();
+            if (ImGui.button(I18n.format("dimensium.ui.ruler.clear_points"))) pts.clear();
             if (pts.size() >= 2) {
-                ImGui.text(distanceLabel + "  " + String.format("%.2f", RulerToolState.distance(pts)));
-                Vec3DDouble abs =
-                        pts.get(pts.size() - 1).minus(pts.get(0)).toDouble().abs();
-                ImGui.textDisabled("(" + (int) abs.x() + ", " + (int) abs.y() + ", " + (int) abs.z() + ")");
+                ImGui.text(I18n.format("dimensium.ui.ruler.distance") + "  "
+                        + String.format("%.2f", RulerToolState.distance(pts)));
                 if (ImGui.button(I18n.format("dimensium.ui.ruler.pin"))) state.pin();
             }
         }
-        if (!state.pinned.isEmpty()) {
-            ImGui.separator();
-            for (int i = 0; i < state.pinned.size(); i++) {
-                ImGui.text("#" + (i + 1) + "   " + String.format("%.2f", RulerToolState.distance(state.pinned.get(i))));
-                ImGui.sameLine();
-                if (ImGui.smallButton("x##unpin_" + i)) {
-                    state.pinned.remove(i);
-                    break;
+        if (state.pinned.isEmpty()) return;
+        ImGui.separator();
+        ImGui.setNextItemWidth(-1);
+        ImGui.inputTextWithHint("##ruler_find", I18n.format("dimensium.ruler.search"), search);
+        String query = search.get().trim().toLowerCase(Locale.ROOT);
+        RulerToolState.Guide remove = null;
+        for (var guide : state.pinned) {
+            String type = I18n.format(guide.mode.label);
+            String label = guide.name.isEmpty() ? type + " " + guide.id : guide.name + " (" + type + ")";
+            if (!label.toLowerCase(Locale.ROOT).contains(query)) continue;
+            ImGui.pushID(guide.id);
+            if (ImGui.selectable(label + "###guide", state.active == guide))
+                state.active = state.active == guide ? null : guide;
+            if (ImGui.beginPopupContextItem("renameGuide")) {
+                if (ImGui.isWindowAppearing()) rename.set(guide.name);
+                boolean enter = ImGui.inputText("##newName", rename, imgui.flag.ImGuiInputTextFlags.EnterReturnsTrue);
+                if (ImGui.button(I18n.format("dimensium.library.save")) || enter) {
+                    guide.name = rename.get().trim();
+                    ImGuiManager.INSTANCE.requestGlyphs(guide.name);
+                    ImGui.closeCurrentPopup();
+                }
+                if (ImGui.button(I18n.format("dimensium.library.delete"))) {
+                    remove = guide;
+                    ImGui.closeCurrentPopup();
+                }
+                ImGui.endPopup();
+            }
+            if (state.active == guide) {
+                if (ImGui.checkbox(I18n.format("dimensium.ruler.lock"), guide.locked)) guide.locked = !guide.locked;
+                ImGui.beginDisabled(guide.locked);
+                if (guide.mode != Mode.PROTRACTOR) worldControls(guide);
+                if (ImGui.smallButton(I18n.format("dimensium.library.delete"))) remove = guide;
+                ImGui.endDisabled();
+            }
+            ImGui.popID();
+        }
+        if (remove != null) state.remove(remove);
+        if (ImGui.button(I18n.format("dimensium.ui.ruler.remove_all"))) {
+            state.pinned.clear();
+            state.active = null;
+        }
+    }
+
+    private void worldControls(RulerToolState.Guide guide) {
+        Vec3DInt center = guide.points.get(0);
+        for (int i = 0; i < 3; i++) {
+            int axis = DimensiumConfig.mapAxis(i);
+            position[i].set(center.get(axis));
+            if (ImGui.inputInt("XYZ".substring(i, i + 1), position[i])) {
+                int delta = position[i].get() - center.get(axis);
+                for (int p = 0; p < guide.points.size(); p++) {
+                    var old = guide.points.get(p);
+                    guide.points.set(p, old.withAxis(axis, old.get(axis) + delta));
                 }
             }
-            if (ImGui.button(I18n.format("dimensium.ui.ruler.remove_all"))) state.pinned.clear();
         }
+        if (guide.mode == Mode.CIRCLE) {
+            if (ImGui.inputFloat2(I18n.format("dimensium.ruler.radii"), guide.radii)) {
+                for (int i = 0; i < 2; i++) guide.radii[i] = Math.max(.5f, Math.min(30000000, guide.radii[i]));
+            }
+            ImGui.inputFloat3(I18n.format("dimensium.ruler.rotation"), guide.rotation);
+        } else ImGui.text(String.format("%.2f", RulerToolState.distance(guide.points)));
     }
 }

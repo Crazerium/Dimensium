@@ -3,6 +3,8 @@ layout: docs
 title: Blueprints
 ---
 
+The browser checks for added files while open. To require several tags, Ctrl-click or Shift-click them, or enter comma-separated terms. For example, `stone, tower` matches only entries with both terms among their tags.
+
 Blueprints are saved block structures. They are stored as files in your Minecraft folder and can be loaded back into the world at any time via the Stamp tool or the blueprint browser.
 
 ## Saving a Blueprint

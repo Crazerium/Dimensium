@@ -11,6 +11,7 @@ public class PainterToolState {
     public boolean invert;
     public boolean usePalette;
     public boolean blend;
+    public boolean singleBlend;
     public boolean blendNeighbours;
     public boolean restrictBlend;
     public boolean painterMaskSurface = false;

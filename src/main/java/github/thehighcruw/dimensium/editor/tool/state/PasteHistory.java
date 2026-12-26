@@ -10,25 +10,25 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Stores only transforms. The clipboard itself is shared across the whole preview. */
-final class PasteHistory {
+public final class PasteHistory {
 
     private static final int LIMIT = 128;
 
     @Desugar
-    record Pose(Vec3DFloat position, Vec3DFloat rotation, Vec3DFloat scale) {}
+    public record Pose(Vec3DFloat position, Vec3DFloat rotation, Vec3DFloat scale) {}
 
     private final List<Pose> poses = new ArrayList<>();
     private int step;
 
-    int current() {
+    public int current() {
         return step;
     }
 
-    int steps() {
+    public int steps() {
         return Math.max(0, poses.size() - 1);
     }
 
-    String action(int index) {
+    public String action(int index) {
         if (index < 1 || index >= poses.size()) return null;
         Pose from = poses.get(index - 1), to = poses.get(index);
         if (!from.rotation.equals(to.rotation)) return "rotate";
@@ -36,7 +36,7 @@ final class PasteHistory {
         return "move";
     }
 
-    void recordPose(Pose pose) {
+    public void recordPose(Pose pose) {
         if (!poses.isEmpty() && pose.equals(poses.get(step))) return;
         if (poses.size() > step + 1) poses.subList(step + 1, poses.size()).clear();
         poses.add(pose);
@@ -44,13 +44,13 @@ final class PasteHistory {
         step = poses.size() - 1;
     }
 
-    Pose changeStep(int delta) {
+    public Pose changeStep(int delta) {
         if (step + delta < 0 || step + delta >= poses.size()) return null;
         step += delta;
         return poses.get(step);
     }
 
-    void clear() {
+    public void clear() {
         poses.clear();
         step = 0;
     }

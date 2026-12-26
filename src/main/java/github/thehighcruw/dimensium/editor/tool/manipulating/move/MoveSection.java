@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.tool.manipulating.move;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.tool.ToolSection;
 import github.thehighcruw.dimensium.shared.SelectionState;
@@ -27,8 +28,24 @@ public class MoveSection implements ToolSection {
         } else {
             ImGui.textDisabled(I18n.format("dimensium.ui.move.hint"));
             MoveToolState move = MoveToolState.INSTANCE;
+            if (move.failedVersion == SelectionState.INSTANCE.renderVersion) {
+                if (ImGui.button(I18n.format("dimensium.move.retry")))
+                    move.activate(SelectionState.INSTANCE, Minecraft.getMinecraft().theWorld);
+                return;
+            }
+            if (ImGui.checkbox(I18n.format("dimensium.move.auto"), DimensiumConfig.moveAutoConfirm)) {
+                DimensiumConfig.moveAutoConfirm = !DimensiumConfig.moveAutoConfirm;
+                DimensiumConfig.save();
+            }
+            if (ImGui.checkbox(I18n.format("dimensium.move.clear"), DimensiumConfig.clearAfterMove)) {
+                DimensiumConfig.clearAfterMove = !DimensiumConfig.clearAfterMove;
+                DimensiumConfig.save();
+            }
             var mirror = move.pivot.controls(move.scale);
-            if (!mirror.equals(move.scale)) move.resize(mirror);
+            if (!mirror.equals(move.scale)) {
+                move.resize(mirror);
+                move.recordPose();
+            }
             ImBoolean axes = new ImBoolean(move.worldAxes);
             if (ImGui.checkbox(I18n.format("dimensium.preview.world_axes"), axes)) move.worldAxes = axes.get();
             ImBoolean rotate = new ImBoolean(move.worldRotation);
@@ -37,7 +54,10 @@ public class MoveSection implements ToolSection {
             ImBoolean snap = new ImBoolean(move.snapToGround);
             if (ImGui.checkbox(I18n.format("dimensium.preview.snap_ground"), snap)) {
                 move.snapToGround = snap.get();
-                if (move.snapToGround) move.dropToGround(Minecraft.getMinecraft().theWorld);
+                if (move.snapToGround) {
+                    move.dropToGround(Minecraft.getMinecraft().theWorld);
+                    move.recordPose();
+                }
             }
         }
     }

@@ -94,22 +94,26 @@ public class BoxSelectBrushInput implements BrushInput {
         if (SelectionRenderer.boxPos1Gizmo.isDragging()) {
             Vec3DDouble anchor = SelectionRenderer.boxPos1Gizmo.updateDrag(mx, my);
             if (anchor != null) {
-                bxSel.pendingPos = snap ? Vec3DInt.round(anchor) : Vec3DInt.floor(anchor);
+                bxSel.pendingPos =
+                        SelectionState.clampCorner(snap ? Vec3DInt.round(anchor.plus(-.5)) : Vec3DInt.floor(anchor));
             }
         } else if (SelectionRenderer.boxPos1PlaneGizmo.isDragging()) {
             Vec3DDouble anchor = SelectionRenderer.boxPos1PlaneGizmo.updateDrag(mx, my);
             if (anchor != null) {
-                bxSel.pendingPos = snap ? Vec3DInt.round(anchor) : Vec3DInt.floor(anchor);
+                bxSel.pendingPos =
+                        SelectionState.clampCorner(snap ? Vec3DInt.round(anchor.plus(-.5)) : Vec3DInt.floor(anchor));
             }
         } else if (SelectionRenderer.boxPos2Gizmo.isDragging()) {
             Vec3DDouble anchor = SelectionRenderer.boxPos2Gizmo.updateDrag(mx, my);
             if (anchor != null) {
-                bxSel.pendingPos2 = snap ? Vec3DInt.round(anchor) : Vec3DInt.floor(anchor);
+                bxSel.pendingPos2 =
+                        SelectionState.clampCorner(snap ? Vec3DInt.round(anchor.plus(-.5)) : Vec3DInt.floor(anchor));
             }
         } else if (SelectionRenderer.boxPos2PlaneGizmo.isDragging()) {
             Vec3DDouble anchor = SelectionRenderer.boxPos2PlaneGizmo.updateDrag(mx, my);
             if (anchor != null) {
-                bxSel.pendingPos2 = snap ? Vec3DInt.round(anchor) : Vec3DInt.floor(anchor);
+                bxSel.pendingPos2 =
+                        SelectionState.clampCorner(snap ? Vec3DInt.round(anchor.plus(-.5)) : Vec3DInt.floor(anchor));
             }
         } else if (SelectionRenderer.boxCenterViewPlaneGizmo.isDragging()) {
             Vec3DDouble anchor = SelectionRenderer.boxCenterViewPlaneGizmo.updateDrag(mx, my);
@@ -151,6 +155,8 @@ public class BoxSelectBrushInput implements BrushInput {
                 .plus(0.5);
         Vec3DDouble delta = anchor.minus(center0);
         Vec3DInt d = snap ? Vec3DInt.round(delta) : Vec3DInt.floor(delta);
+        d = SelectionState.clampTranslation(
+                SelectionRenderer.INSTANCE.boxCenterDragP1, SelectionRenderer.INSTANCE.boxCenterDragP2, d);
         bxSel.pendingPos = SelectionRenderer.INSTANCE.boxCenterDragP1.plus(d);
         bxSel.pendingPos2 = SelectionRenderer.INSTANCE.boxCenterDragP2.plus(d);
     }

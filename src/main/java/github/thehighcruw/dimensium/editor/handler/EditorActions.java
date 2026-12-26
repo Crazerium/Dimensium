@@ -18,10 +18,12 @@ import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.tool.Tool;
 import github.thehighcruw.dimensium.editor.tool.creating.modelling.ModellingToolState;
 import github.thehighcruw.dimensium.editor.tool.creating.path.PathToolState;
+import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
 import github.thehighcruw.dimensium.editor.tool.selecting.BooleanOp;
 import github.thehighcruw.dimensium.editor.tool.selecting.SelectedBlockState;
 import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
 import github.thehighcruw.dimensium.editor.tool.selecting.box.BoxSelectToolState;
+import github.thehighcruw.dimensium.editor.tool.selecting.lasso.LassoSelectToolState;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.window.ClipboardWindow;
 import github.thehighcruw.dimensium.editor.window.PaletteWindow;
@@ -41,6 +43,12 @@ public final class EditorActions {
 
     private EditorActions() {}
 
+    private static boolean editingLasso() {
+        return DimensiumEditorMode.INSTANCE.getSelectedTool() == Tool.LASSO_SELECT
+                && LassoSelectToolState.INSTANCE.editing()
+                && !ClipboardPlacementState.INSTANCE.active;
+    }
+
     public static String stepName(boolean forward) {
         StackPlacement stack = StackPlacement.INSTANCE;
         if (stack.active() && (stack.hasStep(forward) || !stack.canReplay()))
@@ -49,6 +57,10 @@ public final class EditorActions {
                     : null;
         ClipboardPlacementState preview = ClipboardPlacementState.INSTANCE;
         if (preview.active) return preview.stepName(preview.currentStep() + (forward ? 1 : 0));
+        var move = MoveToolState.INSTANCE;
+        if (move.active && move.history.steps() > 0) return move.stepName(move.history.current() + (forward ? 1 : 0));
+        if (editingLasso())
+            return LassoSelectToolState.INSTANCE.hasStep(forward) ? I18n.format("dimensium.tool.lasso_select") : null;
         if (DimensiumEditorMode.INSTANCE.getSelectedTool() == Tool.PATH && PathToolState.INSTANCE.hasStep(forward))
             return I18n.format("dimensium.tool.path");
         if (DimensiumEditorMode.INSTANCE.getSelectedTool() == Tool.MODELLING
@@ -66,6 +78,11 @@ public final class EditorActions {
             }
             if (!StackPlacement.INSTANCE.canReplay()) return;
             StackPlacement.INSTANCE.cancel();
+        }
+        if (!ClipboardPlacementState.INSTANCE.active && MoveToolState.INSTANCE.step(false)) return;
+        if (editingLasso()) {
+            LassoSelectToolState.INSTANCE.step(false);
+            return;
         }
         if (DimensiumEditorMode.INSTANCE.getSelectedTool() == Tool.PATH
                 && !ClipboardPlacementState.INSTANCE.active
@@ -107,6 +124,11 @@ public final class EditorActions {
             }
             if (!StackPlacement.INSTANCE.canReplay()) return;
             StackPlacement.INSTANCE.cancel();
+        }
+        if (!ClipboardPlacementState.INSTANCE.active && MoveToolState.INSTANCE.step(true)) return;
+        if (editingLasso()) {
+            LassoSelectToolState.INSTANCE.step(true);
+            return;
         }
         if (DimensiumEditorMode.INSTANCE.getSelectedTool() == Tool.PATH
                 && !ClipboardPlacementState.INSTANCE.active
@@ -169,25 +191,30 @@ public final class EditorActions {
     public static boolean copy() {
         if (!prepareCopySelection()) return false;
         SelectionState sel = SelectionState.INSTANCE;
-        switch (sel.captureFromWorld(Minecraft.getMinecraft().theWorld)) {
-            case SUCCESS:
-                ClipboardPlacementState.INSTANCE.cancel();
-                StatusBar.INSTANCE.showMessage("dimensium.clipboard.copied", sel.clipboard.size());
-                return true;
-            case TOO_LARGE:
-                StatusBar.INSTANCE.showMessage("dimensium.clipboard.too_large", DimensiumConfig.maxCopyVolume);
-                break;
-            case UNSUPPORTED:
-                StatusBar.INSTANCE.showMessage("dimensium.work.unsupported");
-                break;
-            case UNLOADED:
-                StatusBar.INSTANCE.showMessage("dimensium.clipboard.unloaded");
-                break;
-            case EMPTY:
-                StatusBar.INSTANCE.showMessage("dimensium.clipboard.empty");
-                break;
+        var result = sel.captureFromWorld(Minecraft.getMinecraft().theWorld);
+        if (result != SelectionState.CaptureResult.SUCCESS) {
+            reportCaptureFailure(result);
+            return false;
         }
-        return false;
+        ClipboardPlacementState.INSTANCE.cancel();
+        StatusBar.INSTANCE.showMessage("dimensium.clipboard.copied", sel.clipboard.size());
+        return true;
+    }
+
+    public static void reportCaptureFailure(SelectionState.CaptureResult result) {
+        Vec3DInt pos = SelectionState.INSTANCE.captureFailure;
+        String key =
+                switch (result) {
+                    case TOO_LARGE -> "dimensium.clipboard.too_large";
+                    case UNSUPPORTED -> "dimensium.work.unsupported";
+                    case UNLOADED -> "dimensium.clipboard.unloaded";
+                    default -> "dimensium.clipboard.empty";
+                };
+        if (pos != null
+                && (result == SelectionState.CaptureResult.UNSUPPORTED
+                        || result == SelectionState.CaptureResult.UNLOADED))
+            StatusBar.INSTANCE.showMessage(key + "_at", pos.x(), pos.y(), pos.z());
+        else StatusBar.INSTANCE.showMessage(key, DimensiumConfig.maxCopyVolume);
     }
 
     public static void fillActive() {

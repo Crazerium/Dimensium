@@ -9,6 +9,8 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.overlay.OverlayRenderer;
+import github.thehighcruw.dimensium.editor.tool.painting.MultiPaletteSection;
+import github.thehighcruw.dimensium.editor.tool.state.PaletteState;
 import github.thehighcruw.dimensium.editor.window.imgui.DeferredItemRender;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.imgui.ToggleableWindow;
@@ -36,6 +38,10 @@ abstract class AbstractReplaceWindow extends ToggleableWindow {
 
     protected final List<BlockMapping> mappings = new ArrayList<>();
     protected boolean flag;
+    private boolean usePalettes;
+    private final PaletteState find = new PaletteState(), replacement = new PaletteState();
+    private final MultiPaletteSection findEditor = new MultiPaletteSection(find),
+            replaceEditor = new MultiPaletteSection(replacement);
 
     protected abstract boolean flagDefault();
 
@@ -67,6 +73,11 @@ abstract class AbstractReplaceWindow extends ToggleableWindow {
         World world = Minecraft.getMinecraft().theWorld;
         if (world == null) return;
 
+        if (usePalettes) {
+            applyPalettes(sel, world);
+            return;
+        }
+
         List<BlockMapping> completeMappings = mappings.stream()
                 .filter(m -> m.source() != null && m.target() != null)
                 .filter(m -> {
@@ -93,10 +104,34 @@ abstract class AbstractReplaceWindow extends ToggleableWindow {
         BlockSender.sendChunked(ops, I18n.format(applyActionKey()));
     }
 
+    private void applyPalettes(SelectionState sel, World world) {
+        if (find.palette.isEmpty() || replacement.palette.isEmpty()) return;
+        var matches = new java.util.HashMap<Block, java.util.Set<Integer>>();
+        for (var item : find.palette) {
+            Block block = Block.getBlockFromItem(item.getItem());
+            if (block != null && block != Blocks.air)
+                matches.computeIfAbsent(block, ignored -> new java.util.HashSet<>())
+                        .add(item.getItemDamage());
+        }
+        int weight = replacement.totalPaletteWeight();
+        var random = java.util.concurrent.ThreadLocalRandom.current();
+        List<int[]> ops = new ArrayList<>();
+        for (long key : sel.getSelectedBlocks()) {
+            Vec3DInt pos = SelectionState.unpack(key);
+            var variants = matches.get(WorldUtils.getBlock(world, pos));
+            if (variants == null || flag && !variants.contains(WorldUtils.getBlockMetadata(world, pos))) continue;
+            var target = replacement.samplePaletteAt(random.nextInt(weight));
+            var block = Block.getBlockFromItem(target.getItem());
+            if (block != null) ops.add(pos.toBlockOp(Block.getIdFromBlock(block), target.getItemDamage()));
+        }
+        BlockSender.sendChunked(ops, I18n.format(applyActionKey()));
+    }
+
     public void open() {
-        mappings.clear();
-        mappings.add(new BlockMapping(null, null));
-        flag = flagDefault();
+        if (mappings.isEmpty()) {
+            mappings.add(new BlockMapping(null, null));
+            flag = flagDefault();
+        }
         open = true;
     }
 
@@ -105,7 +140,7 @@ abstract class AbstractReplaceWindow extends ToggleableWindow {
     }
 
     public void renderImGui() {
-        if (!open) return;
+        if (!open || OverlayRenderer.picker.pickingWorld()) return;
 
         float scale = ImGuiManager.INSTANCE.getUIScale();
         float w = 400f * scale;
@@ -120,7 +155,6 @@ abstract class AbstractReplaceWindow extends ToggleableWindow {
         if (visible) {
             boolean hasSel = SelectionState.INSTANCE.hasSelection();
             boolean hasCompleteMapping = mappings.stream().anyMatch(m -> m.source() != null && m.target() != null);
-            boolean canApply = hasSel && hasCompleteMapping;
 
             float windowW = ImGui.getWindowWidth();
             float btnW = 70f * scale;
@@ -132,33 +166,48 @@ abstract class AbstractReplaceWindow extends ToggleableWindow {
                 ImGui.separator();
             }
 
-            float cellSize = 20f * scale;
-            float itemBtnH = cellSize
-                    + DeferredItemRender.ITEM_PAD * 2f
-                    + ImGui.getStyle().getFramePaddingY() * 2f;
-            float removeW = ImGui.calcTextSize("X").x + ImGui.getStyle().getFramePaddingX() * 2f;
+            if (this instanceof ReplaceSelectionWindow
+                    && ImGui.checkbox(I18n.format("dimensium.op.use_palettes"), usePalettes))
+                usePalettes = !usePalettes;
+            boolean canApply = hasSel
+                    && (usePalettes ? !find.palette.isEmpty() && !replacement.palette.isEmpty() : hasCompleteMapping);
+            if (usePalettes) {
+                ImGui.pushID("find");
+                ImGui.text(I18n.format(block1HeaderKey()));
+                findEditor.render(false);
+                ImGui.popID();
+                ImGui.pushID("replace");
+                ImGui.text(I18n.format(block2HeaderKey()));
+                replaceEditor.render();
+                ImGui.popID();
+            } else {
+                float cellSize = 20f * scale;
+                float itemBtnH = cellSize
+                        + DeferredItemRender.ITEM_PAD * 2f
+                        + ImGui.getStyle().getFramePaddingY() * 2f;
+                float removeW = ImGui.calcTextSize("X").x + ImGui.getStyle().getFramePaddingX() * 2f;
 
-            ImGui.text(I18n.format(block1HeaderKey()));
-            ImGui.sameLine(windowW * 0.5f - ImGui.getStyle().getWindowPaddingX());
-            ImGui.text(I18n.format(block2HeaderKey()));
+                ImGui.text(I18n.format(block1HeaderKey()));
+                ImGui.sameLine(windowW * 0.5f - ImGui.getStyle().getWindowPaddingX());
+                ImGui.text(I18n.format(block2HeaderKey()));
 
-            int removeIndex = -1;
-            for (int i = 0; i < mappings.size(); i++) {
-                int removed = renderMappingRow(i, mappings.get(i), cellSize, itemBtnH, removeW);
-                if (removed >= 0) {
-                    removeIndex = removed;
-                    break;
+                int removeIndex = -1;
+                for (int i = 0; i < mappings.size(); i++) {
+                    int removed = renderMappingRow(i, mappings.get(i), cellSize, itemBtnH, removeW);
+                    if (removed >= 0) {
+                        removeIndex = removed;
+                        break;
+                    }
+                }
+                if (removeIndex >= 0 && mappings.size() > 1) {
+                    mappings.remove(removeIndex);
+                }
+
+                ImGui.newLine();
+                if (ImGui.button(I18n.format("dimensium.op.replace.add_mapping") + "##" + prefix() + "_add")) {
+                    mappings.add(new BlockMapping(null, null));
                 }
             }
-            if (removeIndex >= 0 && mappings.size() > 1) {
-                mappings.remove(removeIndex);
-            }
-
-            ImGui.newLine();
-            if (ImGui.button(I18n.format("dimensium.op.replace.add_mapping") + "##" + prefix() + "_add")) {
-                mappings.add(new BlockMapping(null, null));
-            }
-
             ImGui.spacing();
             ImBoolean cb = new ImBoolean(flag);
             if (ImGui.checkbox(I18n.format(checkboxKey()) + "##" + prefix() + "_flag", cb)) {

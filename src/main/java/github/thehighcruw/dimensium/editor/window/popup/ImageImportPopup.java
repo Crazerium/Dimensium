@@ -9,10 +9,11 @@ import github.thehighcruw.dimensium.editor.clipboard.ClipboardBlock;
 import github.thehighcruw.dimensium.editor.clipboard.ImageMosaic;
 import github.thehighcruw.dimensium.editor.freecam.CameraTarget;
 import github.thehighcruw.dimensium.editor.freecam.FreecamState;
+import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
+import github.thehighcruw.dimensium.editor.tool.state.PaletteRegistry;
 import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
 import github.thehighcruw.dimensium.shared.BlockColorCache;
-import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import imgui.ImGui;
 import imgui.flag.ImGuiKey;
 import imgui.flag.ImGuiWindowFlags;
@@ -28,7 +29,6 @@ import java.util.concurrent.CompletionException;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockFalling;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.resources.I18n;
 
 public final class ImageImportPopup {
 
@@ -40,6 +40,7 @@ public final class ImageImportPopup {
     private final int[] width = {100}, height = {100};
     private final float[] scale = {1};
     private boolean original, erase, open, pending, failed;
+    private PaletteRegistry.PaletteCategory restricted;
     private BufferedImage image;
     private CompletableFuture<File> choosing;
     private CompletableFuture<BufferedImage> reading;
@@ -80,6 +81,9 @@ public final class ImageImportPopup {
             try {
                 var dialog = new FileDialog((java.awt.Frame) null, "PNG / JPEG", FileDialog.LOAD);
                 try {
+                    dialog.setFilenameFilter((directory, name) ->
+                            name.toLowerCase(java.util.Locale.ROOT).matches(".*\\.(png|jpe?g)"));
+                    if (dialog.isAlwaysOnTopSupported()) dialog.setAlwaysOnTop(true);
                     dialog.setVisible(true);
                     choice.complete(
                             dialog.getFile() == null ? null : new File(dialog.getDirectory(), dialog.getFile()));
@@ -110,6 +114,10 @@ public final class ImageImportPopup {
         var colors = new ArrayList<ImageMosaic.Material>();
         for (int[] row : cache.getColourFieldCandidates()) {
             if (row[3] != BlockColorCache.CAT_SOLID) continue;
+            if (restricted != null
+                    && restricted.blocks.stream()
+                            .noneMatch(s -> Block.getIdFromBlock(Block.getBlockFromItem(s.getItem())) == row[0]
+                                    && s.getItemDamage() == row[1])) continue;
             Block block = Block.getBlockById(row[0]);
             if (block == null || block instanceof BlockFalling || block.hasTileEntity(row[1])) continue;
             String name = Block.blockRegistry.getNameForObject(block);
@@ -147,7 +155,6 @@ public final class ImageImportPopup {
                     failed = true;
                     return false;
                 }
-                var size = Vec3DInt.from(scaled(width), scaled(height), 1);
                 var mc = Minecraft.getMinecraft();
                 if (mc.theWorld == null
                         || FreecamState.INSTANCE.cameraEntity == null
@@ -155,6 +162,8 @@ public final class ImageImportPopup {
                     failed = true;
                     return false;
                 }
+                var size = ImageMosaic.faceCamera(
+                        placed, scaled(width), scaled(height), FreecamState.INSTANCE.cameraEntity.rotationYaw);
                 var origin = CameraTarget.pastePosition(size);
                 origin = origin.withAxis(1, Math.max(0, Math.min(256 - size.y(), origin.y())));
                 ClipboardPlacementState.INSTANCE.startImage(placed, size, origin, mc.theWorld);
@@ -229,6 +238,20 @@ public final class ImageImportPopup {
         ImGui.sameLine();
         if (ImGui.button(I18n.format("dimensium.image.load")))
             read(new File(path.get().trim()));
+        var palettes = PaletteRegistry.INSTANCE.getCategories();
+        if (!palettes.contains(restricted)) restricted = null;
+        if (ImGui.beginCombo(
+                I18n.format("dimensium.image.palette"),
+                restricted == null
+                        ? I18n.format("dimensium.image.all")
+                        : restricted.name + " (" + restricted.blocks.size() + ")")) {
+            if (ImGui.selectable(I18n.format("dimensium.image.all"), restricted == null)) restricted = null;
+            for (var item : palettes)
+                if (ImGui.selectable(item.name + " (" + item.blocks.size() + ")", restricted == item))
+                    restricted = item;
+            ImGui.endCombo();
+        }
+        if (ImGui.isItemClicked(1)) restricted = null;
         if (ImGui.checkbox(I18n.format("dimensium.image.original"), original)) original = !original;
         if (ImGui.checkbox(I18n.format("dimensium.image.erase"), erase)) erase = !erase;
         if (failed) ImGui.textWrapped(I18n.format("dimensium.image.failed"));

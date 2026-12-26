@@ -15,11 +15,13 @@ import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.tool.Tool;
 import github.thehighcruw.dimensium.editor.tool.creating.modelling.ModellingToolState;
 import github.thehighcruw.dimensium.editor.tool.creating.path.PathToolState;
+import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
 import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.imgui.ToggleableWindow;
 import github.thehighcruw.dimensium.editor.window.popup.SettingsModal;
+import github.thehighcruw.dimensium.shared.BlockSender;
 import imgui.ImGui;
 import imgui.flag.ImGuiCol;
 import imgui.flag.ImGuiCond;
@@ -77,7 +79,9 @@ public class HistoryWindow extends ToggleableWindow {
         long totalBytes = history.totalBytes();
         String totalStr = I18n.format("dimensium.ui.history.total", formatBytes(totalBytes));
         ImGui.text(totalStr);
-        if (EditorWork.active() || history.busy()) {
+        int pending = BlockSender.pendingCount();
+        boolean waiting = pending != 0 && !history.busy();
+        if (EditorWork.active() || history.busy() || waiting || history.showCompletion()) {
             ImGui.textColored(
                     1f,
                     0.8f,
@@ -85,12 +89,12 @@ public class HistoryWindow extends ToggleableWindow {
                     1f,
                     EditorWork.active()
                             ? I18n.format("dimensium.work.preparing") + "  " + EditorWork.progress()
-                            : history.progressText());
+                            : waiting ? I18n.format("dimensium.work.waiting", pending) : history.progressText());
             ImGui.pushStyleColor(ImGuiCol.PlotHistogram, 1f, .72f, .16f, 1f);
             ImGui.progressBar(
-                    EditorWork.active() ? EditorWork.fraction() : history.fraction(),
+                    EditorWork.active() ? EditorWork.fraction() : waiting ? 0 : history.fraction(),
                     -1,
-                    ImGui.getTextLineHeight(),
+                    Math.max(1f, ImGui.getTextLineHeight() * DimensiumConfig.progressBarHeight),
                     "");
             ImGui.popStyleColor();
         }
@@ -183,6 +187,16 @@ public class HistoryWindow extends ToggleableWindow {
             String title = I18n.format(stack.expanding() ? "dimensium.select.extend" : "dimensium.op.stack");
             int count = stack.steps(true) + stack.steps(false);
             return steps(title, stack.steps(false), count, count * 32L, i -> title);
+        }
+        var move = MoveToolState.INSTANCE;
+        if (move.active && move.history.steps() > 0) {
+            int count = move.history.steps();
+            return steps(
+                    I18n.format("dimensium.move.history", move.history.current(), count),
+                    move.history.current(),
+                    count,
+                    96L * (count + 1),
+                    move::stepName);
         }
         if (tool == Tool.MODELLING || tool == Tool.PATH) {
             boolean path = tool == Tool.PATH;

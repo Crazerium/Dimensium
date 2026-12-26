@@ -16,6 +16,16 @@ public class PaletteState {
     public final List<ItemStack> palette = new ArrayList<>();
     public final List<Integer> paletteWeights = new ArrayList<>();
 
+    public void copyFrom(PaletteState other) {
+        if (other == this) return;
+        palette.clear();
+        paletteWeights.clear();
+        for (int i = 0; i < other.palette.size(); i++) {
+            palette.add(other.palette.get(i).copy());
+            paletteWeights.add(other.getWeight(i));
+        }
+    }
+
     public int getWeight(int i) {
         if (i < 0 || i >= paletteWeights.size()) return 1;
         return Math.max(1, paletteWeights.get(i));

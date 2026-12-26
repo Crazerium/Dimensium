@@ -20,10 +20,15 @@ import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.overlay.ViewState;
 import github.thehighcruw.dimensium.editor.tool.Tool;
 import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
+import github.thehighcruw.dimensium.editor.tool.mask.ToolMaskRegistry;
+import github.thehighcruw.dimensium.editor.tool.selecting.box.BoxSelectSection;
+import github.thehighcruw.dimensium.editor.tool.state.EditorFiles;
 import github.thehighcruw.dimensium.editor.window.BrushLimits;
 import github.thehighcruw.dimensium.editor.window.SidebarAction;
+import github.thehighcruw.dimensium.editor.window.ToolMaskEditorWindow;
 import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
+import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.util.UIUtils;
 import imgui.ImGui;
 import imgui.flag.ImGuiCol;
@@ -31,6 +36,7 @@ import imgui.flag.ImGuiHoveredFlags;
 import imgui.flag.ImGuiKey;
 import imgui.flag.ImGuiWindowFlags;
 import imgui.type.ImBoolean;
+import imgui.type.ImInt;
 import imgui.type.ImString;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -78,21 +84,17 @@ public class SettingsModal {
     private final int[] pPathRadius = {20};
     private final ImBoolean pHotbarFirst = new ImBoolean();
     private final int[] pPickerColumns = {9};
-    private final imgui.type.ImInt pendingAxis = new imgui.type.ImInt();
+    private final ImInt pendingAxis = new ImInt();
     private List<String> languages;
-    private final imgui.type.ImInt pendingLanguage = new imgui.type.ImInt();
+    private final ImInt pendingLanguage = new ImInt();
     private final float[] pendingScale = {1.0f};
     private final ImBoolean pendingKeepEditorOpen = new ImBoolean();
     private final ImBoolean pendingEscapeClose = new ImBoolean();
-    private final ImBoolean pendingAutoConfirmBox = new ImBoolean();
     private final ImBoolean pendingSelectionHistory = new ImBoolean();
     private final float[] pendingFastMovementSpeed = {5f};
     private final float[] pendingGizmoSize = {1f};
     private final ImBoolean pendingShowRotationDelta = new ImBoolean();
     private final ImBoolean pendingSelectOnPaste = new ImBoolean();
-    private final ImBoolean pendingSelectOnStack = new ImBoolean();
-    private final ImBoolean pendingExpandOnRelease = new ImBoolean();
-    private final ImBoolean pendingEditBoxOnRelease = new ImBoolean();
     private final ImBoolean pendingCompactSelection = new ImBoolean();
     private final ImBoolean pendingContrastSelection = new ImBoolean();
     private Tool initialTool;
@@ -332,6 +334,15 @@ public class SettingsModal {
     private boolean fromShortcut;
     private final ImString bindSearch = new ImString(192);
 
+    public void bindTool(Tool tool) {
+        if (!Dimensium.toolKeybinds.containsKey(tool)) return;
+        openKeybinds();
+        bindSearch.set(I18n.format(tool.label));
+        fromShortcut = true;
+        searchMode = 1;
+        capturingTool = tool;
+    }
+
     public void openKeybinds() {
         open();
         selectedCategory = 2;
@@ -401,7 +412,6 @@ public class SettingsModal {
         pendingScale[0] = ImGuiManager.INSTANCE.getUIScale();
         pendingKeepEditorOpen.set(DimensiumConfig.keepEditorOpenOnFocusLoss);
         pendingEscapeClose.set(DimensiumConfig.escapeClosesEditor);
-        pendingAutoConfirmBox.set(DimensiumConfig.autoConfirmBox);
         pendingSelectionHistory.set(DimensiumConfig.selectionHistory);
         pendingFastMovementSpeed[0] = DimensiumConfig.fastMovementSpeed;
         pendingGizmoSize[0] = DimensiumConfig.gizmoSize;
@@ -438,9 +448,6 @@ public class SettingsModal {
         pendingAxis.set(DimensiumConfig.axisConvention);
         pendingShowRotationDelta.set(DimensiumConfig.showRotationDelta);
         pendingSelectOnPaste.set(DimensiumConfig.selectOnPaste);
-        pendingSelectOnStack.set(DimensiumConfig.selectOnStack);
-        pendingExpandOnRelease.set(DimensiumConfig.expandOnRelease);
-        pendingEditBoxOnRelease.set(DimensiumConfig.editBoxOnRelease);
         pendingCompactSelection.set(DimensiumConfig.compactSelection);
         pendingContrastSelection.set(DimensiumConfig.contrastSelection);
         initialTool = DimensiumEditorMode.initialTool();
@@ -742,6 +749,7 @@ public class SettingsModal {
         }
     }
 
+    private long nextLanguageScan;
     private static final String POPUP_ID = "settings_modal";
 
     public void renderImGui() {
@@ -858,15 +866,11 @@ public class SettingsModal {
                     || pendingTooltipDelay[0] != DimensiumConfig.toolDescriptionDelayMs
                     || pendingSearchDelay[0] != DimensiumConfig.blockSearchDelayMs
                     || pendingEscapeClose.get() != DimensiumConfig.escapeClosesEditor
-                    || pendingAutoConfirmBox.get() != DimensiumConfig.autoConfirmBox
                     || pendingSelectionHistory.get() != DimensiumConfig.selectionHistory
                     || pendingFastMovementSpeed[0] != DimensiumConfig.fastMovementSpeed
                     || pendingGizmoSize[0] != DimensiumConfig.gizmoSize
                     || pendingShowRotationDelta.get() != DimensiumConfig.showRotationDelta
                     || pendingSelectOnPaste.get() != DimensiumConfig.selectOnPaste
-                    || pendingSelectOnStack.get() != DimensiumConfig.selectOnStack
-                    || pendingExpandOnRelease.get() != DimensiumConfig.expandOnRelease
-                    || pendingEditBoxOnRelease.get() != DimensiumConfig.editBoxOnRelease
                     || pendingCompactSelection.get() != DimensiumConfig.compactSelection
                     || pendingContrastSelection.get() != DimensiumConfig.contrastSelection
                     || initialTool != DimensiumEditorMode.initialTool()
@@ -894,8 +898,6 @@ public class SettingsModal {
                 DimensiumConfig.toolDescriptionDelayMs = Math.max(0, Math.min(2000, pendingTooltipDelay[0]));
                 DimensiumConfig.blockSearchDelayMs = Math.max(0, Math.min(1000, pendingSearchDelay[0]));
                 DimensiumConfig.blenderNavigation = pendingBlender.get();
-                DimensiumConfig.escapeClosesEditor = pendingEscapeClose.get();
-                DimensiumConfig.autoConfirmBox = pendingAutoConfirmBox.get();
                 if (DimensiumConfig.selectionHistory && !pendingSelectionHistory.get())
                     ClientEditHistory.INSTANCE.forgetSelections();
                 DimensiumConfig.selectionHistory = pendingSelectionHistory.get();
@@ -905,48 +907,19 @@ public class SettingsModal {
                 DimensiumConfig.mirrorSize = mirrorSize[0];
                 DimensiumConfig.paletteHistory = paletteHistory[0];
                 DimensiumConfig.blueprintPreviewLimit = thumbnailLimit[0];
-                DimensiumConfig.exitAtCamera = pending_exitAtCamera.get();
-                DimensiumConfig.keepSettings = pending_keepSettings.get();
-                DimensiumConfig.commitSelectionDrag = pending_commitSelectionDrag.get();
-                DimensiumConfig.clearSelectionShortcut = pending_clearSelectionShortcut.get();
-                DimensiumConfig.clearPathShortcut = clearPath.get();
-                DimensiumConfig.selectionTransforms = pending_selectionTransforms.get();
-                DimensiumConfig.scaleOverridesMotion = pending_scaleOverridesMotion.get();
-                DimensiumConfig.zoomToView = pending_zoomToView.get();
-                DimensiumConfig.hoveredMod = pending_hoveredMod.get();
-                DimensiumConfig.showMirrorPlane = pending_showMirrorPlane.get();
-                DimensiumConfig.fitMirrorPlane = pending_fitMirrorPlane.get();
-                DimensiumConfig.followCamera = pFollowCamera.get();
-                DimensiumConfig.rememberTool = pRememberTool.get();
-                DimensiumConfig.centerConflict = pCenterConflict.get();
-                DimensiumConfig.showPressedKeys = pShowPressedKeys.get();
                 DimensiumConfig.gizmoNear = pGizmoNear[0];
                 DimensiumConfig.gizmoFar = pGizmoFar[0];
                 DimensiumConfig.gizmoHit = pGizmoHit[0];
                 DimensiumConfig.directionalRadius = pDirectionalRadius[0];
-                DimensiumConfig.stackConfirmRelease = pStackConfirmRelease.get();
                 DimensiumConfig.stackPreviewCopies = pStackPreviewCopies[0];
                 DimensiumConfig.stackDelay = pStackDelay[0];
-                DimensiumConfig.blockCtrlSelect = pBlockCtrlSelect.get();
-                DimensiumConfig.blockCtrlSculpt = pBlockCtrlSculpt.get();
                 DimensiumConfig.pathRadius = pPathRadius[0];
-                DimensiumConfig.hotbarFirst = pHotbarFirst.get();
                 DimensiumConfig.pickerColumns = pPickerColumns[0];
                 DimensiumConfig.axisConvention = pendingAxis.get();
                 ViewState.INSTANCE.showKeyPresses = DimensiumConfig.showPressedKeys;
-                DimensiumConfig.showRotationDelta = pendingShowRotationDelta.get();
-                DimensiumConfig.selectOnPaste = pendingSelectOnPaste.get();
-                DimensiumConfig.selectOnStack = pendingSelectOnStack.get();
-                DimensiumConfig.expandOnRelease = pendingExpandOnRelease.get();
-                DimensiumConfig.editBoxOnRelease = pendingEditBoxOnRelease.get();
-                DimensiumConfig.compactSelection = pendingCompactSelection.get();
-                DimensiumConfig.contrastSelection = pendingContrastSelection.get();
                 DimensiumConfig.defaultTool = initialTool.name();
-                DimensiumConfig.stackAutoApply = pendingStackAutoApply.get();
-                DimensiumConfig.reserveMovementKeys = pendingReserveMovementKeys.get();
                 DimensiumConfig.limitBrushToSelection = pendingLimitBrushToSelection.get();
                 DimensiumConfig.unrestrictedBrushes = pendingUnrestricted;
-                DimensiumConfig.hideEditorEntities = pendingHideEntities.get();
                 DimensiumConfig.setOrbitUseCursor(pendingOrbitUseCursor.get());
                 DimensiumConfig.setShapeThreshold(pendingShapeThreshold[0]);
                 DimensiumConfig.setToolGridColumns(pendingToolGridColumns[0]);
@@ -974,19 +947,6 @@ public class SettingsModal {
     private String transferResult;
 
     private void renderGeneralSettings(float width) {
-        if (ImGui.collapsingHeader(I18n.format("dimensium.layout.share"))) {
-            if (ImGui.button(I18n.format("dimensium.library.export")))
-                transferResult = LayoutPresetRegistry.INSTANCE.transfer(false)
-                        ? "dimensium.library.done"
-                        : "dimensium.library.failed";
-            ImGui.sameLine();
-            if (ImGui.button(I18n.format("dimensium.library.import")))
-                transferResult = LayoutPresetRegistry.INSTANCE.transfer(true)
-                        ? "dimensium.library.imported"
-                        : "dimensium.library.failed";
-            ImGui.textWrapped("dimensium/presets/{import,export}/*.ini");
-            if (transferResult != null) ImGui.textWrapped(I18n.format(transferResult));
-        }
         if (ImGui.beginCombo(I18n.format("dimensium.settings.general.initial"), I18n.format(initialTool.label))) {
             for (Tool t : Tool.values()) if (ImGui.selectable(I18n.format(t.label), t == initialTool)) initialTool = t;
             ImGui.endCombo();
@@ -996,34 +956,76 @@ public class SettingsModal {
             LayoutPresetRegistry.INSTANCE.resetToDefaults();
             OverlayRenderer.requestResetLayout();
         }
-        ImGui.checkbox(I18n.format("dimensium.settings.exitAtCamera"), pending_exitAtCamera);
-        ImGui.checkbox(I18n.format("dimensium.settings.keepSettings"), pending_keepSettings);
-        ImGui.checkbox(I18n.format("dimensium.settings.followCamera"), pFollowCamera);
-        ImGui.checkbox(I18n.format("dimensium.settings.rememberTool"), pRememberTool);
-        ImGui.checkbox(I18n.format("dimensium.settings.centerConflict"), pCenterConflict);
-        ImGui.checkbox(I18n.format("dimensium.settings.showPressedKeys"), pShowPressedKeys);
+        live("dimensium.settings.exitAtCamera", pending_exitAtCamera, value -> DimensiumConfig.exitAtCamera = value);
+        live("dimensium.settings.keepSettings", pending_keepSettings, value -> DimensiumConfig.keepSettings = value);
+        live("dimensium.settings.followCamera", pFollowCamera, value -> DimensiumConfig.followCamera = value);
+        live("dimensium.settings.rememberTool", pRememberTool, value -> DimensiumConfig.rememberTool = value);
+        live("dimensium.settings.centerConflict", pCenterConflict, value -> DimensiumConfig.centerConflict = value);
+        live(
+                "dimensium.settings.showPressedKeys",
+                pShowPressedKeys,
+                value -> ViewState.INSTANCE.showKeyPresses = DimensiumConfig.showPressedKeys = value);
 
-        ImGui.checkbox(I18n.format("dimensium.settings.general.escape_close"), pendingEscapeClose);
-        ImGui.checkbox(I18n.format("dimensium.settings.general.autoConfirmBox"), pendingAutoConfirmBox);
+        if (ImGui.checkbox(I18n.format("dimensium.settings.hideScreenshot"), DimensiumConfig.hideOnScreenshot)) {
+            DimensiumConfig.hideOnScreenshot = !DimensiumConfig.hideOnScreenshot;
+            saveConfig();
+        }
+        if (ImGui.checkbox(I18n.format("dimensium.settings.rmbPaste"), DimensiumConfig.rmbConfirmPaste)) {
+            DimensiumConfig.rmbConfirmPaste = !DimensiumConfig.rmbConfirmPaste;
+            saveConfig();
+        }
+        if (ImGui.checkbox(I18n.format("dimensium.settings.toggleOperator"), DimensiumConfig.cancelOperatorShortcut)) {
+            DimensiumConfig.cancelOperatorShortcut = !DimensiumConfig.cancelOperatorShortcut;
+            saveConfig();
+        }
+        if (pShowPressedKeys.get()) {
+            String[] corners = {
+                I18n.format("dimensium.keys.br"),
+                I18n.format("dimensium.keys.bl"),
+                I18n.format("dimensium.keys.tr"),
+                I18n.format("dimensium.keys.tl")
+            };
+            ImInt corner = new ImInt(DimensiumConfig.keyPressCorner);
+            if (ImGui.combo(I18n.format("dimensium.keys.corner"), corner, corners)) {
+                DimensiumConfig.keyPressCorner = corner.get();
+                saveConfig();
+            }
+        }
+        live(
+                "dimensium.settings.general.escape_close",
+                pendingEscapeClose,
+                value -> DimensiumConfig.escapeClosesEditor = value);
         ImGui.checkbox(I18n.format("dimensium.settings.general.selectionHistory"), pendingSelectionHistory);
-        ImGui.checkbox(I18n.format("dimensium.settings.general.contrastSelection"), pendingContrastSelection);
-        ImGui.checkbox(I18n.format("dimensium.settings.general.compactSelection"), pendingCompactSelection);
+        live(
+                "dimensium.settings.general.contrastSelection",
+                pendingContrastSelection,
+                value -> DimensiumConfig.contrastSelection = value);
+        live(
+                "dimensium.settings.general.compactSelection",
+                pendingCompactSelection,
+                value -> DimensiumConfig.compactSelection = value);
         help("compact");
-        ImGui.beginDisabled(!pendingAutoConfirmBox.get());
-        ImGui.checkbox(I18n.format("dimensium.settings.general.editBoxOnRelease"), pendingEditBoxOnRelease);
-        ImGui.endDisabled();
-        ImGui.checkbox(I18n.format("dimensium.settings.general.expandOnRelease"), pendingExpandOnRelease);
-        ImGui.checkbox(I18n.format("dimensium.settings.general.selectOnStack"), pendingSelectOnStack);
-        ImGui.checkbox(I18n.format("dimensium.settings.general.selectOnPaste"), pendingSelectOnPaste);
-        ImGui.checkbox(I18n.format("dimensium.settings.general.showRotationDelta"), pendingShowRotationDelta);
-        ImGui.checkbox(I18n.format("dimensium.settings.general.reserveMovementKeys"), pendingReserveMovementKeys);
-        ImGui.checkbox(I18n.format("dimensium.settings.general.limitBrushToSelection"), pendingLimitBrushToSelection);
+        live(
+                "dimensium.settings.general.selectOnPaste",
+                pendingSelectOnPaste,
+                value -> DimensiumConfig.selectOnPaste = value);
+        live(
+                "dimensium.settings.general.showRotationDelta",
+                pendingShowRotationDelta,
+                value -> DimensiumConfig.showRotationDelta = value);
+        live(
+                "dimensium.settings.general.reserveMovementKeys",
+                pendingReserveMovementKeys,
+                value -> DimensiumConfig.reserveMovementKeys = value);
         // A focus change can close this dialog before Apply is clicked.
         if (ImGui.checkbox(I18n.format("dimensium.settings.general.keep_editor_open"), pendingKeepEditorOpen)) {
             DimensiumConfig.keepEditorOpenOnFocusLoss = pendingKeepEditorOpen.get();
             saveConfig();
         }
-        ImGui.checkbox(I18n.format("dimensium.settings.general.hide_entities"), pendingHideEntities);
+        live(
+                "dimensium.settings.general.hide_entities",
+                pendingHideEntities,
+                value -> DimensiumConfig.hideEditorEntities = value);
         ImGui.spacing();
 
         ImGui.text(I18n.format("dimensium.settings.general.ui_scale"));
@@ -1048,7 +1050,8 @@ public class SettingsModal {
         ImGui.spacing();
         ImGui.text(I18n.format("dimensium.settings.general.tool_grid_columns"));
         ImGui.setNextItemWidth(width - 4f);
-        EditorSlider.sliderInt("##tool_grid_columns_slider", pendingToolGridColumns, 3, 20, "%d");
+        EditorSlider.sliderInt(
+                "##tool_grid_columns_slider", pendingToolGridColumns, 3, DimensiumConfig.toolGridColumnsMax, "%d");
 
         ImGui.spacing();
         ImGui.text(I18n.format("dimensium.settings.general.tooltip_delay"));
@@ -1056,6 +1059,29 @@ public class SettingsModal {
         ImGui.textWrapped(I18n.format("dimensium.settings.general.search_delay"));
         EditorSlider.sliderInt("##search_delay", pendingSearchDelay, 0, 1000, "%d ms");
         ImGui.separator();
+        if (ImGui.collapsingHeader(I18n.format("dimensium.layout.share"))) {
+            if (ImGui.button(I18n.format("dimensium.library.export")))
+                transferResult = LayoutPresetRegistry.INSTANCE.transfer(false)
+                        ? "dimensium.library.done"
+                        : "dimensium.library.failed";
+            ImGui.sameLine();
+            if (ImGui.button(I18n.format("dimensium.library.import")))
+                transferResult = LayoutPresetRegistry.INSTANCE.transfer(true)
+                        ? "dimensium.library.imported"
+                        : "dimensium.library.failed";
+            ImGui.textDisabled(".minecraft/dimensium/presets/{import,export}/*.ini");
+            ImGui.sameLine();
+            if (ImGui.smallButton(I18n.format("dimensium.palette.open_dir") + "##presets"))
+                EditorFiles.openLocal("dimensium/presets", true);
+            if (transferResult != null) ImGui.textWrapped(I18n.format(transferResult));
+        }
+        ImGui.separator();
+        if (System.nanoTime() >= nextLanguageScan) {
+            nextLanguageScan = System.nanoTime() + 2_000_000_000L;
+            String selected = languages.get(pendingLanguage.get());
+            languages = I18n.languages();
+            pendingLanguage.set(Math.max(0, languages.indexOf(selected)));
+        }
         String[] names = languages.toArray(new String[0]);
         for (int i = 0; i < names.length; i++)
             names[i] = switch (names[i]) {
@@ -1065,25 +1091,96 @@ public class SettingsModal {
                 default -> names[i];
             };
         ImGui.combo(I18n.format("dimensium.language"), pendingLanguage, names);
-        ImGui.textDisabled("config/dimensium/lang/*.lang");
+        ImGui.textDisabled(".minecraft/config/dimensium/lang/*.lang");
+        ImGui.sameLine();
+        if (ImGui.smallButton(I18n.format("dimensium.palette.open_dir") + "##language"))
+            EditorFiles.openLocal("config/dimensium/lang", true);
+    }
+
+    private void live(String key, ImBoolean toggle, java.util.function.Consumer<Boolean> apply) {
+        if (ImGui.checkbox(I18n.format(key), toggle)) {
+            apply.accept(toggle.get());
+            saveConfig();
+        }
     }
 
     private void help(String key) {
         if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.settings." + key + ".hint"));
     }
 
+    private final ImString toolSearch = new ImString(192);
+    private String toolQuery = "";
+
+    private boolean matchesTool(String key) {
+        return I18n.format(key).toLowerCase(Locale.ROOT).contains(toolQuery);
+    }
+
+    private boolean toolSection(String title, String... settings) {
+        if (!toolQuery.isEmpty()) {
+            boolean match = matchesTool(title);
+            for (String option : settings)
+                if (matchesTool(option)) {
+                    match = true;
+                    break;
+                }
+            if (!match && title.equals("dimensium.settings.general.limitBrushToSelection")) {
+                for (var tool : BrushLimits.TOOLS)
+                    if (matchesTool(tool.label)) {
+                        match = true;
+                        break;
+                    }
+            }
+            if (!match) return false;
+            ImGui.textColored(.55f, .79f, 1f, 1f, I18n.format(title));
+            return true;
+        }
+        return ImGui.collapsingHeader(I18n.format(title));
+    }
+
     private void renderTools() {
+        ImGui.setNextItemWidth(-1);
+        if (ImGui.inputTextWithHint("##findToolSettings", I18n.format("dimensium.settings.search_tools"), toolSearch)) {
+            toolQuery = toolSearch.get().trim().toLowerCase(Locale.ROOT);
+            ImGuiManager.INSTANCE.requestGlyphs(toolSearch.get());
+        }
         ImGui.textDisabled(I18n.format("dimensium.settings.shared"));
-        if (ImGui.collapsingHeader(I18n.format("dimensium.mirror.origin"))) {
-            ImGui.checkbox(I18n.format("dimensium.settings.showMirrorPlane"), pending_showMirrorPlane);
-            ImGui.checkbox(I18n.format("dimensium.settings.fitMirrorPlane"), pending_fitMirrorPlane);
+        if (toolSection(
+                "dimensium.settings.transforms",
+                "dimensium.settings.selectionTransforms",
+                "dimensium.settings.scaleOverridesMotion")) {
+            live(
+                    "dimensium.settings.selectionTransforms",
+                    pending_selectionTransforms,
+                    value -> DimensiumConfig.selectionTransforms = value);
+            help("selectionTransforms");
+            live(
+                    "dimensium.settings.scaleOverridesMotion",
+                    pending_scaleOverridesMotion,
+                    value -> DimensiumConfig.scaleOverridesMotion = value);
+        }
+        if (toolSection(
+                "dimensium.mirror.origin",
+                "dimensium.settings.showMirrorPlane",
+                "dimensium.settings.fitMirrorPlane",
+                "dimensium.settings.mirrorSize")) {
+            live(
+                    "dimensium.settings.showMirrorPlane",
+                    pending_showMirrorPlane,
+                    value -> DimensiumConfig.showMirrorPlane = value);
+            live(
+                    "dimensium.settings.fitMirrorPlane",
+                    pending_fitMirrorPlane,
+                    value -> DimensiumConfig.fitMirrorPlane = value);
             if (!pending_fitMirrorPlane.get())
                 EditorSlider.sliderInt(I18n.format("dimensium.settings.mirrorSize"), mirrorSize, 1, 100, "%d");
         }
-        if (ImGui.collapsingHeader(I18n.format("dimensium.settings.general.limitBrushToSelection"))) {
-            ImGui.checkbox(
+        if (toolSection("dimensium.settings.general.limitBrushToSelection")) {
+            if (ImGui.checkbox(
                     I18n.format("dimensium.settings.general.limitBrushToSelection") + "##all",
-                    pendingLimitBrushToSelection);
+                    pendingLimitBrushToSelection)) {
+                DimensiumConfig.limitBrushToSelection = pendingLimitBrushToSelection.get();
+                saveConfig();
+            }
             ImGui.beginDisabled(!pendingLimitBrushToSelection.get());
             for (Tool t : BrushLimits.TOOLS) {
                 if (ImGui.checkbox(
@@ -1092,7 +1189,15 @@ public class SettingsModal {
             }
             ImGui.endDisabled();
         }
-        if (ImGui.collapsingHeader(I18n.format("dimensium.settings.viewport"))) {
+        if (toolSection(
+                "dimensium.settings.viewport",
+                "dimensium.settings.general.gizmoSize",
+                "dimensium.settings.gizmoNear",
+                "dimensium.settings.gizmoFar",
+                "dimensium.settings.gizmoHit",
+                "dimensium.settings.directionalRadius",
+                "dimensium.settings.zoomToView",
+                "dimensium.settings.hoveredMod")) {
             ImGui.text(I18n.format("dimensium.settings.general.gizmoSize"));
             EditorSlider.sliderFloat("##gizmoSize", pendingGizmoSize, .5f, 5f, "%.2fx");
             ImGui.text(I18n.format("dimensium.settings.gizmoNear"));
@@ -1104,51 +1209,104 @@ public class SettingsModal {
             ImGui.text(I18n.format("dimensium.settings.directionalRadius"));
             EditorSlider.sliderInt("##directionalRadius", pDirectionalRadius, 1, 10000, "%d");
             help("directionalRadius");
-            ImGui.checkbox(I18n.format("dimensium.settings.zoomToView"), pending_zoomToView);
+            live("dimensium.settings.zoomToView", pending_zoomToView, value -> DimensiumConfig.zoomToView = value);
             help("zoomToView");
-            ImGui.checkbox(I18n.format("dimensium.settings.hoveredMod"), pending_hoveredMod);
+            live("dimensium.settings.hoveredMod", pending_hoveredMod, value -> DimensiumConfig.hoveredMod = value);
         }
         ImGui.separator();
         ImGui.textDisabled(I18n.format("dimensium.settings.category.tools"));
-        if (ImGui.collapsingHeader(I18n.format("dimensium.settings.stack"))) {
-            ImGui.checkbox(I18n.format("dimensium.settings.stackConfirmRelease"), pStackConfirmRelease);
+        if (toolSection(
+                "dimensium.settings.stack",
+                "dimensium.settings.stackConfirmRelease",
+                "dimensium.settings.stackPreviewCopies",
+                "dimensium.settings.stackDelay",
+                "dimensium.settings.general.stackAutoApply")) {
+            live(
+                    "dimensium.settings.stackConfirmRelease",
+                    pStackConfirmRelease,
+                    value -> DimensiumConfig.stackConfirmRelease = value);
             ImGui.text(I18n.format("dimensium.settings.stackPreviewCopies"));
             EditorSlider.sliderInt("##stackPreviewCopies", pStackPreviewCopies, 1, 1024, "%d");
             ImGui.text(I18n.format("dimensium.settings.stackDelay"));
             EditorSlider.sliderFloat("##stackDelay", pStackDelay, 0.1f, 5f, "%.2f");
-            ImGui.checkbox(I18n.format("dimensium.settings.general.stackAutoApply"), pendingStackAutoApply);
+            live(
+                    "dimensium.settings.general.stackAutoApply",
+                    pendingStackAutoApply,
+                    value -> DimensiumConfig.stackAutoApply = value);
         }
-        if (ImGui.collapsingHeader(I18n.format("dimensium.settings.select"))) {
-            ImGui.checkbox(I18n.format("dimensium.settings.blockCtrlSelect"), pBlockCtrlSelect);
+        if (toolSection(
+                "dimensium.settings.select",
+                "dimensium.settings.blockCtrlSelect",
+                "dimensium.settings.general.autoConfirmBox",
+                "dimensium.settings.general.editBoxOnRelease",
+                "dimensium.box.post",
+                "dimensium.settings.commitSelectionDrag",
+                "dimensium.settings.clearSelectionShortcut")) {
+            live(
+                    "dimensium.settings.blockCtrlSelect",
+                    pBlockCtrlSelect,
+                    value -> DimensiumConfig.blockCtrlSelect = value);
             help("blockCtrlSelect");
-            ImGui.checkbox(I18n.format("dimensium.settings.commitSelectionDrag"), pending_commitSelectionDrag);
-            ImGui.checkbox(I18n.format("dimensium.settings.clearSelectionShortcut"), pending_clearSelectionShortcut);
-            ImGui.checkbox(I18n.format("dimensium.settings.selectionTransforms"), pending_selectionTransforms);
-            ImGui.checkbox(I18n.format("dimensium.settings.scaleOverridesMotion"), pending_scaleOverridesMotion);
+            BoxSelectSection.drawReleaseOptions();
+            ImGui.beginDisabled(!DimensiumConfig.editBoxOnRelease || !DimensiumConfig.autoConfirmBox);
+            if (ImGui.checkbox(I18n.format("dimensium.box.post"), DimensiumConfig.postTypeSelectionEditing)) {
+                DimensiumConfig.postTypeSelectionEditing = !DimensiumConfig.postTypeSelectionEditing;
+                saveConfig();
+            }
+            if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.box.post_hint"));
+            ImGui.endDisabled();
+            live(
+                    "dimensium.settings.commitSelectionDrag",
+                    pending_commitSelectionDrag,
+                    value -> DimensiumConfig.commitSelectionDrag = value);
+            live(
+                    "dimensium.settings.clearSelectionShortcut",
+                    pending_clearSelectionShortcut,
+                    value -> DimensiumConfig.clearSelectionShortcut = value);
         }
-        if (ImGui.collapsingHeader(I18n.format("dimensium.settings.sculpt"))) {
-            ImGui.checkbox(I18n.format("dimensium.settings.blockCtrlSculpt"), pBlockCtrlSculpt);
+        if (toolSection("dimensium.tool.freehand_select", "dimensium.settings.groupFreehand")) {
+            if (ImGui.checkbox(I18n.format("dimensium.settings.groupFreehand"), DimensiumConfig.groupFreehand)) {
+                SelectionState.INSTANCE.endStroke();
+                DimensiumConfig.groupFreehand = !DimensiumConfig.groupFreehand;
+                saveConfig();
+            }
+            help("groupFreehand");
+        }
+        if (toolSection("dimensium.mask.editor.title", "dimensium.settings.syncMask")) {
+            if (ImGui.checkbox(I18n.format("dimensium.settings.syncMask"), DimensiumConfig.syncMaskEditor)) {
+                DimensiumConfig.syncMaskEditor = !DimensiumConfig.syncMaskEditor;
+                if (DimensiumConfig.syncMaskEditor)
+                    ToolMaskEditorWindow.INSTANCE.selectMask(ToolMaskRegistry.INSTANCE.getActiveMask());
+                saveConfig();
+            }
+        }
+        if (toolSection("dimensium.settings.sculpt", "dimensium.settings.blockCtrlSculpt")) {
+            live(
+                    "dimensium.settings.blockCtrlSculpt",
+                    pBlockCtrlSculpt,
+                    value -> DimensiumConfig.blockCtrlSculpt = value);
             help("blockCtrlSculpt");
         }
-        if (ImGui.collapsingHeader(I18n.format("dimensium.settings.path"))) {
-            ImGui.checkbox(I18n.format("dimensium.settings.clearPath"), clearPath);
+        if (toolSection("dimensium.settings.path", "dimensium.settings.clearPath", "dimensium.settings.pathRadius")) {
+            live("dimensium.settings.clearPath", clearPath, value -> DimensiumConfig.clearPathShortcut = value);
             ImGui.text(I18n.format("dimensium.settings.pathRadius"));
             EditorSlider.sliderInt("##pathRadius", pPathRadius, 1, 10000, "%d");
         }
-        if (ImGui.collapsingHeader(I18n.format("dimensium.library.blueprints"))) {
+        if (toolSection("dimensium.library.blueprints", "dimensium.library.maxPreview")) {
             ImGui.textWrapped(I18n.format("dimensium.library.maxPreview"));
             EditorSlider.sliderInt("##bpLimit", thumbnailLimit, 5000, DimensiumConfig.blueprintPreviewMax, "%d");
         }
-        if (ImGui.collapsingHeader(I18n.format("dimensium.settings.palette"))) {
-            ImGui.checkbox(I18n.format("dimensium.settings.hotbarFirst"), pHotbarFirst);
+        if (toolSection(
+                "dimensium.settings.palette",
+                "dimensium.settings.hotbarFirst",
+                "dimensium.settings.pickerColumns",
+                "dimensium.palette.history")) {
+            live("dimensium.settings.hotbarFirst", pHotbarFirst, value -> DimensiumConfig.hotbarFirst = value);
             ImGui.text(I18n.format("dimensium.settings.pickerColumns"));
             EditorSlider.sliderInt("##pickerColumns", pPickerColumns, 1, DimensiumConfig.pickerColumnLimit, "%d");
-            EditorSlider.sliderInt(
-                    I18n.format("dimensium.palette.history"),
-                    paletteHistory,
-                    1,
-                    DimensiumConfig.paletteHistoryMax,
-                    "%d");
+            ImGui.spacing();
+            ImGui.text(I18n.format("dimensium.palette.history"));
+            EditorSlider.sliderInt("##paletteHistory", paletteHistory, 1, DimensiumConfig.paletteHistoryMax, "%d");
         }
     }
 
@@ -1170,8 +1328,19 @@ public class SettingsModal {
                 pendingOrbitUseCursor);
         ImGui.textDisabled(I18n.format("dimensium.settings.navigation.orbit_use_cursor.hint"));
         ImGui.spacing();
-        if (ImGui.checkbox(I18n.format("dimensium.settings.navigation.blender"), pendingBlender))
+        if (ImGui.checkbox(I18n.format("dimensium.settings.navigation.blender"), pendingBlender)) {
             pendingAxis.set(pendingBlender.get() ? 1 : 0);
+            DimensiumConfig.blenderNavigation = pendingBlender.get();
+            DimensiumConfig.axisConvention = pendingAxis.get();
+            saveConfig();
+        }
+        if (pendingBlender.get()) {
+            if (ImGui.checkbox(I18n.format("dimensium.settings.swapCamera"), DimensiumConfig.swapCameraDrag)) {
+                DimensiumConfig.swapCameraDrag = !DimensiumConfig.swapCameraDrag;
+                saveConfig();
+            }
+            help("swapCamera");
+        }
         ImGui.combo(I18n.format("dimensium.settings.axis"), pendingAxis, new String[] {
             "Y Up (Minecraft / Maya)", "Z Up (Blender)", "X Up"
         });
@@ -1322,6 +1491,9 @@ public class SettingsModal {
             capturingActionIndex = -1;
         }
         ImGui.textDisabled(I18n.format("dimensium.settings.keyPath"));
+        ImGui.sameLine();
+        if (ImGui.smallButton(I18n.format("dimensium.settings.open_file")))
+            EditorFiles.openLocal("config/dimensium.cfg", false);
         ImGui.endChild();
     }
 }

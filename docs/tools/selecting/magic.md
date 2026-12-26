@@ -15,11 +15,11 @@ The Magic Select tool flood-fills a contiguous region of matching blocks from th
 
 | Parameter | Description |
 |---|---|
-| Limit | Maximum number of blocks to select in a single flood fill |
+| Limit | Maximum number of blocks to select in a single flood fill. Defaults to 1,000. |
 | Range | Flood-fill connectivity radius — how far diagonally adjacent blocks are considered connected |
 | Compare type | What counts as a matching block: `Block State` (exact), `Block` (type only), `Solid` (any solid), `Any` (everything) |
 | Direction | Which vertical directions the flood travels: `Both`, `Up only`, `Down only` |
-| Surface only | When enabled, only surface blocks are included in the selection |
+| Surface only | Stay on the plane of the clicked face. Click the top to select a horizontal layer or the side to select a vertical wall. |
 | Corners | When enabled, diagonally connected blocks are included in the flood |
 | Boolean op | How the result combines with the existing selection: `Add`, `Subtract`, `Replace`, `Intersect` |
 

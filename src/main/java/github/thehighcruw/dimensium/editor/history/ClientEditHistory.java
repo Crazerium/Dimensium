@@ -218,6 +218,12 @@ public class ClientEditHistory {
     public int pointer = -1;
     private boolean loaded = false;
 
+    private long showCompletionUntil;
+
+    public boolean showCompletion() {
+        return phase == PacketEditProgress.DONE && showCompletionUntil != 0 && System.nanoTime() < showCompletionUntil;
+    }
+
     private int progressTx;
     private int phase = PacketEditProgress.DONE;
     private int completed, total;
@@ -256,6 +262,8 @@ public class ClientEditHistory {
 
     public String progressText() {
         if (undoAfterUpdates) return I18n.format("dimensium.work.rollback");
+        if (phase == PacketEditProgress.DONE && showCompletion())
+            return I18n.format("dimensium.work.finished", completed);
         String key = phase == PacketEditProgress.UPDATING ? "dimensium.work.updating" : "dimensium.work.writing";
         return I18n.format(key) + "  " + completed + " / " + total;
     }
@@ -289,6 +297,8 @@ public class ClientEditHistory {
         }
         progressTx = txId;
         phase = state;
+        showCompletionUntil =
+                state == PacketEditProgress.DONE && count > 0 && count == size ? System.nanoTime() + 1_200_000_000L : 0;
         completed = count;
         total = size;
         if (finishUndo) EditorActions.undoHistory();
@@ -513,6 +523,7 @@ public class ClientEditHistory {
         paintStrokes.clear();
         restored = null;
         phase = PacketEditProgress.DONE;
+        showCompletionUntil = 0;
         undoAfterUpdates = false;
         cancelling = false;
         entries.clear();

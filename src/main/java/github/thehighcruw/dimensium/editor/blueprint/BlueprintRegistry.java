@@ -87,6 +87,7 @@ public class BlueprintRegistry {
     private void reload() {
         try {
             File dir = BlueprintIO.getBlueprintsDir();
+            long scanStart = dirMtime(dir);
             List<File> files = BlueprintIO.scanBlueprints(dir);
             Map<File, Blueprint> next = new LinkedHashMap<>();
             for (File f : files) {
@@ -101,7 +102,7 @@ public class BlueprintRegistry {
                 headers.putAll(next);
                 revision++;
             }
-            lastDirMtime = dirMtime(dir);
+            lastDirMtime = scanStart;
         } finally {
             synchronized (this) {
                 loading = false;

@@ -124,7 +124,11 @@ public class WorldLines {
     }
 
     public static void drawBox(float x1, float y1, float z1, float x2, float y2, float z2, float width) {
-        boolean invert = beginContrast();
+        drawBox(x1, y1, z1, x2, y2, z2, width, true);
+    }
+
+    static void drawBox(float x1, float y1, float z1, float x2, float y2, float z2, float width, boolean contrast) {
+        boolean invert = contrast && beginContrast();
         try {
             GL11.glDisable(GL11.GL_CULL_FACE);
             Tessellator t = Tessellator.instance;
@@ -162,8 +166,12 @@ public class WorldLines {
     }
 
     static void drawWireframeCache(Tessellator t, float[] verts, float halfW) {
+        drawWireframeCache(t, verts, halfW, true);
+    }
+
+    static void drawWireframeCache(Tessellator t, float[] verts, float halfW, boolean contrast) {
         if (verts == null || verts.length < 6) return;
-        boolean invert = beginContrast();
+        boolean invert = contrast && beginContrast();
         try {
             GL11.glDisable(GL11.GL_CULL_FACE);
             t.startDrawingQuads();

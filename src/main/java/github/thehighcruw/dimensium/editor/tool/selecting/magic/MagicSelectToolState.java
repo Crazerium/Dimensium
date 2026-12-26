@@ -92,12 +92,38 @@ public class MagicSelectToolState {
         return sum <= 3 * tolerance * tolerance;
     }
 
-    public int magicSelectLimit = 10000;
+    public int magicSelectLimit = 1000;
     public int magicSelectRange = 1;
     public boolean magicSelectSurface = false;
     public boolean magicSelectCorners = false;
     public MagicCompareType magicCompareType = MagicCompareType.BLOCK_STATE;
     public MagicDirection magicDirection = MagicDirection.BOTH;
+
+    @com.github.bsideup.jabel.Desugar
+    public record PreviewKey(
+            Vec3DInt position,
+            int side,
+            int limit,
+            int range,
+            boolean corners,
+            MagicCompareType compare,
+            MagicDirection direction,
+            int rgb,
+            int tolerance) {}
+
+    public PreviewKey previewKey(Vec3DInt position, int side) {
+        int rgb = (Math.round(color[0] * 255) << 16) | (Math.round(color[1] * 255) << 8) | Math.round(color[2] * 255);
+        return new PreviewKey(
+                position,
+                magicSelectSurface ? side : -1,
+                magicSelectLimit,
+                magicSelectRange,
+                magicSelectCorners,
+                magicCompareType,
+                magicDirection,
+                rgb,
+                tolerance[0]);
+    }
 
     public Set<Long> floodFillFrom(World world, MovingObjectPosition mop) {
         if (magicCompareType == MagicCompareType.COLOR) BlockColorCache.INSTANCE.init();
@@ -107,6 +133,7 @@ public class MagicSelectToolState {
                 magicSelectLimit,
                 magicSelectRange,
                 magicSelectSurface,
+                mop.sideHit,
                 magicSelectCorners,
                 magicCompareType,
                 magicDirection);

@@ -42,6 +42,7 @@ import github.thehighcruw.dimensium.editor.window.viewport.world.ScalingGizmo;
 import github.thehighcruw.dimensium.editor.window.viewport.world.SelectionRenderer;
 import github.thehighcruw.dimensium.editor.window.viewport.world.TranslationGizmo;
 import github.thehighcruw.dimensium.shared.BlockSender;
+import github.thehighcruw.dimensium.shared.InputHandler;
 import github.thehighcruw.dimensium.shared.KeyConstants;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Mat3DFloat;
@@ -54,6 +55,7 @@ import github.thehighcruw.dimensium.shared.util.WorldUtils;
 import github.thehighcruw.dimensium.tool.BuilderToolState;
 import github.thehighcruw.dimensium.tool.ChangeProposal;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -65,6 +67,7 @@ import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.world.World;
+import org.lwjgl.input.Keyboard;
 
 /**
  * Static helpers for overlay mouse interaction.
@@ -148,6 +151,8 @@ public final class GuiDimensiumOverlay {
                             : axis == ScalingGizmo.Axis.Y ? cps.scale.y() : cps.scale.z();
                     cps.getScalingGizmo().startDrag(mouseX, mouseY, cpsCenter, currentScale, rot);
                 }
+            } else if (button == KeyConstants.RMB && DimensiumConfig.rmbConfirmPaste && !cps.isAnyGizmoDragging()) {
+                confirmClipboardPlacement();
             }
             return;
         }
@@ -214,7 +219,8 @@ public final class GuiDimensiumOverlay {
 
     public static void handleRelease(int button) {
         if (button == KeyConstants.RMB || button == KeyConstants.LMB) SelectionState.INSTANCE.endStroke();
-        if (button == KeyConstants.LMB && BoxSelectToolState.INSTANCE.leftSubtract) {
+        boolean leftSubtract = button == KeyConstants.LMB && BoxSelectToolState.INSTANCE.leftSubtract;
+        if (leftSubtract) {
             BoxSelectToolState.INSTANCE.leftSubtract = false;
             button = KeyConstants.RMB;
         }
@@ -257,6 +263,7 @@ public final class GuiDimensiumOverlay {
             }
             MoveToolState ms = MoveToolState.INSTANCE;
             if (!cps.active && ms.active) {
+                boolean moved = ms.isAnyGizmoDragging();
                 if (ms.snapToGround && ms.isAnyGizmoDragging()) ms.dropToGround(Minecraft.getMinecraft().theWorld);
                 if (ms.viewPlaneGizmo.isDragging()) ms.viewPlaneGizmo.endDrag();
                 if (ms.getAxisTranslationGizmo().isDragging())
@@ -265,6 +272,12 @@ public final class GuiDimensiumOverlay {
                     ms.getPlaneTranslationGizmo().endDrag();
                 if (ms.getRotationGizmo().isDragging()) ms.getRotationGizmo().endDrag();
                 if (ms.getScalingGizmo().isDragging()) ms.getScalingGizmo().endDrag();
+                if (moved) {
+                    ms.recordPose();
+                    if (DimensiumConfig.moveAutoConfirm
+                            && !DimensiumEditorMode.INSTANCE.isInputSuspended()
+                            && ms.history.current() > 0) confirmMove();
+                }
             }
             MoveSelectionState mss = MoveSelectionState.INSTANCE;
             if (mss.active) {
@@ -280,7 +293,6 @@ public final class GuiDimensiumOverlay {
                 if (apply) {
                     var current = SelectionState.INSTANCE;
                     if (current.renderVersion == mss.capturedSelVersion) confirmMoveSelection();
-                    if (passive && current.hasSelection()) mss.edit(current);
                     return;
                 }
             }
@@ -320,15 +332,27 @@ public final class GuiDimensiumOverlay {
                         sel.pendingPos2 = Vec3DInt.from(mop.blockX, mop.blockY, mop.blockZ);
                         sel.pendingPos1 = false;
                         sel.boxConfirmed = true;
+                        BoxSelectToolState box = BoxSelectToolState.INSTANCE;
+                        box.stroke = box.effective(
+                                leftSubtract || InputHandler.isCtrlDown(),
+                                Keyboard.isKeyDown(Keyboard.KEY_LSHIFT) || Keyboard.isKeyDown(Keyboard.KEY_RSHIFT));
                         Vec3DInt size =
                                 sel.pendingPos.minus(sel.pendingPos2).abs().plus(1);
                         // Keep very large boxes editable until explicitly confirmed.
                         if (DimensiumConfig.autoConfirmBox
                                 && SelectionState.fitsCopyLimit(size)
                                 && (long) size.x() * size.y() * size.z() <= 1_048_576L) {
-                            commitBoxSelection(sel, BoxSelectToolState.INSTANCE);
-                            if (DimensiumConfig.editBoxOnRelease && sel.hasSelection())
-                                MoveSelectionState.INSTANCE.edit(sel);
+                            boolean editable = DimensiumConfig.editBoxOnRelease
+                                    && (box.stroke == BooleanOp.ADD || box.stroke == BooleanOp.REPLACE);
+                            Set<Long> base = Collections.emptySet();
+                            if (editable && box.stroke == BooleanOp.ADD && sel.hasSelection()) {
+                                base = new HashSet<>(sel.getSelectedBlocks());
+                                if (DimensiumConfig.postTypeSelectionEditing)
+                                    base.removeAll(SelectionState.aabbBlocks(sel.pendingPos, sel.pendingPos2));
+                            }
+                            commitBoxSelection(sel, box);
+                            if (editable && sel.hasSelection())
+                                MoveSelectionState.INSTANCE.editBox(sel, sel.pendingPos, sel.pendingPos2, base);
                             return;
                         }
                         SelectionRenderer.boxPos1ViewPlaneGizmo.reset();
@@ -364,9 +388,18 @@ public final class GuiDimensiumOverlay {
         }
         long version = sel.renderVersion;
         ms.submittedVersion = version;
+        boolean clear = DimensiumConfig.clearAfterMove;
         BlockSender.sendMove(moveOps, I18n.format("dimensium.action.move"), success -> {
             if (ms.submittedVersion == version) ms.submittedVersion = -1;
-            if (success && sel.renderVersion == version) sel.clearSelection();
+            if (success && sel.renderVersion == version) {
+                if (clear) sel.clearSelection();
+                else {
+                    Set<Long> destination = new HashSet<>();
+                    for (int[] op : moveOps)
+                        if (op[3] != 0) destination.add(SelectionState.pack(Vec3DInt.from(op[0], op[1], op[2])));
+                    sel.applyOp(destination, BooleanOp.REPLACE);
+                }
+            }
         });
         ms.cancel();
     }
@@ -609,10 +642,11 @@ public final class GuiDimensiumOverlay {
         List<int[]> ops = proposalToOps(mts.preview, keepExisting);
         if (!ops.isEmpty()) {
             Runnable restore = mts.restoreAction();
-            BlockSender.sendChunked(
-                    ops,
-                    I18n.format("dimensium.action.modelling"),
-                    (tx, done) -> ClientEditHistory.INSTANCE.rememberDraft(tx, restore, Tool.MODELLING));
+            var select = DimensiumConfig.selectAfterModelling ? BlockSender.selectAfter(false) : null;
+            BlockSender.sendChunked(ops, I18n.format("dimensium.action.modelling"), (tx, done) -> {
+                ClientEditHistory.INSTANCE.rememberDraft(tx, restore, Tool.MODELLING);
+                if (select != null) select.accept(tx, done);
+            });
         }
         mts.clear();
     }
@@ -657,7 +691,7 @@ public final class GuiDimensiumOverlay {
         MoveSelectionState mss = MoveSelectionState.INSTANCE;
         if (!mss.active) return;
         SelectionState sel = SelectionState.INSTANCE;
-        if (!sel.hasSelection()) {
+        if (!sel.hasSelection() || mss.capturedSelVersion != sel.renderVersion) {
             mss.cancel();
             return;
         }
@@ -665,16 +699,19 @@ public final class GuiDimensiumOverlay {
             Vec3DInt newMin = mss.proposedMin.min(mss.proposedMax);
             Vec3DInt newMax = mss.proposedMin.max(mss.proposedMax);
             Vec3DInt size = newMax.minus(newMin).plus(1);
-            if (mss.autoEdit
-                    && (!SelectionState.fitsCopyLimit(size)
-                            || (long) size.x() * size.y() * size.z() > 1048576L
-                            || newMin.y() < 0
-                            || newMax.y() > 255)) {
-                StatusBar.INSTANCE.showMessage("dimensium.clipboard.too_large", DimensiumConfig.maxCopyVolume);
-            } else if (!newMin.equals(mss.originalMin) || !newMax.equals(mss.originalMax))
-                sel.applyOp(SelectionState.aabbBlocks(newMin, newMax), BooleanOp.REPLACE);
+            if (newMin.y() < 0
+                    || newMax.y() > 255
+                    || !SelectionState.fitsCopyLimit(size)
+                    || (long) size.x() * size.y() * size.z() > Math.max(1048576L, sel.size())) {
+                StatusBar.INSTANCE.showMessage(
+                        "dimensium.selection.bounds", DimensiumConfig.maxCopyVolume, Math.max(1048576L, sel.size()));
+            } else if (!newMin.equals(mss.originalMin) || !newMax.equals(mss.originalMax)) {
+                mss.applyBox(sel, newMin, newMax);
+                return;
+            }
         } else {
-            Vec3DInt delta = mss.proposedMin.minus(mss.originalMin);
+            Vec3DInt delta = SelectionState.clampTranslation(
+                    mss.originalMin, mss.originalMax, mss.proposedMin.minus(mss.originalMin));
             if (!delta.equals(Vec3DInt.ZERO)) {
                 Set<Long> translated = new HashSet<>(sel.size());
                 for (long key : sel.getSelectedBlocks()) {

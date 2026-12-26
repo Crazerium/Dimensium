@@ -79,7 +79,9 @@ public class PainterBrush implements BrushStrategy {
         BrushUtil.forBrush(bs, offset -> {
             Vec3DInt pos = coord.plus(offset);
             if (!ChangeProposal.withinSelection(pos)) return;
-            Block existing = WorldUtils.getBlock(world, pos);
+            int[] staged = s.blend ? stagedAt(pos) : null;
+            if (staged != null && s.singleBlend) return;
+            Block existing = staged != null ? Block.getBlockById(staged[0]) : WorldUtils.getBlock(world, pos);
             if (existing == Blocks.air) return;
             if (s.painterMaskSurface && BrushUtil.hasSolidNeighbor(world, pos)) return;
             if (s.blend && !local) {
@@ -93,7 +95,9 @@ public class PainterBrush implements BrushStrategy {
                 }
                 if (target == null || target == Blocks.air) return;
                 BlockColorCache cache = BlockColorCache.INSTANCE;
-                int from = cache.blockColor(Block.getIdFromBlock(existing), WorldUtils.getBlockMetadata(world, pos));
+                int from = cache.blockColor(
+                        Block.getIdFromBlock(existing),
+                        staged == null ? WorldUtils.getBlockMetadata(world, pos) : staged[1]);
                 int to = cache.blockColor(Block.getIdFromBlock(target), targetMeta);
                 double radius = Math.max(1, bs.brushRadius + 1);
                 int step =
@@ -123,9 +127,21 @@ public class PainterBrush implements BrushStrategy {
         });
     }
 
+    static int[] stagedAt(Vec3DInt pos) {
+        var drag = ChangeProposal.getActiveDrag();
+        return drag == null || pos.y() < 0 || pos.y() > 255 ? null : drag.proposed.get(ChangeProposal.packKey(pos));
+    }
+
+    static int blendMetadata(World world, Vec3DInt pos) {
+        var staged = stagedAt(pos);
+        return staged == null ? WorldUtils.getBlockMetadata(world, pos) : staged[1];
+    }
+
     static void paint(World world, Vec3DInt pos, Block existing, Block paint, int meta, boolean replaceType) {
         if (replaceType) {
-            int existingMeta = WorldUtils.getBlockMetadata(world, pos);
+            int existingMeta = PainterToolState.INSTANCE.blend
+                    ? blendMetadata(world, pos)
+                    : WorldUtils.getBlockMetadata(world, pos);
             int[] replacement = BlockFamilyRegistry.applyTypeReplace(existing, existingMeta, paint, meta);
             if (replacement != null) {
                 ChangeProposal.write(world, pos, Block.getBlockById(replacement[0]), replacement[1]);

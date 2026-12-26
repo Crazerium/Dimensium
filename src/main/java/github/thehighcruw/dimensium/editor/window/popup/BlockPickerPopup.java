@@ -364,6 +364,7 @@ public class BlockPickerPopup {
             pickingWorld = true;
             ImGui.closeCurrentPopup();
         }
+        if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.picker.pick_hint"));
         if (inventoryOpen) {
             for (int section = 0; section < 2; section++) {
                 boolean hotbar = (section == 0) == DimensiumConfig.hotbarFirst;

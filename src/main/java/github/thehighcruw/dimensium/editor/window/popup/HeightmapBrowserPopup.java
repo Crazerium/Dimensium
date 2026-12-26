@@ -10,6 +10,7 @@ import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.tool.manipulating.elevation.HeightmapData;
 import github.thehighcruw.dimensium.editor.tool.manipulating.elevation.HeightmapRegistry;
 import github.thehighcruw.dimensium.editor.tool.manipulating.elevation.HeightmapRegistry.HeightmapEntry;
+import github.thehighcruw.dimensium.editor.tool.state.EditorFiles;
 import imgui.ImGui;
 import imgui.ImVec2;
 import imgui.flag.ImGuiCond;
@@ -106,7 +107,7 @@ public class HeightmapBrowserPopup {
             String msg = all.isEmpty()
                     ? I18n.format("dimensium.heightmap.browser.empty")
                     : I18n.format("dimensium.heightmap.browser.noresults");
-            ImGui.textDisabled(msg);
+            ImGui.textWrapped(msg);
         } else {
             float cellTotal = CELL + LABEL_H;
 
@@ -184,12 +185,16 @@ public class HeightmapBrowserPopup {
     }
 
     private void renderSearchBar() {
-        float searchW = POPUP_W - PAD * 2 - 80f;
+        String open = I18n.format("dimensium.palette.open_dir");
+        String reloadLabel = I18n.format("dimensium.heightmap.browser.reload");
+        float searchW = POPUP_W - PAD * 2 - ImGui.calcTextSize(open).x - ImGui.calcTextSize(reloadLabel).x - 48f;
         ImGui.setNextItemWidth(searchW);
         ImGui.inputText("##hm_search", searchBuf);
         if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.heightmap.browser.search.tip"));
         ImGui.sameLine(0, 8f);
-        if (ImGui.button(I18n.format("dimensium.heightmap.browser.reload"))) {
+        if (ImGui.button(open)) EditorFiles.openLocal("dimensium/heightmaps", true);
+        ImGui.sameLine(0, 8f);
+        if (ImGui.button(reloadLabel)) {
             reload();
         }
     }

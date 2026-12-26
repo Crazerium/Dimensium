@@ -6,11 +6,13 @@ package github.thehighcruw.dimensium.editor.window.popup;
 
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.tool.painting.painter.PainterToolState;
+import github.thehighcruw.dimensium.editor.tool.state.EditorFiles;
 import github.thehighcruw.dimensium.editor.tool.state.PaletteRegistry;
 import github.thehighcruw.dimensium.editor.tool.state.PaletteRegistry.PaletteCategory;
 import github.thehighcruw.dimensium.editor.tool.state.PaletteState;
 import github.thehighcruw.dimensium.editor.window.imgui.DeferredItemRender;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
+import github.thehighcruw.dimensium.shared.InputHandler;
 import imgui.ImGui;
 import imgui.flag.ImGuiKey;
 import imgui.flag.ImGuiWindowFlags;
@@ -47,6 +49,35 @@ public final class PaletteBrowser {
         tags.set(single == null ? "" : single.tags);
     }
 
+    private void merge(PaletteRegistry registry) {
+        var combined = new PaletteState();
+        StringBuilder base = new StringBuilder();
+        for (var item : marked) {
+            if (base.length() < 80) {
+                if (base.length() > 0) base.append(" + ");
+                base.append(
+                        item.name,
+                        0,
+                        item.name.offsetByCodePoints(0, Math.min(5, item.name.codePointCount(0, item.name.length()))));
+            }
+            for (int i = 0; i < item.blocks.size(); i++) {
+                combined.palette.add(item.blocks.get(i).copy());
+                combined.paletteWeights.add(item.weight(i));
+            }
+        }
+        String title = base.toString();
+        int n = 2;
+        java.util.Set<String> used = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        for (var item : registry.getCategories()) used.add(item.name);
+        while (used.contains(title)) title = base + " " + n++;
+        if (!registry.storePalette(title, combined)) {
+            result = I18n.format("dimensium.palette.failed");
+            return;
+        }
+        marked.clear();
+        updateMarked(registry.getCategories().get(registry.getCategories().size() - 1));
+    }
+
     private void transfers(PaletteRegistry registry) {
         boolean empty = marked.isEmpty();
         ImGui.beginDisabled(empty);
@@ -64,19 +95,31 @@ public final class PaletteBrowser {
         }
         ImGui.sameLine();
         ImGui.textDisabled(result);
-        ImGui.textDisabled("dimensium/palettes/{import,export}/*.palette");
+        ImGui.textDisabled(".minecraft/dimensium/palettes/{import,export}/*.palette");
+        ImGui.sameLine();
+        if (ImGui.smallButton(I18n.format("dimensium.palette.open_dir")))
+            EditorFiles.openLocal("dimensium/palettes", true);
     }
 
     private void edit(PaletteCategory cat, PaletteRegistry registry) {
         ImGui.setNextItemWidth(-1);
-        ImGui.inputTextWithHint("##rename", I18n.format("dimensium.palette.name"), name);
+        boolean submit = ImGui.inputTextWithHint(
+                "##rename",
+                I18n.format("dimensium.palette.name"),
+                name,
+                imgui.flag.ImGuiInputTextFlags.EnterReturnsTrue);
         ImGui.setNextItemWidth(ImGui.getContentRegionAvailX() * .4f);
-        ImGui.inputTextWithHint("##folder", I18n.format("dimensium.library.folder"), folder);
+        submit |= ImGui.inputTextWithHint(
+                "##folder",
+                I18n.format("dimensium.library.folder"),
+                folder,
+                imgui.flag.ImGuiInputTextFlags.EnterReturnsTrue);
         ImGui.sameLine();
         ImGui.setNextItemWidth(-1);
-        ImGui.inputTextWithHint("##tags", I18n.format("dimensium.library.tags"), tags);
+        submit |= ImGui.inputTextWithHint(
+                "##tags", I18n.format("dimensium.library.tags"), tags, imgui.flag.ImGuiInputTextFlags.EnterReturnsTrue);
         ImGuiManager.INSTANCE.requestGlyphs(name.get() + folder.get() + tags.get());
-        if (ImGui.button(I18n.format("dimensium.library.save"))) {
+        if (ImGui.button(I18n.format("dimensium.library.save")) || submit) {
             failed = !registry.update(
                     cat, name.get().trim(), folder.get().trim(), tags.get().trim());
             if (!failed) updateMarked(cat);
@@ -89,7 +132,7 @@ public final class PaletteBrowser {
             } else removing = cat;
         }
         ImGui.sameLine();
-        if (ImGui.button(I18n.format("dimensium.preview.cancel"))) updateMarked(cat);
+        if (ImGui.button(I18n.format("dimensium.palette.unmark"))) updateMarked(cat);
         if (failed) ImGui.textWrapped(I18n.format("dimensium.palette.failed"));
     }
 
@@ -154,7 +197,6 @@ public final class PaletteBrowser {
             ImGuiManager.INSTANCE.requestGlyphs(search.get());
         String query = search.get().trim().toLowerCase(Locale.ROOT);
         PaletteRegistry registry = PaletteRegistry.INSTANCE;
-        transfers(registry);
         List<PaletteCategory> categories = registry.getCategories();
         PaletteCategory selected = null;
         int shown = 0;
@@ -176,7 +218,7 @@ public final class PaletteBrowser {
                 folders.computeIfAbsent(item.folder, key -> new java.util.ArrayList<>())
                         .add(item);
         }
-        ImGui.beginChild("##saved_palettes", 0, -ImGui.getFrameHeightWithSpacing() * 4.4f, true);
+        ImGui.beginChild("##saved_palettes", 0, -ImGui.getFrameHeightWithSpacing() * 6.3f, true);
         for (String tag : cloud) {
             ImGuiManager.INSTANCE.requestGlyphs(tag);
             if (ImGui.smallButton((tag.equalsIgnoreCase(filter) ? "* " : "") + tag + "##cloud" + tag))
@@ -220,12 +262,16 @@ public final class PaletteBrowser {
                         ImGui.textDisabled("+" + (cat.blocks.size() - count));
                     }
                 }
-                if (ImGui.isMouseClicked(1)
+                if (ImGui.isMouseClicked(0)
+                        && selected == null
                         && ImGui.isWindowHovered()
                         && ImGui.getMousePosX() >= x
                         && ImGui.getMousePosX() <= end
                         && ImGui.getMousePosY() >= y
-                        && ImGui.getMousePosY() < ImGui.getCursorScreenPosY()) updateMarked(cat);
+                        && ImGui.getMousePosY() < ImGui.getCursorScreenPosY()) {
+                    if (!InputHandler.isCtrlDown()) marked.clear();
+                    updateMarked(cat);
+                }
                 ImGui.separator();
             }
         }
@@ -240,7 +286,9 @@ public final class PaletteBrowser {
         if (marked.size() == 1) edit(marked.iterator().next(), registry);
         else if (!marked.isEmpty()) {
             ImGui.text(I18n.format("dimensium.palette.count", marked.size()));
-            if (ImGui.button(I18n.format("dimensium.preview.cancel"))) {
+            if (ImGui.button(I18n.format("dimensium.palette.combine"))) merge(registry);
+            ImGui.sameLine();
+            if (ImGui.button(I18n.format("dimensium.palette.unmark"))) {
                 marked.clear();
                 name.set("");
             }
@@ -268,6 +316,8 @@ public final class PaletteBrowser {
             if (failed || duplicate)
                 ImGui.textWrapped(I18n.format(failed ? "dimensium.palette.failed" : "dimensium.palette.duplicate"));
         }
+        ImGui.separator();
+        transfers(registry);
         if (done) {
             close();
             ImGui.closeCurrentPopup();

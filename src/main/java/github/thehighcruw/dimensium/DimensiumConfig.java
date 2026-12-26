@@ -32,6 +32,15 @@ public class DimensiumConfig {
     @Config.Comment("S scales instead of moving backward")
     public static boolean scaleOverridesMotion = true;
 
+    @Config.Comment("Commit a Move after a handle drag or a valid numeric transform")
+    public static boolean moveAutoConfirm = true;
+
+    public static boolean clearAfterMove = false;
+    public static boolean rmbConfirmPaste = true;
+    public static boolean cancelOperatorShortcut;
+    public static boolean hideOnScreenshot;
+    public static boolean swapCameraDrag;
+
     @Config.Comment("Zoom toward the numpad view target")
     public static boolean zoomToView = true;
 
@@ -46,6 +55,16 @@ public class DimensiumConfig {
 
     @Config.Comment("One undo step per freehand selection stroke")
     public static boolean groupFreehand = true;
+
+    @Config.Comment("History progress bar height as a fraction of text height")
+    @Config.RangeFloat(min = 0.1f, max = 3f)
+    public static float progressBarHeight = 0.45f;
+
+    public static boolean syncMaskEditor = true;
+    public static boolean selectAfterModelling;
+
+    @Config.RangeInt(min = 0, max = 3)
+    public static int keyPressCorner = 0;
 
     @Config.RangeInt(min = 1, max = 100)
     public static int mirrorSize = 5;
@@ -333,8 +352,17 @@ public class DimensiumConfig {
     @Config.Comment("Add stacked copies to the selection")
     public static boolean selectOnStack = false;
 
+    public static boolean stackIncludeAir;
+    public static boolean stackKeep;
+    public static boolean stackUndoResets;
+    public static boolean stackSingleLayer;
+    public static boolean keepExpanding = true;
+
     @Config.Comment("Apply axis expansion on release")
     public static boolean expandOnRelease = true;
+
+    @Config.Comment("Allow edits to remove shared blocks from earlier selections")
+    public static boolean postTypeSelectionEditing = false;
 
     @Config.Comment("Edit corners after adding a box")
     public static boolean editBoxOnRelease = true;
@@ -361,8 +389,12 @@ public class DimensiumConfig {
     public static boolean hideEditorEntities = false;
 
     @Config.Comment("Number of columns in the tool icon grid.")
-    @Config.RangeInt(min = 3, max = 20)
+    @Config.RangeInt(min = 3, max = 256)
     public static int toolGridColumns = 9;
+
+    @Config.Comment("Upper limit of the tool column slider")
+    @Config.RangeInt(min = 3, max = 256)
+    public static int toolGridColumnsMax = 20;
 
     @Config.Comment("Rotation gizmo snap increment in degrees. Set to 0 to disable snapping.")
     @Config.RangeFloat(min = 0.0f, max = 45.0f)

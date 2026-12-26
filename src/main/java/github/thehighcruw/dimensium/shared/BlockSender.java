@@ -191,6 +191,13 @@ public class BlockSender {
         if (accepted && callback != null) callback.run();
     }
 
+    /** Operations awaiting their server-side history snapshot. */
+    public static int pendingCount() {
+        int total = 0;
+        for (var ops : session.pendingAfterOps.values()) total += ops.size();
+        return total;
+    }
+
     public static boolean replayPending() {
         return !session.replayed.isEmpty();
     }

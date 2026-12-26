@@ -24,6 +24,21 @@ final class StackCopies extends AbstractList<int[]> {
         this.size = Math.multiplyExact(source.size(), Math.toIntExact(copies(counts)));
     }
 
+    static List<int[]> layer(List<int[]> blocks, Vec3DInt min, Vec3DInt size, Vec3DInt signs) {
+        List<int[]> face = new java.util.ArrayList<>();
+        outer:
+        for (int[] block : blocks) {
+            for (int axis = 0; axis < 3; axis++) {
+                int sign = signs.get(axis);
+                if (sign == 0) continue;
+                int edge = min.get(axis) + (sign > 0 ? size.get(axis) - 1 : 0);
+                if (block[axis] != edge) continue outer;
+            }
+            face.add(block);
+        }
+        return face;
+    }
+
     static long copies(Vec3DInt counts) {
         return (Math.abs((long) counts.x()) + 1) * (Math.abs((long) counts.y()) + 1) * (Math.abs((long) counts.z()) + 1)
                 - 1;

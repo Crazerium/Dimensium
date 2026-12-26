@@ -37,7 +37,24 @@ public final class I18n {
         return name != null && name.matches("[a-zA-Z0-9_-]{1,48}");
     }
 
+    static void exportDefaults(java.nio.file.Path directory) throws IOException {
+        Files.createDirectories(directory);
+        for (String code : new String[] {"en_US", "ru_RU"}) {
+            var destination = directory.resolve(code + ".lang");
+            if (Files.exists(destination)) continue;
+            try (InputStream source = I18n.class.getResourceAsStream("/assets/dimensium/lang/" + code + ".lang")) {
+                if (source != null) Files.copy(source, destination);
+            }
+        }
+    }
+
     public static List<String> languages() {
+        try {
+            exportDefaults(folder().toPath());
+        } catch (IOException e) {
+            Dimensium.logger.warn("Cannot export language templates", e);
+        }
+        loaded = null;
         var available = new TreeSet<String>();
         available.add("en_US");
         available.add("ru_RU");
@@ -83,7 +100,7 @@ public final class I18n {
 
     public static String format(String key, Object... values) {
         String code = DimensiumConfig.editorLanguage;
-        if (!loaded.equals(code)) load(code);
+        if (!code.equals(loaded)) load(code);
         String label = labels.get(key);
         if (label != null) {
             try {

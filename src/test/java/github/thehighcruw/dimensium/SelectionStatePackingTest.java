@@ -16,7 +16,30 @@ import org.junit.Test;
  */
 public class SelectionStatePackingTest {
 
+    @Test
+    public void translatingAtWorldLimitsKeepsBoxHeight() {
+        var top = Vec3DInt.from(4, 202, 0);
+        var bottom = Vec3DInt.from(4, 2, 0);
+        assertEquals(Vec3DInt.from(3, -2, 5), SelectionState.clampTranslation(top, bottom, Vec3DInt.from(3, -9, 5)));
+        assertEquals(Vec3DInt.from(3, 53, 5), SelectionState.clampTranslation(bottom, top, Vec3DInt.from(3, 58, 5)));
+    }
+
     // ── pack / unpack round-trips ─────────────────────────────────────────────
+
+    @Test
+    public void boxAtBuildHeightNeverWrapsIntoAnotherColumn() {
+        for (int boundary : new int[] {0, 255}) {
+            var box = SelectionState.aabbBlocks(Vec3DInt.from(2, boundary - 1, 4), Vec3DInt.from(3, boundary + 1, 5));
+            assertEquals(8, box.size());
+            for (long key : box) {
+                var point = SelectionState.unpack(key);
+                assertTrue(point.x() >= 2 && point.x() <= 3);
+                assertTrue(Math.abs(boundary - point.y()) <= 1);
+            }
+        }
+        assertTrue(SelectionState.aabbBlocks(Vec3DInt.from(2, -3, 4), Vec3DInt.from(3, -1, 5))
+                .isEmpty());
+    }
 
     @Test
     public void roundTripOrigin() {

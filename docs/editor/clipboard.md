@@ -40,7 +40,9 @@ Use the gizmos on the preview to adjust placement.
 
 Drag the center cube to move freely. Enable **Move along world axes** to keep translation handles aligned with the world after rotating the object. Enable **Rotate around world axes** to align the rotation rings with the world independently of the movement handles. **Snap to ground** rests the lowest block on the surface beneath the center. All three options are also available in the **Move** tool.
 
-Right-clicking leaves the preview open. **Ctrl+Z** undoes a preview move, rotation or scale change. **Ctrl+Y** or **Ctrl+Shift+Z** redoes it. The amber list in **History** shows up to 128 steps. Confirming or cancelling ends this temporary history and restores world undo and redo.
+Right-click or press **Enter** to place the preview. Disable **Right-click to confirm paste** in General settings to keep the preview open on right-click. **Ctrl+Z** undoes a preview move, rotation or scale change. **Ctrl+Y** or **Ctrl+Shift+Z** redoes it. The amber list in **History** shows up to 128 steps. Confirming or cancelling ends this temporary history and restores world undo and redo.
+
+For numeric changes, use **G** to move, **R** to rotate or **S** to scale. Choose an axis, type an amount and press Enter to finish the transform. For example, **G U 5** moves the preview five blocks up. **S Shift+Y 2** doubles the size on the two axes other than the displayed Y axis. **Esc** first cancels an active numeric command. A second press leaves Paste.
 
 Press **Enter**, **Ctrl+V** or **Confirm paste** to place the blocks. Press **Escape** to cancel. A large paste travels in several packets and takes one **Ctrl+Z** to undo.
 

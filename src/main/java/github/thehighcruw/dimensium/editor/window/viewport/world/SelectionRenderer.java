@@ -25,6 +25,7 @@ import github.thehighcruw.dimensium.editor.pipeline.PipelinePreviewState;
 import github.thehighcruw.dimensium.editor.tool.ActiveDragState;
 import github.thehighcruw.dimensium.editor.tool.Tool;
 import github.thehighcruw.dimensium.editor.tool.ToolRegistry;
+import github.thehighcruw.dimensium.editor.tool.creating.fill.FillBrushInput;
 import github.thehighcruw.dimensium.editor.tool.creating.modelling.ModellingToolState;
 import github.thehighcruw.dimensium.editor.tool.creating.path.PathToolState;
 import github.thehighcruw.dimensium.editor.tool.creating.sculpt.SculptBrush;
@@ -40,6 +41,7 @@ import github.thehighcruw.dimensium.editor.tool.manipulating.smooth.SmoothBrushI
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMask;
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMaskRegistry;
 import github.thehighcruw.dimensium.editor.tool.painting.gradient.GradientToolState;
+import github.thehighcruw.dimensium.editor.tool.selecting.BooleanOp;
 import github.thehighcruw.dimensium.editor.tool.selecting.MoveSelectionState;
 import github.thehighcruw.dimensium.editor.tool.selecting.SelectedBlockState;
 import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
@@ -54,6 +56,7 @@ import github.thehighcruw.dimensium.editor.window.FilterSelectionWindow;
 import github.thehighcruw.dimensium.editor.window.SmoothSelectionWindow;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportPanel;
+import github.thehighcruw.dimensium.shared.InputHandler;
 import github.thehighcruw.dimensium.shared.KeyConstants;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Mat3DFloat;
@@ -87,6 +90,7 @@ import net.minecraft.init.Blocks;
 import net.minecraft.util.MovingObjectPosition;
 import net.minecraftforge.client.event.RenderWorldLastEvent;
 import org.lwjgl.BufferUtils;
+import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
 import org.lwjgl.opengl.GL11;
 
@@ -119,12 +123,13 @@ public class SelectionRenderer {
     private int[] cachedSelWire = null;
 
     // Magic select preview dedup — rebuild only when cursor moves to a new block.
-    private Vec3DInt lastMagicPos = null;
+    private MagicSelectToolState.PreviewKey lastMagicPreview;
 
     @SubscribeEvent
     public void onRenderWorldLast(RenderWorldLastEvent event) {
         Minecraft client = Minecraft.getMinecraft();
         boolean active = DimensiumEditorMode.INSTANCE.isActive();
+        if (active && OverlayRenderer.hideForScreenshot()) return;
         if (client.thePlayer == null
                 || (client.currentScreen != null && !(client.currentScreen instanceof EditingModeScreen))) return;
         if (!active && !DimensiumEditorMode.INSTANCE.isBuilderToolsActive() && !SelectionState.INSTANCE.hasSelection())
@@ -187,10 +192,17 @@ public class SelectionRenderer {
                 && (!ImGuiManager.INSTANCE.wantCaptureMouse() || ViewportPanel.INSTANCE.isHovered());
         if (!cameraMoving) {
             if (DimensiumEditorMode.INSTANCE.isActive()
+                    && _previewTool != Tool.FREEHAND_SELECT
                     && !_anyModal
                     && _cursorOnViewport
                     && !TickHandler.INSTANCE.isPaintDragging()) {
-                if ((_previewTool == Tool.SMOOTH || _previewTool == Tool.SCULPT_DRAW)
+                if (_previewTool == Tool.FILL
+                        && !ClipboardPlacementState.INSTANCE.active
+                        && ChangeProposal.getActiveDrag() == null) {
+                    var fill = FillBrushInput.INSTANCE.hoverPreview(mc, RenderUtils.raycastAtCursor());
+                    if (fill != null) renderProposalPreview(mc, camPos, fill);
+                    else ToolRegistry.toolRenderer(_previewTool).renderWorldPreview(mc, camPos);
+                } else if ((_previewTool == Tool.SMOOTH || _previewTool == Tool.SCULPT_DRAW)
                         && ChangeProposal.getActiveDrag() == null
                         && !ClipboardPlacementState.INSTANCE.active) {
                     ChangeProposal hover = _previewTool == Tool.SCULPT_DRAW
@@ -273,7 +285,7 @@ public class SelectionRenderer {
             if (tool == Tool.MAGIC_SELECT && _cursorOnViewport) updateMagicSelectPreview(mc);
             else {
                 bts0.magicPreview = null;
-                lastMagicPos = null;
+                lastMagicPreview = null;
             }
 
             // Rebuild shape proposal before rendering so ShapePlacementState.preview is current.
@@ -307,7 +319,6 @@ public class SelectionRenderer {
                 renderProposalPreview(mc, camPos, StackPlacement.INSTANCE.preview);
             if (bts0.fillPreview != null) renderProposalPreview(mc, camPos, bts0.fillPreview);
             if (bts0.extrudePreview != null) renderProposalPreview(mc, camPos, bts0.extrudePreview);
-            if (bts0.magicPreview != null) renderMagicPreview(mc, camPos, bts0.magicPreview);
             if (ps0.preview != null) renderProposalPreview(mc, camPos, ps0.preview);
             // Building the wire mesh on every partial Distort result would defeat the frame budget.
             if (ActiveDragState.INSTANCE.activeDrag != null && !EditorWork.active())
@@ -329,17 +340,17 @@ public class SelectionRenderer {
 
         // Tool-change commit: if the user left SELECT while a box was confirmed, apply it now.
         if (sel.boxConfirmed && DimensiumEditorMode.INSTANCE.getSelectedTool() != Tool.SELECT) {
-            BoxSelectToolState bts = BoxSelectToolState.INSTANCE;
-            sel.applyOp(SelectionState.aabbBlocks(sel.pendingPos, sel.pendingPos2), bts.booleanOp);
-            sel.boxConfirmed = false;
-            boxPos1ViewPlaneGizmo.reset();
-            boxPos2ViewPlaneGizmo.reset();
-            boxPos1Gizmo.reset();
-            boxPos2Gizmo.reset();
+            GuiDimensiumOverlay.commitBoxSelection(sel, BoxSelectToolState.INSTANCE);
         }
 
-        // Active selection drawn first — teal box renders on top.
+        // Render the live selection tool last so its outline wins on overlapping edges.
         renderSelection(mc, sel, camPos);
+        if (DimensiumEditorMode.INSTANCE.isActive() && !_anyModal && _cursorOnViewport) {
+            if (_previewTool == Tool.FREEHAND_SELECT && !cameraMoving && !TickHandler.INSTANCE.isPaintDragging())
+                ToolRegistry.toolRenderer(_previewTool).renderWorldPreview(mc, camPos);
+            if (_previewTool == Tool.MAGIC_SELECT)
+                renderMagicPreview(mc, camPos, BuilderToolState.INSTANCE.magicPreview);
+        }
 
         // ── Live drag preview: pos1 anchor + AABB to cursor ──────────────────
         boolean selectToolActive = DimensiumEditorMode.INSTANCE.isActive()
@@ -349,14 +360,16 @@ public class SelectionRenderer {
             sel.pendingPos1 = false;
             sel.boxConfirmed = false;
         }
+        boolean subtract =
+                selectToolActive && (sel.pendingPos1 || sel.boxConfirmed) && subtractSelection(sel.boxConfirmed);
         if (sel.pendingPos1) {
             Vec3DDouble pendingTrans = sel.pendingPos.toDouble().minus(camPos);
             GL11.glPushMatrix();
             GL11.glTranslated(pendingTrans.x(), pendingTrans.y(), pendingTrans.z());
             WorldLines.setEyeForTranslation(pendingTrans);
-            GL11.glColor4f(0.2f, 1.0f, 0.8f, 1.0f);
-            if (DimensiumConfig.contrastSelection && selectToolActive) drawBox(.09f, .09f, .09f, .91f, .91f, .91f);
-            else drawBox(0, 0, 0, 1, 1, 1);
+            if (DimensiumConfig.contrastSelection && selectToolActive && !subtract)
+                drawBox(.09f, .09f, .09f, .91f, .91f, .91f);
+            else drawLiveBox(1, 1, 1, 1, subtract);
             GL11.glPopMatrix();
 
             MovingObjectPosition bxMop;
@@ -373,8 +386,7 @@ public class SelectionRenderer {
                 GL11.glPushMatrix();
                 GL11.glTranslated(dragTrans.x(), dragTrans.y(), dragTrans.z());
                 WorldLines.setEyeForTranslation(dragTrans);
-                GL11.glColor4f(0.2f, 1.0f, 0.8f, 0.55f);
-                drawBox(0, 0, 0, mx.x() - mn.x(), mx.y() - mn.y(), mx.z() - mn.z());
+                drawLiveBox(mx.x() - mn.x(), mx.y() - mn.y(), mx.z() - mn.z(), 0.55f, subtract);
                 GL11.glPopMatrix();
             }
         }
@@ -387,8 +399,7 @@ public class SelectionRenderer {
             GL11.glPushMatrix();
             GL11.glTranslated(boxTrans.x(), boxTrans.y(), boxTrans.z());
             WorldLines.setEyeForTranslation(boxTrans);
-            GL11.glColor4f(0.2f, 1.0f, 0.8f, 0.9f);
-            drawBox(0, 0, 0, mx.x() - mn.x(), mx.y() - mn.y(), mx.z() - mn.z());
+            drawLiveBox(mx.x() - mn.x(), mx.y() - mn.y(), mx.z() - mn.z(), 0.9f, subtract);
             GL11.glPopMatrix();
             if (!cameraMoving || gizmoDragging) {
                 boxPos1Gizmo.axisFlip[0] = sel.pendingPos.x() <= sel.pendingPos2.x() ? -1f : 1f;
@@ -479,7 +490,8 @@ public class SelectionRenderer {
         // ── Clipboard paste placement ghost + gizmo ───────────────────────────
         ClipboardPlacementState cps = ClipboardPlacementState.INSTANCE;
         if (cps.active) {
-            if (cps.preview != null) renderProposalPreview(mc, camPos, cps.preview);
+            cps.command.update(cps);
+            if (cps.preview != null && cps.showPreview) renderProposalPreview(mc, camPos, cps.preview);
             if (MirrorOrigin.editing() == null && (!cameraMoving || gizmoDragging)) {
                 Vec3DDouble cpsCenter = cps.center();
                 cps.viewPlaneGizmo.render(cpsCenter, camPos);
@@ -644,7 +656,8 @@ public class SelectionRenderer {
                 WorldLines.setEyeForTranslation(mssTrans);
                 GL11.glColor4f(0.6f, 0.9f, 1.0f, 0.9f);
                 GL11.glLineWidth(2.0f);
-                drawBox(0, 0, 0, msMax.x() - msMin.x() + 1, msMax.y() - msMin.y() + 1, msMax.z() - msMin.z() + 1);
+                if (ViewState.INSTANCE.showSelection || mss.isAnyGizmoDragging())
+                    drawBox(0, 0, 0, msMax.x() - msMin.x() + 1, msMax.y() - msMin.y() + 1, msMax.z() - msMin.z() + 1);
                 GL11.glLineWidth(1.5f);
                 GL11.glPopMatrix();
                 if (!cameraMoving || gizmoDragging) {
@@ -677,7 +690,8 @@ public class SelectionRenderer {
                 || !DimensiumEditorMode.INSTANCE.isActive()
                 || DimensiumEditorMode.INSTANCE.getSelectedTool() != Tool.MOVE
                 || !sel.hasSelection()
-                || ms.submittedVersion == sel.renderVersion) {
+                || ms.submittedVersion == sel.renderVersion
+                || ms.failedVersion == sel.renderVersion) {
             if (ms.active) ms.cancel();
             return;
         }
@@ -688,20 +702,22 @@ public class SelectionRenderer {
         if (ms.preview != null) {
             renderProposalPreview(mc, camPos, ms.preview);
         }
-        float movePulse = 0.5f + 0.5f * (float) Math.sin(System.currentTimeMillis() / 400.0);
-        GL11.glPushMatrix();
-        try {
-            GL11.glTranslated(sel.minX() - camPos.x(), sel.minY() - camPos.y(), sel.minZ() - camPos.z());
-            GL11.glColor4f(1.0f, 0.15f, 0.15f, 0.10f + movePulse * 0.06f);
-            drawFilledBox(sel.width(), sel.height(), sel.depth());
-            GL11.glColor4f(1.0f, 0.2f, 0.2f, 0.85f);
-            GL11.glLineWidth(2.0f);
-            drawBox(0, 0, 0, sel.width(), sel.height(), sel.depth());
-            GL11.glColor4f(1.0f, 1.0f, 1.0f, movePulse * 0.25f);
-            GL11.glLineWidth(1.0f);
-            drawBox(-0.02f, -0.02f, -0.02f, sel.width() + 0.02f, sel.height() + 0.02f, sel.depth() + 0.02f);
-        } finally {
-            GL11.glPopMatrix();
+        if (ViewState.INSTANCE.showSelection) {
+            float movePulse = 0.5f + 0.5f * (float) Math.sin(System.currentTimeMillis() / 400.0);
+            GL11.glPushMatrix();
+            try {
+                GL11.glTranslated(sel.minX() - camPos.x(), sel.minY() - camPos.y(), sel.minZ() - camPos.z());
+                GL11.glColor4f(1.0f, 0.15f, 0.15f, 0.10f + movePulse * 0.06f);
+                if (!ViewState.INSTANCE.outlineOnly) drawFilledBox(sel.width(), sel.height(), sel.depth());
+                GL11.glColor4f(1.0f, 0.2f, 0.2f, 0.85f);
+                GL11.glLineWidth(2.0f);
+                drawBox(0, 0, 0, sel.width(), sel.height(), sel.depth());
+                GL11.glColor4f(1.0f, 1.0f, 1.0f, movePulse * 0.25f);
+                GL11.glLineWidth(1.0f);
+                drawBox(-0.02f, -0.02f, -0.02f, sel.width() + 0.02f, sel.height() + 0.02f, sel.depth() + 0.02f);
+            } finally {
+                GL11.glPopMatrix();
+            }
         }
         if (MirrorOrigin.editing() == null && (!cameraMoving || gizmoDragging)) {
             Vec3DDouble gizmoPos = ms.gizmoPos();
@@ -993,21 +1009,36 @@ public class SelectionRenderer {
 
     // ── Magic select preview (runs each frame while MAGIC_SELECT tool is active) ──
 
+    private static boolean subtractSelection(boolean confirmed) {
+        var box = BoxSelectToolState.INSTANCE;
+        if (confirmed) return (box.stroke == null ? box.booleanOp : box.stroke) == BooleanOp.SUBTRACT;
+        return box.effective(
+                        box.leftSubtract || InputHandler.isCtrlDown(),
+                        Keyboard.isKeyDown(Keyboard.KEY_LSHIFT) || Keyboard.isKeyDown(Keyboard.KEY_RSHIFT))
+                == BooleanOp.SUBTRACT;
+    }
+
+    private static void drawLiveBox(float width, float height, float depth, float alpha, boolean subtract) {
+        if (subtract) GL11.glColor4f(1f, .39f, .03f, 1f);
+        else GL11.glColor4f(.2f, 1f, .8f, alpha);
+        WorldLines.drawBox(0, 0, 0, width, height, depth, WorldLines.W_SEL, !subtract);
+    }
+
     private void updateMagicSelectPreview(Minecraft mc) {
         MovingObjectPosition mop = RenderUtils.raycastAtCursor();
 
         BuilderToolState bts = BuilderToolState.INSTANCE;
         if (mop == null || mop.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK) {
             bts.magicPreview = null;
-            lastMagicPos = null;
+            lastMagicPreview = null;
             return;
         }
 
         Vec3DInt curMopPos = Vec3DInt.from(mop.blockX, mop.blockY, mop.blockZ);
-        if (curMopPos.equals(lastMagicPos)) return;
-        lastMagicPos = curMopPos;
-
         MagicSelectToolState ts = MagicSelectToolState.INSTANCE;
+        MagicSelectToolState.PreviewKey keyForPreview = ts.previewKey(curMopPos, mop.sideHit);
+        if (keyForPreview.equals(lastMagicPreview) && bts.magicPreview != null) return;
+        lastMagicPreview = keyForPreview;
         Set<Long> flooded = ts.floodFillFrom(mc.theWorld, mop);
 
         ChangeProposal p = ChangeProposal.forPreview();
@@ -1044,12 +1075,16 @@ public class SelectionRenderer {
         GL11.glDepthFunc(GL11.GL_LEQUAL);
         GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
         GL11.glDepthMask(false);
-        GL11.glColor4f(0.25f, 1.0f, 0.55f, 0.05f + 0.07f * pulse);
+        boolean subtract = subtractSelection(false);
+        if (subtract) {
+            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+            GL11.glColor4f(1f, .39f, .03f, .23f + .07f * pulse);
+        } else GL11.glColor4f(0.25f, 1.0f, 0.55f, 0.05f + 0.07f * pulse);
         GhostRenderer.drawExteriorFacesSingleColor(t, preview.proposed, null, origin);
         RenderUtils.unsetGhostRendering();
 
         // Wireframe pass.
-        drawProposalWireframe(preview, t, camPos, origin, pulse);
+        drawProposalWireframe(preview, t, camPos, origin, pulse, subtract);
 
         GL11.glPopMatrix();
     }
@@ -1231,43 +1266,49 @@ public class SelectionRenderer {
         Vec3DInt origin = drag.wireOrigin;
         beginProposalRender(mc, camPos, origin);
         Tessellator t = Tessellator.instance;
+        var placement = ClipboardPlacementState.INSTANCE;
+        boolean moving = drag == MoveToolState.INSTANCE.preview;
+        boolean outlineOnly =
+                drag == placement.preview ? placement.outlineOnly : moving && ViewState.INSTANCE.outlineOnly;
+        if (!outlineOnly) {
 
-        // Pass 0: removals — orange tint over existing blocks, exterior faces only.
-        GL11.glDisable(GL11.GL_TEXTURE_2D);
-        GL11.glColor4f(1.0f, 0.40f, 0.10f, 0.70f);
-        GhostRenderer.drawExteriorFacesSingleColor(t, proposed, bm -> bm[0] == 0, origin);
+            // Pass 0: removals — orange tint over existing blocks, exterior faces only.
+            GL11.glDisable(GL11.GL_TEXTURE_2D);
+            GL11.glColor4f(1.0f, 0.40f, 0.10f, 0.70f);
+            GhostRenderer.drawExteriorFacesSingleColor(t, proposed, bm -> bm[0] == 0, origin);
 
-        // Pass 1: additions fully opaque using RenderBlocks for correct non-full-block geometry.
-        GL11.glEnable(GL11.GL_TEXTURE_2D);
-        mc.getTextureManager().bindTexture(TextureMap.locationBlocksTexture);
-        GL11.glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
-        GhostBlockAccess proposalAccess = new GhostBlockAccess(proposed, origin);
-        List<Vec3DInt> addPositions = new ArrayList<>(proposed.size());
-        for (Map.Entry<Long, int[]> e : proposed.entrySet()) {
-            if (e.getValue()[0] != 0)
-                addPositions.add(ChangeProposal.unpackKey(e.getKey()).minus(origin));
+            // Pass 1: additions fully opaque using RenderBlocks for correct non-full-block geometry.
+            GL11.glEnable(GL11.GL_TEXTURE_2D);
+            mc.getTextureManager().bindTexture(TextureMap.locationBlocksTexture);
+            GL11.glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+            GhostBlockAccess proposalAccess = new GhostBlockAccess(proposed, origin);
+            List<Vec3DInt> addPositions = new ArrayList<>(proposed.size());
+            for (Map.Entry<Long, int[]> e : proposed.entrySet()) {
+                if (e.getValue()[0] != 0)
+                    addPositions.add(ChangeProposal.unpackKey(e.getKey()).minus(origin));
+            }
+            GhostRenderer.renderBlocksPass(t, proposalAccess, addPositions);
+
+            // Glow passes — slightly more negative offset so no z-fighting with opaque pass.
+            // glDepthMask(false): glow quads never occlude each other at crease edges.
+            GL11.glDisable(GL11.GL_TEXTURE_2D);
+            GL11.glPolygonOffset(-2.0f, -2.0f);
+            GL11.glDepthFunc(GL11.GL_LEQUAL);
+            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
+            GL11.glDepthMask(false);
+
+            // Additive orange glow over removals — exterior faces only.
+            GL11.glColor4f(1.0f, 0.30f, 0.0f, 0.05f + 0.07f * pulse);
+            GhostRenderer.drawExteriorFacesSingleColor(t, proposed, bm -> bm[0] == 0, origin);
+
+            // Additive blue glow over all additions — exterior faces only.
+            GL11.glColor4f(0.40f, 0.75f, 1.0f, 0.05f + 0.07f * pulse);
+            GhostRenderer.drawExteriorFacesSingleColor(t, proposed, bm -> bm[0] != 0, origin);
         }
-        GhostRenderer.renderBlocksPass(t, proposalAccess, addPositions);
-
-        // Glow passes — slightly more negative offset so no z-fighting with opaque pass.
-        // glDepthMask(false): glow quads never occlude each other at crease edges.
-        GL11.glDisable(GL11.GL_TEXTURE_2D);
-        GL11.glPolygonOffset(-2.0f, -2.0f);
-        GL11.glDepthFunc(GL11.GL_LEQUAL);
-        GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
-        GL11.glDepthMask(false);
-
-        // Additive orange glow over removals — exterior faces only.
-        GL11.glColor4f(1.0f, 0.30f, 0.0f, 0.05f + 0.07f * pulse);
-        GhostRenderer.drawExteriorFacesSingleColor(t, proposed, bm -> bm[0] == 0, origin);
-
-        // Additive blue glow over all additions — exterior faces only.
-        GL11.glColor4f(0.40f, 0.75f, 1.0f, 0.05f + 0.07f * pulse);
-        GhostRenderer.drawExteriorFacesSingleColor(t, proposed, bm -> bm[0] != 0, origin);
         RenderUtils.unsetGhostRendering();
 
         // Pass 3: silhouette wireframe around the exterior of the proposed shape.
-        drawProposalWireframe(drag, t, camPos, origin, pulse);
+        if (!moving || ViewState.INSTANCE.showSelection) drawProposalWireframe(drag, t, camPos, origin, pulse, false);
 
         GL11.glPopMatrix();
     }
@@ -1653,11 +1694,17 @@ public class SelectionRenderer {
      * GL float matrix.
      */
     private static void drawProposalWireframe(
-            ChangeProposal proposal, Tessellator t, Vec3DDouble camPos, Vec3DInt parentOrigin, float pulse) {
+            ChangeProposal proposal,
+            Tessellator t,
+            Vec3DDouble camPos,
+            Vec3DInt parentOrigin,
+            float pulse,
+            boolean subtract) {
         rebuildProposalWireIfNeeded(proposal);
         if (proposal.cachedEdgeMask == null || proposal.cachedEdgeMask.isEmpty()) return;
         GL11.glDisable(GL11.GL_TEXTURE_2D);
-        GL11.glColor4f(1.0f, 1.0f, 0.0f, 0.70f + 0.20f * pulse);
+        if (subtract) GL11.glColor4f(1f, .39f, .03f, 1f);
+        else GL11.glColor4f(1.0f, 1.0f, 0.0f, 0.70f + 0.20f * pulse);
         // Enable depth test so inner silhouette contours behind the shape's own opaque geometry are culled.
         // Offset -2,-2 pulls line quads slightly closer than the opaque block pass (-1,-1), so the outer
         // silhouette passes and inner back-face contours (at greater depth) fail GL_LEQUAL.
@@ -1671,7 +1718,7 @@ public class SelectionRenderer {
         Vec3DDouble localEye = camPos.minus(proposal.wireOrigin.toDouble());
         WorldLines.setEye(localEye);
         float[] wire = GhostRenderer.buildSilhouetteVerts(proposal.cachedEdgeMask, localEye);
-        WorldLines.drawWireframeCache(t, wire, WorldLines.W_SILHOUETTE);
+        WorldLines.drawWireframeCache(t, wire, WorldLines.W_SILHOUETTE, !subtract);
         GL11.glPopMatrix();
         GL11.glDisable(GL11.GL_POLYGON_OFFSET_FILL);
         GL11.glPolygonOffset(0.0f, 0.0f);

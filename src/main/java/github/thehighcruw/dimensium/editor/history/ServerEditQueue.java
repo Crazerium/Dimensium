@@ -17,7 +17,6 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
@@ -49,10 +48,9 @@ public class ServerEditQueue {
      * can be much higher than the old 300. At 20 TPS = 40,000 blocks/sec.
      */
     private static final int BLOCKS_PER_TICK = 2000;
-    // Keep markBlockForUpdate calls per chunk per tick below PlayerManager's S21 threshold (64).
-    // Above 64 the manager sends S21PacketChunkData (full chunk resend) instead of S22
-    // (multi-block-change), which forces the client to rebuild all 16 section renderers.
-    private static final int NOTIFY_PER_CHUNK_PER_TICK = 60;
+    // Let PlayerManager coalesce dense edits into section updates. Budget notifications
+    // across the entire edit, not separately for every affected chunk.
+    private static final int NOTIFY_BUDGET = 4096;
 
     private static final Map<UUID, Queue<PendingEdit>> queues = new HashMap<>();
 
@@ -83,7 +81,7 @@ public class ServerEditQueue {
         int cursor = 0;
         // Chunk columns touched during drain; populated lazily via WorldUtils.packChunkKey.
         final Set<Long> affectedChunks = new HashSet<>();
-        // Ops grouped by chunk key for throttled notification phase (populated when drain completes).
+        // Ops grouped by chunk section for the notification phase (populated when drain completes).
         // null = notify phase not started yet.
         Map<Long, Deque<int[]>> pendingNotify = null;
 
@@ -240,7 +238,7 @@ public class ServerEditQueue {
                     edit.report(PacketEditProgress.UPDATING, 0);
                     edit.pendingNotify = new HashMap<>();
                     for (int[] op : edit.ops) {
-                        long ck = WorldUtils.packChunkKey(op[0] >> 4, op[2] >> 4);
+                        long ck = sectionKey(op);
                         edit.pendingNotify
                                 .computeIfAbsent(ck, k -> new ArrayDeque<>())
                                 .add(op);
@@ -251,27 +249,12 @@ public class ServerEditQueue {
                 continue;
             }
 
-            // Phase 2: drip-feed markBlockForUpdate at NOTIFY_PER_CHUNK_PER_TICK per chunk.
-            // Staying below PlayerManager's threshold of 64 keeps it sending S22PacketMultiBlockChange
-            // (lightweight) instead of S21PacketChunkData (full chunk resend + client rebuild of
-            // all 16 section renderers).
+            // Send whole sections together whenever they fit in the remaining budget.
             if (edit.pendingNotify != null && !edit.pendingNotify.isEmpty()) {
-                PerfTrace.begin("[SERVER] notifyBlocks chunks=" + edit.pendingNotify.size());
+                PerfTrace.begin("[SERVER] notifyBlocks sections=" + edit.pendingNotify.size());
                 PerfTrace.push("markBlockForUpdate");
-                Iterator<Map.Entry<Long, Deque<int[]>>> it =
-                        edit.pendingNotify.entrySet().iterator();
-                while (it.hasNext()) {
-                    Map.Entry<Long, Deque<int[]>> entry = it.next();
-                    Deque<int[]> ops = entry.getValue();
-                    int sent = 0;
-                    while (!ops.isEmpty() && sent < NOTIFY_PER_CHUNK_PER_TICK) {
-                        int[] op = ops.poll();
-                        edit.world.markBlockForUpdate(op[0], op[1], op[2]);
-                        sent++;
-                        edit.notified++;
-                    }
-                    if (ops.isEmpty()) it.remove();
-                }
+                edit.notified += drainNotifications(
+                        edit.pendingNotify, op -> edit.world.markBlockForUpdate(op[0], op[1], op[2]));
                 PerfTrace.pop();
                 PerfTrace.end(10);
                 if (edit.pendingNotify.isEmpty()) {
@@ -284,10 +267,30 @@ public class ServerEditQueue {
         }
     }
 
+    static long sectionKey(int[] op) {
+        // Chunk coordinates inside the world border fit in 22 bits each.
+        return ((long) (op[0] >> 4) << 26) | (((op[2] >> 4) & 0x3fffffL) << 4) | (op[1] >> 4);
+    }
+
+    static int drainNotifications(Map<Long, Deque<int[]>> sections, java.util.function.Consumer<int[]> notify) {
+        int sent = 0;
+        var it = sections.values().iterator();
+        while (it.hasNext() && sent < NOTIFY_BUDGET) {
+            var ops = it.next();
+            if (sent != 0 && ops.size() > NOTIFY_BUDGET - sent) break;
+            while (!ops.isEmpty() && sent < NOTIFY_BUDGET) {
+                notify.accept(ops.removeFirst());
+                sent++;
+            }
+            if (ops.isEmpty()) it.remove();
+        }
+        return sent;
+    }
+
     private static boolean captureAndSend(PendingEdit edit) {
         int[][] before = edit.tiles.prepare(edit.world, edit.ops, edit.batch);
         if (before == null) {
-            reject(edit.player, edit.txId, edit.supportsProgress);
+            rejectInvalidData(edit.player, edit.txId, edit.supportsProgress);
             return false;
         }
         if (edit.ops.size() > BLOCKS_PER_TICK && edit.batch.linked()) {
@@ -303,12 +306,19 @@ public class ServerEditQueue {
         return true;
     }
 
+    public static void rejectInvalidData(EntityPlayerMP player, int txId, boolean supportsProgress) {
+        reject(player, txId, supportsProgress, TileSnapshots.forPlayer(player).failurePosition());
+    }
+
     public static void reject(EntityPlayerMP player, int txId, boolean supportsProgress) {
-        if (supportsProgress)
-            PacketHandler.CHANNEL.sendTo(new PacketEditProgress(txId, PacketEditProgress.REJECTED, 0, 0), player);
+        reject(player, txId, supportsProgress, null);
+    }
+
+    private static void reject(EntityPlayerMP player, int txId, boolean supportsProgress, Vec3DInt failure) {
+        if (supportsProgress) PacketHandler.CHANNEL.sendTo(PacketEditProgress.rejected(txId, failure), player);
         else
-            player.addChatMessage(
-                    new net.minecraft.util.ChatComponentText("Dimensium: unsupported block data. Edit cancelled."));
+            player.addChatMessage(new net.minecraft.util.ChatComponentText(
+                    "Dimensium: unsupported block data. Edit cancelled." + (failure == null ? "" : " " + failure)));
     }
 
     static boolean applyImmediately(

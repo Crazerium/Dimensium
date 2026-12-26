@@ -10,11 +10,15 @@ import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.DimensiumEditorMode;
 import github.thehighcruw.dimensium.editor.handler.EditorActions;
 import github.thehighcruw.dimensium.editor.tool.Tool;
+import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapePlacementState;
+import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
 import github.thehighcruw.dimensium.editor.tool.mask.MaskEntry;
 import github.thehighcruw.dimensium.editor.tool.mask.MaskFolder;
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMask;
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMaskRegistry;
 import github.thehighcruw.dimensium.editor.tool.selecting.BooleanOp;
+import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
+import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.window.AnalyzeWindow;
 import github.thehighcruw.dimensium.editor.window.AutoshadeWindow;
 import github.thehighcruw.dimensium.editor.window.BlockInfoWindow;
@@ -41,6 +45,7 @@ import github.thehighcruw.dimensium.editor.window.ToolMaskListWindow;
 import github.thehighcruw.dimensium.editor.window.TypeReplaceSelectionWindow;
 import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
+import github.thehighcruw.dimensium.editor.window.popup.ImageImportPopup;
 import github.thehighcruw.dimensium.editor.window.popup.SettingsModal;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportPanel;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportRegistry;
@@ -69,6 +74,7 @@ public final class MenuBar {
     private boolean openSaveAsPopup = false;
     private boolean openChanges;
     private static final String[] CHANGE_SECTIONS = {
+        "issue10",
         "workflow",
         "image",
         "libraries",
@@ -97,6 +103,12 @@ public final class MenuBar {
     }
 
     public boolean menuOpen;
+    public boolean closeRequested;
+
+    private void endTopMenu() {
+        if (closeRequested) ImGui.closeCurrentPopup();
+        ImGui.endMenu();
+    }
 
     public void render() {
         menuOpen = false;
@@ -106,27 +118,27 @@ public final class MenuBar {
         if (ImGui.beginMenu(I18n.format("dimensium.menu.edit"))) {
             menuOpen = true;
             renderEditMenu();
-            ImGui.endMenu();
+            endTopMenu();
         }
         if (ImGui.beginMenu(I18n.format("dimensium.menu.select"))) {
             menuOpen = true;
             renderSelectMenu();
-            ImGui.endMenu();
+            endTopMenu();
         }
         if (ImGui.beginMenu(I18n.format("dimensium.menu.view"))) {
             menuOpen = true;
             renderViewMenu();
-            ImGui.endMenu();
+            endTopMenu();
         }
         if (ImGui.beginMenu(I18n.format("dimensium.menu.operations"))) {
             menuOpen = true;
             renderOperationsMenu();
-            ImGui.endMenu();
+            endTopMenu();
         }
         if (ImGui.beginMenu(I18n.format("dimensium.menu.tool_masks"))) {
             menuOpen = true;
             renderToolMasksMenu();
-            ImGui.endMenu();
+            endTopMenu();
         }
         if (ImGui.beginMenu(I18n.format("dimensium.menu.window"))) {
             menuOpen = true;
@@ -268,7 +280,7 @@ public final class MenuBar {
                 LayoutPresetRegistry.INSTANCE.resetToDefaults();
                 OverlayRenderer.requestResetLayout();
             }
-            ImGui.endMenu();
+            endTopMenu();
         }
         if (ImGui.beginMenu(I18n.format("dimensium.menu.help"))) {
             menuOpen = true;
@@ -278,9 +290,10 @@ public final class MenuBar {
             if (ImGui.menuItem(I18n.format("dimensium.menu.help.settings"))) {
                 SettingsModal.INSTANCE.open();
             }
-            ImGui.endMenu();
+            endTopMenu();
         }
 
+        closeRequested = false;
         ImGui.endMainMenuBar();
     }
 
@@ -326,11 +339,18 @@ public final class MenuBar {
         SidebarAction.DRAIN.menuItem();
         SidebarAction.GRAVITY.menuItem();
         SidebarAction.UPDATES.menuItem();
+        if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.op.updates_hint"));
         ImGui.separator();
         SidebarAction.HOLLOW.menuItem();
         SidebarAction.GAPS.menuItem();
         ImGui.separator();
         SidebarAction.COLOUR.menuItem();
+        ImGui.beginDisabled(StackPlacement.INSTANCE.active()
+                || ClipboardPlacementState.INSTANCE.active
+                || MoveToolState.INSTANCE.active
+                || ShapePlacementState.INSTANCE.active);
+        if (ImGui.menuItem(I18n.format("dimensium.image.title"))) ImageImportPopup.INSTANCE.open();
+        ImGui.endDisabled();
         SidebarAction.ANALYZE.menuItem();
     }
 
@@ -512,6 +532,16 @@ public final class MenuBar {
         for (String section : CHANGE_SECTIONS) {
             String key = "dimensium.changes." + section;
             ImGui.textColored(0.55f, 0.79f, 1f, 1f, I18n.format(key));
+            String version =
+                    switch (section) {
+                        case "issue10" -> "0.9.0";
+                        case "workflow", "image", "libraries", "navigation" -> "0.8.0";
+                        case "transforms", "safety" -> "0.5.0";
+                        case "selection", "path" -> "0.2.0";
+                        default -> "0.1.0";
+                    };
+            ImGui.sameLine();
+            ImGui.textDisabled("v" + version);
             ImGui.textWrapped(I18n.format(key + ".body"));
             ImGui.spacing();
             ImGui.separator();

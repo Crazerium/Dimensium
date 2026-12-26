@@ -27,10 +27,22 @@ public class MultiPaletteSection {
     }
 
     public void render() {
+        render(true);
+    }
+
+    public void render(boolean weighted) {
         ImGui.separator();
         ImGui.text(I18n.format("dimensium.ui.section.palette"));
 
         if (ImGui.button(I18n.format("dimensium.palette.browse"))) PaletteBrowser.INSTANCE.open(ps);
+        if (!ps.palette.isEmpty()) {
+            ImGui.sameLine();
+            if (ImGui.button(I18n.format("dimensium.palette.clear_items"))) {
+                ps.palette.clear();
+                ps.paletteWeights.clear();
+            }
+        }
+        while (ps.paletteWeights.size() < ps.palette.size()) ps.paletteWeights.add(1);
         int total = ps.totalPaletteWeight();
 
         for (int i = 0; i < ps.palette.size(); i++) {
@@ -39,22 +51,23 @@ public class MultiPaletteSection {
             if (DeferredItemRender.placeButton("##pal_item_" + i, stack, 16f * ImGuiManager.INSTANCE.getUIScale())) {
                 final int idx = i;
                 OverlayRenderer.picker.open(picked -> {
-                    if (picked != null) ps.palette.set(idx, picked);
+                    if (picked != null && idx < ps.palette.size()) ps.palette.set(idx, picked);
                 });
             }
             ImGui.sameLine();
 
-            weightBuf[0] = ps.getWeight(i);
-            ImGui.setNextItemWidth(80f);
-            if (EditorSlider.sliderInt("##pal_w_" + i, weightBuf, 1, 100)) {
-                ps.setWeight(i, weightBuf[0]);
+            if (weighted) {
+                weightBuf[0] = ps.getWeight(i);
+                ImGui.setNextItemWidth(80f);
+                if (EditorSlider.sliderInt("##pal_w_" + i, weightBuf, 1, 100)) {
+                    ps.setWeight(i, weightBuf[0]);
+                }
+                ImGui.sameLine();
+
+                int pct = total > 0 ? (int) Math.round(ps.getWeight(i) * 100.0 / total) : 0;
+                ImGui.textUnformatted(pct + "%");
+                ImGui.sameLine();
             }
-            ImGui.sameLine();
-
-            int pct = total > 0 ? (int) Math.round(ps.getWeight(i) * 100.0 / total) : 0;
-            ImGui.textUnformatted(pct + "%");
-            ImGui.sameLine();
-
             if (ImGui.button("^##pal_up_" + i) && i > 0) {
                 ItemStack tmpS = ps.palette.remove(i);
                 ps.palette.add(i - 1, tmpS);

@@ -36,7 +36,9 @@ public class RecentBlockHistory {
     public static void add(ItemStack stack) {
         ensureLoaded();
         // remove earlier occurrence of same block+meta
-        history.removeIf(s -> s.getItem() == stack.getItem() && s.getItemDamage() == stack.getItemDamage());
+        history.removeIf(s -> s.getItem() == stack.getItem()
+                && s.getItemDamage() == stack.getItemDamage()
+                && ItemStack.areItemStackTagsEqual(s, stack));
         history.addFirst(stack.copy());
         if (history.size() > MAX) history.removeLast();
         save();

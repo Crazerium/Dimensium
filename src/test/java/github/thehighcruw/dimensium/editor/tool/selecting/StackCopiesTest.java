@@ -24,6 +24,26 @@ public class StackCopiesTest {
         org.junit.Assert.assertEquals(2, from[0]);
     }
 
+    @Test
+    public void layerUsesOutermostFaceAndRetainsAirAndTileData() {
+        var lo = Vec3DInt.from(10, 20, 30);
+        var size = Vec3DInt.from(3, 2, 1);
+        int[] air = {10, 21, 30, 0, 0};
+        int[] tile = {12, 21, 30, 50, 2, 14};
+        var rows = Arrays.asList(source.get(0), air, tile);
+        var up = StackCopies.layer(rows, lo, size, Vec3DInt.from(0, 1, 0));
+        assertEquals(2, up.size());
+        var copies = new StackCopies(up, Vec3DInt.from(1, 1, 1), Vec3DInt.from(0, 2, 0));
+        assertArrayEquals(new int[] {10, 22, 30, 0, 0}, copies.get(0));
+        assertArrayEquals(new int[] {12, 23, 30, 50, 2, 14}, copies.get(3));
+        assertEquals(
+                1, StackCopies.layer(rows, lo, size, Vec3DInt.from(0, -1, 0)).size());
+        assertEquals(
+                2, StackCopies.layer(rows, lo, size, Vec3DInt.from(-1, 0, 0)).size());
+        assertEquals(
+                1, StackCopies.layer(rows, lo, size, Vec3DInt.from(1, 0, 0)).size());
+    }
+
     private final List<int[]> source = Arrays.asList(new int[] {10, 20, 30, 35, 3}, new int[] {12, 21, 30, 1, 0});
 
     @Test

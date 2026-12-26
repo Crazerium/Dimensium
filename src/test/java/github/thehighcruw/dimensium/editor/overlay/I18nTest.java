@@ -13,6 +13,21 @@ import org.junit.Test;
 
 public class I18nTest {
 
+    @org.junit.Rule
+    public org.junit.rules.TemporaryFolder temp = new org.junit.rules.TemporaryFolder();
+
+    @Test
+    public void templatesAreExportedOnceAndNeverOverwriteUserChanges() throws Exception {
+        var dir = temp.newFolder().toPath().resolve("lang");
+        I18n.exportDefaults(dir);
+        var ru = dir.resolve("ru_RU.lang");
+        org.junit.Assert.assertTrue(java.nio.file.Files.size(ru) > 0);
+        org.junit.Assert.assertTrue(java.nio.file.Files.size(dir.resolve("en_US.lang")) > 0);
+        java.nio.file.Files.write(ru, new byte[] {1, 2});
+        I18n.exportDefaults(dir);
+        assertEquals(2, java.nio.file.Files.size(ru));
+    }
+
     @Test
     public void keysAreScopedAndOverrideOnlyDefinedTranslations() throws Exception {
         var labels = new HashMap<String, String>();

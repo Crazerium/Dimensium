@@ -19,6 +19,7 @@ import github.thehighcruw.dimensium.editor.window.imgui.DeferredItemRender;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.imgui.ToggleableWindow;
 import github.thehighcruw.dimensium.editor.window.imgui.ToolIconCache;
+import github.thehighcruw.dimensium.editor.window.popup.SettingsModal;
 import github.thehighcruw.dimensium.shared.util.UIUtils;
 import imgui.ImGui;
 import imgui.flag.ImGuiCond;
@@ -126,7 +127,9 @@ public class ToolWindow extends ToggleableWindow {
 
     private void renderToolGrid() {
         float available = ImGui.getContentRegionAvailX();
-        int cols = DimensiumConfig.toolGridColumns;
+        int cols = Math.max(
+                1, Math.min(Math.min(DimensiumConfig.toolGridColumns, DimensiumConfig.toolGridColumnsMax), (int)
+                        (available / 10)));
         float gap = 2f;
         float iconSize = (available - gap * (cols - 1)) / cols - DeferredItemRender.ITEM_PAD * 2f;
         Tool selectedTool = DimensiumEditorMode.INSTANCE.getSelectedTool();
@@ -141,6 +144,7 @@ public class ToolWindow extends ToggleableWindow {
                 DimensiumEditorMode.INSTANCE.selectTool(tool);
             }
             if (ImGui.isItemHovered()) hovered = tool;
+            if (ImGui.isItemClicked(1)) SettingsModal.INSTANCE.bindTool(tool);
         }
         renderToolTooltip(DimensiumEditorMode.INSTANCE.isInputSuspended() ? null : hovered);
     }
@@ -161,10 +165,23 @@ public class ToolWindow extends ToggleableWindow {
             ImGui.textDisabled(
                     UIUtils.getKeyShortcutName(binding.getKeyCode(), Dimensium.toolKeybindMods.getOrDefault(tool, 0)));
         }
+        if (binding != null && binding.getKeyCode() == Keyboard.KEY_NONE) {
+            ImGui.sameLine();
+            ImGui.textDisabled(I18n.format("dimensium.settings.bind_new"));
+        }
+        if (binding != null && binding.getKeyCode() != Keyboard.KEY_NONE)
+            ImGui.textDisabled(I18n.format("dimensium.settings.bind_tool"));
         if (now - hoverStart >= DimensiumConfig.toolDescriptionDelayMs * 1_000_000L) {
             ImGui.separator();
             ImGui.pushTextWrapPos(ImGui.getFontSize() * 18f);
             ImGui.textUnformatted(I18n.format(tool.label + ".description"));
+            if (tool == Tool.MOVE
+                    || (DimensiumConfig.selectionTransforms
+                            && (tool == Tool.SELECT
+                                    || tool == Tool.MAGIC_SELECT
+                                    || tool == Tool.FREEHAND_SELECT
+                                    || tool == Tool.LASSO_SELECT)))
+                ImGui.textUnformatted(I18n.format("dimensium.settings.transform_motion"));
             ImGui.popTextWrapPos();
         }
         ImGui.endTooltip();

@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.tool.creating.modelling;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.tool.ToolSection;
 import github.thehighcruw.dimensium.editor.tool.creating.modelling.ModellingToolState.Mode;
@@ -42,6 +43,10 @@ public class ModellingSection implements ToolSection {
             state.mode = modes[modeIdx.get()];
         }
 
+        if (ImGui.checkbox(I18n.format("dimensium.model.select_after"), DimensiumConfig.selectAfterModelling)) {
+            DimensiumConfig.selectAfterModelling = !DimensiumConfig.selectAfterModelling;
+            DimensiumConfig.save();
+        }
         PasteMode[] pasteModes = PasteMode.values();
         String[] pasteModeLabels = new String[pasteModes.length];
         for (int i = 0; i < pasteModes.length; i++) pasteModeLabels[i] = I18n.format(pasteModes[i].label);

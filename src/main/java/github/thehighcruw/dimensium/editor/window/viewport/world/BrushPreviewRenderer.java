@@ -14,6 +14,7 @@ import github.thehighcruw.dimensium.editor.tool.ToolRenderer;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushShape;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushState;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushUtil;
+import github.thehighcruw.dimensium.shared.InputHandler;
 import github.thehighcruw.dimensium.shared.KeyConstants;
 import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
@@ -46,6 +47,7 @@ public class BrushPreviewRenderer {
 
         Vec3DInt cursor = Vec3DInt.from(mop.blockX, mop.blockY, mop.blockZ);
         Tool activeTool = DimensiumEditorMode.INSTANCE.getSelectedTool();
+        boolean subtract = activeTool == Tool.FREEHAND_SELECT && InputHandler.isCtrlDown();
         BrushState bs = BrushState.INSTANCE;
         int sx = bs.brushRadius;
         int sy = bs.brushShape.hasHeight ? bs.brushHeight : bs.brushRadius;
@@ -72,7 +74,8 @@ public class BrushPreviewRenderer {
                 float pulse = 0.22f + 0.13f * (float) Math.sin(System.currentTimeMillis() / 180.0);
                 GL11.glPushMatrix();
                 GL11.glTranslated(-camPos.x(), -camPos.y(), -camPos.z());
-                GL11.glColor4f(0.35f, 0.75f, 1.0f, pulse);
+                if (subtract) GL11.glColor4f(1f, 0.39f, 0.03f, pulse);
+                else GL11.glColor4f(0.35f, 0.75f, 1.0f, pulse);
                 Tessellator t = Tessellator.instance;
                 t.startDrawingQuads();
                 int batched = 0;
@@ -96,7 +99,8 @@ public class BrushPreviewRenderer {
 
                 HashMap<Long, Integer> affectedEdgeMask = outlineWireframeFromSet(affectedSet);
                 if (affectedEdgeMask != null && !affectedEdgeMask.isEmpty()) {
-                    GL11.glColor4f(1.0f, 1.0f, 0.0f, 0.9f);
+                    if (subtract) GL11.glColor4f(1f, 0.39f, 0.03f, 0.9f);
+                    else GL11.glColor4f(1.0f, 1.0f, 0.0f, 0.9f);
                     GL11.glPushMatrix();
                     Vec3DDouble brushTrans =
                             cursor.toDouble().minus(brushSize.toDouble()).minus(camPos);
@@ -105,7 +109,8 @@ public class BrushPreviewRenderer {
                     WorldLines.drawWireframeCache(
                             Tessellator.instance,
                             GhostRenderer.buildSilhouetteVerts(affectedEdgeMask, WorldLines.eye),
-                            WorldLines.W_SILHOUETTE);
+                            WorldLines.W_SILHOUETTE,
+                            !subtract);
                     GL11.glPopMatrix();
                 }
             }
@@ -134,7 +139,8 @@ public class BrushPreviewRenderer {
                     float dot = (float) viewDir.dot(Vec3DDouble.from(
                             GhostRenderer.NX[faceDir], GhostRenderer.NY[faceDir], GhostRenderer.NZ[faceDir]));
                     float brightness = 0.25f + 0.75f * Math.max(0f, dot);
-                    GL11.glColor4f(brightness, brightness, brightness, 0.12f);
+                    if (subtract) GL11.glColor4f(1f, 0.39f, 0.03f, 0.24f);
+                    else GL11.glColor4f(brightness, brightness, brightness, 0.12f);
                     tf.startDrawingQuads();
                     int batched = 0;
                     for (long pk : cachedBrushSet) {
@@ -157,7 +163,8 @@ public class BrushPreviewRenderer {
             }
 
             // Outline edges — yellow, depth-tested so inner contours hidden by the face pass are culled.
-            GL11.glColor4f(1.0f, 1.0f, 0.0f, 0.35f);
+            if (subtract) GL11.glColor4f(1f, 0.39f, 0.03f, 0.92f);
+            else GL11.glColor4f(1.0f, 1.0f, 0.0f, 0.35f);
             GL11.glEnable(GL11.GL_DEPTH_TEST);
             GL11.glDepthFunc(GL11.GL_LEQUAL);
             GL11.glEnable(GL11.GL_POLYGON_OFFSET_FILL);
@@ -166,9 +173,10 @@ public class BrushPreviewRenderer {
                 WorldLines.drawWireframeCache(
                         Tessellator.instance,
                         GhostRenderer.buildSilhouetteVerts(brushEdgeMask, WorldLines.eye),
-                        WorldLines.W_SILHOUETTE);
+                        WorldLines.W_SILHOUETTE,
+                        !subtract);
             } else {
-                SelectionRenderer.drawBox(0, 0, 0, sx * 2 + 1, sy * 2 + 1, sx * 2 + 1);
+                WorldLines.drawBox(0, 0, 0, sx * 2 + 1, sy * 2 + 1, sx * 2 + 1, WorldLines.W_SEL, !subtract);
             }
             GL11.glDisable(GL11.GL_POLYGON_OFFSET_FILL);
             GL11.glPolygonOffset(0.0f, 0.0f);

@@ -168,7 +168,7 @@ public class PacketBlockList implements IPacket {
             PerfTrace.pop();
             PerfTrace.push("applyBlocks");
             if (!ServerEditQueue.replay(handler.playerEntity, accumulated))
-                ServerEditQueue.reject(handler.playerEntity, transactionId, supportsProgress);
+                ServerEditQueue.rejectInvalidData(handler.playerEntity, transactionId, supportsProgress);
             else if (supportsProgress)
                 PacketHandler.CHANNEL.sendTo(
                         new PacketEditProgress(transactionId, PacketEditProgress.REPLAYED, 0, 0), handler.playerEntity);

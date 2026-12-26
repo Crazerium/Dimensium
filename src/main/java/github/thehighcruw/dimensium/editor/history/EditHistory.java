@@ -171,7 +171,7 @@ public class EditHistory {
         TileSnapshots.Batch batch = new TileSnapshots.Batch();
         int[][] before = tiles.prepare(world, ops, batch);
         if (before == null) {
-            ServerEditQueue.reject(player, txId, false);
+            ServerEditQueue.rejectInvalidData(player, txId, false);
             return;
         }
         if (!ServerEditQueue.applyImmediately(world, tiles, ops, before, batch)) {

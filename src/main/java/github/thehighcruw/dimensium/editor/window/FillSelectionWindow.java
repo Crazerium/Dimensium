@@ -8,7 +8,8 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.overlay.OverlayRenderer;
-import github.thehighcruw.dimensium.editor.window.imgui.DeferredItemRender;
+import github.thehighcruw.dimensium.editor.tool.painting.MultiPaletteSection;
+import github.thehighcruw.dimensium.editor.tool.state.PaletteState;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.imgui.ToggleableWindow;
 import github.thehighcruw.dimensium.shared.BlockSender;
@@ -23,7 +24,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import net.minecraft.block.Block;
-import net.minecraft.item.ItemStack;
 
 @SideOnly(Side.CLIENT)
 public class FillSelectionWindow extends ToggleableWindow {
@@ -38,13 +38,13 @@ public class FillSelectionWindow extends ToggleableWindow {
     private static final int MODE_FILL_TOP = 3;
     private static final int MODE_FILL_BOTTOM = 4;
 
-    private ItemStack selectedBlock = null;
+    private final PaletteState palette = new PaletteState();
+    private final MultiPaletteSection editor = new MultiPaletteSection(palette);
     private final ImInt fillMode = new ImInt(MODE_FILL_ALL);
 
     private FillSelectionWindow() {}
 
     public void open() {
-        selectedBlock = null;
         fillMode.set(MODE_FILL_ALL);
         open = true;
     }
@@ -54,13 +54,13 @@ public class FillSelectionWindow extends ToggleableWindow {
     }
 
     public void renderImGui() {
-        if (!open) return;
+        if (!open || OverlayRenderer.picker.pickingWorld()) return;
 
         float scale = ImGuiManager.INSTANCE.getUIScale();
         float vpW = ImGui.getIO().getDisplaySizeX(), vpH = ImGui.getIO().getDisplaySizeY();
-        float w = 320f * scale;
+        float w = 405f * scale;
         ImGui.setNextWindowPos((vpW - w) * 0.5f, vpH * 0.3f, ImGuiCond.Appearing);
-        ImGui.setNextWindowSize(w, 240f * scale, ImGuiCond.Appearing);
+        ImGui.setNextWindowSize(w, 350f * scale, ImGuiCond.Appearing);
 
         ImBoolean pOpen = new ImBoolean(true);
         boolean visible = ImGui.begin(I18n.format("dimensium.op.fill.title") + WINDOW_ID, pOpen);
@@ -68,7 +68,7 @@ public class FillSelectionWindow extends ToggleableWindow {
 
         if (visible) {
             boolean hasSel = SelectionState.INSTANCE.hasSelection();
-            boolean canApply = selectedBlock != null && hasSel;
+            boolean canApply = !palette.palette.isEmpty() && hasSel;
 
             float windowW = ImGui.getWindowWidth();
             float btnW = 70f * scale;
@@ -80,25 +80,9 @@ public class FillSelectionWindow extends ToggleableWindow {
                 ImGui.separator();
             }
 
-            float cellSize = 20f * scale;
-
-            if (selectedBlock != null) {
-                if (DeferredItemRender.placeButton("##fill_block", selectedBlock, cellSize * 0.5f, false)) {
-                    openPicker();
-                }
-                ImGui.sameLine();
-                ImGui.text(selectedBlock.getDisplayName());
-            } else {
-                if (ImGui.button(
-                        I18n.format("dimensium.op.replace.no_block") + "##fill_pick",
-                        0,
-                        cellSize
-                                + DeferredItemRender.ITEM_PAD * 2f
-                                + ImGui.getStyle().getFramePaddingY() * 2f)) {
-                    openPicker();
-                }
-            }
-
+            if (!PaletteState.INSTANCE.palette.isEmpty() && ImGui.button(I18n.format("dimensium.palette.use_current")))
+                palette.copyFrom(PaletteState.INSTANCE);
+            editor.render();
             ImGui.spacing();
 
             String[] modeLabels = {
@@ -127,24 +111,20 @@ public class FillSelectionWindow extends ToggleableWindow {
         if (!pOpen.get()) close();
     }
 
-    private void openPicker() {
-        OverlayRenderer.picker.open(stack -> selectedBlock = stack);
-    }
-
     private void applyFill() {
         SelectionState sel = SelectionState.INSTANCE;
-        if (!sel.hasSelection() || selectedBlock == null) return;
-        Block block = Block.getBlockFromItem(selectedBlock.getItem());
-        if (block == null) return;
-        int blockId = Block.getIdFromBlock(block);
-        int blockMeta = selectedBlock.getItemDamage();
+        if (!sel.hasSelection() || palette.palette.isEmpty()) return;
+        var random = java.util.concurrent.ThreadLocalRandom.current();
+        int weight = palette.totalPaletteWeight();
         Set<Long> selected = sel.getSelectedBlocks();
         List<int[]> ops = new ArrayList<>();
 
         for (long key : selected) {
             Vec3DInt cv = SelectionState.unpack(key);
             if (matchesFillMode(selected, cv, fillMode.get())) {
-                ops.add(cv.toBlockOp(blockId, blockMeta));
+                var stack = palette.samplePaletteAt(random.nextInt(weight));
+                var block = Block.getBlockFromItem(stack.getItem());
+                if (block != null) ops.add(cv.toBlockOp(Block.getIdFromBlock(block), stack.getItemDamage()));
             }
         }
 

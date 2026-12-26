@@ -6,9 +6,17 @@ package github.thehighcruw.dimensium.editor.handler;
 
 import static org.junit.Assert.*;
 
+import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
 import org.junit.Test;
 
 public class MoveCommandTest {
+
+    @Test
+    public void shiftExcludesAnAxisAndUniformScaleUsesAllThree() {
+        org.junit.Assert.assertEquals(Vec3DFloat.from(2, 1, 2), MoveCommand.components(1, true, 2, 1));
+        org.junit.Assert.assertEquals(Vec3DFloat.from(0, 0, -8), MoveCommand.components(2, false, -8, 0));
+        org.junit.Assert.assertEquals(Vec3DFloat.from(3, 3, 3), MoveCommand.components(-1, false, 3, 1));
+    }
 
     @Test
     public void signedProductsAndIncompleteInput() {

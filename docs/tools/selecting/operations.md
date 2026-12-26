@@ -13,7 +13,9 @@ Drag another axis before confirming to make a plane or a 3D grid. **Ctrl+Z** can
 
 Type a count followed by a direction in Stack. For example, `3 E` followed by `2 U` creates a four-by-three grid including the source. Use `U/D` for up/down, `N/S/W/E` for compass directions and `L/R/F/B` for left/right/forward/back. Face a cardinal direction for camera-relative input. Enable **Apply Stack immediately after typing a direction** for single-step placement.
 
-Only selected non-air blocks are copied. The clipboard and original selection stay intact. **Enter** or **Place copies** commits the entire stack as one undoable edit. **Esc** cancels the preview. Large previews use a bounding box. The default limit is 1,048,576 new blocks per stack, set by `maxStackBlocks`.
+**Shift+S** starts Stack. The source mask filters blocks without changing the step size. A destination mask checks the blocks at the target. For example, use a source-only mask to copy columns into empty space at the spacing of the full selection. Enable **Include air** to erase blocks at matching empty positions. **Stack only the outer layer** repeats one face in the chosen direction. Set it before dragging. **Keep stacking** resets the handles after placing. **Ctrl+E** starts Expand. Both shortcuts can be rebound.
+
+**Enter** or **Place copies** commits the entire stack as one undoable edit. **Esc** cancels the preview. Large previews use a bounding box. The default limit is 1,048,576 new blocks per stack, set by `maxStackBlocks`.
 
 ## Selection Shape Operations
 
@@ -79,7 +81,7 @@ These operations write to the world. All require an active selection.
 
 ### Fill (modal)
 
-Opens a dialog to pick a block and a fill mode.
+Choose a palette or assemble one with **Add block**. Weights of 30 and 70 give each position a 30% and 70% chance of receiving the respective block. A single block fills every matching position.
 
 | Mode | Description |
 |---|---|
@@ -91,7 +93,7 @@ Opens a dialog to pick a block and a fill mode.
 
 ### Replace
 
-Replace one specific block with another throughout the selection.
+Replace one specific block with another throughout the selection. Enable **Match and replace using palettes** to match any block in the first palette and sample the replacement by weight from the second. **Exact metadata** also compares the source variant. Reopening Replace keeps your previous choices for this session.
 
 | Option | Description |
 |---|---|

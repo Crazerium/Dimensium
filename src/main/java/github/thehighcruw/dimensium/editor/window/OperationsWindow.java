@@ -47,6 +47,27 @@ public class OperationsWindow extends ToggleableWindow {
         if (!stack.expanding()) {
             imgui.type.ImInt gap = new imgui.type.ImInt(stack.gap());
             if (ImGui.inputInt(I18n.format("dimensium.stack.gap"), gap)) stack.gap(gap.get());
+            if (ImGui.checkbox(I18n.format("dimensium.stack.air"), DimensiumConfig.stackIncludeAir)) {
+                DimensiumConfig.stackIncludeAir = !DimensiumConfig.stackIncludeAir;
+                DimensiumConfig.save();
+                stack.refreshSource();
+                if (!stack.active()) return;
+            }
+            ImGui.beginDisabled(stack.count() != 0);
+            if (ImGui.checkbox(I18n.format("dimensium.stack.layer"), DimensiumConfig.stackSingleLayer)) {
+                DimensiumConfig.stackSingleLayer = !DimensiumConfig.stackSingleLayer;
+                DimensiumConfig.save();
+                stack.restartLayer();
+            }
+            ImGui.endDisabled();
+            if (ImGui.checkbox(I18n.format("dimensium.stack.keep"), DimensiumConfig.stackKeep)) {
+                DimensiumConfig.stackKeep = !DimensiumConfig.stackKeep;
+                DimensiumConfig.save();
+            }
+            if (ImGui.checkbox(I18n.format("dimensium.stack.undo"), DimensiumConfig.stackUndoResets)) {
+                DimensiumConfig.stackUndoResets = !DimensiumConfig.stackUndoResets;
+                DimensiumConfig.save();
+            }
             ImBoolean preview = new ImBoolean(DimensiumConfig.liveStackPreview);
             if (ImGui.checkbox(I18n.format("dimensium.settings.general.liveStackPreview"), preview)) {
                 DimensiumConfig.liveStackPreview = preview.get();
@@ -60,6 +81,16 @@ public class OperationsWindow extends ToggleableWindow {
             ImBoolean select = new ImBoolean(DimensiumConfig.selectOnStack);
             if (ImGui.checkbox(I18n.format("dimensium.settings.general.selectOnStack"), select)) {
                 DimensiumConfig.selectOnStack = select.get();
+                DimensiumConfig.save();
+            }
+        } else {
+            if (ImGui.checkbox(
+                    I18n.format("dimensium.settings.general.expandOnRelease"), DimensiumConfig.expandOnRelease)) {
+                DimensiumConfig.expandOnRelease = !DimensiumConfig.expandOnRelease;
+                DimensiumConfig.save();
+            }
+            if (ImGui.checkbox(I18n.format("dimensium.stack.keep_expand"), DimensiumConfig.keepExpanding)) {
+                DimensiumConfig.keepExpanding = !DimensiumConfig.keepExpanding;
                 DimensiumConfig.save();
             }
         }
@@ -118,6 +149,7 @@ public class OperationsWindow extends ToggleableWindow {
             SidebarAction.DRAIN.button(w);
             SidebarAction.GRAVITY.button(w);
             SidebarAction.UPDATES.button(w);
+            if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.op.updates_hint"));
 
             ImGui.separator();
 

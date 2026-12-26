@@ -6,11 +6,11 @@ package github.thehighcruw.dimensium.editor.tool.selecting;
 
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 
-final class StackDirection {
+public final class StackDirection {
 
     private StackDirection() {}
 
-    static Vec3DInt resolve(char key, float yaw, float pitch) {
+    public static Vec3DInt resolve(char key, float yaw, float pitch) {
         // Relative directions need an unambiguous horizontal camera heading.
         if ("udlrfbnswe".indexOf(key) < 0) return null;
         int heading = Math.round(yaw / 90f);

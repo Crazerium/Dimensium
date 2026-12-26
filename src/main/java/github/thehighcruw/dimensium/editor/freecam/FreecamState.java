@@ -74,6 +74,9 @@ public class FreecamState {
 
     private EntityPlayer body;
     private boolean enabledFlight;
+    private boolean followed;
+    private Vec3DDouble startPos;
+    private float startYaw, startPitch;
 
     public void updateBody() {
         updateBody(false);
@@ -101,6 +104,10 @@ public class FreecamState {
                 || body.worldObj != mc.theWorld
                 || cameraEntity.worldObj != mc.theWorld) return;
         // Approach large orbit jumps gradually through ordinary player movement.
+        if (exiting && !DimensiumConfig.exitAtCamera) {
+            if (followed) body.setPositionAndRotation(startPos.x(), startPos.y(), startPos.z(), startYaw, startPitch);
+            return;
+        }
         var cam = cameraEntity;
         double dx = cam.posX - body.posX,
                 dy = Math.max(1, Math.min(mc.theWorld.getHeight() - 1, cam.posY - body.getEyeHeight())) - body.posY,
@@ -116,8 +123,10 @@ public class FreecamState {
             return;
         }
         double factor = 6 / Math.max(6, Math.sqrt(dx * dx + dy * dy + dz * dz));
-        if (Double.isFinite(factor) && factor > 0)
+        if (Double.isFinite(factor) && factor > 0) {
+            followed = true;
             body.setPosition(body.posX + dx * factor, body.posY + dy * factor, body.posZ + dz * factor);
+        }
     }
 
     public void activate() {
@@ -132,6 +141,10 @@ public class FreecamState {
         resetMouseDragState();
         savedViewEntity = mc.renderViewEntity;
         body = mc.thePlayer;
+        followed = false;
+        startPos = Vec3DDouble.from(body.posX, body.posY, body.posZ);
+        startYaw = body.rotationYaw;
+        startPitch = body.rotationPitch;
         enabledFlight = false;
 
         if (!ViewportRegistry.INSTANCE.viewports.isEmpty()) {

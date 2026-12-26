@@ -15,6 +15,7 @@ import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
+import github.thehighcruw.dimensium.shared.InputHandler;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import imgui.ImGui;
 import imgui.ImVec2;
@@ -47,6 +48,7 @@ public class BlueprintBrowserPopup {
     private static final String DELETE_CONFIRM_POPUP_ID = "bp_delete_confirm";
     private static final String TAGS_POPUP_ID = "bp_tags";
     private long tagRevision;
+    private long nextRefresh;
     private ImString editTags;
     private final ImString folder = new ImString(1024);
     private java.nio.file.Path library;
@@ -160,6 +162,11 @@ public class BlueprintBrowserPopup {
             return;
         }
 
+        long now = System.nanoTime();
+        if (now >= nextRefresh) {
+            nextRefresh = now + 1_000_000_000L;
+            BlueprintRegistry.INSTANCE.refresh();
+        }
         if (tagRevision != BlueprintRegistry.INSTANCE.revision()) buildTagCloud();
         generated.tick();
         renderSearchBar();
@@ -315,16 +322,19 @@ public class BlueprintBrowserPopup {
 
     private void renderTagCloud() {
         if (tagCloud.isEmpty()) return;
-        String activeTag = tagSearchBuf.get().trim().toLowerCase();
+        var activeTags = TagQuery.parse(tagSearchBuf.get());
         for (String tag : tagCloud) {
             int count = tagCounts.getOrDefault(tag, 0);
-            boolean isActive = tag.equalsIgnoreCase(activeTag);
+            boolean isActive = activeTags.stream().anyMatch(tag::equalsIgnoreCase);
             String label = tag + " (" + count + ")##tc_" + tag;
             if (isActive) {
                 ImGui.pushStyleColor(ImGuiCol.Button, 0.24f, 0.50f, 1.00f, 0.85f);
             }
             if (ImGui.smallButton(label)) {
-                tagSearchBuf.set(isActive ? "" : tag);
+                tagSearchBuf.set(TagQuery.toggle(
+                        tagSearchBuf.get(),
+                        tag,
+                        InputHandler.isCtrlDown() || ImGui.getIO().getKeyShift()));
             }
             if (isActive) {
                 ImGui.popStyleColor();
@@ -339,7 +349,7 @@ public class BlueprintBrowserPopup {
     private List<Map.Entry<File, Blueprint>> getFiltered() {
         List<Map.Entry<File, Blueprint>> all = BlueprintRegistry.INSTANCE.getAll();
         String nameQ = nameSearchBuf.get().toLowerCase().trim();
-        String tagQ = tagSearchBuf.get().toLowerCase().trim();
+        var tagQ = TagQuery.parse(tagSearchBuf.get());
         if (nameQ.isEmpty() && tagQ.isEmpty()) return all;
 
         List<Map.Entry<File, Blueprint>> result = new ArrayList<>();
@@ -349,17 +359,10 @@ public class BlueprintBrowserPopup {
                     || (meta.name() + " " + folderName(e.getKey()))
                             .toLowerCase()
                             .contains(nameQ);
-            boolean tagOk = tagQ.isEmpty() || hasMatchingTag(meta, tagQ);
+            boolean tagOk = TagQuery.matches(tagQ, meta.tags());
             if (nameOk && tagOk) result.add(e);
         }
         return result;
-    }
-
-    private static boolean hasMatchingTag(Blueprint meta, String tagQ) {
-        for (String tag : meta.tags()) {
-            if (tag.toLowerCase().contains(tagQ)) return true;
-        }
-        return false;
     }
 
     // ── Tag cloud builder ─────────────────────────────────────────────────────

@@ -73,6 +73,14 @@ public class ToolMaskEditorWindow extends ToggleableWindow {
 
     private ToolMaskEditorWindow() {}
 
+    public void selectMask(ToolMask mask) {
+        editingMask = mask;
+        selectedNode = null;
+        dragNode = null;
+        dragNodeParentList = null;
+        dragNodeIndex = -1;
+    }
+
     public void open() {
         setOpen(true);
     }

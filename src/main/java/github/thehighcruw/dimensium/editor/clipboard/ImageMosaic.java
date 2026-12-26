@@ -70,6 +70,21 @@ public final class ImageMosaic {
         return best;
     }
 
+    /** Orient image columns left to right as seen from the closest cardinal viewpoint. */
+    public static Vec3DInt faceCamera(List<ClipboardBlock> blocks, int width, int height, float yaw) {
+        int heading = Math.floorMod(Math.round(yaw / 90f), 4);
+        boolean alongZ = (heading & 1) != 0;
+        for (int i = 0; i < blocks.size(); i++) {
+            var entry = blocks.get(i);
+            int column = heading < 2
+                    ? width - 1 - entry.offset().x()
+                    : entry.offset().x();
+            var pos = Vec3DInt.from(alongZ ? 0 : column, entry.offset().y(), alongZ ? column : 0);
+            blocks.set(i, new ClipboardBlock(pos, entry.registryName(), entry.meta(), entry.snapshot()));
+        }
+        return Vec3DInt.from(alongZ ? 1 : width, height, alongZ ? width : 1);
+    }
+
     public static List<ClipboardBlock> convert(
             BufferedImage source, int w, int h, boolean erase, List<Material> palette) {
         if (w < 1 || w > MAX_SIDE || h < 1 || h > MAX_SIDE || palette.isEmpty())

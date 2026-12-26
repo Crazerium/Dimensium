@@ -5,7 +5,11 @@ title: Box Select
 
 Hold **RMB** at the first corner, drag to the opposite corner and release to add the box. Repeat to combine regions. **Numpad .** frames the entire selection, including a pending box. **Ctrl+D** clears it.
 
-To adjust the corners before applying, disable **Add boxes to the selection on release** under **Settings → General**. Boxes larger than 1,048,576 blocks or the configured per-axis copy limit also wait for confirmation.
+To adjust the corners before applying, disable **Auto-confirm selection on release** under **Settings → Tools → Box Select** or in the Selection panel. Boxes larger than 1,048,576 blocks or the configured per-axis copy limit also wait for confirmation.
+
+Hold **Ctrl** at release to invert the operation. With automatic editing enabled, the handles belong to the newest added box. Earlier selections keep shared blocks by default. Turn on **Post-type selection editing** to remove shared blocks along with the edited box. Dragging the center stops at the build height limits and preserves the box height.
+
+**Copy selection area** stores the selected positions separately from the block clipboard. **Paste selection area** restores them and activates the selection handles. The area is cleared when you leave the world.
 
 ## Controls
 
@@ -17,7 +21,7 @@ To adjust the corners before applying, disable **Add boxes to the selection on r
 | LMB (on pos 1 gizmo axis) | Drag pos 1 along that axis |
 | LMB (on pos 2 gizmo axis) | Drag pos 2 along that axis |
 | LMB (on center gizmo axis) | Translate the entire box along that axis |
-| LMB (on center view-plane gizmo) | Translate the entire box on the camera-facing plane | Commit the box to the selection |
+| LMB (on center view-plane gizmo) | Translate the entire box on the camera-facing plane |
 
 ## Parameters
 

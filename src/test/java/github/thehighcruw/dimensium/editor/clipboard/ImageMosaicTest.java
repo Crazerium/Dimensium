@@ -6,11 +6,27 @@ package github.thehighcruw.dimensium.editor.clipboard;
 
 import static org.junit.Assert.*;
 
+import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import java.awt.image.BufferedImage;
 import java.util.Arrays;
 import org.junit.Test;
 
 public class ImageMosaicTest {
+
+    @Test
+    public void firstColumnStaysOnViewersLeftFromEveryHeading() {
+        for (int i = 0; i < 4; i++) {
+            var pixels = new java.util.ArrayList<ClipboardBlock>();
+            pixels.add(new ClipboardBlock(Vec3DInt.from(0, 1, 0), "wool", 14));
+            pixels.add(new ClipboardBlock(Vec3DInt.from(2, 1, 0), "wool", 0));
+            Vec3DInt size = ImageMosaic.faceCamera(pixels, 3, 2, i * 90);
+            assertEquals(i % 2 == 0 ? 3 : 1, size.x());
+            assertEquals(i % 2 == 0 ? 1 : 3, size.z());
+            assertEquals(i < 2 ? 2 : 0, pixels.get(0).offset().get(i % 2 == 0 ? 0 : 2));
+            assertEquals(i < 2 ? 0 : 2, pixels.get(1).offset().get(i % 2 == 0 ? 0 : 2));
+            assertEquals(14, pixels.get(0).meta());
+        }
+    }
 
     @Test
     public void decodesPngWithoutWritingToGameFiles() throws Exception {

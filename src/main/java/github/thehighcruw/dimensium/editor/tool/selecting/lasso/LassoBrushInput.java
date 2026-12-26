@@ -40,17 +40,15 @@ public class LassoBrushInput implements BrushInput {
         var lasso = LassoSelectToolState.INSTANCE;
         if (!lasso.polygon || button != KeyConstants.RMB) return;
         var fs = FreecamState.INSTANCE;
-        lasso.polygonPoints.add(new float[] {fs.cursorX, fs.cursorY});
-        lasso.dragging = true;
+        lasso.addPoint(fs.cursorX, fs.cursorY);
     }
 
     public boolean key(int key, boolean confirm) {
         var lasso = LassoSelectToolState.INSTANCE;
-        if (!lasso.polygon || lasso.polygonPoints.isEmpty()) return false;
+        if (!lasso.editing()) return false;
         if (key == Keyboard.KEY_ESCAPE || (key == Keyboard.KEY_X && InputState.currentMods() == 0)) lasso.cancel();
         else if (key == Dimensium.actionErase.getKeyCode() && InputState.currentMods() == Dimensium.actionEraseMods) {
-            lasso.polygonPoints.remove(lasso.polygonPoints.size() - 1);
-            if (lasso.polygonPoints.isEmpty()) lasso.cancel();
+            lasso.step(false);
         } else if (confirm) {
             if (lasso.polygonPoints.size() >= (lasso.closed ? 3 : 2)) {
                 Set<Long> blocks = LassoComputer.compute(

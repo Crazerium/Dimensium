@@ -10,7 +10,12 @@ import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.freecam.CameraTarget;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.overlay.ViewState;
+import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
+import github.thehighcruw.dimensium.editor.tool.selecting.BooleanOp;
+import github.thehighcruw.dimensium.editor.tool.selecting.MoveSelectionState;
 import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
+import github.thehighcruw.dimensium.editor.tool.selecting.box.BoxSelectSection;
+import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.window.imgui.ToggleableWindow;
 import github.thehighcruw.dimensium.editor.window.popup.SettingsModal;
 import github.thehighcruw.dimensium.shared.SelectionState;
@@ -20,6 +25,12 @@ import imgui.type.ImBoolean;
 
 @SideOnly(Side.CLIENT)
 public class SelectionWindow extends ToggleableWindow {
+
+    private java.util.Set<Long> savedZone;
+
+    public void clearSavedZone() {
+        savedZone = null;
+    }
 
     public static final SelectionWindow INSTANCE = new SelectionWindow();
 
@@ -47,9 +58,10 @@ public class SelectionWindow extends ToggleableWindow {
         if (visible && pOpen.get()) {
             SelectionState sel = SelectionState.INSTANCE;
             boolean hasSel = sel.hasSelection();
+            var paste = ClipboardPlacementState.INSTANCE;
             float w = ImGui.getContentRegionAvailX();
 
-            if (!sel.pendingPos1 && !hasSel) {
+            if (!sel.pendingPos1 && !hasSel && !paste.active) {
                 ImGui.textDisabled(I18n.format("dimensium.ui.hint.no_selection"));
             } else {
                 if (sel.pendingPos1) {
@@ -59,22 +71,48 @@ public class SelectionWindow extends ToggleableWindow {
                 if (hasSel) {
                     ImGui.text(String.format("Blocks  %d", sel.size()));
                     ImGui.text(String.format("Size  %d × %d × %d", sel.width(), sel.height(), sel.depth()));
+                }
+                if (paste.active) {
+                    if (ImGui.checkbox(I18n.format("dimensium.select.outline"), paste.outlineOnly))
+                        paste.outlineOnly = !paste.outlineOnly;
+                    if (ImGui.checkbox(I18n.format("dimensium.select.hidden"), !paste.showPreview))
+                        paste.showPreview = !paste.showPreview;
+                } else if (hasSel) {
                     var view = ViewState.INSTANCE;
                     if (ImGui.checkbox(I18n.format("dimensium.select.outline"), view.outlineOnly))
                         view.outlineOnly = !view.outlineOnly;
                     if (ImGui.checkbox(I18n.format("dimensium.select.hidden"), !view.showSelection))
                         view.showSelection = !view.showSelection;
+                    if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.select.hidden_hint"));
                     SettingsModal.INSTANCE.bindingHint(SidebarAction.SHOW_SELECTION.label);
+                    BoxSelectSection.drawReleaseOptions();
                 }
             }
 
             ImGui.separator();
 
+            ImGui.beginDisabled(paste.active);
             ImGui.beginDisabled(!hasSel && !sel.boxConfirmed && !sel.pendingPos1);
             if (ImGui.button(I18n.format("dimensium.settings.keybind.focus"), w, 0)) CameraTarget.focus();
             ImGui.endDisabled();
             SettingsModal.INSTANCE.bindingHint("dimensium.settings.keybind.focus");
             SidebarAction.CLEAR.button(w);
+            ImGui.beginDisabled(!hasSel);
+            if (ImGui.button(I18n.format("dimensium.select.copy_zone"), w, 0))
+                savedZone = new java.util.HashSet<>(sel.getSelectedBlocks());
+            ImGui.endDisabled();
+            if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.select.copy_zone_hint"));
+            ImGui.beginDisabled(savedZone == null
+                    || paste.active
+                    || MoveToolState.INSTANCE.active
+                    || StackPlacement.INSTANCE.active());
+            if (ImGui.button(I18n.format("dimensium.select.paste_zone"), w, 0)) {
+                sel.pendingPos1 = false;
+                sel.boxConfirmed = false;
+                sel.applyOp(savedZone, BooleanOp.REPLACE);
+                MoveSelectionState.INSTANCE.activate(sel);
+            }
+            ImGui.endDisabled();
             ImGui.beginDisabled(!hasSel);
 
             ImGui.separator();
@@ -102,6 +140,7 @@ public class SelectionWindow extends ToggleableWindow {
             SidebarAction.BOUNDS.button(w);
             SidebarAction.HULL.button(w);
 
+            ImGui.endDisabled();
             ImGui.endDisabled();
         }
 

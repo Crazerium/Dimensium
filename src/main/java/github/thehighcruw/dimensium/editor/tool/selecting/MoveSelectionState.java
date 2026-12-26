@@ -12,6 +12,8 @@ import github.thehighcruw.dimensium.editor.window.viewport.world.ViewPlaneGizmo;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
+import java.util.Collections;
+import java.util.Set;
 
 /**
  * State for the "Move Selection" operation — translates the selection block-set without moving
@@ -37,10 +39,24 @@ public class MoveSelectionState {
     public boolean autoEdit;
     public boolean cornerVisible;
 
-    public void edit(SelectionState sel) {
+    // Immutable for the duration of a drag, including repeated edits of the same box.
+    private Set<Long> prior = Collections.emptySet();
+
+    public void editBox(SelectionState sel, Vec3DInt first, Vec3DInt second, Set<Long> previous) {
         activate(sel);
-        if (!isCuboid) cancel();
-        else autoEdit = true;
+        originalMin = proposedMin = first.min(second);
+        originalMax = proposedMax = first.max(second);
+        prior = previous;
+        isCuboid = true;
+        autoEdit = true;
+    }
+
+    public void applyBox(SelectionState sel, Vec3DInt min, Vec3DInt max) {
+        Set<Long> next = SelectionState.aabbBlocks(min, max);
+        if (autoEdit) next.addAll(prior);
+        sel.applyOp(next, BooleanOp.REPLACE);
+        if (autoEdit) editBox(sel, min, max, prior);
+        else cancel();
     }
 
     // Orient the editable diagonal towards the corner nearest the cursor. Keep
@@ -118,12 +134,14 @@ public class MoveSelectionState {
         resetGizmos();
         active = true;
         autoEdit = false;
+        prior = Collections.emptySet();
         cornerVisible = true;
     }
 
     public void cancel() {
         active = false;
         autoEdit = false;
+        prior = Collections.emptySet();
         resetGizmos();
     }
 
@@ -165,24 +183,26 @@ public class MoveSelectionState {
                 .divide(2.0);
         Vec3DDouble delta = anchor.minus(centerBase);
         Vec3DInt intDelta = snap ? Vec3DInt.round(delta) : Vec3DInt.floor(delta);
+        intDelta = SelectionState.clampTranslation(centerDragBaseMin, centerDragBaseMax, intDelta);
         proposedMin = centerDragBaseMin.plus(intDelta);
         proposedMax = centerDragBaseMax.plus(intDelta);
     }
 
     public void applyMinDrag(Vec3DDouble anchor, boolean snap) {
         Vec3DInt newMin = snap ? Vec3DInt.round(anchor.plus(-.5)) : Vec3DInt.floor(anchor);
-        proposedMin = newMin;
+        proposedMin = SelectionState.clampCorner(newMin);
     }
 
     public void applyMaxDrag(Vec3DDouble anchor, boolean snap) {
         Vec3DInt newMax = snap ? Vec3DInt.round(anchor.plus(-.5)) : Vec3DInt.floor(anchor);
-        proposedMax = newMax;
+        proposedMax = SelectionState.clampCorner(newMax);
     }
 
     /** Axis-flip hints so corner gizmos point outward from the selection. */
     public void configureMinGizmoFlips() {
         minAxis.axisFlip[0] = proposedMin.x() <= proposedMax.x() ? -1f : 1f;
-        minAxis.axisFlip[1] = proposedMin.y() <= proposedMax.y() ? -1f : 1f;
+        minAxis.axisFlip[1] =
+                proposedMin.y() < proposedMax.y() || (proposedMin.y() == proposedMax.y() && !autoEdit) ? -1f : 1f;
         minAxis.axisFlip[2] = proposedMin.z() <= proposedMax.z() ? -1f : 1f;
         System.arraycopy(minAxis.axisFlip, 0, minPlane.axisFlip, 0, 3);
     }

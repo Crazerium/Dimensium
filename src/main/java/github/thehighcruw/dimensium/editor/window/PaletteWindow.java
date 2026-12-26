@@ -11,6 +11,7 @@ import github.thehighcruw.dimensium.editor.history.ClientEditHistory;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.overlay.OverlayRenderer;
 import github.thehighcruw.dimensium.editor.overlay.StatusBar;
+import github.thehighcruw.dimensium.editor.tool.painting.MultiPaletteSection;
 import github.thehighcruw.dimensium.editor.tool.painting.painter.PainterToolState;
 import github.thehighcruw.dimensium.editor.tool.selecting.SelectedBlockState;
 import github.thehighcruw.dimensium.editor.tool.state.PaletteRegistry;
@@ -26,11 +27,8 @@ import imgui.flag.ImGuiCond;
 import imgui.flag.ImGuiDragDropFlags;
 import imgui.flag.ImGuiWindowFlags;
 import imgui.type.ImBoolean;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
-import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
-import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemBlock;
 import net.minecraft.item.ItemStack;
 
@@ -39,6 +37,7 @@ public class PaletteWindow extends ToggleableWindow {
 
     public static final PaletteWindow INSTANCE = new PaletteWindow();
 
+    private final MultiPaletteSection editor = new MultiPaletteSection(PaletteState.INSTANCE);
     private boolean skipFirstFrame = false;
 
     private static final String DRAG_TYPE = "PALETTE_BLOCK";
@@ -107,17 +106,18 @@ public class PaletteWindow extends ToggleableWindow {
         }
         ImGui.separator();
 
+        if (PanelSection.begin(I18n.format("dimensium.palette.temporary") + "###temporaryPalette")) {
+            ImGui.pushID("temporaryPalette");
+            editor.render();
+            if (!PaletteState.INSTANCE.palette.isEmpty() && ImGui.button(I18n.format("dimensium.palette.activate")))
+                PainterToolState.INSTANCE.usePalette = true;
+            ImGui.popID();
+        }
+        PanelSection.end();
         var recent = PaletteRegistry.INSTANCE.recent();
         String suffix =
                 recent.isEmpty() || !PainterToolState.INSTANCE.usePalette ? "" : " (" + recent.get(0).name + ")";
         if (PanelSection.begin(I18n.format("dimensium.palette.recent") + suffix + "###paletteRecent")) {
-            for (var item : recent) {
-                if (ImGui.button(item.name + "##recent" + recent.indexOf(item), -1, 0)) {
-                    item.applyTo(PaletteState.INSTANCE);
-                    PaletteRegistry.INSTANCE.used(item);
-                    PainterToolState.INSTANCE.usePalette = true;
-                }
-            }
             renderRecentBlocks(scale);
         }
         PanelSection.end();
@@ -125,11 +125,17 @@ public class PaletteWindow extends ToggleableWindow {
         List<PaletteCategory> cats = PaletteRegistry.INSTANCE.getCategories();
         int pendingRemoveCat = -1;
 
-        for (int i = 0; i < cats.size(); i++) {
-            PaletteCategory cat = cats.get(i);
+        for (PaletteCategory cat : recent) {
+            int i = cats.indexOf(cat);
+            if (i < 0) continue;
             String sectionLabel = cat.name + "##palcat_" + i;
 
             if (PanelSection.begin(sectionLabel)) {
+                if (ImGui.button(I18n.format("dimensium.layout.preset.manage.load") + "##recent" + i, -1, 0)) {
+                    cat.applyTo(PaletteState.INSTANCE);
+                    PaletteRegistry.INSTANCE.used(cat);
+                    PainterToolState.INSTANCE.usePalette = true;
+                }
                 List<ItemStack> blocks = cat.blocks;
                 int pendingRemoveBlock = -1;
                 int pendingReplaceBlock = -1;
@@ -232,8 +238,7 @@ public class PaletteWindow extends ToggleableWindow {
             }
 
             if (ImGui.beginDragDropSource(ImGuiDragDropFlags.None)) {
-                byte[] payload = blockToPayload(stack);
-                ImGui.setDragDropPayload(DRAG_TYPE, payload, payload.length);
+                ImGui.setDragDropPayload(DRAG_TYPE, stack);
                 DeferredItemRender.placeDummy(stack, cellSize);
                 ImGui.endDragDropSource();
             }
@@ -287,36 +292,10 @@ public class PaletteWindow extends ToggleableWindow {
         RecentBlockHistory.add(stack);
     }
 
-    private static byte[] blockToPayload(ItemStack stack) {
-        Block b = Block.getBlockFromItem(stack.getItem());
-        String name = Block.blockRegistry.getNameForObject(b);
-        String s = name + ":" + stack.getItemDamage();
-        return s.getBytes(StandardCharsets.UTF_8);
-    }
-
     private void acceptBlockDrop(int categoryIndex) {
         if (!ImGui.beginDragDropTarget()) return;
-        byte[] payload = ImGui.acceptDragDropPayload(DRAG_TYPE);
-        if (payload != null) {
-            ItemStack dropped = blockFromPayload(payload);
-            if (dropped != null) PaletteRegistry.INSTANCE.addBlock(categoryIndex, dropped);
-        }
+        ItemStack dropped = ImGui.acceptDragDropPayload(DRAG_TYPE);
+        if (dropped != null) PaletteRegistry.INSTANCE.addBlock(categoryIndex, dropped.copy());
         ImGui.endDragDropTarget();
-    }
-
-    private static ItemStack blockFromPayload(byte[] data) {
-        String s = new String(data, StandardCharsets.UTF_8);
-        int last = s.lastIndexOf(':');
-        if (last < 1) return null;
-        String blockName = s.substring(0, last);
-        int meta;
-        try {
-            meta = Integer.parseInt(s.substring(last + 1));
-        } catch (NumberFormatException e) {
-            return null;
-        }
-        Block b = (Block) Block.blockRegistry.getObject(blockName);
-        if (b == null || b == Blocks.air) return null;
-        return new ItemStack(b, 1, meta);
     }
 }

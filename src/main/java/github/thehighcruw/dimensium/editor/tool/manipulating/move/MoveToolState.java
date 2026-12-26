@@ -4,11 +4,10 @@
  */
 package github.thehighcruw.dimensium.editor.tool.manipulating.move;
 
-import github.thehighcruw.dimensium.DimensiumEditorMode;
+import github.thehighcruw.dimensium.editor.handler.EditorActions;
 import github.thehighcruw.dimensium.editor.handler.MoveCommand;
 import github.thehighcruw.dimensium.editor.history.TileTransform;
-import github.thehighcruw.dimensium.editor.overlay.StatusBar;
-import github.thehighcruw.dimensium.editor.tool.Tool;
+import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapeMath;
 import github.thehighcruw.dimensium.editor.tool.gizmo.WithAxisTranslationGizmo;
 import github.thehighcruw.dimensium.editor.tool.gizmo.WithPlaneTranslationGizmo;
@@ -16,6 +15,7 @@ import github.thehighcruw.dimensium.editor.tool.gizmo.WithRotationGizmo;
 import github.thehighcruw.dimensium.editor.tool.gizmo.WithScalingGizmo;
 import github.thehighcruw.dimensium.editor.tool.state.GroundSnap;
 import github.thehighcruw.dimensium.editor.tool.state.MirrorOrigin;
+import github.thehighcruw.dimensium.editor.tool.state.PasteHistory;
 import github.thehighcruw.dimensium.editor.tool.state.TransformPivot;
 import github.thehighcruw.dimensium.editor.window.viewport.world.PlaneTranslationGizmo;
 import github.thehighcruw.dimensium.editor.window.viewport.world.RotationGizmo;
@@ -40,12 +40,49 @@ import net.minecraft.world.World;
  * Owns its own block snapshot — never touches SelectionState.clipboard.
  */
 public class MoveToolState
-        implements WithAxisTranslationGizmo, WithPlaneTranslationGizmo, WithRotationGizmo, WithScalingGizmo {
+        implements MoveCommand.Target,
+                WithAxisTranslationGizmo,
+                WithPlaneTranslationGizmo,
+                WithRotationGizmo,
+                WithScalingGizmo {
 
     public static final MoveToolState INSTANCE = new MoveToolState();
 
     public boolean active = false;
     public final MoveCommand command = new MoveCommand();
+    public final PasteHistory history = new PasteHistory();
+
+    public PasteHistory.Pose pose() {
+        return new PasteHistory.Pose(delta, rot, scale);
+    }
+
+    public void restorePose(PasteHistory.Pose pose) {
+        delta = pose.position();
+        rot = pose.rotation();
+        scale = pose.scale();
+        invalidateGhost();
+    }
+
+    public void recordPose() {
+        if (active) history.recordPose(pose());
+    }
+
+    public boolean useWorldRotation() {
+        return worldRotation;
+    }
+
+    public boolean step(boolean forward) {
+        if (!active || isAnyGizmoDragging() || command.active() || history.steps() == 0) return false;
+        var pose = history.changeStep(forward ? 1 : -1);
+        if (pose != null) restorePose(pose);
+        return true;
+    }
+
+    public String stepName(int i) {
+        var action = history.action(i);
+        return action == null ? null : I18n.format("dimensium.preview." + action);
+    }
+
     public boolean worldAxes;
     public boolean worldRotation;
 
@@ -162,25 +199,20 @@ public class MoveToolState
         var result = sel.readSelection(world, (pos, data) -> snapshot.put(SelectionState.pack(pos), data));
         if (result != SelectionState.CaptureResult.SUCCESS) {
             cancel();
-            DimensiumEditorMode.INSTANCE.selectTool(Tool.POINTER);
-            StatusBar.INSTANCE.showMessage(
-                    result == SelectionState.CaptureResult.UNSUPPORTED
-                            ? "dimensium.work.unsupported"
-                            : result == SelectionState.CaptureResult.TOO_LARGE
-                                    ? "dimensium.clipboard.too_large"
-                                    : result == SelectionState.CaptureResult.EMPTY
-                                            ? "dimensium.clipboard.empty"
-                                            : "dimensium.clipboard.unloaded",
-                    github.thehighcruw.dimensium.DimensiumConfig.maxCopyVolume);
+            failedVersion = sel.renderVersion;
+            EditorActions.reportCaptureFailure(result);
             return;
         }
+        failedVersion = -1;
         currentSnapshotVersion++;
         reset();
         capturedSelVersion = sel.renderVersion;
         active = true;
+        recordPose();
     }
 
     public long submittedVersion = -1;
+    public long failedVersion = -1;
     private boolean clipped;
 
     /** Reject a stale preview or a transform that drops special block data. */
@@ -385,6 +417,7 @@ public class MoveToolState
 
     private void reset() {
         command.reset();
+        history.clear();
         delta = Vec3DFloat.ZERO;
         rot = Vec3DFloat.ZERO;
         scale = Vec3DFloat.ONE;

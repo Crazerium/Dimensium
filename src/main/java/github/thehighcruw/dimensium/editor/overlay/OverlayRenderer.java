@@ -28,6 +28,7 @@ import github.thehighcruw.dimensium.editor.tool.selecting.magic.MagicSelectToolS
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.tool.state.EditorFiles;
 import github.thehighcruw.dimensium.editor.tool.state.MirrorOrigin;
+import github.thehighcruw.dimensium.editor.tool.utility.ruler.ProtractorOverlay;
 import github.thehighcruw.dimensium.editor.window.AnalyzeWindow;
 import github.thehighcruw.dimensium.editor.window.AutoshadeWindow;
 import github.thehighcruw.dimensium.editor.window.BlockInfoWindow;
@@ -102,6 +103,27 @@ import org.lwjgl.opengl.GL11;
 
 @SideOnly(Side.CLIENT)
 public class OverlayRenderer {
+
+    private static boolean screenshot;
+
+    public static void requestScreenshot() {
+        screenshot = true;
+    }
+
+    public static void cancelScreenshot() {
+        screenshot = false;
+    }
+
+    public static boolean hideForScreenshot() {
+        return screenshot && DimensiumConfig.hideOnScreenshot;
+    }
+
+    private static void captureScreenshot(Minecraft mc) {
+        screenshot = false;
+        var message = net.minecraft.util.ScreenShotHelper.saveScreenshot(
+                mc.mcDataDir, mc.displayWidth, mc.displayHeight, mc.getFramebuffer());
+        if (message != null) mc.ingameGUI.getChatGUI().printChatMessage(message);
+    }
 
     private static final ResourceLocation WIDGETS = new ResourceLocation("textures/gui/widgets.png");
 
@@ -209,6 +231,10 @@ public class OverlayRenderer {
         int sh = sr.getScaledHeight();
 
         if (DimensiumEditorMode.INSTANCE.isActive()) {
+            if (hideForScreenshot()) {
+                captureScreenshot(mc);
+                return;
+            }
             int depth = EditorMatrices.mark();
             try {
                 // Use software cursor position (tracked in TickHandler from mouse delta).
@@ -375,6 +401,7 @@ public class OverlayRenderer {
                 LayoutPresetManageWindow.INSTANCE.renderImGui();
                 MenuBar.INSTANCE.renderPopups();
                 StatusBar.INSTANCE.render(mc.displayWidth, mc.displayHeight);
+                ProtractorOverlay.render(fs.cursorX * sf, fs.cursorY * sf);
                 renderKeyPressLog(mc.displayWidth, mc.displayHeight);
                 if (stack.active() && !stack.input().isEmpty()) {
                     var p = stack.arrows.getProjection().project(stack.origin());
@@ -388,13 +415,31 @@ public class OverlayRenderer {
                                     0xffffffff,
                                     label);
                 }
-                if (ms.command.active())
+                if (cps.active && cps.pivot.custom() || !cps.active && ms.active && ms.pivot.custom()) {
+                    var origin = cps.active
+                            ? cps.center()
+                                    .plus(cps.pivot
+                                            .worldOffset(cps.scale, cps.rot)
+                                            .toDouble())
+                            : ms.gizmoPos()
+                                    .plus(ms.pivot.worldOffset(ms.scale, ms.rot).toDouble());
+                    var axis = cps.active ? cps.getAxisTranslationGizmo() : ms.getAxisTranslationGizmo();
+                    var pixel = axis.getProjection().project(origin);
+                    if (pixel != null) {
+                        var draw = ImGui.getForegroundDrawList();
+                        float x = (float) pixel.x() * sf, y = (float) pixel.y() * sf;
+                        draw.addCircleFilled(x, y, 6, 0xff15202b);
+                        draw.addCircleFilled(x, y, 4, 0xff3fe4ff);
+                    }
+                }
+                var transform = cps.active ? cps.command : ms.command;
+                if (transform.active())
                     ImGui.getForegroundDrawList()
                             .addText(
                                     fs.cursorX * sf + 18,
                                     fs.cursorY * sf + 18,
                                     0xffffffff,
-                                    ms.command.label() + ms.pivot.label());
+                                    transform.label() + (cps.active ? cps.pivot.label() : ms.pivot.label()));
                 if (DimensiumConfig.showRotationDelta) {
                     RotationGizmo rot = ClipboardPlacementState.INSTANCE.active
                             ? ClipboardPlacementState.INSTANCE.getRotationGizmo()
@@ -424,6 +469,7 @@ public class OverlayRenderer {
                 Tool activeTool = DimensiumEditorMode.INSTANCE.getSelectedTool();
                 ToolRenderer toolRenderer = ToolRegistry.toolRenderer(activeTool);
                 toolRenderer.renderOverlay(mc, mx, my, mx, my);
+                if (screenshot) captureScreenshot(mc);
             } finally {
                 EditorMatrices.restore(depth, "editor UI");
             }
@@ -686,13 +732,18 @@ public class OverlayRenderer {
         var view = ViewportRegistry.INSTANCE.active();
         float bottom = view == null ? sh : view.contentY + view.contentH;
         float edge = view == null ? sw : view.contentX + view.contentW;
-        float y = bottom - pad * 2 - log.size() * line;
+        boolean top = DimensiumConfig.keyPressCorner >= 2;
+        boolean alignLeft = DimensiumConfig.keyPressCorner % 2 == 1;
+        float y = top ? (view == null ? 0 : view.contentY) + pad * 2 : bottom - pad * 2 - log.size() * line;
         var draw = ImGui.getForegroundDrawList();
         for (ViewState.KeyPressEntry entry : log) {
             String label = entry.label + (entry.count > 1 ? " ×" + entry.count : "");
             float age = (now - entry.timeMs) / (float) ViewState.FADE_MS;
             float alpha = Math.max(0, 1 - age * age);
-            float right = edge - pad * 2;
+            float right = alignLeft
+                    ? Math.min(edge - pad, (view == null ? 0 : view.contentX) + 4 * pad + ImGui.calcTextSizeX(label))
+                    : edge - pad * 2;
+            if (y + line > bottom) break;
             if (view != null && y < view.contentY) {
                 y += line;
                 continue;

@@ -314,8 +314,17 @@ public final class TileSnapshots {
         }
     }
 
+    private int[] failedOperation;
+
+    Vec3DInt failurePosition() {
+        return failedOperation == null || failedOperation.length < 3
+                ? null
+                : Vec3DInt.from(failedOperation[0], failedOperation[1], failedOperation[2]);
+    }
+
     /** Validate the entire batch before clearing even one source position. */
     int[][] prepare(World world, List<int[]> ops, Batch batch) {
+        failedOperation = null;
         int initialKey = nextHistoryKey;
         int initialWeight = weight;
         int[][] before = new int[ops.size()][];
@@ -323,6 +332,7 @@ public final class TileSnapshots {
         try {
             for (int i = 0; i < ops.size(); i++) {
                 int[] op = ops.get(i);
+                failedOperation = op;
                 int x = op[0], y = op[1], z = op[2];
                 if (y < 0
                         || y >= world.getHeight()
@@ -384,6 +394,7 @@ public final class TileSnapshots {
                     before[i] = new int[] {x, y, z, id, meta};
                 }
             }
+            failedOperation = null;
             if (!batch.sources.complete() || !batch.destinations.complete()) {
                 Dimensium.logger.warn("Edit rejected because the selection includes only part of a linked structure");
                 return null;

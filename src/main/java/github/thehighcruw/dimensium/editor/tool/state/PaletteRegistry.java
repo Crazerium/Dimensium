@@ -245,6 +245,8 @@ public class PaletteRegistry {
                 blockTag.setString("block", blockName);
                 blockTag.setInteger("meta", s.getItemDamage());
                 blockTag.setInteger("weight", cat.weight(i));
+                if (s.hasTagCompound())
+                    blockTag.setTag("itemTag", s.getTagCompound().copy());
                 blockList.appendTag(blockTag);
             }
             catTag.setTag("blocks", blockList);
@@ -285,7 +287,9 @@ public class PaletteRegistry {
                     int meta = blockTag.getInteger("meta");
                     Block b = (Block) Block.blockRegistry.getObject(blockName);
                     if (b == null || b == Blocks.air) continue;
-                    cat.add(new ItemStack(b, 1, meta), blockTag.hasKey("weight") ? blockTag.getInteger("weight") : 50);
+                    ItemStack stack = new ItemStack(b, 1, meta);
+                    if (blockTag.hasKey("itemTag", 10)) stack.setTagCompound(blockTag.getCompoundTag("itemTag"));
+                    cat.add(stack, blockTag.hasKey("weight") ? blockTag.getInteger("weight") : 50);
                 }
                 categories.add(cat);
             }

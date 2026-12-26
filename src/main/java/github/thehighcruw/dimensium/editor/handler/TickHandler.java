@@ -236,7 +236,11 @@ public class TickHandler {
             if (!fs.middleDragged && dx * dx + dy * dy <= DRAG_THRESHOLD_SQ) return;
             fs.middleDragged = true;
             if (fs.middlePan) applyPan(cam, rawDX, rawDY);
-            else {
+            else if (DimensiumConfig.blenderNavigation && DimensiumConfig.swapCameraDrag) {
+                fs.cursorX = fs.middleX;
+                fs.cursorY = fs.middleY;
+                applyRotate(cam, rawDX, rawDY, scale);
+            } else {
                 if (!fs.orbiting) startOrbit(fs, cam, mc, fs.middleCursor);
                 applyOrbit(fs, cam, rawDX, rawDY, scale);
             }
@@ -254,6 +258,14 @@ public class TickHandler {
             fs.cameraLmbDragActive = false;
         }
 
+        if (fs.lmbDragging
+                && !GuiDimensiumOverlay.anyGizmoDragging()
+                && DimensiumConfig.blenderNavigation
+                && DimensiumConfig.swapCameraDrag) {
+            if (!fs.orbiting) startOrbit(fs, cam, mc, !fs.focusedPivot);
+            applyOrbit(fs, cam, rawDX, rawDY, scale);
+            return;
+        }
         fs.orbiting = false;
 
         // LMB drag = rotate camera; suppress when a tool gizmo is being dragged.

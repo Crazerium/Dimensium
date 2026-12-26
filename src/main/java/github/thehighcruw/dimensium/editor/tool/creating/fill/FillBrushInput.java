@@ -76,21 +76,65 @@ public class FillBrushInput implements BrushInput {
         preview(mc, airPos);
     }
 
+    private Vec3DInt lastHover;
+    private long hoverUntil;
+    private ChangeProposal hover;
+    private int lastWorld;
+    private ItemStack lastBlock;
+    private int lastLimit;
+    private boolean lastDown, lastCorners;
+    private long lastSelection;
+
+    /** A transient hover must never arm the second-click confirmation. */
+    public ChangeProposal hoverPreview(Minecraft mc, MovingObjectPosition hit) {
+        var picked = SelectedBlockState.INSTANCE;
+        if (hit == null
+                || hit.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK
+                || BuilderToolState.INSTANCE.fillPreview != null) return null;
+        var pos = Vec3DInt.from(hit.blockX, hit.blockY, hit.blockZ).plus(ExtrudeHelper.sideToOutwardDir(hit.sideHit));
+        if (pos.y() < 0 || pos.y() > 255) return null;
+        var ts = FloodfillToolState.INSTANCE;
+        long now = System.nanoTime();
+        boolean down = ts.floodfillDir == FloodfillToolState.FloodfillDir.DOWN;
+        if (now >= hoverUntil
+                || lastWorld != System.identityHashCode(mc.theWorld)
+                || !pos.equals(lastHover)
+                || lastBlock != picked.selectedBlock
+                || ts.floodfillLimit != lastLimit
+                || lastDown != down
+                || lastCorners != ts.floodfillCorners
+                || lastSelection != SelectionState.INSTANCE.renderVersion) {
+            lastBlock = picked.selectedBlock;
+            lastSelection = SelectionState.INSTANCE.renderVersion;
+            lastHover = pos;
+            lastLimit = ts.floodfillLimit;
+            lastDown = down;
+            lastCorners = ts.floodfillCorners;
+            lastWorld = System.identityHashCode(mc.theWorld);
+            hoverUntil = now + 250_000_000L;
+            hover = buildPreview(mc, pos, true);
+        }
+        return hover;
+    }
+
     private static void preview(Minecraft mc, Vec3DInt airPos) {
+        ChangeProposal proposal = buildPreview(mc, airPos, false);
+        if (proposal == null) StatusBar.INSTANCE.showMessage("dimensium.fill.no_air");
+        else BuilderToolState.INSTANCE.fillPreview = proposal;
+    }
+
+    private static ChangeProposal buildPreview(Minecraft mc, Vec3DInt airPos, boolean hoverOnly) {
         FloodfillToolState ts = FloodfillToolState.INSTANCE;
         boolean goDown = ts.floodfillDir == FloodfillToolState.FloodfillDir.DOWN;
         Set<Long> airBlocks =
                 SelectionState.floodFillAir(mc.theWorld, airPos, ts.floodfillLimit, goDown, ts.floodfillCorners);
-        if (airBlocks.isEmpty()) {
-            StatusBar.INSTANCE.showMessage("dimensium.fill.no_air");
-            return;
-        }
+        if (airBlocks.isEmpty()) return null;
 
         ItemStack picked = SelectedBlockState.INSTANCE.selectedBlock;
-        if (picked == null) return;
-        Block paintBlock = Block.getBlockFromItem(picked.getItem());
-        if (paintBlock == null || paintBlock == Blocks.air) return;
-        int paintMeta = picked.getItemDamage();
+        if (picked == null && !hoverOnly) return null;
+        Block paintBlock = picked == null ? Blocks.air : Block.getBlockFromItem(picked.getItem());
+        if (paintBlock == null || paintBlock == Blocks.air && !hoverOnly) return null;
+        int paintMeta = picked == null ? 0 : picked.getItemDamage();
         int paintId = Block.getIdFromBlock(paintBlock);
 
         ChangeProposal p = ChangeProposal.forPreview();
@@ -99,7 +143,7 @@ public class FillBrushInput implements BrushInput {
             if (!ChangeProposal.withinSelection(bv)) continue;
             p.proposed.put(ChangeProposal.packKey(bv), new int[] {paintId, paintMeta});
         }
-        if (!p.proposed.isEmpty()) BuilderToolState.INSTANCE.fillPreview = p;
+        return p.proposed.isEmpty() ? null : p;
     }
 
     private static void sendFillPackets() {

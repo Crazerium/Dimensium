@@ -70,8 +70,46 @@ public class KeyHandler {
     private static boolean focusDown, decimalDown;
     private static int heldShortcut;
 
+    private static final MovementChord movement = new MovementChord();
+
+    public static void resetChords() {
+        movement.clear();
+        heldShortcut = 0;
+        lastFocusTime = 0;
+        focusDown = false;
+    }
+
+    private static boolean movementKey(int key) {
+        if (key <= 0) return false;
+        var settings = Minecraft.getMinecraft().gameSettings;
+        return key == settings.keyBindForward.getKeyCode()
+                || key == settings.keyBindBack.getKeyCode()
+                || key == settings.keyBindLeft.getKeyCode()
+                || key == settings.keyBindRight.getKeyCode()
+                || key == settings.keyBindJump.getKeyCode()
+                || key == InputState.descendKey(DimensiumConfig.blenderNavigation);
+    }
+
+    private static long lastFocusTime;
+
+    private static void focusPressed() {
+        long now = System.nanoTime();
+        if (lastFocusTime != 0 && now - lastFocusTime < 350_000_000L) {
+            CameraTarget.focusLatest();
+            lastFocusTime = 0;
+        } else {
+            CameraTarget.focus();
+            lastFocusTime = now;
+        }
+    }
+
     static boolean shortcutHeld() {
         if (heldShortcut > 0 && !Keyboard.isKeyDown(heldShortcut)) heldShortcut = 0;
+        if (movement.movingFirst())
+            return heldShortcut != 0
+                    || StackPlacement.INSTANCE.typing()
+                    || MoveToolState.INSTANCE.command.active()
+                    || ClipboardPlacementState.INSTANCE.command.active();
         return heldShortcut != 0
                 || SidebarAction.held(currentMods())
                 || (SidebarAction.CLEAR.key() > 0
@@ -86,7 +124,8 @@ public class KeyHandler {
                         && Keyboard.isKeyDown(Dimensium.actionCopy.getKeyCode())
                         && currentMods() == Dimensium.actionCopyMods)
                 || StackPlacement.INSTANCE.typing()
-                || MoveToolState.INSTANCE.command.active();
+                || MoveToolState.INSTANCE.command.active()
+                || ClipboardPlacementState.INSTANCE.command.active();
     }
 
     private static boolean pathClearEnabled() {
@@ -158,7 +197,7 @@ public class KeyHandler {
                         || (key == Keyboard.KEY_DECIMAL && (raw || Keyboard.isKeyDown(Keyboard.KEY_NUMPADCOMMA))));
         if (down && !focusDown && !captured && !isKeyboardCaptured() && currentMods() == Dimensium.actionFocusMods) {
             if (ViewState.INSTANCE.showKeyPresses && raw) ViewState.INSTANCE.logKey("Numpad .");
-            CameraTarget.focus();
+            focusPressed();
         }
         focusDown = down;
     }
@@ -207,8 +246,13 @@ public class KeyHandler {
                 return;
             }
             if (focusKey(key) && !down) focusDown = false;
+            if (!Keyboard.isRepeatEvent())
+                movement.key(key, down, movementKey(key), key == Keyboard.KEY_LCONTROL || key == Keyboard.KEY_RCONTROL);
             ImGuiManager.INSTANCE.addKeyEvent(key, down);
-            if (key == Keyboard.KEY_ESCAPE && down && MenuBar.INSTANCE.menuOpen) return;
+            if (key == Keyboard.KEY_ESCAPE && down && MenuBar.INSTANCE.menuOpen) {
+                MenuBar.INSTANCE.closeRequested = true;
+                return;
+            }
             // Some input methods commit a character without a physical key press.
             if ((down || key == Keyboard.KEY_NONE) && ch >= 32 && ch != 127) {
                 ImGuiManager.INSTANCE.addChar(ch);
@@ -217,7 +261,19 @@ public class KeyHandler {
                 if (toggleKey) editor.logFocus("Toggle consumed by keybind capture");
                 return;
             }
+            if (down
+                    && key > 0
+                    && key
+                            == Minecraft.getMinecraft()
+                                    .gameSettings
+                                    .keyBindScreenshot
+                                    .getKeyCode()
+                    && !Keyboard.isRepeatEvent()) {
+                OverlayRenderer.requestScreenshot();
+                return;
+            }
             if (isKeyboardCaptured()) {
+                movement.clear();
                 if (toggleKey && !Keyboard.isRepeatEvent()) editor.logFocus("Toggle consumed by ImGui");
                 return;
             }
@@ -277,6 +333,8 @@ public class KeyHandler {
                         || matches(key, mods, Dimensium.actionConfirm, Dimensium.actionConfirmMods)) mirror.confirm();
                 return;
             }
+            var paste = ClipboardPlacementState.INSTANCE;
+            if (paste.active && paste.command.key(paste, key, ch, mods)) return;
             MoveToolState moveCommandTarget = MoveToolState.INSTANCE;
             if (DimensiumConfig.selectionTransforms
                     && mods == 0
@@ -292,6 +350,7 @@ public class KeyHandler {
                             || editor.getSelectedTool() == Tool.FREEHAND_SELECT
                             || editor.getSelectedTool() == Tool.MAGIC_SELECT
                             || editor.getSelectedTool() == Tool.LASSO_SELECT)) {
+                if (MoveSelectionState.INSTANCE.isAnyGizmoDragging()) GuiDimensiumOverlay.confirmMoveSelection();
                 MoveSelectionState.INSTANCE.cancel();
                 editor.selectTool(Tool.MOVE);
                 moveCommandTarget.activate(SelectionState.INSTANCE, mc.theWorld);
@@ -309,7 +368,7 @@ public class KeyHandler {
 
             if (focusKey(key) && mods == Dimensium.actionFocusMods) {
                 heldShortcut = key;
-                if (!focusDown) CameraTarget.focus();
+                if (!focusDown) focusPressed();
                 focusDown = true;
                 return;
             }
@@ -324,7 +383,12 @@ public class KeyHandler {
                 return;
             }
             if (StackPlacement.INSTANCE.active()) {
-                if (key == Keyboard.KEY_ESCAPE) StackPlacement.INSTANCE.cancel();
+                var stackAction = StackPlacement.INSTANCE.expanding() ? SidebarAction.EXTEND : SidebarAction.STACK;
+                if (key == Keyboard.KEY_ESCAPE
+                        || (DimensiumConfig.cancelOperatorShortcut
+                                && !Keyboard.isRepeatEvent()
+                                && key == stackAction.key()
+                                && mods == stackAction.mods())) StackPlacement.INSTANCE.cancel();
                 else if (matches(key, mods, Dimensium.actionConfirm, Dimensium.actionConfirmMods)
                         || key == Keyboard.KEY_NUMPADENTER) StackPlacement.INSTANCE.confirm();
                 else if ((mods == 0 || mods == Dimensium.MOD_SHIFT)
@@ -333,6 +397,7 @@ public class KeyHandler {
                 return;
             }
 
+            if (movement.movingFirst() && movementKey(key) && (mods & Dimensium.MOD_CTRL) != 0) return;
             if (Keyboard.isRepeatEvent() && mods != 0) return;
             if (handleClear(editor.getSelectedTool(), key, mods)) return;
             if (editor.getSelectedTool() == Tool.LASSO_SELECT
@@ -667,6 +732,7 @@ public class KeyHandler {
             mts.invalidateGhost();
             mts.rebuildIfNeeded();
             if (mts.snapToGround && delta.y() == 0) mts.dropToGround(Minecraft.getMinecraft().theWorld);
+            mts.recordPose();
             return true;
         }
 

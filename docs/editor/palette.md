@@ -11,13 +11,18 @@ Open the **Palette** window from the editor overlay. The window shows:
 
 - **Active block** — the block currently used by tools. Click it to open the block picker and change it.
 - **Recent** — up to 16 blocks used recently, shown as a grid.
-- **Categories** — user-defined groups of blocks, each collapsible.
+- **Temporary palette** — add blocks, assign weights and choose **Use for painting** to paint with the mixture.
+- **Recently used palettes** — each palette has a collapsible section below the recent blocks. The full library is available in **Palette browser**.
 
 ## Reuse a palette
 
 Open **Palette browser** in the Palette window or in a tool such as Gradient or Noise. Give the current block list a unique name and save it. Choose **Load** beside a saved palette to replace the current list. Existing categories appear here too. Use **Palette Editor** to rename or delete them.
 
 The browser stores the order and weights of blocks. Pipeline palettes use block order and metadata only. Loading from the Palette window or Painter enables **Paint with palette**. Pick a single block to return to single-block painting.
+
+Click a palette name or its sample blocks to edit the name, folder and tags. Press Enter to save. Ctrl-click additional palettes to export them together or choose **Merge into a new palette**. The combined copy keeps each block's weight in selection order. The originals stay available.
+
+**Open folder** opens the local palette library. Use the import and export buttons for sharing individual palettes.
 
 ## Block groups
 

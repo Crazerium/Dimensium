@@ -74,7 +74,11 @@ public final class TransformPivot {
         if (ImGui.combo(I18n.format("dimensium.pivot"), selected, names)) mode = selected.get();
         if (mode == 2) {
             ImGui.setNextItemWidth(Math.max(60, ImGui.getContentRegionAvailX() - ImGui.getFrameHeight() - 50));
-            ImGui.inputFloat3("XYZ", offset);
+            float[] display = new float[3];
+            for (int i = 0; i < 3; i++) display[i] = offset[DimensiumConfig.mapAxis(i)];
+            if (ImGui.inputFloat3("XYZ", display)) {
+                for (int i = 0; i < 3; i++) offset[DimensiumConfig.mapAxis(i)] = display[i];
+            }
             ImGui.sameLine();
             if (ImGui.smallButton("X##zeroOffset")) java.util.Arrays.fill(offset, 0);
         }

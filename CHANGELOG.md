@@ -4,6 +4,13 @@ All notable changes to Dimensium will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com). Run `scripts/release.sh <version>` to cut a release.
 
 ## [Unreleased]
+### Editor changes for 0.9.0
+- Keep boxes inside build height and let the last added box move independently. Copy the selection area without changing the block clipboard.
+- Fix dragging a recent block to a palette. Fill and Replace now accept weighted palettes. Merge saved palettes and filter blueprints by multiple tags.
+- Stack respects source masks, optionally includes air and can repeat a single face. Batch notifications by vertical chunk section. Show the failing position when the server rejects an individual block during validation.
+- Use numeric transforms in Paste, undo Move previews and polygon lasso points, and reverse the camera with Numpad 9. Right-click confirms Paste by default. Disable this in Settings to keep the preview open.
+- Add world-space circles and ellipses, an on-screen protractor, and a named list of measurements. Import images from the Operations menu with an optional palette filter.
+
 ### Added
 - Added English and Russian GuideNH pages, hotbar palettes, multi-word block search, inventory picks and a world eyedropper.
 - Added fixed NumPad camera views, adjustable sprint speed, polygon lasso and numeric Move commands. Use G or R, an axis and a value.
