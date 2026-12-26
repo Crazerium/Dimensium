@@ -25,6 +25,7 @@ final class GregTechParts {
         POWER,
         MULTI,
         HATCH,
+        WIRELESS,
         ME_HATCH,
         MASTER,
         SLAVE,
@@ -48,6 +49,13 @@ final class GregTechParts {
             case IMPL + "MTEBasicGenerator", IMPL + "MTEBasicBatteryBuffer", IMPL + "MTETransformer" -> Kind.POWER;
             case IMPL + "MTEMultiBlockBase" -> Kind.MULTI;
             case IMPL + "MTEHatch" -> Kind.HATCH;
+            case IMPL + "MTEWirelessEnergy",
+                    "tectech.thing.metaTileEntity.hatch.MTEHatchWirelessDynamoMulti",
+                    "tectech.thing.metaTileEntity.hatch.MTEHatchWirelessMulti",
+                    "tectech.thing.metaTileEntity.hatch.MTEHatchWirelessComputationInput",
+                    "tectech.thing.metaTileEntity.hatch.MTEHatchWirelessComputationOutput",
+                    "tectech.thing.metaTileEntity.hatch.MTEHatchWirelessDataItemsInput",
+                    "tectech.thing.metaTileEntity.hatch.MTEHatchWirelessDataItemsOutput" -> Kind.WIRELESS;
             case ME + "MTEHatchInputBusME",
                     ME + "MTEHatchInputME",
                     ME + "outputme.MTEHatchOutputBusME",
@@ -72,7 +80,7 @@ final class GregTechParts {
         var kind = classify(machine);
         if (kind == Kind.OTHER) return null;
         String name = machine.getName().toLowerCase(Locale.ROOT);
-        if (name.contains("wireless")
+        if ((name.contains("wireless") && kind != Kind.WIRELESS)
                 || name.contains("tesseract")
                 || name.contains("linkedinputbus")
                 || name.contains("teleport")

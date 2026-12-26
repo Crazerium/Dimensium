@@ -20,6 +20,7 @@ import github.thehighcruw.dimensium.shared.util.RenderUtils;
 import github.thehighcruw.dimensium.tool.ChangeProposal;
 import imgui.ImGui;
 import net.minecraft.block.Block;
+import net.minecraft.init.Blocks;
 import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.world.World;
 import org.lwjgl.input.Mouse;
@@ -218,10 +219,12 @@ public final class MirrorOrigin {
                 Block block = Block.getBlockById(data[0]);
                 int meta = mirrorMeta(block, data[1], mask);
                 if (sculptWorld != null) {
-                    if (!proposal.allowsSource(sculptWorld, pos)) continue;
                     if (!sculptWorld.blockExists(pos.x(), pos.y(), pos.z())) continue;
+                    if (block == Blocks.air && !proposal.allowsSource(sculptWorld, pos)) continue;
                     var dest = sculptWorld.getBlock(pos.x(), pos.y(), pos.z());
-                    if (dest.hasTileEntity(sculptWorld.getBlockMetadata(pos.x(), pos.y(), pos.z()))) continue;
+                    if ((block == Blocks.air) == (dest == Blocks.air)) continue;
+                    if (dest.hasTileEntity(sculptWorld.getBlockMetadata(pos.x(), pos.y(), pos.z()) & 15)
+                            || sculptWorld.getTileEntity(pos.x(), pos.y(), pos.z()) != null) continue;
                     proposal.stage(sculptWorld, pos, block, meta);
                 } else proposal.proposed.put(key, new int[] {data[0], meta});
             }

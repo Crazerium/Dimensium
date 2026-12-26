@@ -258,8 +258,8 @@ public class BlueprintIO {
             else
                 try (var body =
                         new DataInputStream(new java.io.BufferedInputStream(new java.util.zip.GZIPInputStream(in)))) {
-                    bodyTag =
-                            CompressedStreamTools.func_152456_a(body, new net.minecraft.nbt.NBTSizeTracker(67108864L));
+                    bodyTag = CompressedStreamTools.func_152456_a(
+                            body, new net.minecraft.nbt.NBTSizeTracker(TileArchive.READ_BUDGET));
                 }
             if (bodyTag.getIntArray("offsets").length / 5 > limit)
                 throw new IOException("Blueprint preview exceeds limit");

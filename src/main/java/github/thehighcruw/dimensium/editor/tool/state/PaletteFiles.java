@@ -4,7 +4,9 @@
  */
 package github.thehighcruw.dimensium.editor.tool.state;
 
+import github.thehighcruw.dimensium.editor.history.TileArchive;
 import java.io.DataInputStream;
+import java.io.DataOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -13,6 +15,7 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.zip.GZIPInputStream;
+import java.util.zip.GZIPOutputStream;
 import net.minecraft.nbt.CompressedStreamTools;
 import net.minecraft.nbt.NBTSizeTracker;
 import net.minecraft.nbt.NBTTagCompound;
@@ -39,8 +42,10 @@ final class PaletteFiles {
             Path target = file(dir, id);
             Path temp = Files.createTempFile(dir, "save-", ".tmp");
             try {
-                try (var out = Files.newOutputStream(temp)) {
-                    CompressedStreamTools.writeCompressed(tag, out);
+                try (var out = new DataOutputStream(new GZIPOutputStream(Files.newOutputStream(temp)))) {
+                    CompressedStreamTools.write(tag, out);
+                    // Leave room for tag accounting on load. Never replace a readable palette with an oversized file.
+                    if (out.size() > TileArchive.READ_BUDGET / 2) throw new IOException("Palette exceeds 96 MiB");
                 }
                 Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
                 order.add(id);
@@ -65,7 +70,7 @@ final class PaletteFiles {
                 var path = file(dir, id);
                 if (!Files.isRegularFile(path) || Files.isSymbolicLink(path)) continue;
                 try (var in = new DataInputStream(new GZIPInputStream(Files.newInputStream(path)))) {
-                    var tag = CompressedStreamTools.func_152456_a(in, new NBTSizeTracker(32L * 1024 * 1024));
+                    var tag = CompressedStreamTools.func_152456_a(in, new NBTSizeTracker(TileArchive.READ_BUDGET));
                     if (!tag.hasKey("name", 8) || !tag.hasKey("blocks", 9))
                         throw new IOException("Invalid palette structure");
                     tag.setString("id", id);

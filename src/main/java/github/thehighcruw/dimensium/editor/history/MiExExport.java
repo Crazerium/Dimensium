@@ -42,6 +42,64 @@ final class MiExExport {
 
     private final Map<Variant, Integer> variants = new LinkedHashMap<>();
     private final Map<Integer, String> biomes = new HashMap<>();
+    private final Map<Integer, Integer> compact = new java.util.TreeMap<>();
+    private final Map<Integer, JsonObject> climates = new HashMap<>();
+
+    void sampleBiome(net.minecraft.world.biome.BiomeGenBase biome, int x, int y, int z) {
+        int id = biome.biomeID;
+        if (climates.containsKey(id)
+                || id >= 0 && id <= 255 && biome.getClass().getName().startsWith("net.minecraft.world.biome.")) return;
+        var definition = new JsonObject();
+        if (Float.isFinite(biome.temperature)) definition.addProperty("temperature", biome.temperature);
+        if (Float.isFinite(biome.rainfall)) definition.addProperty("downfall", biome.rainfall);
+        var effects = new JsonObject();
+        try {
+            effects.addProperty("grass_color", biome.getBiomeGrassColor(x, y, z) & 0xffffff);
+            effects.addProperty("foliage_color", biome.getBiomeFoliageColor(x, y, z) & 0xffffff);
+            effects.addProperty("water_color", biome.getWaterColorMultiplier() & 0xffffff);
+        } catch (RuntimeException | LinkageError unavailable) {
+            // A modded biome may depend on providers that are absent in this dimension.
+        }
+        definition.add("effects", effects);
+        climates.put(id, definition);
+    }
+
+    private void indexBiomes() {
+        var occupied = new java.util.BitSet(256);
+        occupied.set(1);
+        for (int id : biomes.keySet()) if (id >= 0 && id <= 255) occupied.set(id);
+        for (int id : new java.util.TreeSet<>(biomes.keySet())) {
+            if (id >= 0 && id <= 255) {
+                if (climates.containsKey(id)) compact.put(id, id);
+                continue;
+            }
+            int slot = occupied.previousClearBit(255);
+            if (slot < 0) continue;
+            compact.put(id, slot);
+            occupied.set(slot);
+        }
+    }
+
+    private void writeBiomes(Path pack, Path translation) throws IOException {
+        if (compact.isEmpty()) return;
+        var dir = Files.createDirectories(pack.resolve("data/dimensium/worldgen/biome"));
+        var mapping = new JsonArray();
+        for (var pair : compact.entrySet()) {
+            int id = pair.getKey();
+            String name = "biome_" + Integer.toUnsignedString(id);
+            var row = new JsonObject();
+            row.addProperty("id", pair.getValue());
+            row.addProperty("name", "dimensium:" + name);
+            mapping.add(row);
+            json(dir.resolve(name + ".json"), climates.getOrDefault(id, new JsonObject()));
+        }
+        var range = new JsonObject();
+        range.addProperty("minDataVersion", VERSION);
+        range.addProperty("maxDataVersion", VERSION);
+        range.add("mapping", mapping);
+        json(translation.resolve("biome_ids.json"), java.util.Collections.singletonList(range));
+    }
+
     // Legacy Anvil has only a byte per column. Preserve overflow IDs and positions outside that stream.
     private final Map<Long, int[]> extendedBiomes = new LinkedHashMap<>();
     private final Map<Long, Map<Long, List<Cell>>> regions = new LinkedHashMap<>();
@@ -66,7 +124,13 @@ final class MiExExport {
             String biomeName) {
         if (!name.startsWith("minecraft:") || id > 255 || data > 15) {
             var parts = new ArrayList<TileVisuals.Box>();
-            for (var b : boxes)
+            for (var b : boxes) {
+                if (b.mesh() != null && !b.mesh().triangles().isEmpty()) {
+                    var pieces = LittleMesh.voxelize(b.mesh().triangles());
+                    for (var p : pieces)
+                        parts.add(new TileVisuals.Box(p[0], p[1], p[2], p[3], p[4], p[5], "", 0, b.rgb() & 0xffffff));
+                    if (!pieces.isEmpty()) continue;
+                }
                 parts.add(new TileVisuals.Box(
                         b.x() - ox,
                         b.y() - oy,
@@ -77,6 +141,7 @@ final class MiExExport {
                         "",
                         0,
                         b.rgb() & 0xffffff));
+            }
             var variant = new Variant(id, data, name, parts);
             int index = variants.computeIfAbsent(variant, k -> variants.size());
             id = 256 + (index >> 4);
@@ -92,6 +157,7 @@ final class MiExExport {
     void write(Path folder) throws IOException {
         if (variants.size() > 61440 || regions.size() > 256)
             throw new IOException("MiEx export exceeds 61440 variants or 256 regions");
+        indexBiomes();
         Path world = Files.createDirectories(folder.resolve("world"));
         Path region = Files.createDirectories(world.resolve("region"));
         for (var area : regions.entrySet()) {
@@ -137,14 +203,18 @@ final class MiExExport {
         return section;
     }
 
-    private static NBTTagCompound chunk(int cx, int cz, List<Cell> cells) {
+    private NBTTagCompound chunk(int cx, int cz, List<Cell> cells) {
         var sections = new NBTTagCompound[16];
         var biomes = new byte[256];
         Arrays.fill(biomes, (byte) 1);
         int[] heights = new int[256];
         for (var cell : cells) {
             int column = (cell.z & 15) * 16 + (cell.x & 15);
-            biomes[column] = (byte) (cell.biome >= 0 && cell.biome <= 255 ? cell.biome : 1);
+            int biome = compact.getOrDefault(cell.biome, cell.biome);
+            biomes[column] = (byte) (biome >= 0 && biome <= 255 ? biome : 1);
+            // MiEx reads one sample at the centre of each 4x4 footprint, even for sparse selections.
+            int sample = (column & 0xcc) | 0x22;
+            if (heights[sample] == 0) biomes[sample] = biomes[column];
             heights[column] = Math.max(heights[column], cell.y + 1);
             int layer = cell.y >> 4;
             if (sections[layer] == null) sections[layer] = section(layer);
@@ -221,6 +291,7 @@ final class MiExExport {
         data.add("mapping", mapping);
         json(translation.resolve("block_ids.json"), java.util.Collections.singletonList(data));
         json(folder.resolve("variants.json"), originals);
+        writeBiomes(pack, translation);
         json(folder.resolve("biome-ids.json"), biomes);
         if (!extendedBiomes.isEmpty()) json(folder.resolve("extended-biomes.json"), extendedBiomes.values());
     }

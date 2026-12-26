@@ -15,6 +15,7 @@ import github.thehighcruw.dimensium.editor.tool.mask.ToolMaskRegistry;
 import github.thehighcruw.dimensium.editor.tool.selecting.SelectedBlockState;
 import github.thehighcruw.dimensium.editor.tool.selecting.magic.ColourControls;
 import github.thehighcruw.dimensium.editor.tool.state.PaletteState;
+import github.thehighcruw.dimensium.editor.tool.state.PaletteTiles;
 import github.thehighcruw.dimensium.shared.BlockColorCache;
 import github.thehighcruw.dimensium.shared.InputHandler;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
@@ -129,7 +130,11 @@ public class PainterBrush implements BrushStrategy {
         PainterBlend limited = !local && s.blend && s.restrictBlend && total > 0 ? new PainterBlend(palette) : null;
         BrushUtil.forBrush(bs, offset -> {
             Vec3DInt pos = coord.plus(offset);
-            if (!ChangeProposal.withinSelection(pos)) return;
+            if (pos.y() < 0
+                    || pos.y() >= world.getHeight()
+                    || !world.blockExists(pos.x(), pos.y(), pos.z())
+                    || !ChangeProposal.withinSelection(pos)
+                    || !ChangeProposal.testSource(world, pos)) return;
             int[] staged = s.blend ? stagedAt(pos) : null;
             if (staged != null && s.singleBlend) return;
             Block existing = staged != null ? Block.getBlockById(staged[0]) : WorldUtils.getBlock(world, pos);
@@ -178,7 +183,7 @@ public class PainterBrush implements BrushStrategy {
                 else BrushUtil.writeFromItem(world, pos, palette.samplePaletteAt(index));
                 return;
             }
-            if (TileMaterial.shape(paint))
+            if (TileMaterial.shape(paint) || PaletteTiles.has(SelectedBlockState.INSTANCE.selectedBlock))
                 BrushUtil.writeFromItem(world, pos, SelectedBlockState.INSTANCE.selectedBlock);
             else paint(world, pos, existing, paint, meta, s.painterTypeReplace);
         });

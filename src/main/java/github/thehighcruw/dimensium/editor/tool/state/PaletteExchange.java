@@ -4,6 +4,7 @@
  */
 package github.thehighcruw.dimensium.editor.tool.state;
 
+import github.thehighcruw.dimensium.editor.history.TileArchive;
 import github.thehighcruw.dimensium.shared.util.BlockUtils;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -26,6 +27,8 @@ import net.minecraft.nbt.NBTTagCompound;
 
 final class PaletteExchange {
 
+    static final int MAX_TAG = TileArchive.PALETTE_BYTES + 65536;
+    private static final int MAX_FILE = 64 * 1024 * 1024;
     private static final String HEADER = "Dimensium Palette 1";
 
     private PaletteExchange() {}
@@ -33,15 +36,18 @@ final class PaletteExchange {
     static String encodeTag(NBTTagCompound tag) throws IOException {
         var bytes = new ByteArrayOutputStream();
         CompressedStreamTools.write(tag, new DataOutputStream(bytes));
-        if (bytes.size() > 65536) throw new IOException("Palette item NBT exceeds 64 KiB");
+        if (bytes.size() > MAX_TAG) throw new IOException("Palette item NBT too large");
         return Base64.getEncoder().encodeToString(bytes.toByteArray());
     }
 
     static NBTTagCompound decodeTag(String value) throws IOException {
-        if (value.length() > 87384) throw new IOException("Invalid palette NBT length");
-        try (var in =
-                new DataInputStream(new ByteArrayInputStream(Base64.getDecoder().decode(value)))) {
-            return CompressedStreamTools.func_152456_a(in, new NBTSizeTracker(131072L));
+        if (value.length() > ((MAX_TAG + 2) / 3) * 4) throw new IOException("Invalid palette NBT length");
+        try {
+            byte[] data = Base64.getDecoder().decode(value);
+            if (data.length > MAX_TAG) throw new IOException("Invalid palette NBT length");
+            try (var in = new DataInputStream(new ByteArrayInputStream(data))) {
+                return CompressedStreamTools.func_152456_a(in, new NBTSizeTracker(2L * MAX_TAG));
+            }
         } catch (IllegalArgumentException ex) {
             throw new IOException("Invalid palette NBT", ex);
         }
@@ -53,20 +59,23 @@ final class PaletteExchange {
         lines.add(cat.name);
         lines.add(cat.folder);
         lines.add(cat.tags);
+        int remaining = MAX_FILE;
         for (int i = 0; i < cat.blocks.size(); i++) {
             var stack = cat.blocks.get(i);
             String name = BlockUtils.getBlockRegistryName(stack);
             if (name == null) throw new IOException("Missing block name");
             String extra = stack.hasTagCompound() ? "\t" + encodeTag(stack.getTagCompound()) : "";
+            remaining -= extra.length();
+            if (remaining < 0) throw new IOException("Palette exceeds 64 MiB");
             lines.add(stack.getItemDamage() + "\t" + cat.weight(i) + "\t" + name + extra);
         }
         byte[] content = (String.join("\n", lines) + "\n").getBytes(StandardCharsets.UTF_8);
-        if (content.length > 524288) throw new IOException("Palette exceeds 512 KiB");
+        if (content.length > MAX_FILE) throw new IOException("Palette exceeds 64 MiB");
         Files.write(file, content, StandardOpenOption.CREATE_NEW);
     }
 
     static PaletteRegistry.PaletteCategory read(Path file) throws IOException {
-        if (Files.isSymbolicLink(file) || !Files.isRegularFile(file) || Files.size(file) > 524288) return null;
+        if (Files.isSymbolicLink(file) || !Files.isRegularFile(file) || Files.size(file) > MAX_FILE) return null;
         var lines = Files.readAllLines(file, StandardCharsets.UTF_8);
         if (lines.size() < 5 || lines.size() > 4100 || !HEADER.equals(lines.get(0))) return null;
         var cat = new PaletteRegistry.PaletteCategory(lines.get(1).trim());

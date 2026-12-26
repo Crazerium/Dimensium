@@ -78,6 +78,29 @@ public class BlockSenderTest {
     }
 
     @Test
+    public void mixedStackKeepsSectionsTogetherAndHistoryInPacketOrder() {
+        var ops = new ArrayList<int[]>();
+        for (int i = 0; i < 2048; i++) {
+            for (int x : new int[] {0, -16}) {
+                int[] op = {x + (i & 15), i >> 8, (i >> 4) & 15, 1, i == 127 ? 31 : 0};
+                if (i == 400) op = new int[] {x, i >> 8, (i >> 4) & 15, 121, 3, 5};
+                ops.add(op);
+            }
+        }
+        var session = new BlockSender.Session();
+        session.stageChunks(ops, "Stack", 7, false);
+        var history = session.pendingAfterOps.get(7);
+        int n = 0;
+        for (var packet : session.packets) {
+            for (var row : packet.blocks) {
+                assertArrayEquals(ops.get((n % 2048) * 2 + n / 2048), row);
+                assertArrayEquals(history.get(n++), row);
+            }
+        }
+        assertEquals(ops.size(), n);
+    }
+
+    @Test
     public void undoWithPartialLastPacketDoesNotCreateAnotherHistoryEntry() {
         BlockSender.Session session = new BlockSender.Session();
         List<int[]> ops = new ArrayList<>();

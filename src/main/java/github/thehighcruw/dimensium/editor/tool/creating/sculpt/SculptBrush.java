@@ -54,7 +54,10 @@ public class SculptBrush implements BrushStrategy {
         boolean invert = s.sculptInvert ^ (InputHandler.isCtrlDown());
         var mask = ToolMaskRegistry.INSTANCE.getActiveMask();
         int options = java.util.Objects.hash(
-                MirrorOrigin.SCULPT.enabled(),
+                MirrorOrigin.SCULPT.point(),
+                MirrorOrigin.SCULPT.axis(0),
+                MirrorOrigin.SCULPT.axis(1),
+                MirrorOrigin.SCULPT.axis(2),
                 world,
                 mop.blockX,
                 mop.blockY,
@@ -151,12 +154,15 @@ public class SculptBrush implements BrushStrategy {
             int depth = disp[idx];
 
             Vec3DInt surf = findSculptSurface(world, basePos[idx], normal, searchRange);
-            if (surf == null) continue;
+            if (surf == null || proposal != null && !proposal.allowsSource(world, surf)) continue;
 
             if (!invert) {
                 Block surfBlock = WorldUtils.getBlock(world, surf);
                 int surfMeta = WorldUtils.getBlockMetadata(world, surf);
-                if (surfBlock == null || surfBlock == Blocks.air || surfBlock.hasTileEntity(surfMeta)) continue;
+                if (surfBlock == null
+                        || surfBlock == Blocks.air
+                        || surfBlock.hasTileEntity(surfMeta & 15)
+                        || world.getTileEntity(surf.x(), surf.y(), surf.z()) != null) continue;
                 Vec3DInt prev = surf;
                 for (int d = 1; d <= depth; d++) {
                     Vec3DInt t = surf.plus(normal.times(d).round());
@@ -169,10 +175,13 @@ public class SculptBrush implements BrushStrategy {
                 }
             } else {
                 carve(surf, normal, depth, t -> {
+                    if (!world.blockExists(t.x(), t.y(), t.z()) || proposal != null && !proposal.allowsSource(world, t))
+                        return false;
                     Block current = WorldUtils.getBlock(world, t);
                     if (current == null
                             || current == Blocks.air
-                            || current.hasTileEntity(WorldUtils.getBlockMetadata(world, t))) return false;
+                            || current.hasTileEntity(WorldUtils.getBlockMetadata(world, t) & 15)
+                            || world.getTileEntity(t.x(), t.y(), t.z()) != null) return false;
                     if (proposal != null) proposal.stage(world, t, Blocks.air, 0);
                     else ChangeProposal.write(world, t, Blocks.air, 0);
                     return true;
@@ -230,6 +239,7 @@ public class SculptBrush implements BrushStrategy {
             if (t.y() < 0 || t.y() > 255) continue;
             if (t.equals(last)) continue;
             last = t;
+            if (!world.blockExists(t.x(), t.y(), t.z())) return null;
             if (WorldUtils.getBlock(world, t) != Blocks.air) return t;
         }
         return null;

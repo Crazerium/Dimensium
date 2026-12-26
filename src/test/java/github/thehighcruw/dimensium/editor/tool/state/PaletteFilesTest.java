@@ -20,6 +20,27 @@ public class PaletteFilesTest {
     public TemporaryFolder temp = new TemporaryFolder();
 
     @Test
+    public void oversizedSaveKeepsThePreviousPalette() throws Exception {
+        var dir = temp.newFolder().toPath();
+        var palette = new NBTTagCompound();
+        palette.setString("id", java.util.UUID.randomUUID().toString());
+        palette.setString("name", "Original");
+        var blocks = new NBTTagList();
+        palette.setTag("blocks", blocks);
+        PaletteFiles.save(dir, java.util.Collections.singletonList(palette));
+        var entry = new NBTTagCompound();
+        entry.setByteArray("itemTag", new byte[1024 * 1024]);
+        for (int i = 0; i < 97; i++) blocks.appendTag(entry);
+        try {
+            PaletteFiles.save(dir, java.util.Collections.singletonList(palette));
+            org.junit.Assert.fail("Oversize palette should have been rejected");
+        } catch (java.io.IOException expected) {
+            assertTrue(expected.getMessage().contains("96 MiB"));
+        }
+        assertEquals(0, PaletteFiles.load(dir).get(0).getTagList("blocks", 10).tagCount());
+    }
+
+    @Test
     public void brokenPaletteIsIsolatedAndNestedItemDataSurvives() throws Exception {
         var dir = temp.newFolder().toPath();
         var a = new NBTTagCompound();

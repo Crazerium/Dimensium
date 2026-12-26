@@ -7,6 +7,7 @@ package github.thehighcruw.dimensium.editor.tool.state;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.DimensiumConfig;
+import github.thehighcruw.dimensium.editor.history.TileArchive;
 import github.thehighcruw.dimensium.editor.history.TileMaterial;
 import github.thehighcruw.dimensium.editor.history.TileSnapshots;
 import github.thehighcruw.dimensium.editor.history.TileVisuals;
@@ -30,6 +31,8 @@ import net.minecraft.util.MovingObjectPosition;
 public final class PaletteTiles {
 
     private static final String KEY = "DimensiumTile";
+    // Painter may ask for the same large snapshot once per output block.
+    private static final Map<byte[], Integer> handles = new java.util.WeakHashMap<>();
     private static final Map<ByteBuffer, Integer> loaded = new LinkedHashMap<>();
     private static final PacketTileArchive.Receiver receiver = new PacketTileArchive.Receiver();
     private static int pending;
@@ -43,6 +46,7 @@ public final class PaletteTiles {
         receive = null;
         picked = null;
         loaded.clear();
+        handles.clear();
     }
 
     public static void pick(MovingObjectPosition hit, Consumer<ItemStack> callback) {
@@ -80,7 +84,7 @@ public final class PaletteTiles {
         picked = null;
         receive = null;
         pending = 0;
-        if (archive.length == 0 || archive.length > 60 * 1024) {
+        if (archive.length == 0 || archive.length > TileArchive.PALETTE_BYTES) {
             StatusBar.INSTANCE.showMessage("dimensium.work.tile_archive");
             callback.accept(null);
             return true;
@@ -101,16 +105,29 @@ public final class PaletteTiles {
     }
 
     private static synchronized void remember(byte[] archive, int handle) {
-        if (loaded.size() >= 256) loaded.remove(loaded.keySet().iterator().next());
+        long bytes = archive.length;
+        for (var entry : loaded.keySet()) bytes += entry.remaining();
+        var it = loaded.keySet().iterator();
+        while ((loaded.size() >= 256 || bytes > TileArchive.MAX_BYTES) && it.hasNext()) {
+            handles.clear();
+            bytes -= it.next().remaining();
+            it.remove();
+        }
+        handles.put(archive, handle);
         loaded.put(ByteBuffer.wrap(archive), handle);
         TileVisuals.INSTANCE.load(handle, 1, archive);
     }
 
     public static synchronized int handle(ItemStack stack) {
         byte[] archive = stack.getTagCompound().getByteArray(KEY);
-        if (archive.length == 0 || archive.length > 60 * 1024) return 0;
-        Integer cached = loaded.get(ByteBuffer.wrap(archive));
+        if (archive.length == 0 || archive.length > TileArchive.PALETTE_BYTES) return 0;
+        Integer cached = handles.get(archive);
         if (cached != null) return cached;
+        cached = loaded.get(ByteBuffer.wrap(archive));
+        if (cached != null) {
+            handles.put(archive, cached);
+            return cached;
+        }
         int handle = PacketTileCapture.reserve(1);
         PacketTileArchive.upload(handle, 1, archive);
         remember(archive, handle);

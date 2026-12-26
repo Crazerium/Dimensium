@@ -4,6 +4,7 @@
  */
 package github.thehighcruw.dimensium.editor.history;
 
+import com.mojang.authlib.GameProfile;
 import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.network.PacketTileArchive;
@@ -38,12 +39,14 @@ public final class TileSnapshots {
     // session still exists. Unloaded tiles and replacement blocks lose this privilege.
     private final Map<TileEntity, NBTTagCompound> placedLamps = new java.util.WeakHashMap<>();
     private boolean trusted;
+    private GameProfile actor;
     private int nextHistoryKey = -1;
     private int weight;
     public final PacketTileArchive.Receiver transfer = new PacketTileArchive.Receiver();
 
     public static TileSnapshots forPlayer(EntityPlayerMP player) {
         TileSnapshots session = sessions.computeIfAbsent(player.getUniqueID(), ignored -> new TileSnapshots());
+        session.actor = player.getGameProfile();
         session.trusted = DimensiumConfig.trustedTileNbt
                 && player.capabilities.isCreativeMode
                 && player.canCommandSenderUseCommand(2, "dimensium");
@@ -211,11 +214,14 @@ public final class TileSnapshots {
             NBTTagCompound root = new NBTTagCompound();
             NBTTagList list = new NBTTagList();
             LittleTileLinks links = new LittleTileLinks();
+            int bytes = 0;
             MachineLinks buses = new MachineLinks();
             Vec3DInt origin = null;
             for (int i = 0; i < count; i++) {
                 State state = saved.get(first + i);
                 if (state == null || (state.type.startsWith(TrustedTile.PREFIX) && !trusted)) return null;
+                if (state.bytes() > TileArchive.MAX_PAYLOAD - bytes) return null;
+                bytes += state.bytes();
                 if (state.type.startsWith(MachineSnapshot.PREFIX)
                         && (!trusted
                                 || !MachineSnapshot.permitted(
@@ -262,6 +268,7 @@ public final class TileSnapshots {
                     var payload = entry.getCompoundTag("data");
                     if (!trusted
                             || !MachineSnapshot.permitted(block, name, payload)
+                            || !GridSnapshot.owned(name, payload, actor)
                             || !MachineSnapshot.validArchive(payload, name)) return false;
                 } else if (type.startsWith(TrustedTile.PREFIX)) {
                     if (!trusted
@@ -275,7 +282,7 @@ public final class TileSnapshots {
                 NBTTagCompound data = entry.getCompoundTag("data");
                 int[] pos = entry.getIntArray("offset");
                 State state = new State(block, meta, type, data, Vec3DInt.from(pos[0], pos[1], pos[2]));
-                if (state.bytes() > 32 * 1024 * 1024 - bytes) return false;
+                if (state.bytes() > TileArchive.MAX_PAYLOAD - bytes) return false;
                 bytes += state.bytes();
                 incoming.put(first + i, state);
             }
@@ -328,7 +335,8 @@ public final class TileSnapshots {
                     var descriptor = MachineSnapshot.describe(tile, full);
                     if (descriptor != null) {
                         override = MachineSnapshot.PREFIX + descriptor;
-                        data = MachineSnapshot.capture(full, descriptor);
+                        if (!GridSnapshot.owned(descriptor, full, actor)) return false;
+                        data = MachineSnapshot.capture(full, descriptor, world.provider.dimensionId, key < 0);
                     } else if (!pipe && TrustedTile.eligible(tile)) {
                         override = TrustedTile.PREFIX + type;
                         data = TrustedTile.payload(full, TrustedTile.listed(tile.getBlockType()));
@@ -360,6 +368,7 @@ public final class TileSnapshots {
 
         private boolean replay;
         private boolean trusted;
+        private GameProfile actor;
         final SpecialNeighbors neighbors = new SpecialNeighbors();
 
         final Map<int[], NBTTagCompound> transformed = new java.util.IdentityHashMap<>();
@@ -379,6 +388,12 @@ public final class TileSnapshots {
                     || !expected.type.equals(live.type)) return false;
             sourceBuses.include(live.type, live.pos, live.data);
             if (DATA.equals(live.type) || expected.data.equals(live.data)) return true;
+            if (live.type.equals(MachineSnapshot.PREFIX + GridSnapshot.SECURITY)
+                    || live.type.equals(MachineSnapshot.PREFIX + GridSnapshot.ACCESS)) {
+                var sanitized = (NBTTagCompound) live.data.copy();
+                GridSnapshot.stripIdentity(live.type.substring(MachineSnapshot.PREFIX.length()), sanitized);
+                return expected.data.equals(sanitized);
+            }
             if (!MachineSnapshot.onlyRuntimeChanged(live.type, expected.data, live.data)) return false;
             counters.put(handle, live.data.getLong("mTotalRunTime"));
             return true;
@@ -441,6 +456,7 @@ public final class TileSnapshots {
             if (code < 0 || (code >= 48 && !TileTransform.detailed(code))) return false;
             if (machine) {
                 String descriptor = state.type.substring(MachineSnapshot.PREFIX.length());
+                if (!GridSnapshot.owned(descriptor, state.data, actor)) return false;
                 if (gridIds == null && (GridSnapshot.supported(descriptor) || state.data.hasKey("proxy")))
                     gridIds = GridSnapshot.allocator();
                 if (before) return true;
@@ -451,7 +467,11 @@ public final class TileSnapshots {
                     if (GregTechParts.gt(descriptor)) GregTechParts.turn(copy, transform, kind);
                     else if (GridSnapshot.supported(descriptor)) GridSnapshot.turn(copy, transform);
                 }
-                if (op[5] > 0) machineLinks.add(kind, state.pos, Vec3DInt.from(op[0], op[1], op[2]), transform, copy);
+                if (op[5] > 0) {
+                    var to = Vec3DInt.from(op[0], op[1], op[2]);
+                    machineLinks.add(kind, state.pos, to, transform, copy);
+                    machineLinks.grid.add(descriptor, state.pos, to, transform, copy);
+                }
                 transformed.put(op, copy);
                 return true;
             }
@@ -502,6 +522,7 @@ public final class TileSnapshots {
     int[][] prepare(World world, List<int[]> ops, Batch batch) {
         failedOperation = null;
         batch.trusted = trusted;
+        batch.actor = actor;
         int initialKey = nextHistoryKey;
         int initialWeight = weight;
         int[][] before = new int[ops.size()][];
@@ -664,6 +685,9 @@ public final class TileSnapshots {
         if (machine) {
             if (GregTechParts.kind(descriptor) == GregTechParts.Kind.SLAVE)
                 MachineLinks.restore(tag, Vec3DInt.from(op[0], op[1], op[2]));
+            if (GridLinks.radio(descriptor))
+                GridLinks.absolute(tag, Vec3DInt.from(op[0], op[1], op[2]), world.provider.dimensionId);
+            GridSnapshot.identity(descriptor, tag, tile);
             if (GridSnapshot.supported(descriptor) || tag.hasKey("proxy")) {
                 if (batch.gridIds == null) throw new IllegalStateException("Missing AE2 grid allocator");
                 GridSnapshot.nodes(descriptor, tag, batch.gridIds);

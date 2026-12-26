@@ -115,7 +115,7 @@ final class MicroRotation {
         return Math.max(0, Math.min(15, Math.round(offset + 7.5f)));
     }
 
-    private static List<int[]> merge(int[] grid) {
+    static List<int[]> merge(int[] grid) {
         List<int[]> result = new ArrayList<>();
         for (int i = 0; i < 4096; i++) {
             int id = grid[i];

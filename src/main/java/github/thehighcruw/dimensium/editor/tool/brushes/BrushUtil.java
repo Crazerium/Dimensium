@@ -45,6 +45,11 @@ public final class BrushUtil {
         Block target = Block.getBlockFromItem(item.getItem());
         int targetMeta = item.getItemDamage();
         if (target == null || target == Blocks.air) return;
+        // A type substitution only carries an ID and metadata. Preserve the selected tile's full placement.
+        if (PaletteTiles.has(item) || TileMaterial.shape(target)) {
+            writeFromItem(world, pos, item);
+            return;
+        }
         Block existing = WorldUtils.getBlock(world, pos);
         int existingMeta = WorldUtils.getBlockMetadata(world, pos);
         int[] replacement = BlockFamilyRegistry.applyTypeReplace(existing, existingMeta, target, targetMeta);

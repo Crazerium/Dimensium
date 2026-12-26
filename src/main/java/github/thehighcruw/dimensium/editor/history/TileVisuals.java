@@ -8,9 +8,6 @@ import com.github.bsideup.jabel.Desugar;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.Dimensium;
-import java.io.BufferedInputStream;
-import java.io.ByteArrayInputStream;
-import java.io.DataInputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -18,10 +15,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.zip.GZIPInputStream;
 import net.minecraft.block.Block;
-import net.minecraft.nbt.CompressedStreamTools;
-import net.minecraft.nbt.NBTSizeTracker;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 
@@ -36,7 +30,16 @@ public final class TileVisuals {
     private TileVisuals() {}
 
     @Desugar
-    public record Box(int x, int y, int z, int maxX, int maxY, int maxZ, String material, int meta, int rgb) {
+    public record Box(
+            int x, int y, int z, int maxX, int maxY, int maxZ, String material, int meta, int rgb, LittleMesh mesh) {
+
+        public Box(int x, int y, int z, int maxX, int maxY, int maxZ, String material, int meta, int rgb) {
+            this(x, y, z, maxX, maxY, maxZ, material, meta, rgb, null);
+        }
+
+        public void prepare() {
+            if (mesh != null) mesh.prepare(this);
+        }
 
         Box transform(TileTransform transform) {
             int[] a = transform.map(new int[] {x, y, z}, 16), b = transform.map(new int[] {maxX, maxY, maxZ}, 16);
@@ -49,7 +52,8 @@ public final class TileVisuals {
                     Math.max(a[2], b[2]),
                     material,
                     meta,
-                    rgb);
+                    rgb,
+                    mesh == null ? null : mesh.turn(this, transform));
         }
     }
 
@@ -109,7 +113,7 @@ public final class TileVisuals {
 
     public Visual find(int key, int code) {
         Visual source = handles.get(key);
-        if (source == null || !TileTransform.detailed(code)) return source == null ? null : source.transform(code);
+        if (source == null || code == 0) return source;
         long cacheKey = ((long) key << 32) | code;
         var hit = rotated.get(cacheKey);
         if (hit != null) return hit;
@@ -177,14 +181,11 @@ public final class TileVisuals {
                 || archive.length > TileArchive.MAX_BYTES
                 || count < 1
                 || count > TileArchive.MAX_TILES) throw new IOException("Invalid tile preview size");
-        try (var body = new DataInputStream(new BufferedInputStream(
-                new GZIPInputStream(new ByteArrayInputStream(archive, 0, archive.length - 32))))) {
-            var root = CompressedStreamTools.func_152456_a(body, new NBTSizeTracker(32L * 1024 * 1024));
-            var entries = root.getTagList("tiles", 10);
-            if (root.getInteger("version") != 1 || entries.tagCount() != count)
-                throw new IOException("Invalid tile preview");
-            return entries;
-        }
+        var root = TileArchive.readBody(archive);
+        var entries = root.getTagList("tiles", 10);
+        if (root.getInteger("version") != 1 || entries.tagCount() != count)
+            throw new IOException("Invalid tile preview");
+        return entries;
     }
 
     public static Map<Integer, Visual> read(byte[] archive, int count) {
@@ -240,7 +241,8 @@ public final class TileVisuals {
                         c,
                         part.getString("block"),
                         part.getInteger("meta"),
-                        part.hasKey("color") ? part.getInteger("color") & 0xffffff : -1));
+                        part.hasKey("color") ? part.getInteger("color") & 0xffffff : -1,
+                        LittleMesh.read(part)));
             }
         }
         return new Visual(block, result, null, simple, linked);

@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.blueprint;
 
 import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.DimensiumConfig;
+import github.thehighcruw.dimensium.editor.history.TileArchive;
 import github.thehighcruw.dimensium.editor.history.TileVisuals;
 import github.thehighcruw.dimensium.shared.BlockColorCache;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
@@ -48,7 +49,14 @@ public final class BlueprintThumbnails {
             while (iterator.hasNext() && budget > 0) {
                 var entry = iterator.next();
                 var visual = entry.getValue();
-                if (visual.shape() == null) continue;
+                if (visual.shape() == null) {
+                    for (var box : visual.parts())
+                        if (box.mesh() != null) {
+                            box.prepare();
+                            budget--;
+                        }
+                    continue;
+                }
                 var parts = cache.get(visual.shape());
                 if (parts == null) {
                     budget--;
@@ -109,7 +117,7 @@ public final class BlueprintThumbnails {
     private void load(File file, int limit, Map<Integer, Integer> colors) {
         long version = file.lastModified();
         try {
-            if (!file.isFile() || file.length() > 33554432) return;
+            if (!file.isFile() || file.length() > TileArchive.READ_BUDGET) return;
             Blueprint bp = BlueprintIO.load(file, limit);
             if (!fits(bp.clipDim(), limit)
                     || bp.offsets().isEmpty()
@@ -138,6 +146,28 @@ public final class BlueprintThumbnails {
 
     private static void drawPart(
             java.awt.Graphics2D graphics, Vec3DInt p, Vec3DInt dim, double unit, TileVisuals.Box b, int rgb) {
+        if (b.mesh() != null && !b.mesh().triangles().isEmpty()) {
+            var base = new Color(rgb);
+            int[] xs = new int[3], ys = new int[3];
+            for (var face : b.mesh().triangles()) {
+                for (int i = 0; i < 3; i++) {
+                    var v = face.vertex(i);
+                    double a = p.x() + v.x() - dim.x() * .5,
+                            c = p.z() + v.z() - dim.z() * .5,
+                            h = p.y() + v.y() - dim.y() * .5;
+                    xs[i] = (int) Math.round(128 + (a - c) * unit);
+                    ys[i] = (int) Math.round(128 + (.5 * (a + c) - h) * unit);
+                }
+                graphics.setColor(
+                        face.side() == 1
+                                ? base
+                                : face.side() < 4
+                                        ? base.darker()
+                                        : base.darker().darker());
+                graphics.fillPolygon(xs, ys, 3);
+            }
+            return;
+        }
         double x = p.x() + b.x() / 16d - dim.x() * .5,
                 z = p.z() + b.z() / 16d - dim.z() * .5,
                 y = p.y() + b.maxY() / 16d - dim.y() * .5;

@@ -65,12 +65,6 @@ public class ConflictPopup {
             pendingOpen = false;
         }
 
-        ImGui.setNextWindowPos(
-                ImGui.getIO().getDisplaySizeX() * 0.5f,
-                ImGui.getIO().getDisplaySizeY() * (DimensiumConfig.centerConflict ? .5f : .1f),
-                imgui.flag.ImGuiCond.Always,
-                0.5f,
-                DimensiumConfig.centerConflict ? .5f : 0f);
         String explanation = I18n.format("dimensium.popup.conflict.explain");
         float width = Math.min(ImGui.getIO().getDisplaySizeX() * .95f, ImGui.getFontSize() * 33);
         float wrap = Math.max(1, width - 2 * ImGui.getStyle().getWindowPaddingX());
@@ -80,9 +74,16 @@ public class ConflictPopup {
                 + 2 * ImGui.getStyle().getWindowPaddingY()
                 + 4 * ImGui.getStyle().getItemSpacingY()
                 + 4;
-        ImGui.setNextWindowSize(width, Math.min(ImGui.getIO().getDisplaySizeY() * .95f, height));
+        float displayHeight = ImGui.getIO().getDisplaySizeY();
+        height = Math.min(displayHeight * .95f, height);
+        float top = DimensiumConfig.centerConflict
+                ? (displayHeight - height) * .5f
+                : Math.min(displayHeight * .1f, displayHeight - height);
+        ImGui.setNextWindowPos((ImGui.getIO().getDisplaySizeX() - width) * .5f, top, imgui.flag.ImGuiCond.Always);
+        ImGui.setNextWindowSize(width, height);
         ImBoolean pOpen = new ImBoolean(true);
-        if (ImGui.beginPopupModal(title, pOpen, ImGuiWindowFlags.NoResize)) {
+        if (ImGui.beginPopupModal(
+                title, pOpen, ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoMove)) {
 
             if (ImGui.isKeyPressed(ImGuiKey.Escape)) {
                 close();

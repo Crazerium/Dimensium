@@ -57,12 +57,18 @@ final class MachineSnapshot {
     }
 
     static NBTTagCompound capture(NBTTagCompound source, String descriptor) {
+        return capture(source, descriptor, 0, false);
+    }
+
+    static NBTTagCompound capture(NBTTagCompound source, String descriptor, int dimension, boolean rollback) {
         if (source.getString("id").isEmpty()) return null;
         var copy = (NBTTagCompound) source.copy();
         var kind = GregTechParts.kind(descriptor);
         try {
             if (kind == GregTechParts.Kind.SLAVE) MachineLinks.relative(source, copy);
             else if (copy.hasKey("master") || copy.hasKey("target.x") || copy.hasKey("controllerX")) return null;
+            if (GridLinks.radio(descriptor)) GridLinks.relative(source, copy, dimension);
+            if (!rollback) GridSnapshot.stripIdentity(descriptor, copy);
             GridSnapshot.nodes(descriptor, copy, null);
         } catch (IllegalArgumentException unsupported) {
             return null;
@@ -153,6 +159,7 @@ final class MachineSnapshot {
                     || field.equals("cache")
                     || field.equals("inv")
                     || field.equals("patterns")
+                    || field.equals("storeditems")
                     || field.equals("patternslotnbt")
                     || field.equals("slots")
                     || field.equals("mmaxprogresstime")

@@ -92,6 +92,7 @@ public final class SelectionExport {
                                 : shapeCache.computeIfAbsent(visual.shape(), ArchitectureThumbnail::boxes);
                         for (var b : parts) {
                             int rgb = b.rgb() < 0 ? color(Block.getBlockFromName(b.material()), b.meta()) : b.rgb();
+                            b.prepare();
                             boxes.add(new TileVisuals.Box(
                                     x + b.x(),
                                     y + b.y(),
@@ -101,7 +102,8 @@ public final class SelectionExport {
                                     z + b.maxZ(),
                                     "",
                                     0,
-                                    rgb));
+                                    rgb,
+                                    b.mesh()));
                         }
                     }
                     if (boxes.size() == start) {
@@ -113,6 +115,7 @@ public final class SelectionExport {
                     }
                     if (region != null) {
                         var biome = world.getBiomeGenForCoords(at.x(), at.z());
+                        region.sampleBiome(biome, at.x(), at.y(), at.z());
                         region.add(
                                 relative.x(),
                                 at.y(),
@@ -232,6 +235,22 @@ public final class SelectionExport {
                         + "\n");
             }
             obj.write("usemtl c" + rgb + "\n");
+            if (box.mesh() != null && !box.mesh().triangles().isEmpty()) {
+                for (var face : box.mesh().triangles()) {
+                    for (int i = 0; i < 3; i++) {
+                        var p = face.vertex(i);
+                        obj.write("v " + (Math.floorDiv(box.x(), 16) + p.x())
+                                + " "
+                                + (Math.floorDiv(box.y(), 16) + p.y())
+                                + " "
+                                + (Math.floorDiv(box.z(), 16) + p.z())
+                                + "\n");
+                    }
+                    obj.write("f " + base + " " + (base + 1) + " " + (base + 2) + "\n");
+                    base += 3;
+                }
+                continue;
+            }
             for (int i = 0; i < 8; i++) {
                 double x = ((i & 1) == 0 ? box.x() : box.maxX()) / 16.0;
                 double y = ((i & 2) == 0 ? box.y() : box.maxY()) / 16.0;

@@ -98,7 +98,7 @@ final class LittleTileLinks {
             for (Part part : block.values()) {
                 if (!part.original.getBoolean("main")) continue;
                 int count = part.original.getInteger("count");
-                if (count <= 0 || count > 16384) return false;
+                if (count <= 0 || count > TileArchive.MAX_TILES) return false;
                 for (int i = 0; i < count; i++) {
                     Part target = resolve(part, "i" + i);
                     if (target == null || target.root != null || (target != part && target.original.getBoolean("main")))

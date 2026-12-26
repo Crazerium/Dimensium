@@ -82,6 +82,27 @@ public abstract class PreviewBlockAccess implements IBlockAccess {
         int color = box.rgb() < 0 ? material.getRenderColor(box.meta()) : box.rgb();
         var t = Tessellator.instance;
         t.setBrightness(0xf000f0);
+        box.prepare();
+        if (box.mesh() != null && !box.mesh().triangles().isEmpty()) {
+            for (var face : box.mesh().triangles()) {
+                int side = face.side();
+                var icon = material.getIcon(side, box.meta());
+                if (icon == null) icon = Blocks.stone.getIcon(side, 0);
+                float shade = (side == 0 ? .5f : side == 1 ? 1f : side < 4 ? .8f : .6f) / 255;
+                t.setColorOpaque_F(((color >> 16) & 255) * shade, ((color >> 8) & 255) * shade, (color & 255) * shade);
+                // The caller owns a GL_QUADS batch. Repeat the last vertex of each triangle.
+                for (int i = 0; i < 4; i++) {
+                    var p = face.vertex(i);
+                    t.addVertexWithUV(
+                            x + p.x(),
+                            y + p.y(),
+                            z + p.z(),
+                            icon.getInterpolatedU(16 * Math.max(0, Math.min(1, p.u(side)))),
+                            icon.getInterpolatedV(16 * Math.max(0, Math.min(1, p.v(side)))));
+                }
+            }
+            return;
+        }
         for (int side = 0; side < 6; side++) {
             float shade = (side == 0 ? .5f : side == 1 ? 1f : side < 4 ? .8f : .6f) / 255;
             t.setColorOpaque_F(((color >> 16) & 255) * shade, ((color >> 8) & 255) * shade, (color & 255) * shade);

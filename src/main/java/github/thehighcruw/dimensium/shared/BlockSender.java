@@ -38,10 +38,10 @@ public class BlockSender {
     // queue on disconnect prevents a late chunk from a previous world reaching a new server.
     private static volatile Session session = new Session();
 
-    // Group ordinary large edits before sending. The same order is retained for partial undo.
+    // Keep insertion order inside each section, including duplicate positions and guarded rows.
+    // The server splits dense runs at individual tiles. Partial undo uses this same order.
     static List<int[]> sectionOrder(List<int[]> ops) {
         if (ops.size() <= 2000) return ops;
-        for (var op : ops) if (op.length != 5 || op[4] > 15) return ops;
         var sections = new java.util.LinkedHashMap<Long, List<int[]>>();
         for (var op : ops)
             sections.computeIfAbsent(ServerEditQueue.sectionKey(op), key -> new ArrayList<>())

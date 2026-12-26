@@ -4,6 +4,7 @@
  */
 package github.thehighcruw.dimensium.editor.history;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
@@ -13,6 +14,22 @@ import net.minecraft.util.AxisAlignedBB;
 import org.junit.Test;
 
 public class SelectionExportTest {
+
+    @Test
+    public void meshProjectionFillsOnlyTheSpaceBetweenClippedFaces() {
+        var faces = new java.util.ArrayList<LittleMesh.Triangle>();
+        for (double x : new double[] {.25, .75}) {
+            var a = new LittleMesh.Vertex(x, 0, 0);
+            var b = new LittleMesh.Vertex(x, 1, 0);
+            var c = new LittleMesh.Vertex(x, 1, 1);
+            var d = new LittleMesh.Vertex(x, 0, 1);
+            faces.add(LittleMesh.Triangle.of(a, b, c));
+            faces.add(LittleMesh.Triangle.of(c, d, a));
+        }
+        var result = LittleMesh.voxelize(faces);
+        assertEquals(1, result.size());
+        assertArrayEquals(new int[] {4, 0, 0, 12, 16, 16, 0}, result.get(0));
+    }
 
     @Test
     public void preservesSubblocksAndReusesMaterials() throws Exception {
@@ -70,11 +87,19 @@ public class SelectionExportTest {
                 assertEquals(0x11, layer.getByteArray("Add")[0]);
                 assertEquals(0x10, layer.getByteArray("Data")[0]);
                 assertEquals(0, level.getTagList("TileEntities", 10).tagCount());
-                assertEquals(1, level.getByteArray("Biomes")[0]);
+                assertEquals(255, level.getByteArray("Biomes")[0] & 255);
+                assertEquals(255, level.getByteArray("Biomes")[34] & 255);
             } finally {
                 region.close();
             }
             assertTrue(java.nio.file.Files.exists(temp.resolve("world/level.dat")));
+            assertTrue(java.nio.file.Files.exists(
+                    temp.resolve("Dimensium-MiEx/data/dimensium/worldgen/biome/biome_854.json")));
+            assertTrue(new String(
+                            java.nio.file.Files.readAllBytes(
+                                    temp.resolve("Dimensium-MiEx/translation/minecraft/java/biome_ids.json")),
+                            java.nio.charset.StandardCharsets.UTF_8)
+                    .contains("dimensium:biome_854"));
             assertEquals(
                     "[[0,0,854],[1,0,854]]",
                     new String(

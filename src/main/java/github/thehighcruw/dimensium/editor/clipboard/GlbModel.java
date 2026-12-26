@@ -16,6 +16,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -37,7 +38,21 @@ public final class GlbModel {
     private record Triangle(double[] a, double[] b, double[] c, int color, Texture texture) {
 
         int sample(int i, int j, int steps) {
-            if (texture == null) return color;
+            int tinted = color;
+            if (a.length >= 9) {
+                tinted = 0;
+                for (int channel = 0; channel < 4; channel++) {
+                    int k = 5 + channel;
+                    double factor = ((steps - i - j) * a[k] + i * b[k] + j * c[k]) / steps;
+                    if (channel == 3) {
+                        if (factor < .5) return -1;
+                    } else {
+                        int shift = 16 - 8 * channel;
+                        tinted |= ((int) Math.round((color >>> shift & 255) * factor)) << shift;
+                    }
+                }
+            }
+            if (texture == null) return tinted;
             double u = ((steps - i - j) * a[3] + i * b[3] + j * c[3]) / steps;
             double v = ((steps - i - j) * a[4] + i * b[4] + j * c[4]) / steps;
             var image = texture.image;
@@ -45,7 +60,7 @@ public final class GlbModel {
             if ((pixel >>> 24) < 128) return -1;
             int out = 0;
             for (int shift = 0; shift <= 16; shift += 8)
-                out |= ((pixel >>> shift & 255) * (color >>> shift & 255) + 127) / 255 << shift;
+                out |= ((pixel >>> shift & 255) * (tinted >>> shift & 255) + 127) / 255 << shift;
             return out;
         }
     }
@@ -58,21 +73,72 @@ public final class GlbModel {
     }
 
     @Desugar
-    private record Texture(BufferedImage image, int s, int t, Data uv) {}
+    private record Texture(
+            BufferedImage image, int s, int t, Data uv, double[] offset, double[] scale, double cos, double sin) {}
 
     private final HashMap<Integer, BufferedImage> images = new HashMap<>();
+    private final Path folder;
+    private long externalBytes = 64L * 1024 * 1024;
+
+    private java.io.InputStream textureStream(JsonObject source) throws IOException {
+        if (!source.has("uri")) {
+            var view = entry("bufferViews", number(source, "bufferView", -1));
+            int start = number(view, "byteOffset", 0), length = number(view, "byteLength", -1);
+            require(number(view, "buffer", 0) == 0
+                    && start >= 0
+                    && length > 0
+                    && (long) start + length <= binary.limit());
+            return new java.io.ByteArrayInputStream(binary.array(), binary.arrayOffset() + start, length);
+        }
+        require(!source.has("bufferView"));
+        String uri = source.get("uri").getAsString();
+        if (uri.startsWith("data:image/png;base64,") || uri.startsWith("data:image/jpeg;base64,")) {
+            try {
+                byte[] bytes = java.util.Base64.getDecoder().decode(uri.substring(uri.indexOf(',') + 1));
+                externalBytes -= bytes.length;
+                require(externalBytes >= 0);
+                return new java.io.ByteArrayInputStream(bytes);
+            } catch (IllegalArgumentException ex) {
+                throw new IOException("Invalid GLB texture", ex);
+            }
+        }
+        Path path = texturePath(folder, uri);
+        long bytes = Files.size(path);
+        require(bytes > 0 && bytes <= externalBytes);
+        externalBytes -= bytes;
+        return Files.newInputStream(path);
+    }
+
+    static Path texturePath(Path directory, String uri) throws IOException {
+        require(directory != null && !uri.isEmpty() && uri.length() <= 4096);
+        try {
+            var location = new java.net.URI(uri);
+            require(!location.isAbsolute()
+                    && location.getRawAuthority() == null
+                    && location.getRawQuery() == null
+                    && location.getRawFragment() == null);
+            String path = location.getPath();
+            require(path != null && !path.startsWith("/") && !path.contains("\\") && !path.contains(":"));
+            var root = directory.toRealPath();
+            var resolved = root.resolve(path).normalize();
+            require(resolved.startsWith(root));
+            resolved = resolved.toRealPath();
+            require(resolved.startsWith(root) && Files.isRegularFile(resolved));
+            return resolved;
+        } catch (java.net.URISyntaxException | java.nio.file.InvalidPathException invalid) {
+            throw new IOException("Invalid GLB image path", invalid);
+        }
+    }
+
     private long pixels = 16777216;
 
     private BufferedImage image(int index) throws IOException {
         var cached = images.get(index);
         if (cached != null) return cached;
         var source = entry("images", index);
-        require(!source.has("uri") && images.size() < 128);
-        var view = entry("bufferViews", number(source, "bufferView", -1));
-        int start = number(view, "byteOffset", 0), length = number(view, "byteLength", -1);
-        require(number(view, "buffer", 0) == 0 && start >= 0 && length > 0 && (long) start + length <= binary.limit());
-        try (var in = new javax.imageio.stream.MemoryCacheImageInputStream(
-                new java.io.ByteArrayInputStream(binary.array(), binary.arrayOffset() + start, length))) {
+        require(images.size() < 128);
+        try (var stream = textureStream(source);
+                var in = new javax.imageio.stream.MemoryCacheImageInputStream(stream)) {
             var readers = ImageIO.getImageReaders(in);
             require(readers.hasNext());
             var reader = readers.next();
@@ -96,14 +162,28 @@ public final class GlbModel {
         var pbr = entry("materials", number(primitive, "material", -1)).getAsJsonObject("pbrMetallicRoughness");
         if (pbr == null || !pbr.has("baseColorTexture")) return null;
         var spec = pbr.getAsJsonObject("baseColorTexture");
-        int attr = number(primitive.getAsJsonObject("attributes"), "TEXCOORD_" + number(spec, "texCoord", 0), -1);
+        var ext = spec.getAsJsonObject("extensions");
+        var transform = ext != null && ext.has("KHR_texture_transform")
+                ? ext.getAsJsonObject("KHR_texture_transform")
+                : new JsonObject();
+        int channel = number(transform, "texCoord", number(spec, "texCoord", 0));
+        int attr = number(primitive.getAsJsonObject("attributes"), "TEXCOORD_" + channel, -1);
+        double angle = transform.has("rotation") ? transform.get("rotation").getAsDouble() : 0;
+        require(Double.isFinite(angle));
         if (attr < 0) return null;
         Data uv = data(attr, 2);
         require(uv.count == count);
         var tex = entry("textures", number(spec, "index", -1));
         var sampler = tex.has("sampler") ? entry("samplers", number(tex, "sampler", -1)) : new JsonObject();
         return new Texture(
-                image(number(tex, "source", -1)), number(sampler, "wrapS", 10497), number(sampler, "wrapT", 10497), uv);
+                image(number(tex, "source", -1)),
+                number(sampler, "wrapS", 10497),
+                number(sampler, "wrapT", 10497),
+                uv,
+                values(transform, "offset", 0, 0),
+                values(transform, "scale", 1, 1),
+                Math.cos(angle),
+                Math.sin(angle));
     }
 
     private double coordinate(Data uv, int vertex, int component) throws IOException {
@@ -131,10 +211,16 @@ public final class GlbModel {
 
     public static GlbModel read(File file) throws IOException {
         require(file.isFile() && file.length() >= 28 && file.length() <= 64 * 1024 * 1024);
-        return new GlbModel(Files.readAllBytes(file.toPath()));
+        return new GlbModel(
+                Files.readAllBytes(file.toPath()), file.toPath().toRealPath().getParent());
     }
 
     GlbModel(byte[] bytes) throws IOException {
+        this(bytes, null);
+    }
+
+    private GlbModel(byte[] bytes, Path folder) throws IOException {
+        this.folder = folder;
         var input = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
         require(input.remaining() >= 28
                 && input.getInt() == 0x46546c67
@@ -212,16 +298,25 @@ public final class GlbModel {
     }
 
     private Data data(int index, int components) throws IOException {
+        return data(index, components, false);
+    }
+
+    private Data data(int index, int components, boolean color) throws IOException {
         var a = entry("accessors", index);
         var view = entry("bufferViews", number(a, "bufferView", -1));
         require(!a.has("sparse") && number(view, "buffer", 0) == 0);
         int type = number(a, "componentType", -1), count = number(a, "count", 0);
         require(count > 0
                 && count <= MAX_TRIANGLES * 3
-                && (components == 3
+                && (color
                         ? type == 5126
-                        : type == 5121 || type == 5123 || type == (components == 2 ? 5126 : 5125)));
-        require(a.get("type").getAsString().equals(components == 3 ? "VEC3" : components == 2 ? "VEC2" : "SCALAR"));
+                                || (type == 5121 || type == 5123)
+                                        && a.has("normalized")
+                                        && a.get("normalized").getAsBoolean()
+                        : components == 3
+                                ? type == 5126
+                                : type == 5121 || type == 5123 || type == (components == 2 ? 5126 : 5125)));
+        require(a.get("type").getAsString().equals(components == 1 ? "SCALAR" : "VEC" + components));
         int n = components * (type == 5121 ? 1 : type == 5123 ? 2 : 4);
         int stride = number(view, "byteStride", n),
                 start = number(view, "byteOffset", 0),
@@ -270,12 +365,26 @@ public final class GlbModel {
             vertexBudget -= positions.count;
             require(vertexBudget >= 0 && (mode != 4 || n % 3 == 0));
             var texture = texture(primitive, positions.count);
-            double[][] points = new double[positions.count][texture == null ? 3 : 5];
+            int tintIndex = number(primitive.getAsJsonObject("attributes"), "COLOR_0", -1);
+            int channels = tintIndex < 0
+                    ? 0
+                    : "VEC4".equals(entry("accessors", tintIndex).get("type").getAsString()) ? 4 : 3;
+            var tint = tintIndex < 0 ? null : data(tintIndex, channels, true);
+            require(tint == null || tint.count == positions.count);
+            double[][] points = new double[positions.count][tint != null ? 9 : texture == null ? 3 : 5];
             for (int i = 0; i < positions.count; i++) {
                 int offset = positions.offset + i * positions.stride;
+                if (tint != null) {
+                    points[i][8] = 1;
+                    for (int j = 0; j < channels; j++)
+                        points[i][5 + j] = Math.min(1, Math.max(0, coordinate(tint, i, j)));
+                }
                 if (texture != null) {
-                    points[i][3] = coordinate(texture.uv, i, 0);
-                    points[i][4] = coordinate(texture.uv, i, 1);
+                    double u = coordinate(texture.uv, i, 0) * texture.scale[0],
+                            v = coordinate(texture.uv, i, 1) * texture.scale[1];
+                    points[i][3] = texture.offset[0] + u * texture.cos - v * texture.sin;
+                    points[i][4] = texture.offset[1] + u * texture.sin + v * texture.cos;
+                    require(Double.isFinite(points[i][3]) && Double.isFinite(points[i][4]));
                 }
                 for (int k = 0; k < 3; k++) {
                     double value = m[12 + k];

@@ -119,6 +119,13 @@ public class SelectionRenderer {
     public Vec3DInt boxCenterDragP1 = Vec3DInt.ZERO;
     public Vec3DInt boxCenterDragP2 = Vec3DInt.ZERO;
 
+    private static final PlacementPreview PLACEMENT = new PlacementPreview();
+
+    @SubscribeEvent
+    public void onTextureReload(net.minecraftforge.client.event.TextureStitchEvent.Post event) {
+        PLACEMENT.retain(null);
+    }
+
     private final HologramRenderer hologram = new HologramRenderer();
 
     private long cachedSelVersion = -1;
@@ -131,6 +138,7 @@ public class SelectionRenderer {
     public void onRenderWorldLast(RenderWorldLastEvent event) {
         Minecraft client = Minecraft.getMinecraft();
         boolean active = DimensiumEditorMode.INSTANCE.isActive();
+        PLACEMENT.retain(active ? ClipboardPlacementState.INSTANCE.preview : null);
         if (active && OverlayRenderer.hideForScreenshot()) return;
         if (client.thePlayer == null
                 || (client.currentScreen != null && !(client.currentScreen instanceof EditingModeScreen))) return;
@@ -1281,6 +1289,16 @@ public class SelectionRenderer {
         WorldLines.drawBox(x1, y1, z1, x2, y2, z2);
     }
 
+    private static void renderAdditions(Tessellator t, Map<Long, int[]> proposed, Vec3DInt origin) {
+        GhostBlockAccess proposalAccess = new GhostBlockAccess(proposed, origin);
+        List<Vec3DInt> addPositions = new ArrayList<>(proposed.size());
+        for (Map.Entry<Long, int[]> e : proposed.entrySet()) {
+            if (e.getValue()[0] != 0)
+                addPositions.add(ChangeProposal.unpackKey(e.getKey()).minus(origin));
+        }
+        GhostRenderer.renderBlocksPass(t, proposalAccess, addPositions);
+    }
+
     private static void renderProposalPreview(Minecraft mc, Vec3DDouble camPos, ChangeProposal drag) {
         if (drag == null || drag.proposed.isEmpty()) return;
 
@@ -1292,33 +1310,33 @@ public class SelectionRenderer {
         if (proposed.isEmpty()) return;
 
         float pulse = 0.5f + 0.5f * (float) Math.sin(System.currentTimeMillis() / 300.0);
-        rebuildProposalWireIfNeeded(drag);
-        Vec3DInt origin = drag.wireOrigin;
-        beginProposalRender(mc, camPos, origin);
-        Tessellator t = Tessellator.instance;
         var placement = ClipboardPlacementState.INSTANCE;
         boolean moving = drag == MoveToolState.INSTANCE.preview;
         boolean largeImport = drag == placement.preview && proposed.size() > 4096;
         boolean outlineOnly =
                 drag == placement.preview ? placement.outlineOnly : moving && ViewState.INSTANCE.outlineOnly;
+        boolean wire = (!largeImport || outlineOnly) && (!moving || ViewState.INSTANCE.showSelection);
+        if (wire || !largeImport) rebuildProposalWireIfNeeded(drag);
+        Vec3DInt origin = largeImport && !wire ? placement.anchor : drag.wireOrigin;
+        beginProposalRender(mc, camPos, origin);
+        Tessellator t = Tessellator.instance;
         if (!outlineOnly) {
+            GL11.glColor4f(1, 1, 1, 1);
+            boolean cached = largeImport
+                    && proposed == drag.proposed
+                    && PLACEMENT.draw(drag, () -> renderAdditions(t, proposed, origin));
+            if (!cached) {
+                // Pass 0: removals — orange tint over existing blocks, exterior faces only.
+                GL11.glDisable(GL11.GL_TEXTURE_2D);
+                GL11.glColor4f(1.0f, 0.40f, 0.10f, 0.70f);
+                GhostRenderer.drawExteriorFacesSingleColor(t, proposed, bm -> bm[0] == 0, origin);
 
-            // Pass 0: removals — orange tint over existing blocks, exterior faces only.
-            GL11.glDisable(GL11.GL_TEXTURE_2D);
-            GL11.glColor4f(1.0f, 0.40f, 0.10f, 0.70f);
-            GhostRenderer.drawExteriorFacesSingleColor(t, proposed, bm -> bm[0] == 0, origin);
-
-            // Pass 1: additions fully opaque using RenderBlocks for correct non-full-block geometry.
-            GL11.glEnable(GL11.GL_TEXTURE_2D);
-            mc.getTextureManager().bindTexture(TextureMap.locationBlocksTexture);
-            GL11.glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
-            GhostBlockAccess proposalAccess = new GhostBlockAccess(proposed, origin);
-            List<Vec3DInt> addPositions = new ArrayList<>(proposed.size());
-            for (Map.Entry<Long, int[]> e : proposed.entrySet()) {
-                if (e.getValue()[0] != 0)
-                    addPositions.add(ChangeProposal.unpackKey(e.getKey()).minus(origin));
+                // Pass 1: additions fully opaque using RenderBlocks for correct non-full-block geometry.
+                GL11.glEnable(GL11.GL_TEXTURE_2D);
+                mc.getTextureManager().bindTexture(TextureMap.locationBlocksTexture);
+                GL11.glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+                renderAdditions(t, proposed, origin);
             }
-            GhostRenderer.renderBlocksPass(t, proposalAccess, addPositions);
 
             // Glow passes — slightly more negative offset so no z-fighting with opaque pass.
             // glDepthMask(false): glow quads never occlude each other at crease edges.
@@ -1341,8 +1359,7 @@ public class SelectionRenderer {
         RenderUtils.unsetGhostRendering();
 
         // Pass 3: silhouette wireframe around the exterior of the proposed shape.
-        if ((!largeImport || outlineOnly) && (!moving || ViewState.INSTANCE.showSelection))
-            drawProposalWireframe(drag, t, camPos, origin, pulse, false);
+        if (wire) drawProposalWireframe(drag, t, camPos, origin, pulse, false);
 
         GL11.glPopMatrix();
     }

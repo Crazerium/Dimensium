@@ -326,8 +326,11 @@ public class GhostRenderer {
             Vec3DInt b = ChangeProposal.unpackKey(e.getKey());
             Vec3DInt local = b.minus(origin);
             for (int face = 0; face < 6; face++) {
-                long nk = ChangeProposal.packKey(b.plus(NX[face], NY[face], NZ[face]));
-                if (!proposed.containsKey(nk)) {
+                int y = b.y() + NY[face];
+                int[] neighbor = y < 0 || y > 255
+                        ? null
+                        : proposed.get(ChangeProposal.packKey(b.x() + NX[face], y, b.z() + NZ[face]));
+                if (neighbor == null || filter != null && !filter.accept(neighbor)) {
                     addSingleFace(t, local, face);
                     if (++batched % BATCH_SIZE == 0) {
                         t.draw();

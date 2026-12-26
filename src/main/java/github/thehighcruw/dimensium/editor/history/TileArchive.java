@@ -4,8 +4,10 @@
  */
 package github.thehighcruw.dimensium.editor.history;
 
+import java.io.BufferedInputStream;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -14,17 +16,23 @@ import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Arrays;
+import java.util.zip.GZIPInputStream;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import net.minecraft.nbt.CompressedStreamTools;
+import net.minecraft.nbt.NBTSizeTracker;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.server.MinecraftServer;
 
 /** Only the server serializes and reads tile data. The blueprint transports an opaque server-authenticated archive. */
 public final class TileArchive {
 
-    public static final int MAX_BYTES = 8 * 1024 * 1024;
-    public static final int MAX_TILES = 16384;
+    public static final int MAX_BYTES = 64 * 1024 * 1024;
+    public static final int MAX_TILES = 131072;
+    public static final int PALETTE_BYTES = 16 * 1024 * 1024;
+    static final int MAX_PAYLOAD = 96 * 1024 * 1024;
+    // Allow room for entry headers and the extra accounting Forge charges for each tag.
+    public static final long READ_BUDGET = 192L * 1024 * 1024;
     private static final String ALGORITHM = "HmacSHA256";
 
     private TileArchive() {}
@@ -61,8 +69,9 @@ public final class TileArchive {
         CompressedStreamTools.writeCompressed(tag, stream);
         byte[] data = stream.toByteArray();
         if (data.length > MAX_BYTES - 32) throw new IOException("Tile archive too large");
-        stream.write(authenticate(key, data, data.length));
-        return stream.toByteArray();
+        byte[] sealed = Arrays.copyOf(data, data.length + 32);
+        System.arraycopy(authenticate(key, data, data.length), 0, sealed, data.length, 32);
+        return sealed;
     }
 
     static NBTTagCompound open(byte[] data, byte[] key) throws IOException {
@@ -72,6 +81,15 @@ public final class TileArchive {
                 || !MessageDigest.isEqual(
                         Arrays.copyOfRange(data, length, data.length), authenticate(key, data, length)))
             throw new IOException("Tile archive is damaged or from another server");
-        return CompressedStreamTools.readCompressed(new ByteArrayInputStream(data, 0, length));
+        return readBody(data);
+    }
+
+    /** Preview decoding is client-only. The server calls this only after signature verification. */
+    static NBTTagCompound readBody(byte[] data) throws IOException {
+        if (data.length <= 32 || data.length > MAX_BYTES) throw new IOException("Invalid tile archive length");
+        try (var body = new DataInputStream(
+                new BufferedInputStream(new GZIPInputStream(new ByteArrayInputStream(data, 0, data.length - 32))))) {
+            return CompressedStreamTools.func_152456_a(body, new NBTSizeTracker(READ_BUDGET));
+        }
     }
 }

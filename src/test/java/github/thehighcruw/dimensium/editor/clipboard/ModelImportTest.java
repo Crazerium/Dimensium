@@ -91,6 +91,39 @@ public class ModelImportTest {
         for (var block : cells) colors.add(block.snapshot() & 0xffffff);
         assertTrue(colors.contains(0xff0000));
         assertTrue(colors.contains(0x00ff00));
+        var folder = Files.createTempDirectory("glb-local");
+        var model = folder.resolve("sample.glb");
+        var file = folder.resolve("test texture.png");
+        try {
+            Files.write(file, png.toByteArray());
+            String replacement =
+                    json.replace("\"mimeType\":\"image/png\",\"bufferView\":2", "\"uri\":\"test%20texture.png\"");
+            assertTrue(replacement.length() < json.length());
+            while (replacement.length() < json.length()) replacement += " ";
+            var external = buffer.array().clone();
+            System.arraycopy(replacement.getBytes(StandardCharsets.UTF_8), 0, external, 20, replacement.length());
+            java.util.Arrays.fill(external, 28 + json.length() + 60, external.length, (byte) 0);
+            Files.write(model, external);
+            assertEquals(cells, GlbModel.read(model.toFile()).voxelize(8, Collections.emptyList(), true));
+            for (String uri : new String[] {
+                "../outside.png",
+                "%2e%2e/outside.png",
+                "https://example.com/image.jpg",
+                "file:///test.png",
+                "//server/share/test.png"
+            }) {
+                try {
+                    GlbModel.texturePath(folder, uri);
+                    fail(uri);
+                } catch (java.io.IOException expected) {
+                    assertNotNull(expected);
+                }
+            }
+        } finally {
+            Files.deleteIfExists(model);
+            Files.deleteIfExists(file);
+            Files.deleteIfExists(folder);
+        }
     }
 
     @Test

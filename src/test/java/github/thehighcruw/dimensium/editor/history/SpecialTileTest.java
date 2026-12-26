@@ -93,6 +93,23 @@ public class SpecialTileTest {
     }
 
     @Test
+    public void oversizedSingleTileUsesDiskEvenWhenMemoryIsEmpty() {
+        var data = new NBTTagCompound();
+        var pixels = new byte[17 * 1024 * 1024];
+        pixels[pixels.length - 1] = 123;
+        data.setByteArray("pixels", pixels);
+        var state = new TileSnapshots.State(null, 0, "test:large", data, Vec3DInt.ZERO);
+        try (var store = new SnapshotStore()) {
+            assertTrue(store.put(1, state));
+            var roundTrip = store.get(1);
+            assertNotSame(state, roundTrip);
+            assertArrayEquals(pixels, roundTrip.data.getByteArray("pixels"));
+            store.remove(1);
+            assertNull(store.get(1));
+        }
+    }
+
+    @Test
     public void overflowSnapshotsStayReadableWhenAnOlderHandleIsRemoved() {
         var data = new NBTTagCompound();
         data.setByteArray("pixels", new byte[1024 * 1024]);

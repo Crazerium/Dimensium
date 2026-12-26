@@ -1,0 +1,199 @@
+/*
+ * Copyright (c) 2026 TheHighcruw
+ * SPDX-License-Identifier: MIT
+ */
+package github.thehighcruw.dimensium.editor.history;
+
+import com.github.bsideup.jabel.Desugar;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import net.minecraft.nbt.NBTTagCompound;
+
+/** A client-only snapshot of a LittleTiles cutout. Native mesh construction stays on the client thread. */
+public final class LittleMesh {
+
+    @Desugar
+    public record Vertex(double x, double y, double z) {
+
+        public double depth() {
+            return x + y + z;
+        }
+
+        public double u(int side) {
+            return switch (side) {
+                case 0, 1, 3 -> x;
+                case 2 -> 1 - x;
+                case 4 -> z;
+                default -> 1 - z;
+            };
+        }
+
+        public double v(int side) {
+            return side < 2 ? z : 1 - y;
+        }
+    }
+
+    @Desugar
+    public record Triangle(Vertex a, Vertex b, Vertex c, int side) {
+
+        public double depth() {
+            return a.depth() + b.depth() + c.depth();
+        }
+
+        public Vertex vertex(int index) {
+            return index == 0 ? a : index == 1 ? b : c;
+        }
+
+        static Triangle of(Vertex a, Vertex b, Vertex c) {
+            double ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z;
+            double vx = c.x - a.x, vy = c.y - a.y, vz = c.z - a.z;
+            double x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
+            if (x * x + y * y + z * z < 1e-20) return null;
+            int side;
+            if (Math.abs(y) >= Math.max(Math.abs(x), Math.abs(z))) side = y < 0 ? 0 : 1;
+            else if (Math.abs(z) >= Math.abs(x)) side = z < 0 ? 2 : 3;
+            else side = x < 0 ? 4 : 5;
+            return new Triangle(a, b, c, side);
+        }
+    }
+
+    private final NBTTagCompound shape;
+    private volatile List<Triangle> triangles;
+
+    private LittleMesh(NBTTagCompound shape) {
+        this.shape = shape;
+    }
+
+    static LittleMesh read(NBTTagCompound part) {
+        if (!part.hasKey("cutoutType", 1)) return null;
+        var shape = new NBTTagCompound();
+        for (Object key : part.func_150296_c()) {
+            String name = key.toString();
+            if (name.startsWith("cutout")) shape.setTag(name, part.getTag(name).copy());
+        }
+        return new LittleMesh(shape);
+    }
+
+    LittleMesh turn(TileVisuals.Box box, TileTransform transform) {
+        var tag = (NBTTagCompound) shape.copy();
+        try {
+            LittleCutout.turn(
+                    tag,
+                    new int[] {box.x(), box.y(), box.z()},
+                    new int[] {box.maxX(), box.maxY(), box.maxZ()},
+                    transform);
+            return new LittleMesh(tag);
+        } catch (IllegalArgumentException | ArithmeticException invalid) {
+            return null;
+        }
+    }
+
+    /** MiEx's legacy block models accept cuboids. Intersect each row of 16 voxel centres with the mesh. */
+    static List<int[]> voxelize(List<Triangle> faces) {
+        int[] grid = new int[4096];
+        double[] hits = new double[faces.size()];
+        for (int z = 0; z < 16; z++)
+            for (int y = 0; y < 16; y++) {
+                int count = 0;
+                for (var face : faces) {
+                    var a = face.a;
+                    var b = face.b;
+                    var c = face.c;
+                    double u = (y + .500013) / 16 - a.y, v = (z + .500037) / 16 - a.z;
+                    double by = b.y - a.y, bz = b.z - a.z, cy = c.y - a.y, cz = c.z - a.z;
+                    double det = by * cz - bz * cy;
+                    if (Math.abs(det) < 1e-12) continue;
+                    double i = (u * cz - v * cy) / det, j = (v * by - u * bz) / det;
+                    if (i >= 0 && j >= 0 && i + j <= 1) hits[count++] = a.x + i * (b.x - a.x) + j * (c.x - a.x);
+                }
+                java.util.Arrays.sort(hits, 0, count);
+                for (int i = 1; i < count; i += 2)
+                    for (int x = 0; x < 16; x++) {
+                        double p = (x + .5) / 16;
+                        if (p >= hits[i - 1] && p < hits[i]) grid[x + 16 * y + 256 * z] = 1;
+                    }
+            }
+        return MicroRotation.merge(grid);
+    }
+
+    public List<Triangle> triangles() {
+        return triangles == null ? Collections.emptyList() : triangles;
+    }
+
+    public void prepare(TileVisuals.Box box) {
+        if (triangles != null) return;
+        try {
+            if (Holder.API != null) triangles = Holder.API.build(box, shape);
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException unsupported) {
+            // Keep the clipped bounds when a renderer or a shape is unavailable.
+        }
+        if (triangles == null) triangles = Collections.emptyList();
+    }
+
+    private static final class Holder {
+
+        private static final Api API = resolve();
+
+        private static Api resolve() {
+            try {
+                return new Api();
+            } catch (ReflectiveOperationException | LinkageError | RuntimeException unavailable) {
+                return null;
+            }
+        }
+    }
+
+    private static final class Api {
+
+        private static final String COMMON = "com.creativemd.littletiles.common.utils.";
+        private static final String CLIENT = "com.creativemd.littletiles.client.util3d.";
+        private final Constructor<?> bounds;
+        private final Method load, mesh, faces;
+        private final Method[] vertices = new Method[3];
+        private final Field x, y, z;
+
+        Api() throws ReflectiveOperationException {
+            var box = Class.forName(COMMON + "small.LittleTileBox");
+            var cutout = Class.forName(COMMON + "LittleTileCutoutInfo");
+            var util = Class.forName(CLIENT + "Mesh3dUtil");
+            var tri = Class.forName(CLIENT + "Triangle3d");
+            bounds = box.getConstructor(int.class, int.class, int.class, int.class, int.class, int.class);
+            load = cutout.getMethod("loadFromNBT", NBTTagCompound.class);
+            mesh = util.getMethod("meshFromTile", box, cutout);
+            faces = mesh.getReturnType().getMethod("getTriangles");
+            for (int i = 0; i < 3; i++) vertices[i] = tri.getMethod("getP" + (i + 1));
+            var v = vertices[0].getReturnType();
+            x = v.getField("x");
+            y = v.getField("y");
+            z = v.getField("z");
+        }
+
+        private Vertex vertex(Object triangle, int n) throws ReflectiveOperationException {
+            Object p = vertices[n].invoke(triangle);
+            double a = x.getDouble(p), b = y.getDouble(p), c = z.getDouble(p);
+            if (!Double.isFinite(a + b + c)
+                    || Math.min(a, Math.min(b, c)) < -0.001
+                    || Math.max(a, Math.max(b, c)) > 1.001) throw new IllegalArgumentException("Invalid cutout vertex");
+            return new Vertex(a, b, c);
+        }
+
+        List<Triangle> build(TileVisuals.Box box, NBTTagCompound tag) throws ReflectiveOperationException {
+            Object shape = load.invoke(null, tag);
+            if (shape == null) return Collections.emptyList();
+            var clip = bounds.newInstance(box.x(), box.y(), box.z(), box.maxX(), box.maxY(), box.maxZ());
+            var raw = (List<?>) faces.invoke(mesh.invoke(null, clip, shape));
+            if (raw.size() > 8192) return Collections.emptyList();
+            var out = new ArrayList<Triangle>(raw.size());
+            for (Object face : raw) {
+                var triangle = Triangle.of(vertex(face, 0), vertex(face, 1), vertex(face, 2));
+                if (triangle != null) out.add(triangle);
+            }
+            out.sort(java.util.Comparator.comparingDouble(Triangle::depth));
+            return Collections.unmodifiableList(out);
+        }
+    }
+}

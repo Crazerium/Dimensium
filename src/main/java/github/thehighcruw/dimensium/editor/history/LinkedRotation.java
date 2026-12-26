@@ -66,7 +66,7 @@ final class LinkedRotation {
         }
         var rotated = cutout ? null : MicroRotation.rotate(boxes, code);
         int length = rotated == null ? count : rotated.size();
-        if ((pieces += length) > 131072) return false;
+        if ((pieces += length) > TileArchive.MAX_TILES) return false;
         int nearest = TileTransform.orthogonal(code);
         var orientation = new TileTransform(nearest);
         for (int i = 0; i < length; i++) {
@@ -128,7 +128,7 @@ final class LinkedRotation {
             if (group == null) return false;
             if (target.equals(address)) children.add(root);
             else children.addAll(group);
-            if (children.size() > 16384) return false;
+            if (children.size() > TileArchive.MAX_TILES) return false;
         }
         root.part.setInteger("count", children.size());
         for (int i = 0; i < children.size(); i++) {

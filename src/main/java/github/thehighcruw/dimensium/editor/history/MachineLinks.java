@@ -17,19 +17,20 @@ import net.minecraft.nbt.NBTTagCompound;
  */
 final class MachineLinks {
 
+    final GridLinks grid = new GridLinks();
     private final Map<Vec3DInt, List<Vec3DInt>> masters = new HashMap<>();
     private final List<Slave> slaves = new ArrayList<>();
 
     @com.github.bsideup.jabel.Desugar
     private record Slave(Vec3DInt original, Vec3DInt placed, TileTransform transform, NBTTagCompound tag) {}
 
-    private static Vec3DInt read(NBTTagCompound tag) {
+    static Vec3DInt read(NBTTagCompound tag) {
         if (!tag.hasKey("x", 99) || !tag.hasKey("y", 99) || !tag.hasKey("z", 99))
             throw new IllegalArgumentException("Missing coordinates");
         return Vec3DInt.from(tag.getInteger("x"), tag.getInteger("y"), tag.getInteger("z"));
     }
 
-    private static void write(NBTTagCompound tag, Vec3DInt p) {
+    static void write(NBTTagCompound tag, Vec3DInt p) {
         tag.setInteger("x", p.x());
         tag.setInteger("y", p.y());
         tag.setInteger("z", p.z());
@@ -58,7 +59,9 @@ final class MachineLinks {
     /** Reject a cut or saved blueprint that would leave a bound slave unusable on paste. */
     void include(String type, Vec3DInt origin, NBTTagCompound data) {
         if (!type.startsWith(MachineSnapshot.PREFIX)) return;
-        var kind = GregTechParts.kind(type.substring(MachineSnapshot.PREFIX.length()));
+        var descriptor = type.substring(MachineSnapshot.PREFIX.length());
+        var kind = GregTechParts.kind(descriptor);
+        grid.add(descriptor, origin, origin, new TileTransform(0), data);
         if (kind == GregTechParts.Kind.MASTER || kind == GregTechParts.Kind.SLAVE)
             add(kind, origin, origin, new TileTransform(0), data);
     }
@@ -66,7 +69,7 @@ final class MachineLinks {
     boolean complete() {
         for (var slave : slaves)
             if (!masters.containsKey(slave.original.plus(read(slave.tag.getCompoundTag("master"))))) return false;
-        return true;
+        return grid.resolve(false);
     }
 
     boolean resolve() {
@@ -83,6 +86,6 @@ final class MachineLinks {
             }
             write(link, target.minus(slave.placed));
         }
-        return true;
+        return grid.resolve(true);
     }
 }

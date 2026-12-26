@@ -20,10 +20,17 @@ public class PaletteTagTest {
         assertEquals(shape, PaletteExchange.decodeTag(PaletteExchange.encodeTag(shape)));
     }
 
+    @Test
+    public void transfersLargeSnapshotInPalette() throws Exception {
+        var tag = new NBTTagCompound();
+        tag.setByteArray("archive", new byte[1024 * 1024]);
+        assertEquals(tag, PaletteExchange.decodeTag(PaletteExchange.encodeTag(tag)));
+    }
+
     @Test(expected = java.io.IOException.class)
     public void rejectsOversizeItems() throws Exception {
         var shape = new NBTTagCompound();
-        shape.setByteArray("big", new byte[65537]);
+        shape.setByteArray("big", new byte[PaletteExchange.MAX_TAG]);
         PaletteExchange.encodeTag(shape);
     }
 }

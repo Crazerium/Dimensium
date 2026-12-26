@@ -4,6 +4,16 @@ All notable changes to Dimensium will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com). Run `scripts/release.sh <version>` to cut a release.
 
 ## [Unreleased]
+### Editor changes for 0.15.0
+- Reconnect selected AE2 P2P tunnels and wireless links at their new positions. Add owner checks for security stations and supported wireless hatches. Allocate fresh station keys and tunnel frequencies for copies.
+- Raise signed archive limits to 131,072 tiles and 64 MiB compressed. Allow 16 MiB tile snapshots in palettes.
+- Preserve picked tile data in Painter and type replacement. Keep the last readable palette if the new file exceeds the size limit.
+- Reuse geometry for large static previews of opaque cubes and RGB images. Skip hidden wireframe generation on large pastes.
+- Render LittleTiles cutouts and deformed parts in previews, new thumbnails and OBJ exports. Voxelize cutouts and remap extended biomes for MiEx.
+- Read vertex colors, texture transforms and local PNG/JPEG textures in static GLB models. Add GLFW, AWT and clipboard options for importing blueprints.
+- Group mixed Stack edits by section, check Sculpt sources and mirrored destinations, and keep preview neighbors within world height. Position the conflict dialog before its first draw.
+- Include the standalone Block Reel runtime and development JARs in rolling and tagged releases.
+
 ### Editor changes for 0.14.0
 - Extend opt-in machine snapshots to GregTech multiblock controllers, hatches, pipes and selected AE2 devices. Rebuild controller alignments and ME crafting bus links, reserve fresh AE2 grid IDs and request a structure check after placement.
 - Accept changes to the GregTech controller lifetime counter during Move while still checking resources and production state.

@@ -56,8 +56,9 @@ final class SnapshotStore implements AutoCloseable {
     boolean put(int id, TileSnapshots.State state) {
         if (size() >= 262144 || containsKey(id)) return false;
         int bytes = state.bytes();
-        if (bytes > MEMORY_LIMIT) return false;
-        if (bytes <= MEMORY_LIMIT - used && memory.size() < TileArchive.MAX_TILES) {
+        // The in-memory threshold is not a per-tile limit. Large tags go straight to disk.
+        if (bytes > TileArchive.MAX_PAYLOAD) return false;
+        if (bytes <= MEMORY_LIMIT - used && memory.size() < 16384) {
             memory.put(id, state);
             used += bytes;
             return true;
@@ -96,7 +97,7 @@ final class SnapshotStore implements AutoCloseable {
             String type = storage.readUTF();
             var pos = SelectionState.unpack(storage.readLong());
             var data = CompressedStreamTools.func_152456_a(
-                    storage, new net.minecraft.nbt.NBTSizeTracker(64L * 1024 * 1024));
+                    storage, new net.minecraft.nbt.NBTSizeTracker(TileArchive.READ_BUDGET));
             return new TileSnapshots.State(block, meta, type, data, pos);
         } catch (IOException e) {
             throw new UncheckedIOException(e);

@@ -4,6 +4,7 @@
  */
 package github.thehighcruw.dimensium.editor.history;
 
+import com.mojang.authlib.GameProfile;
 import java.lang.reflect.Method;
 import java.util.function.LongSupplier;
 import net.minecraft.nbt.NBTTagCompound;
@@ -14,11 +15,59 @@ final class GridSnapshot {
 
     static final String CABLE = "appeng.tile.networking.TileCableBus";
 
+    static final String SECURITY = "appeng.tile.misc.TileSecurity";
+    static final String ACCESS = "appeng.tile.networking.TileWireless";
+    static final String CONNECTOR = "appeng.tile.networking.TileWirelessConnector";
+    static final String HUB = "appeng.tile.networking.TileWirelessHub";
+
     private GridSnapshot() {}
+
+    static boolean owned(String type, NBTTagCompound data, GameProfile actor) {
+        if (GregTechParts.kind(type) == GregTechParts.Kind.WIRELESS)
+            return actor != null
+                    && actor.getId() != null
+                    && actor.getId().toString().equalsIgnoreCase(data.getString("mOwnerUuid"));
+        if (!SECURITY.equals(type)) return true;
+        var proxy = data.getCompoundTag("proxy");
+        if (actor == null || !proxy.hasKey("p", 3) || proxy.getInteger("p") < 0) return false;
+        try {
+            var world = Class.forName("appeng.core.worlddata.WorldData")
+                    .getMethod("instance")
+                    .invoke(null);
+            var players = Class.forName("appeng.core.worlddata.IWorldData")
+                    .getMethod("playerData")
+                    .invoke(world);
+            var id = Class.forName("appeng.core.worlddata.IWorldPlayerData")
+                    .getMethod("getPlayerID", GameProfile.class)
+                    .invoke(players, actor);
+            return proxy.getInteger("p") == ((Number) id).intValue();
+        } catch (ReflectiveOperationException | LinkageError failure) {
+            return false;
+        }
+    }
+
+    static void identity(String type, NBTTagCompound data, Object tile) {
+        if (!SECURITY.equals(type) || data.hasKey("securityKey", 4)) return;
+        try {
+            long key = ((Number) tile.getClass().getMethod("getSecurityKey").invoke(tile)).longValue();
+            data.setLong("securityKey", key);
+        } catch (ReflectiveOperationException | LinkageError failure) {
+            throw new IllegalStateException("Cannot obtain a new AE2 station identity", failure);
+        }
+    }
+
+    static void stripIdentity(String type, NBTTagCompound copy) {
+        if (SECURITY.equals(type)) copy.removeTag("securityKey");
+        if (ACCESS.equals(type)) copy.removeTag("serial");
+    }
 
     static boolean supported(String type) {
         return switch (type) {
             case CABLE,
+                    SECURITY,
+                    ACCESS,
+                    HUB,
+                    CONNECTOR,
                     "appeng.tile.networking.TileController",
                     "appeng.tile.networking.TileEnergyCell",
                     "appeng.tile.networking.TileDenseEnergyCell",
@@ -61,8 +110,9 @@ final class GridSnapshot {
                 if (!data.hasKey(key, 10) || !data.hasKey("def:" + i, 10))
                     throw new IllegalArgumentException("Incomplete cable part");
                 var extra = data.getCompoundTag(key);
-                if (extra.getLong("freq") != 0 || extra.hasKey("linkId"))
-                    throw new IllegalArgumentException("Bound network tunnel");
+                if (extra.hasKey("linkId")
+                        || (extra.hasKey("freq") && (!extra.hasKey("freq", 4) || !extra.hasKey("output", 1))))
+                    throw new IllegalArgumentException("Unknown network tunnel");
                 proxy(extra, "part", allocate);
                 if (extra.hasKey("outer")) proxy(extra, "outer", allocate);
             }
@@ -102,16 +152,28 @@ final class GridSnapshot {
     }
 
     static boolean restored(NBTTagCompound expected, NBTTagCompound actual) {
-        for (String key : new String[] {"orientation_forward", "orientation_up", "pushDirection", "pointAt"})
+        for (String key :
+                new String[] {"orientation_forward", "orientation_up", "pushDirection", "pointAt", "securityKey"})
             if (expected.hasKey(key) && !expected.getTag(key).equals(actual.getTag(key))) return false;
+        if (expected.hasKey("securityKey")) {
+            if (!java.util.Objects.equals(expected.getTag("config"), actual.getTag("config"))) return false;
+            var owner = expected.getCompoundTag("proxy");
+            var restored = actual.getCompoundTag("proxy");
+            if (owner.hasKey("p", 3) && (!restored.hasKey("p", 3) || restored.getInteger("p") != owner.getInteger("p")))
+                return false;
+        }
+        if (expected.hasKey("connectedTargets") && !GridLinks.sameTargets(expected, actual)) return false;
         for (int i = 0; i <= 6; i++) {
             for (String key : new String[] {"def:" + i, "facade:" + i})
                 if (!java.util.Objects.equals(expected.getTag(key), actual.getTag(key))) return false;
             String key = "extra:" + i;
             if (expected.hasKey(key)
                     && (!actual.hasKey(key, 10)
-                            || !MachineSnapshot.retained(expected.getCompoundTag(key), actual.getCompoundTag(key))))
-                return false;
+                            || !MachineSnapshot.retained(expected.getCompoundTag(key), actual.getCompoundTag(key))
+                            || expected.getCompoundTag(key).getLong("freq")
+                                    != actual.getCompoundTag(key).getLong("freq")
+                            || expected.getCompoundTag(key).getBoolean("output")
+                                    != actual.getCompoundTag(key).getBoolean("output"))) return false;
         }
         return true;
     }

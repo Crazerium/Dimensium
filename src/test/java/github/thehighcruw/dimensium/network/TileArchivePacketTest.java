@@ -17,10 +17,10 @@ public class TileArchivePacketTest {
 
     @Test
     public void fragmentsFitPayloadAndOnlyCompleteInOrder() throws Exception {
-        byte[] archive = new byte[102000];
+        byte[] archive = new byte[8 * 1024 * 1024 + 1];
         new java.util.Random(23).nextBytes(archive);
         List<PacketTileArchive> packets = new ArrayList<>();
-        PacketTileArchive.split(11, 24, archive, true, packets::add);
+        PacketTileArchive.split(11, 16385, archive, true, packets::add);
         PacketTileArchive.Receiver receiver = new PacketTileArchive.Receiver();
         assertNull(receiver.receive(packets.get(1)));
         byte[] decoded = null;

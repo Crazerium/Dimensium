@@ -43,7 +43,9 @@ class GhostBlockAccess extends PreviewBlockAccess {
     }
 
     private int[] at(int x, int y, int z) {
-        return blocks.get(ChangeProposal.packKey(x + offsetX, y + offsetY, z + offsetZ));
+        int worldY = y + offsetY;
+        if (worldY < 0 || worldY > 255) return null;
+        return blocks.get(ChangeProposal.packKey(x + offsetX, worldY, z + offsetZ));
     }
 
     @Override

@@ -211,6 +211,8 @@ public final class BlueprintShelf extends ToggleableWindow {
         ImGui.beginDisabled(busy);
         ImGui.setNextItemWidth(-1);
         if (ImGui.beginCombo("##import", I18n.format("dimensium.library.import") + " (blueprints/import)")) {
+            if (ImGui.selectable(I18n.format("dimensium.library.pasteFiles")) && !BlueprintDrop.pasteFiles())
+                message = I18n.format("dimensium.library.noFiles");
             if (archives != null) for (File file : archives) if (ImGui.selectable(file.getName())) transfer(file);
             ImGui.endCombo();
         }

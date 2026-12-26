@@ -32,8 +32,8 @@ jobs:
           VERSION=${GITHUB_REF_NAME#v}
           awk "/^## \[$VERSION\]/{found=1; next} found && /^## /{exit} found{print}" CHANGELOG.md > /tmp/release_notes.md
 
-      - name: Build jar
-        run: ./gradlew clean jar reobfJar -PmodVersion=${{ github.ref_name }}
+      - name: Build Dimensium and Block Reel JARs
+        run: ./gradlew clean jar reobfJar reobfBlockReelJar -PmodVersion="${GITHUB_REF_NAME#v}"
 
       - name: Generate release notes
         id: relnotes
