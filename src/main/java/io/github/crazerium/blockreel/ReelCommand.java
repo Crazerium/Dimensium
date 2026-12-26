@@ -26,7 +26,7 @@ public final class ReelCommand extends CommandBase {
 
     @Override
     public String getCommandUsage(ICommandSender sender) {
-        return "/blockreel capture <name> <x y z> <width height depth> <ticks> | play <name> <id> <x y z> [offset] [reverse] [pulse] [dx dy dz] | route <name> | unroute | list | stop/remove <id> | timeline <new> <source> <frame:ticks> ...";
+        return "/blockreel capture <name> <x y z> <width height depth> <ticks> | play <name> <id> <x y z> [offset] [reverse] [pulse] [dx dy dz] | route <name> | unroute [name] | list | stop/remove <id> | timeline <new> <source> <frame:ticks> ...";
     }
 
     @Override
@@ -37,18 +37,20 @@ public final class ReelCommand extends CommandBase {
         try {
             switch (args[0]) {
                 case "route":
-                    if (args.length != 2) throw new WrongUsageException(getCommandUsage(sender));
-                    long tick = world.getTotalWorldTime();
-                    state.bundle = ReelSync.load(args[1], tick);
-                    state.start = tick;
-                    state.route = args[1];
-                    break;
                 case "unroute":
-                    state.route = "";
-                    state.bundle = null;
+                    boolean add = args[0].equals("route");
+                    if (args.length > 2 || add && args.length != 2)
+                        throw new WrongUsageException(getCommandUsage(sender));
+                    var routes = new java.util.LinkedHashMap<>(state.routes);
+                    if (add) routes.put(args[1], world.getTotalWorldTime());
+                    else if (args.length == 1) routes.clear();
+                    else if (routes.remove(args[1]) == null) throw new IOException("Unknown shared route");
+                    state.bundle = ReelSync.pack(routes, !add);
+                    state.routes.clear();
+                    state.routes.putAll(routes);
                     break;
                 case "list":
-                    if (!state.route.isEmpty()) say(sender, "Shared route: " + state.route);
+                    for (String name : state.routes.keySet()) say(sender, "Shared route: " + name);
                     for (var item : state.active.entrySet()) {
                         var p = item.getValue();
                         say(

@@ -448,4 +448,65 @@ public class SpecialTileTest {
         part.setTag("itemFlow", items);
         assertFalse(batch.add(op, state, false));
     }
+
+    @Test
+    public void directionRulesVisitEachNamedListItemAndSkipSentinels() {
+        var tag = new NBTTagCompound();
+        var list = new net.minecraft.nbt.NBTTagList();
+        for (String face : new String[] {"west", "UNKNOWN", "EAST"}) {
+            var port = new NBTTagCompound();
+            port.setString("normal", face);
+            port.setLong("other", 4);
+            list.appendTag(port);
+        }
+        tag.setTag("ports", list);
+        TileDirections.apply("mod:decor=ports[]/normal|ports[]/normal", "mod:decor", tag, new TileTransform(1));
+        assertEquals("east", list.getCompoundTagAt(0).getString("normal"));
+        assertEquals("UNKNOWN", list.getCompoundTagAt(1).getString("normal"));
+        assertEquals("WEST", list.getCompoundTagAt(2).getString("normal"));
+        assertEquals(4, list.getCompoundTagAt(0).getLong("other"));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> TileDirections.apply("mod:decor=ports/normal", "mod:decor", tag, new TileTransform(1)));
+    }
+
+    @Test
+    public void expansionMachineConnectionsTrackFacesAndTangentOrientations() {
+        String name = "mrtjp.projectred.expansion.TileAutoCrafter";
+        var machine = new NBTTagCompound();
+        for (int code = 0; code < 48; code++) {
+            var turn = new TileTransform(code);
+            for (int rot = 0; rot < 24; rot++) {
+                machine.setByte("rot", (byte) rot);
+                machine.setLong("connMap", Long.MIN_VALUE | (0x100000001L << rot) | (1L << (24 + rot / 4)));
+                assertTrue(ProjectRedParts.machine(name, machine, turn));
+                int mapped = machine.getByte("rot");
+                assertEquals(turn.facing(rot / 4), mapped / 4);
+                assertEquals(
+                        Long.MIN_VALUE | (0x100000001L << mapped) | (1L << (24 + mapped / 4)),
+                        machine.getLong("connMap"));
+            }
+        }
+        assertFalse(ProjectRedParts.machine("other.TileAutoCrafter", machine, new TileTransform(0)));
+    }
+
+    @Test
+    public void emptySawbenchKeepsNativePagesButNeverDropsContents() {
+        var tag = new NBTTagCompound();
+        tag.setByte("side", (byte) 4);
+        tag.setInteger("Page", 2);
+        tag.setIntArray("Slots", new int[] {0, 2, 1});
+        var contents = new net.minecraft.nbt.NBTTagList();
+        tag.setTag("inventory", contents);
+        var saved = TileSnapshots.emptySawbench(tag);
+        assertEquals(2, saved.getInteger("Page"));
+        assertEquals(4, saved.getByte("side"));
+        assertEquals(2, saved.getIntArray("Slots")[1]);
+        tag.setBoolean("PMU", true);
+        assertNull(TileSnapshots.emptySawbench(tag));
+        tag.setBoolean("PMU", false);
+        contents.appendTag(new NBTTagCompound());
+        assertNull(TileSnapshots.emptySawbench(tag));
+        assertEquals(0, saved.getTagList("inventory", 10).tagCount());
+    }
 }

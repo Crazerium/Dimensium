@@ -63,4 +63,23 @@ public class PaletteFilesTest {
         Files.delete(dir.resolve(b.getString("id") + ".dat"));
         assertTrue(PaletteFiles.load(dir).isEmpty());
     }
+
+    @Test
+    public void inventoryLinkMatchesNativeItemAndSurvivesFreshReads() throws Exception {
+        var folder = temp.newFolder().toPath();
+        byte[] data = new byte[65537];
+        new java.util.Random(89).nextBytes(data);
+        var tag = new NBTTagCompound();
+        tag.setString("shape", "roof");
+        String key = InventoryMaterial.save(folder, "arch:shape", 32, tag, data);
+        assertEquals(64, key.length());
+        assertArrayEquals(data, InventoryMaterial.load(folder, key, "arch:shape", 32, (NBTTagCompound) tag.copy()));
+        assertNull(InventoryMaterial.load(folder, key, "arch:shape", 31, tag));
+        assertNull(InventoryMaterial.load(folder, key, "another:shape", 32, tag));
+        assertNull(InventoryMaterial.load(folder, key, "arch:shape", 32, null));
+        assertNull(InventoryMaterial.load(folder, "../" + key, "arch:shape", 32, tag));
+        assertNull(InventoryMaterial.load(temp.newFolder().toPath(), key, "arch:shape", 32, tag));
+        Files.write(folder.resolve(key + ".dat"), new byte[] {0});
+        assertNull(InventoryMaterial.load(folder, key, "arch:shape", 32, tag));
+    }
 }

@@ -60,4 +60,23 @@ public class PacketEditProgressTest {
             buf.release();
         }
     }
+
+    @Test
+    public void missingSnapshotIsDistinctFromPermissionOrSourceFailure() {
+        var at = Vec3DInt.from(8, 21, 0);
+        PacketBuffer buf = new PacketBuffer(Unpooled.buffer());
+        try {
+            PacketEditProgress.missing(23, at, 4321).encode(buf);
+            org.junit.Assert.assertEquals(25, buf.readableBytes());
+            var decoded = new PacketEditProgress();
+            decoded.decode(buf);
+            org.junit.Assert.assertEquals(4321, decoded.missingHandle());
+            org.junit.Assert.assertEquals(at, decoded.failurePosition());
+            org.junit.Assert.assertEquals(0, PacketEditProgress.rejected(23, at).missingHandle());
+            org.junit.Assert.assertEquals(
+                    0, PacketEditProgress.deviceRejected(23, at).missingHandle());
+        } finally {
+            buf.release();
+        }
+    }
 }

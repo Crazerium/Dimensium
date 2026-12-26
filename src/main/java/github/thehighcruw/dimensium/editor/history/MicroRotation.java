@@ -140,27 +140,32 @@ final class MicroRotation {
     }
 
     static List<int[]> merge(int[] grid) {
+        return merge(grid, 16);
+    }
+
+    static List<int[]> merge(int[] grid, int size) {
+        int layer = size * size;
         List<int[]> result = new ArrayList<>();
-        for (int i = 0; i < 4096; i++) {
+        for (int i = 0; i < grid.length; i++) {
             int id = grid[i];
             if (id == 0) continue;
-            int x = i & 15, y = (i >> 4) & 15, z = i >> 8;
+            int x = i % size, y = (i / size) % size, z = i / layer;
             int a = x + 1, b = y + 1, c = z + 1;
-            while (a < 16 && grid[i + a - x] == id) a++;
+            while (a < size && grid[i + a - x] == id) a++;
             rows:
-            while (b < 16) {
-                for (int dx = x; dx < a; dx++) if (grid[dx + 16 * b + 256 * z] != id) break rows;
+            while (b < size) {
+                for (int dx = x; dx < a; dx++) if (grid[dx + size * b + layer * z] != id) break rows;
                 b++;
             }
             layers:
-            while (c < 16) {
+            while (c < size) {
                 for (int dy = y; dy < b; dy++)
-                    for (int dx = x; dx < a; dx++) if (grid[dx + 16 * dy + 256 * c] != id) break layers;
+                    for (int dx = x; dx < a; dx++) if (grid[dx + size * dy + layer * c] != id) break layers;
                 c++;
             }
             for (int dz = z; dz < c; dz++)
                 for (int dy = y; dy < b; dy++)
-                    java.util.Arrays.fill(grid, 256 * dz + 16 * dy + x, 256 * dz + 16 * dy + a, 0);
+                    java.util.Arrays.fill(grid, layer * dz + size * dy + x, layer * dz + size * dy + a, 0);
             result.add(new int[] {x, y, z, a, b, c, id - 1});
         }
         return result;

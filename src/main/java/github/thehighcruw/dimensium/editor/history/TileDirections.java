@@ -31,39 +31,51 @@ final class TileDirections {
                 String path = raw.trim();
                 if (!seen.add(path)) continue;
                 String[] parts = path.split("/", -1);
-                var parent = data;
-                for (int i = 0; i < parts.length - 1; i++) {
-                    if (parts[i].isEmpty() || !parent.hasKey(parts[i], 10)) throw invalid(path);
-                    parent = parent.getCompoundTag(parts[i]);
-                }
-                String key = parts[parts.length - 1];
-                if (key.isEmpty()
-                        || (parts.length == 1
-                                && ("id".equals(key) || "x".equals(key) || "y".equals(key) || "z".equals(key))))
-                    throw invalid(path);
-                if (parent.hasKey(key, 8)) {
-                    String value = parent.getString(key);
-                    var from = ForgeDirection.valueOf(value.toUpperCase(Locale.ROOT));
-                    if (from == ForgeDirection.UNKNOWN) continue;
-                    String side = ForgeDirection.getOrientation(transform.facing(from.ordinal()))
-                            .name();
-                    if (value.equals(from.name().toLowerCase(Locale.ROOT))) side = side.toLowerCase(Locale.ROOT);
-                    else if (!value.equals(from.name())) throw invalid(path);
-                    parent.setString(key, side);
-                } else {
-                    if (!parent.hasKey(key, 99)) throw invalid(path);
-                    long number = parent.getLong(key);
-                    if (number < 0 || number > 6 || parent.getTag(key).getId() > 4) throw invalid(path);
-                    if (number == 6) continue;
-                    int side = transform.facing((int) number);
-                    switch (parent.getTag(key).getId()) {
-                        case 1 -> parent.setByte(key, (byte) side);
-                        case 2 -> parent.setShort(key, (short) side);
-                        case 3 -> parent.setInteger(key, side);
-                        case 4 -> parent.setLong(key, side);
-                        default -> throw invalid(path);
-                    }
-                }
+                if (parts.length > 32) throw invalid(path);
+                turnField(data, parts, 0, path, transform);
+            }
+        }
+    }
+
+    private static void turnField(NBTTagCompound parent, String[] parts, int i, String path, TileTransform transform) {
+        String key = parts[i];
+        if (key.isEmpty()) throw invalid(path);
+        if (i < parts.length - 1) {
+            if (key.endsWith("[]")) {
+                String listName = key.substring(0, key.length() - 2);
+                if (listName.isEmpty() || !parent.hasKey(listName, 9)) throw invalid(path);
+                var list = (net.minecraft.nbt.NBTTagList) parent.getTag(listName);
+                if (list.tagCount() > 0 && list.func_150303_d() != 10) throw invalid(path);
+                for (int n = 0; n < list.tagCount(); n++)
+                    turnField(list.getCompoundTagAt(n), parts, i + 1, path, transform);
+            } else {
+                if (!parent.hasKey(key, 10)) throw invalid(path);
+                turnField(parent.getCompoundTag(key), parts, i + 1, path, transform);
+            }
+            return;
+        }
+        if (i == 0 && ("id".equals(key) || "x".equals(key) || "y".equals(key) || "z".equals(key))) throw invalid(path);
+        if (parent.hasKey(key, 8)) {
+            String value = parent.getString(key);
+            var from = ForgeDirection.valueOf(value.toUpperCase(Locale.ROOT));
+            if (from == ForgeDirection.UNKNOWN) return;
+            String side = ForgeDirection.getOrientation(transform.facing(from.ordinal()))
+                    .name();
+            if (value.equals(from.name().toLowerCase(Locale.ROOT))) side = side.toLowerCase(Locale.ROOT);
+            else if (!value.equals(from.name())) throw invalid(path);
+            parent.setString(key, side);
+        } else {
+            if (!parent.hasKey(key, 99)) throw invalid(path);
+            long number = parent.getLong(key);
+            if (number < 0 || number > 6 || parent.getTag(key).getId() > 4) throw invalid(path);
+            if (number == 6) return;
+            int side = transform.facing((int) number);
+            switch (parent.getTag(key).getId()) {
+                case 1 -> parent.setByte(key, (byte) side);
+                case 2 -> parent.setShort(key, (short) side);
+                case 3 -> parent.setInteger(key, side);
+                case 4 -> parent.setLong(key, side);
+                default -> throw invalid(path);
             }
         }
     }

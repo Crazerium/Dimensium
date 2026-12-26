@@ -37,7 +37,8 @@ public final class ReelStudio extends CommandBase {
     private net.minecraft.client.gui.GuiScreen pending;
     private ReelRoute route = new ReelRoute();
     private World bound;
-    private ReelStudio shared;
+    private final List<ReelStudio> shared = new ArrayList<>();
+    private final DistantRoutes distant = new DistantRoutes();
     private ReelCurve curve;
     private ReelFiles[] instances;
     private int period;
@@ -146,6 +147,7 @@ public final class ReelStudio extends CommandBase {
     }
 
     void stop() {
+        distant.clear();
         curve = null;
         instances = null;
         for (int id : models.values()) GL11.glDeleteLists(id, 1);
@@ -153,10 +155,8 @@ public final class ReelStudio extends CommandBase {
     }
 
     private void reset(World world) {
-        if (shared != null) {
-            shared.stop();
-            shared = null;
-        }
+        shared.forEach(ReelStudio::stop);
+        shared.clear();
         bound = world;
         stop();
         points.clear();
@@ -181,18 +181,23 @@ public final class ReelStudio extends CommandBase {
     }
 
     private void receive(byte[] bytes) {
-        if (shared != null) {
-            shared.stop();
-            shared = null;
-        }
+        shared.forEach(ReelStudio::stop);
+        shared.clear();
         if (bytes.length == 0) return;
         try {
-            var data = ReelBundle.decode(bytes);
-            var recordings = new ArrayList<ReelFiles>();
-            for (var model : data.models) recordings.add(new ReelFiles(model));
-            shared = new ReelStudio();
-            shared.bound = bound;
-            shared.launch(data.route, data.start, recordings);
+            for (var data : ReelBundle.unpack(bytes)) {
+                try {
+                    var recordings = new ArrayList<ReelFiles>();
+                    for (var model : data.models) recordings.add(new ReelFiles(model));
+                    var instance = new ReelStudio();
+                    instance.bound = bound;
+                    instance.launch(data.route, data.start, recordings);
+                    shared.add(instance);
+                } catch (IOException | RuntimeException invalid) {
+                    org.apache.logging.log4j.LogManager.getLogger("Block Reel")
+                            .warn("Skipping unsupported route", invalid);
+                }
+            }
         } catch (IOException | RuntimeException error) {
             org.apache.logging.log4j.LogManager.getLogger("Block Reel").warn("Invalid server route", error);
         }
@@ -217,7 +222,10 @@ public final class ReelStudio extends CommandBase {
                     try {
                         GL11.glTranslated(
                                 (i % a.w + .5) - a.w * .5, i / (a.w * a.d) + .5, (i / a.w % a.d + .5) - a.d * .5);
-                        renderer.renderBlockAsItem(file.blocks[block], file.metadata[block], 1);
+                        if (ReelLamp.supported(file.blocks[block]))
+                            renderer.renderBlockAsItem(
+                                    net.minecraft.init.Blocks.stained_glass, file.metadata[block] & 15, 1);
+                        else renderer.renderBlockAsItem(file.blocks[block], file.metadata[block], 1);
                     } finally {
                         GL11.glPopMatrix();
                     }
@@ -233,10 +241,14 @@ public final class ReelStudio extends CommandBase {
     @SubscribeEvent
     public void render(RenderWorldLastEvent event) {
         var mc = Minecraft.getMinecraft();
-        if (shared != null) shared.render(event);
+        for (var instance : shared) instance.render(event);
         if (curve == null || bound == null || bound != mc.theWorld) return;
         double elapsed = bound.getTotalWorldTime() - start + event.partialTicks;
-        if (elapsed < 0) return;
+        if (elapsed < 0) {
+            distant.clear();
+            return;
+        }
+        distant.update(bound);
         double view = mc.gameSettings.renderDistanceChunks * 16.0 + 32;
         GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
         try {
@@ -249,9 +261,14 @@ public final class ReelStudio extends CommandBase {
                 double x = p[0] - RenderManager.renderPosX,
                         y = p[1] - RenderManager.renderPosY,
                         z = p[2] - RenderManager.renderPosZ;
-                if (x * x + y * y + z * z > view * view) continue;
-                var d = curve.at(t + .0001);
                 var file = instances[i];
+                var d = curve.at(t + .0001);
+                double distanceSq = x * x + y * y + z * z;
+                if (distanceSq > view * view) {
+                    distant.show(i, distanceSq, file, (long) elapsed, p, d);
+                    continue;
+                }
+                distant.hide(i);
                 GL11.glPushMatrix();
                 try {
                     GL11.glTranslated(x, y, z);

@@ -243,4 +243,19 @@ public class BlueprintIOTest {
         sel.completeArchive(new byte[0]);
         assertEquals(0, sel.tileArchive.length);
     }
+
+    @Test
+    public void nativeArchitectureQuadsAreTriangulatedAndIncompleteFacesAreDiscarded() {
+        var mesh = new ArchitectureGeometry();
+        mesh.begin(4);
+        mesh.vertex(new github.thehighcruw.dimensium.editor.history.LittleMesh.Vertex(0, 0, 0));
+        mesh.vertex(new github.thehighcruw.dimensium.editor.history.LittleMesh.Vertex(1, 1, 0));
+        mesh.vertex(new github.thehighcruw.dimensium.editor.history.LittleMesh.Vertex(1, 1, 1));
+        mesh.vertex(new github.thehighcruw.dimensium.editor.history.LittleMesh.Vertex(0, 0, 1));
+        mesh.end();
+        assertEquals(2, mesh.finish().triangles().size());
+        mesh.begin(3);
+        org.junit.Assert.assertNull(mesh.finish());
+        org.junit.Assert.assertThrows(IllegalArgumentException.class, mesh::end);
+    }
 }

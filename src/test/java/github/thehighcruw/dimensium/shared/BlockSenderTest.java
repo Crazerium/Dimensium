@@ -8,6 +8,7 @@ import static org.junit.Assert.*;
 
 import github.thehighcruw.dimensium.editor.history.ServerEditQueue;
 import github.thehighcruw.dimensium.network.PacketBlockList;
+import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import java.util.ArrayList;
@@ -143,5 +144,35 @@ public class BlockSenderTest {
         var history = session.pendingAfterOps.get(54);
         for (int i = 0; i < rows.size(); i++)
             assertArrayEquals(java.util.Arrays.copyOf(rows.get(i), 8), history.get(i));
+    }
+
+    @Test
+    public void missingArchiveMustMatchPendingSourceOrDestinationAtRejectedCell() {
+        var session = new BlockSender.Session();
+        var at = Vec3DInt.from(4, 64, -19);
+        var other = Vec3DInt.from(3, 64, -19);
+        session.stageChunks(
+                java.util.Arrays.asList(
+                        new int[] {4, 64, -19, 1, 0, 752, 0, 271, 14},
+                        new int[] {3, 64, -19, 0, 0, 0, 0, 731, 13},
+                        new int[] {5, 64, -19, 1, 0, 92, 0, 3, 471, 1},
+                        new int[] {6, 64, -19, 0, 0, 777, 49},
+                        new int[] {7, 64, -19, 1, 0, 499, 50}),
+                "Move",
+                127,
+                false);
+        assertTrue(session.references(127, 752, at));
+        assertTrue(session.references(127, 271, at));
+        assertTrue(session.references(127, 731, other));
+        assertTrue(session.references(127, 471, Vec3DInt.from(5, 64, -19)));
+        assertTrue(session.references(127, 777, Vec3DInt.from(6, 64, -19)));
+        assertFalse(session.references(127, 499, Vec3DInt.from(7, 64, -19)));
+        assertFalse(session.references(127, 271, other));
+        assertFalse(session.references(128, 752, at));
+        assertFalse(session.references(127, 0, at));
+        var after = session.finishPreflight(127);
+        assertTrue(session.pendingSources.isEmpty());
+        assertFalse(session.references(127, 271, at));
+        for (int[] row : after) assertTrue(row.length <= 8);
     }
 }

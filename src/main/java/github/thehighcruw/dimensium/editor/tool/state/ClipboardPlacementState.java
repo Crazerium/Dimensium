@@ -393,6 +393,8 @@ public class ClipboardPlacementState
                 }
             }
         }
+        var centers = new ArrayList<Vec3DFloat>();
+        var tiles = new ArrayList<int[]>();
         for (var item : offsets) {
             if (!singles.unique(item.handle())) continue;
             var data = clipLookup.get(ChangeProposal.packKey(item.offset()));
@@ -403,7 +405,13 @@ public class ClipboardPlacementState
                     .minus(clipDim.toFloat().times(.5f))
                     .times(scale);
             var center = anchor.toFloat().plus(scaledCenter).plus(R == null ? local : R.mul(local));
-            var pos = singles.choose(center, q -> p.proposed.containsKey(ChangeProposal.packKey(q)));
+            centers.add(center);
+            tiles.add(data);
+        }
+        var assigned = singles.assign(centers, q -> p.proposed.containsKey(ChangeProposal.packKey(q)));
+        for (int i = 0; i < assigned.length; i++) {
+            int[] data = tiles.get(i);
+            var pos = assigned[i];
             if (pos == null) {
                 outsideWorld = true;
                 continue;

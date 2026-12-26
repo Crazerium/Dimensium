@@ -36,9 +36,8 @@ public final class PaletteTiles {
     private static final Map<byte[], Integer> handles = new java.util.WeakHashMap<>();
     private static final Map<ByteBuffer, Integer> loaded = new LinkedHashMap<>();
     private static final PacketTileArchive.Receiver receiver = new PacketTileArchive.Receiver();
-    // Never put tile archives in Minecraft inventory packets. Attach the editor material to
-    // the local stack identity while it survives. A replacement from the server ends the link.
-    private static final Map<ItemStack, ItemStack> inventory = new java.util.WeakHashMap<>();
+    // Cache both successful lookups and missing links until the local stack changes.
+    private static final Map<ItemStack, ItemStack[]> inventory = new java.util.WeakHashMap<>();
     private static int pending;
     private static Consumer<ItemStack> receive;
     private static ItemStack picked;
@@ -73,6 +72,23 @@ public final class PaletteTiles {
             callback.accept(stack);
             return;
         }
+        // A machine's item damage can be a subtype ID (for example 1530) while its
+        // placed block has ordinary four-bit metadata. Preserve the mod's own item form.
+        if (!TileMaterial.shape(block)) {
+            try {
+                var nativeStack = block.getPickBlock(
+                        hit, world, hit.blockX, hit.blockY, hit.blockZ, Minecraft.getMinecraft().thePlayer);
+                if (nativeStack != null
+                        && nativeStack.getItem() != null
+                        && Block.getBlockFromItem(nativeStack.getItem()) == block) {
+                    stack = nativeStack.copy();
+                    stack.stackSize = 1;
+                    strip(stack);
+                }
+            } catch (RuntimeException | LinkageError unsupported) {
+                // Older blocks may not implement the player-aware Forge pick hook.
+            }
+        }
         var packet = new PacketTileCapture();
         pending = packet.add(Vec3DInt.from(hit.blockX, hit.blockY, hit.blockZ));
         picked = stack;
@@ -94,8 +110,7 @@ public final class PaletteTiles {
             callback.accept(TileMaterial.shape(Block.getBlockFromItem(stack.getItem())) ? stack : null);
             return true;
         }
-        if (!stack.hasTagCompound()) stack.setTagCompound(new NBTTagCompound());
-        stack.getTagCompound().setByteArray(KEY, archive);
+        bind(stack, archive);
         remember(archive, key);
         callback.accept(stack);
         return true;
@@ -159,19 +174,33 @@ public final class PaletteTiles {
         return handle;
     }
 
+    static void bind(ItemStack stack, byte[] archive) {
+        if (!stack.hasTagCompound()) stack.setTagCompound(new NBTTagCompound());
+        stack.getTagCompound().setByteArray(KEY, archive);
+    }
+
     public static ItemStack fromInventory(ItemStack stack) {
-        if (stack == null) return null;
-        var item = inventory.get(stack);
-        if (item == null) return stack;
-        if (item.getItem() != stack.getItem() || item.getItemDamage() != stack.getItemDamage()) {
-            inventory.remove(stack);
-            return stack;
-        }
+        if (stack == null || !stack.hasTagCompound()) return stack;
+        var cached = inventory.get(stack);
+        if (cached != null && ItemStack.areItemStacksEqual(stack, cached[0])) return cached[1];
+        inventory.remove(stack);
+        var item = InventoryMaterial.resolve(stack);
+        if (item != stack) inventory.put(stack, new ItemStack[] {stack.copy(), item});
         return item;
     }
 
-    public static void link(ItemStack stack, ItemStack original) {
-        if (stack != null && has(original)) inventory.put(stack, original);
+    public static boolean prepareInventory(ItemStack stack) {
+        if (!has(stack)) return true;
+        byte[] data = archive(stack);
+        strip(stack);
+        try {
+            InventoryMaterial.attach(stack, data);
+            return true;
+        } catch (java.io.IOException | RuntimeException failure) {
+            org.apache.logging.log4j.LogManager.getLogger("Dimensium/Palettes")
+                    .warn("Cannot persist palette material", failure);
+            return false;
+        }
     }
 
     public static void strip(ItemStack stack) {

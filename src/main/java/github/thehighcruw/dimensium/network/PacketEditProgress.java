@@ -7,6 +7,7 @@ package github.thehighcruw.dimensium.network;
 import com.gtnewhorizon.gtnhlib.network.base.IPacket;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.history.ClientEditHistory;
 import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.shared.BlockSender;
@@ -38,6 +39,17 @@ public class PacketEditProgress implements IPacket {
         var packet = rejected(txId, failure);
         packet.total = 2;
         return packet;
+    }
+
+    public static PacketEditProgress missing(int txId, Vec3DInt failure, int handle) {
+        var packet = rejected(txId, failure);
+        packet.total = 3;
+        packet.completed = handle;
+        return packet;
+    }
+
+    int missingHandle() {
+        return phase == REJECTED && total == 3 && completed > 0 ? completed : 0;
     }
 
     String rejectionKey() {
@@ -87,9 +99,14 @@ public class PacketEditProgress implements IPacket {
     @SideOnly(Side.CLIENT)
     public IPacket executeClient(NetHandlerPlayClient handler) {
         if (phase == REJECTED || phase == REPLAYED) {
+            boolean restored = missingHandle() > 0
+                    && DimensiumConfig.recoverTileArchives
+                    && BlockSender.references(txId, completed, failure)
+                    && SnapshotRecovery.restore(completed);
             BlockSender.complete(txId, phase == REPLAYED);
             if (phase == REJECTED) {
-                if (failure != null)
+                if (restored) StatusBar.INSTANCE.showMessage("dimensium.work.tile_retry");
+                else if (failure != null)
                     StatusBar.INSTANCE.showMessage(rejectionKey(), failure.x(), failure.y(), failure.z());
                 else StatusBar.INSTANCE.showMessage("dimensium.work.unsupported");
             }

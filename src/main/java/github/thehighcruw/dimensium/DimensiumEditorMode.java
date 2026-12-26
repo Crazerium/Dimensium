@@ -37,6 +37,7 @@ import github.thehighcruw.dimensium.editor.window.popup.PaletteBrowser;
 import github.thehighcruw.dimensium.editor.window.popup.SettingsModal;
 import github.thehighcruw.dimensium.editor.window.popup.SignPopup;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportRegistry;
+import github.thehighcruw.dimensium.network.SnapshotRecovery;
 import github.thehighcruw.dimensium.shared.KeyConstants;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.tool.BuilderToolState;
@@ -236,6 +237,7 @@ public class DimensiumEditorMode {
         sel.clipboard = null;
         sel.beginArchive(0, 0, null);
         Blueprint.clearHandles();
+        SnapshotRecovery.clear();
         sel.clipboardVersion++;
         EditorWork.cancel();
         ClipboardPlacementState.INSTANCE.cancel();

@@ -14,8 +14,7 @@ import net.minecraft.world.WorldSavedData;
 public final class ReelWorld extends WorldSavedData {
 
     private static final String KEY = "blockreel";
-    String route = "";
-    long start;
+    final Map<String, Long> routes = new LinkedHashMap<>();
     byte[] bundle;
     final Map<String, Playback> active = new LinkedHashMap<>();
 
@@ -36,8 +35,11 @@ public final class ReelWorld extends WorldSavedData {
     @Override
     public void readFromNBT(NBTTagCompound n) {
         active.clear();
-        route = n.getString("route");
-        start = n.getLong("routeStart");
+        routes.clear();
+        var paths = n.getTagList("routes", 10);
+        if (!n.hasKey("routes", 9)) readRoute(n);
+        for (int i = 0; i < Math.min(paths.tagCount(), ReelBundle.MAX_ROUTES); i++)
+            readRoute(paths.getCompoundTagAt(i));
         bundle = null;
         var list = n.getTagList("instances", 10);
         for (int i = 0; i < list.tagCount(); i++) {
@@ -46,10 +48,24 @@ public final class ReelWorld extends WorldSavedData {
         }
     }
 
+    private void readRoute(NBTTagCompound entry) {
+        String name = entry.getString("route");
+        long tick = entry.getLong("routeStart");
+        if (name.matches("[a-zA-Z0-9_-]{1,48}") && tick >= 0) routes.put(name, tick);
+    }
+
     @Override
     public void writeToNBT(NBTTagCompound n) {
-        n.setString("route", route);
-        n.setLong("routeStart", start);
+        var paths = new NBTTagList();
+        routes.forEach((name, tick) -> {
+            var entry = new NBTTagCompound();
+            entry.setString("route", name);
+            entry.setLong("routeStart", tick);
+            paths.appendTag(entry);
+        });
+        n.removeTag("route");
+        n.removeTag("routeStart");
+        n.setTag("routes", paths);
         var list = new NBTTagList();
         active.forEach((id, instance) -> {
             var item = new NBTTagCompound();

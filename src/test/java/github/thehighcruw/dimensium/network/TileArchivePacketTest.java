@@ -80,4 +80,21 @@ public class TileArchivePacketTest {
             buf.release();
         }
     }
+
+    @Test
+    public void recoverOnlyOnceWithinTheOriginalRangeAndConnection() {
+        SnapshotRecovery.clear();
+        byte[] data = {7, 8};
+        SnapshotRecovery.remember(123, 3, data);
+        assertNull(SnapshotRecovery.take(122));
+        assertNull(SnapshotRecovery.take(126));
+        assertSame(data, SnapshotRecovery.take(125).bytes().get());
+        assertNull(SnapshotRecovery.take(123));
+        SnapshotRecovery.remember(123, 3, data);
+        SnapshotRecovery.remember(123, 3, new byte[0]);
+        assertNull(SnapshotRecovery.take(124));
+        SnapshotRecovery.remember(123, 3, data);
+        SnapshotRecovery.clear();
+        assertNull(SnapshotRecovery.take(124));
+    }
 }

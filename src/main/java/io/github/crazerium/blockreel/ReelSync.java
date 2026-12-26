@@ -75,6 +75,24 @@ public final class ReelSync {
         return new ReelBundle(route, start, models).encode();
     }
 
+    static byte[] pack(Map<String, Long> routes, boolean loading) throws IOException {
+        if (routes.size() > ReelBundle.MAX_ROUTES) throw new IOException("At most eight routes per dimension");
+        var entries = new ArrayList<byte[]>();
+        int available = ReelBundle.LIMIT - (routes.size() > 1 ? 9 + 4 * routes.size() : 0);
+        for (var entry : routes.entrySet()) {
+            try {
+                byte[] item = load(entry.getKey(), entry.getValue());
+                if (item.length > available) throw new IOException("Combined routes exceed 8 MiB");
+                entries.add(item);
+                available -= item.length;
+            } catch (IOException | RuntimeException error) {
+                if (!loading) throw error;
+                LogManager.getLogger("Block Reel").warn("Cannot load shared route {}", entry.getKey(), error);
+            }
+        }
+        return ReelBundle.pack(entries);
+    }
+
     private static final class Transfer {
 
         byte[] sent;
@@ -86,12 +104,11 @@ public final class ReelSync {
         int dimension = world.provider.dimensionId;
         if (state.bundle == null) {
             state.bundle = EMPTY;
-            if (!state.route.isEmpty())
-                try {
-                    state.bundle = load(state.route, state.start);
-                } catch (IOException | RuntimeException error) {
-                    LogManager.getLogger("Block Reel").warn("Cannot load shared route {}", state.route, error);
-                }
+            try {
+                state.bundle = pack(state.routes, true);
+            } catch (IOException invalid) {
+                LogManager.getLogger("Block Reel").warn("Cannot package shared routes", invalid);
+            }
         }
         byte[] current = state.bundle;
         for (Object obj : world.playerEntities) {

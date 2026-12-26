@@ -115,4 +115,60 @@ public class ReelTest {
         receiver.accept(this, new ReelSync.Chunk(-5, new byte[0], 0));
         assertEquals(0, receiver.take(this, -5).length);
     }
+
+    @Test
+    public void sharesSeveralIndependentClocksAndAcceptsSingleLegacyRoutes() throws Exception {
+        var path = new ReelRoute();
+        path.recordings = "bus";
+        path.points.add(new double[] {1, 41, 0});
+        path.points.add(new double[] {6, 41, 0});
+        var reel = new Reel(1, 1, 1);
+        reel.frames.add(new Reel.Frame(18, new int[] {0}));
+        var models = java.util.Collections.singletonList(reel);
+        var first = new ReelBundle(path, 2, models).encode();
+        var second = new ReelBundle(path, 37, models).encode();
+        assertEquals(2L, ReelBundle.unpack(first).get(0).start);
+        var data = ReelBundle.pack(java.util.Arrays.asList(first, second));
+        var result = ReelBundle.unpack(data);
+        assertEquals(2, result.size());
+        assertEquals(2L, result.get(0).start);
+        assertEquals(37L, result.get(1).start);
+        org.junit.Assert.assertThrows(
+                java.io.IOException.class, () -> ReelBundle.unpack(java.util.Arrays.copyOf(data, data.length - 1)));
+        org.junit.Assert.assertThrows(
+                java.io.IOException.class, () -> ReelBundle.pack(java.util.Collections.nCopies(9, first)));
+        assertTrue(ReelBundle.unpack(new byte[0]).isEmpty());
+    }
+
+    @Test
+    public void migratesOldRouteAndRoundTripsNewNamesWithoutRestartingClocks() {
+        var tag = new net.minecraft.nbt.NBTTagCompound();
+        tag.setString("route", "first");
+        tag.setLong("routeStart", 321);
+        var state = new ReelWorld("test");
+        state.readFromNBT(tag);
+        state.routes.put("second", 555L);
+        state.writeToNBT(tag);
+        state.readFromNBT(tag);
+        assertEquals(321L, (long) state.routes.get("first"));
+        assertEquals(555L, (long) state.routes.get("second"));
+        state.routes.clear();
+        state.writeToNBT(tag);
+        state.readFromNBT(tag);
+        assertTrue(state.routes.isEmpty());
+    }
+
+    @Test
+    public void distantFramesHaveBoundedGeometryAndSkipAir() {
+        var reel = new Reel(16, 16, 16);
+        int[] all = new int[4096];
+        var frame = new Reel.Frame(10, all);
+        assertTrue(DistantRoutes.coarse(reel, frame).isEmpty());
+        all[4095] = 2;
+        var last = DistantRoutes.coarse(reel, frame);
+        assertEquals(1, last.size());
+        org.junit.Assert.assertArrayEquals(new int[] {15, 15, 15, 16, 16, 16, 2}, last.get(0));
+        java.util.Arrays.fill(all, 1);
+        assertEquals(64, DistantRoutes.coarse(reel, frame).size());
+    }
 }

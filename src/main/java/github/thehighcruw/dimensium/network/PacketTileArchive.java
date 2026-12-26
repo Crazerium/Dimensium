@@ -33,6 +33,11 @@ public abstract class PacketTileArchive implements IPacket {
     }
 
     public static void upload(int first, int count, byte[] archive) {
+        SnapshotRecovery.remember(first, count, archive);
+        resend(first, count, archive);
+    }
+
+    static void resend(int first, int count, byte[] archive) {
         split(first, count, archive, false, packet -> PacketHandler.CHANNEL.sendToServer(packet));
     }
 
@@ -104,6 +109,7 @@ public abstract class PacketTileArchive implements IPacket {
             if (cursor != pending.length) return null;
             byte[] result = pending;
             pending = null;
+            if (packet instanceof Download) SnapshotRecovery.remember(first, count, result);
             return result;
         }
     }
@@ -126,6 +132,9 @@ public abstract class PacketTileArchive implements IPacket {
         @Override
         @SideOnly(Side.CLIENT)
         public IPacket executeClient(NetHandlerPlayClient handler) {
+            // An empty server response is an explicit refusal, including non-clipboard
+            // uploads such as palettes. Never retry this handle range automatically.
+            if (total == 0) SnapshotRecovery.remember(first, count, data);
             if (count == 1 && PaletteTiles.accept(first, this)) return null;
             if (RemoteSelection.archive(first, count, this)) return null;
             SelectionState sel = SelectionState.INSTANCE;

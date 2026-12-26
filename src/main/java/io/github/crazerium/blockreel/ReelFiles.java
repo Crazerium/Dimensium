@@ -36,11 +36,17 @@ final class ReelFiles {
     }
 
     private static void validate(Block b, int meta) throws IOException {
+        if (ReelLamp.supported(b) && meta >= 0 && meta <= 31) return;
         if (b == null
                 || meta < 0
                 || meta > 15
                 || b.hasTileEntity(meta)
-                || !Block.blockRegistry.getNameForObject(b).startsWith("minecraft:")
+                || (!Block.blockRegistry.getNameForObject(b).startsWith("minecraft:")
+                        && (!b.renderAsNormalBlock()
+                                || b.getRenderType() != 0
+                                || b.canProvidePower()
+                                || b.getTickRandomly()
+                                || b.getMaterial().isLiquid()))
                 || b == Blocks.tnt
                 || b == Blocks.redstone_block
                 || b == Blocks.redstone_ore
@@ -48,7 +54,7 @@ final class ReelFiles {
                 || b == Blocks.sponge
                 || b instanceof BlockFalling
                 || (b != Blocks.air && b != Blocks.glass && b != Blocks.stained_glass && !b.isOpaqueCube()))
-            throw new IOException("Only static cubes, glass and air are supported");
+            throw new IOException("Only static cubes, ProjectRed lamps, glass and air are supported");
     }
 
     ReelFiles(Reel data) throws IOException {
@@ -142,10 +148,9 @@ final class ReelFiles {
         int[] cells = new int[data.volume()];
         for (int i = 0; i < cells.length; i++) {
             int bx = x + i % w, by = y + i / (w * d), bz = z + i / w % d;
-            if (!world.blockExists(bx, by, bz) || world.getTileEntity(bx, by, bz) != null)
-                throw new IOException("Missing chunk or tile entity");
+            if (!world.blockExists(bx, by, bz)) throw new IOException("Missing chunk");
             Block block = world.getBlock(bx, by, bz);
-            int meta = world.getBlockMetadata(bx, by, bz);
+            int meta = ReelLamp.capture(block, world.getBlockMetadata(bx, by, bz), world.getTileEntity(bx, by, bz));
             validate(block, meta);
             String key = Block.blockRegistry.getNameForObject(block) + "@" + meta;
             if (!ids.containsKey(key)) {

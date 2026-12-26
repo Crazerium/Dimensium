@@ -25,6 +25,47 @@ final class ProjectRedParts {
         throw new IllegalArgumentException("Invalid ProjectRed face");
     }
 
+    // MrTJPCore TTileOrient stores side << 2 | turn. TTileConnectable has two sets
+    // of 24 edge bits (straight, corner) and six centre bits in a long.
+    static boolean machine(String descriptor, NBTTagCompound tag, TileTransform transform) {
+        if (!descriptor.startsWith("mrtjp.projectred.expansion.")) return false;
+        String type = descriptor.substring("mrtjp.projectred.expansion.".length());
+        switch (type) {
+            case "TileAutoCrafter",
+                    "TileBatteryBox",
+                    "TileBlockBreaker",
+                    "TileDiamondBlockBreaker",
+                    "TileBlockPlacer",
+                    "TileChargingBench",
+                    "TileElectrotineGenerator",
+                    "TileFilteredImporter",
+                    "TileFireStarter",
+                    "TileInductiveFurnace",
+                    "TileItemImporter",
+                    "TileProjectBench" -> {}
+            default -> {
+                return false;
+            }
+        }
+        if (!tag.hasKey("rot", 1)) throw new IllegalArgumentException("Invalid machine rotation");
+        int rot = tag.getByte("rot") & 255;
+        int side = rot >>> 2;
+        tag.setByte("rot", (byte) (4 * transform.facing(side) + rotation(transform, side, rot & 3)));
+        if (tag.hasKey("connMap")) {
+            if (!tag.hasKey("connMap", 4)) throw new IllegalArgumentException("Invalid machine connection map");
+            long old = tag.getLong("connMap");
+            long mapped = old & ~0x00ffffff3fffffffL;
+            for (int face = 0; face < 6; face++) {
+                int next = transform.facing(face);
+                mapped |= ((old >>> (24 + face)) & 1L) << (24 + next);
+                for (int j = 0; j < 4; j++)
+                    mapped |= ((old >>> (4 * face + j)) & 0x100000001L) << (4 * next + rotation(transform, face, j));
+            }
+            tag.setLong("connMap", mapped);
+        }
+        return true;
+    }
+
     private static boolean face(NBTTagCompound part, TileTransform t, boolean oriented) {
         String key = oriented ? "orient" : "side";
         if (!part.hasKey(key, 1)) return false;

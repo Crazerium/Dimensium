@@ -57,6 +57,10 @@ public final class SourceGuard {
         return op.length == 10 ? op[9] != 0 : op.length == 9 && op[8] >= 8;
     }
 
+    public static int sourceTile(int[] op) {
+        return expectsTile(op) ? expected(op) : 0;
+    }
+
     static int expected(int[] op) {
         return op.length == 10 ? op[8] : op.length == 9 ? op[7] : op[5];
     }

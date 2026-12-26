@@ -44,6 +44,9 @@ public class DimensiumConfig {
     @Config.Comment("Allow resampling of captured tiles with the nearest supported orientation")
     public static boolean approximateTiles;
 
+    @Config.Comment("Re-submit a known signed archive once if the server lost its snapshot. The user retries the edit.")
+    public static boolean recoverTileArchives = true;
+
     @Config.Comment("Enable additional decorative tiles from extraTileBlocks. Both peers must opt in.")
     public static boolean extraDecorations;
 
@@ -60,7 +63,7 @@ public class DimensiumConfig {
     public static String trustedMachineBlocks = "";
 
     @Config.Comment(
-            "Optional server rules for unknown tiles only. Forge sides 0..5 or names. Comma-separated mod:block=facing|nested/side. Grants no permissions.")
+            "Optional server rules for unknown tiles only. Forge sides 0..5 or names. Comma-separated mod:block=facing|nested/side|ports[]/side. Grants no permissions.")
     public static String tileDirectionFields = "";
 
     @Config.Comment(

@@ -15,6 +15,50 @@ import java.util.List;
 /** Wire representation contains no paths and never installs a file on a client. */
 final class ReelBundle {
 
+    static final int MAX_ROUTES = 8;
+    private static final long MULTIPLE = -2L;
+
+    static byte[] pack(List<byte[]> entries) throws IOException {
+        if (entries.isEmpty()) return new byte[0];
+        require(entries.size() <= MAX_ROUTES);
+        if (entries.size() == 1) {
+            require(entries.get(0).length > 0 && entries.get(0).length <= LIMIT);
+            return entries.get(0);
+        }
+        var result = new ByteArrayOutputStream();
+        try (var out = new DataOutputStream(result)) {
+            out.writeLong(MULTIPLE);
+            out.writeByte(entries.size());
+            for (var bytes : entries) {
+                if (bytes.length == 0 || bytes.length > LIMIT - 4 - result.size())
+                    throw new IOException("Combined routes exceed 8 MiB");
+                out.writeInt(bytes.length);
+                out.write(bytes);
+            }
+        }
+        return result.toByteArray();
+    }
+
+    static List<ReelBundle> unpack(byte[] data) throws IOException {
+        var result = new ArrayList<ReelBundle>();
+        if (data.length == 0) return result;
+        require(data.length <= LIMIT);
+        try (var in = new DataInputStream(new ByteArrayInputStream(data))) {
+            if (in.readLong() != MULTIPLE) return java.util.Collections.singletonList(decode(data));
+            int count = in.readUnsignedByte();
+            require(count >= 2 && count <= MAX_ROUTES);
+            for (int i = 0; i < count; i++) {
+                int size = in.readInt();
+                require(size > 0 && size <= in.available());
+                byte[] entry = new byte[size];
+                in.readFully(entry);
+                result.add(decode(entry));
+            }
+            require(in.available() == 0);
+        }
+        return result;
+    }
+
     static final int LIMIT = 8 * 1024 * 1024;
     final ReelRoute route;
     final long start;

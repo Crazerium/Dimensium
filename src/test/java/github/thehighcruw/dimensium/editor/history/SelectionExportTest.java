@@ -121,4 +121,24 @@ public class SelectionExportTest {
             }
         }
     }
+
+    @Test
+    public void finerGridAndDisconnectedThinCutsRetainBothSurfaces() {
+        var faces = new java.util.ArrayList<LittleMesh.Triangle>();
+        for (double x : new double[] {0, .25, .53125, .54}) {
+            var a = new LittleMesh.Vertex(x, 0, 0);
+            var b = new LittleMesh.Vertex(x, 1, 0);
+            var c = new LittleMesh.Vertex(x, 1, 1);
+            var d = new LittleMesh.Vertex(x, 0, 1);
+            faces.add(LittleMesh.Triangle.of(a, b, c));
+            faces.add(LittleMesh.Triangle.of(c, d, a));
+        }
+        var pieces = LittleMesh.voxelize(faces, 32);
+        assertEquals(2, pieces.size());
+        assertArrayEquals(new int[] {17, 0, 0, 18, 32, 32, 0}, pieces.get(1));
+        assertEquals(2, LittleMesh.voxelize(faces).size());
+        var mesh = LittleMesh.surface(faces);
+        assertEquals(8, mesh.triangles().size());
+        assertEquals(mesh, LittleMesh.surface(faces));
+    }
 }

@@ -11,7 +11,7 @@ import java.util.List;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.AxisAlignedBB;
 
-/** Ask the optional mod for oriented collision geometry on the client thread, without a live world. */
+/** Collect native faces on the client thread. Fall back to collision geometry without a live world. */
 public final class ArchitectureThumbnail {
 
     private ArchitectureThumbnail() {}
@@ -33,6 +33,10 @@ public final class ArchitectureThumbnail {
                         .invoke(null, (int) tag.getByte("side"), (int) tag.getByte("turn"));
                 transform = matrix.getMethod("translate", double.class, double.class, double.class)
                         .invoke(transform, tag.getByte("offsetX") / 16d, 0d, 0d);
+                var mesh = ArchitectureGeometry.render(kind, tile, transform);
+                if (mesh != null)
+                    return java.util.Collections.singletonList(
+                            new TileVisuals.Box(0, 0, 0, 16, 16, 16, base, meta, -1, mesh));
                 var bounds = new ArrayList<AxisAlignedBB>();
                 field.getType()
                         .getMethod(

@@ -475,4 +475,21 @@ public class TileTransformTest {
         assertTrue(batch.add(op, new TileSnapshots.State(null, 0, TileSnapshots.LITTLE, tag, Vec3DInt.ZERO), false));
         assertFalse(batch.transformed.get(op).getCompoundTag("t0").hasKey("cutoutType"));
     }
+
+    @Test
+    public void shrinkingAndRotatingHostsReassignsFlexibleNeighborsOnly() {
+        var plan = new TilePlacement(0, Vec3DFloat.from(.75f, 1, 1));
+        assertTrue(plan.unique(12));
+        var centers = java.util.Arrays.asList(
+                Vec3DFloat.from(1.75f, 64.5f, .5f),
+                Vec3DFloat.from(2.75f, 64.5f, .5f),
+                Vec3DFloat.from(1.5f, 64.5f, .5f));
+        var output = plan.assign(centers, p -> false);
+        assertEquals(Vec3DInt.from(2, 64, 0), output[0]);
+        assertEquals(Vec3DInt.from(3, 64, 0), output[1]);
+        assertEquals(Vec3DInt.from(1, 64, 0), output[2]);
+        var blocked = new TilePlacement(0, Vec3DFloat.ONE).assign(centers, p -> p.x() == 3);
+        assertNull(blocked[2]);
+        assertEquals(Vec3DInt.from(1, 64, 0), blocked[0]);
+    }
 }

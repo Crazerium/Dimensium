@@ -28,6 +28,8 @@ public final class TileSnapshots {
     static final String LITTLE = "com.creativemd.littletiles.common.tileentity.TileEntityLittleTiles";
     static final String ARCH = "gcewing.architecture.common.tile.TileShape";
     private static final String POTATO = "vazkii.botania.common.block.tile.TileTinyPotato";
+    private static final String SAWBENCH = "gcewing.architecture.common.tile.TileSawbench";
+    private static final String PR_LAMP = "mrtjp.projectred.illumination.TileLamp";
     private static final String ALARM = "pcl.opensecurity.tileentity.TileEntityAlarm";
     private static final String DATA = "pcl.opensecurity.tileentity.TileEntityDataBlock";
     private static final String CARPENTER = "com.carpentersblocks.tileentity.TEBase";
@@ -71,6 +73,8 @@ public final class TileSnapshots {
                     || ARCH.equals(name)
                     || FLOOD.equals(name)
                     || POTATO.equals(name)
+                    || SAWBENCH.equals(name)
+                    || PR_LAMP.equals(name)
                     || ALARM.equals(name)
                     || DATA.equals(name)
                     || MultipartTiles.isMultipart(tile.getClass())
@@ -104,8 +108,10 @@ public final class TileSnapshots {
         switch (tile.getClass().getName()) {
             case POTATO:
                 return fields(tag, "name");
+            case PR_LAMP:
+                return fields(tag, "inv", "pow");
             case ALARM:
-                return fields(tag, "alarmName", "volume");
+                return fields(tag, "alarmName", "volume", "isPlayingSound");
             case DATA:
                 // The data component runs a built-in ROM. Copies must get fresh OC addresses.
                 return replacing ? fields(tag, "oc:node", "oc:fs") : new NBTTagCompound();
@@ -122,6 +128,8 @@ public final class TileSnapshots {
                 NBTTagCompound out = fields(tag, "tilesCount");
                 for (int i = 0; i < tag.getInteger("tilesCount"); i++) out.setTag("t" + i, tag.getCompoundTag("t" + i));
                 return out;
+            case SAWBENCH:
+                return emptySawbench(tag);
             case ARCH:
                 return tag.hasKey("Shape") && tag.hasKey("BaseName")
                         ? fields(
@@ -149,6 +157,24 @@ public final class TileSnapshots {
             default:
                 return DecorativeTiles.extract(tag);
         }
+    }
+
+    // Never discard sawbench contents. A populated inventory needs the separate
+    // operator-approved full machine path, including the original item and result slots.
+    static NBTTagCompound emptySawbench(NBTTagCompound tag) {
+        if (!tag.hasKey("inventory", 9)
+                || !tag.hasKey("Slots", 11)
+                || !tag.hasKey("Page", 3)
+                || ((NBTTagList) tag.getTag("inventory")).tagCount() != 0
+                || tag.getBoolean("PMU")) return null;
+        return fields(tag, "side", "turn", "Page", "Slots", "PMU", "inventory");
+    }
+
+    private static void rotateSawbench(NBTTagCompound tag, TileTransform transform) {
+        transform.architecture(tag);
+        // TileArchitecture omits zero-valued orientation fields on save.
+        if (tag.getByte("side") == 0) tag.removeTag("side");
+        if (tag.getByte("turn") == 0) tag.removeTag("turn");
     }
 
     static NBTTagCompound fixture(NBTTagCompound tag, boolean replacing) {
@@ -332,7 +358,7 @@ public final class TileSnapshots {
             if (raw && trusted && tile != null) {
                 String type = tile.getClass().getName();
                 boolean pipe = PIPE.equals(type) && !DimensiumConfig.trustedMachineBlocks.isEmpty();
-                if (pipe || data == null && !nativeAdapter(type)) {
+                if (pipe || data == null && (!nativeAdapter(type) || SAWBENCH.equals(type))) {
                     var full = new NBTTagCompound();
                     tile.writeToNBT(full);
                     var descriptor = MachineSnapshot.describe(tile, full);
@@ -370,7 +396,8 @@ public final class TileSnapshots {
     /** Each queued edit owns its transformed data. Undo always uses the unmodified snapshot. */
     private static boolean nativeAdapter(String type) {
         return switch (type) {
-            case LITTLE, ARCH, POTATO, ALARM, DATA, CARPENTER, FLOOD, PIPE, MultipartTiles.TYPE -> true;
+            case LITTLE, ARCH, SAWBENCH, POTATO, ALARM, DATA, PR_LAMP, CARPENTER, FLOOD, PIPE, MultipartTiles.TYPE ->
+                true;
             default -> false;
         };
     }
@@ -519,7 +546,9 @@ public final class TileSnapshots {
                 if (code != 0) {
                     if (GregTechParts.gt(descriptor)) GregTechParts.turn(copy, transform, kind);
                     else if (GridSnapshot.supported(descriptor)) GridSnapshot.turn(copy, transform);
-                    else TileDirections.turn(state.block, copy, transform);
+                    else if (SAWBENCH.equals(descriptor)) rotateSawbench(copy, transform);
+                    else if (!ProjectRedParts.machine(descriptor, copy, transform))
+                        TileDirections.turn(state.block, copy, transform);
                 }
                 if (kind == GregTechParts.Kind.TELEPORTER) MachineLinks.turnTarget(copy, transform);
                 if (op[5] > 0) {
@@ -533,6 +562,9 @@ public final class TileSnapshots {
                 transformed.put(op, copy);
                 return true;
             }
+            // A Data Block's /lua/datablock is a built-in ROM. Recreate the environment even
+            // when replacing the same block so the copy cannot inherit a live OC address.
+            if (DATA.equals(state.type)) machines.add(Vec3DInt.from(op[0], op[1], op[2]));
             NBTTagCompound tag = state.data;
             if (MultipartTiles.TYPE.equals(state.type)) {
                 if (before) return true;
@@ -561,13 +593,17 @@ public final class TileSnapshots {
                 TileTransform transform = new TileTransform(code);
                 switch (state.type) {
                     case ARCH -> transform.architecture(tag);
-                    case POTATO, ALARM, DATA, CARPENTER -> {
+                    case SAWBENCH -> rotateSawbench(tag, transform);
+                    case POTATO, ALARM, DATA, PR_LAMP, CARPENTER -> {
                         /* no tile orientation */
                     }
                     case FLOOD -> tag.setByte("teDirection", (byte) transform.facing(tag.getByte("teDirection")));
                     case PIPE -> tag.setByte("mConnections", (byte) transform.sides(tag.getByte("mConnections")));
                     default -> {
-                        TileDirections.turn(state.block, tag, transform);
+                        if (!state.type.startsWith(TrustedTile.PREFIX)
+                                || !ProjectRedParts.machine(
+                                        state.type.substring(TrustedTile.PREFIX.length()), tag, transform))
+                            TileDirections.turn(state.block, tag, transform);
                     }
                 }
             }
@@ -577,6 +613,13 @@ public final class TileSnapshots {
 
     private int[] failedOperation;
     boolean cpuFailure, deviceFailure;
+    int missingSnapshot;
+
+    private State snapshotForEdit(int handle) {
+        State state = saved.get(handle);
+        if (state == null && handle > 0 && !saved.containsKey(handle)) missingSnapshot = handle;
+        return state;
+    }
 
     Vec3DInt failurePosition() {
         return failedOperation == null || failedOperation.length < 3
@@ -588,6 +631,7 @@ public final class TileSnapshots {
     int[][] prepare(World world, List<int[]> ops, Batch batch) {
         failedOperation = null;
         cpuFailure = false;
+        missingSnapshot = 0;
         deviceFailure = false;
         batch.trusted = trusted;
         batch.actor = actor;
@@ -630,7 +674,7 @@ public final class TileSnapshots {
                 if (op.length > 6 && TileMaterial.generated(op[6])) {
                     if (!TileMaterial.valid(target, op[4], op[6], op[5])) return null;
                 } else if (op.length > 5 && !checkedCut) {
-                    State state = saved.get(op[5]);
+                    State state = snapshotForEdit(op[5]);
                     if (state == null || state.block != target || state.meta != op[4] || !batch.add(op, state, false))
                         return null;
                 } else if (target.hasTileEntity(op[4] & 15)) {
@@ -683,7 +727,7 @@ public final class TileSnapshots {
                     }
                     if (checkedCut || expectedTile != 0) {
                         int handle = expectedTile == 0 ? op[5] : expectedTile;
-                        if (!batch.sourceMatches(handle, saved.get(handle), prior)) return null;
+                        if (!batch.sourceMatches(handle, snapshotForEdit(handle), prior)) return null;
                     }
                 } else {
                     if (checkedCut || expectedTile != 0) return null;

@@ -147,7 +147,14 @@ final class Playback {
             for (; cursor < a.volume(); cursor++) {
                 int from = old == null ? 0 : old[cursor], to = target == null ? 0 : target[cursor];
                 if (!matches(world, a, cursor, from)) throw new IOException("Playback area changed");
-                if (from != to && !writeCell(world, a, cursor, to)) throw new IOException("Could not place frame");
+                if (from != to) {
+                    try {
+                        if (!writeCell(world, a, cursor, to)) throw new IOException("Could not place frame");
+                    } catch (IOException | RuntimeException failure) {
+                        if (isBlock(world, a, cursor, to)) writeCell(world, a, cursor, from);
+                        throw failure;
+                    }
+                }
             }
             displayed = next;
         } finally {
@@ -159,15 +166,31 @@ final class Playback {
         }
     }
 
-    private boolean matches(World world, Reel a, int i, int id) {
+    private boolean isBlock(World world, Reel a, int i, int id) {
         int bx = x + i % a.w, by = y + i / (a.w * a.d), bz = z + i / a.w % a.d;
         return world.getBlock(bx, by, bz) == file.blocks[id]
-                && (file.blocks[id] == Blocks.air || world.getBlockMetadata(bx, by, bz) == file.metadata[id])
-                && world.getTileEntity(bx, by, bz) == null;
+                && (file.blocks[id] == Blocks.air || world.getBlockMetadata(bx, by, bz) == (file.metadata[id] & 15));
     }
 
-    private boolean writeCell(World world, Reel a, int i, int id) {
-        return world.setBlock(
-                x + i % a.w, y + i / (a.w * a.d), z + i / a.w % a.d, file.blocks[id], file.metadata[id], 2);
+    private boolean matches(World world, Reel a, int i, int id) {
+        if (!isBlock(world, a, i, id)) return false;
+        int bx = x + i % a.w, by = y + i / (a.w * a.d), bz = z + i / a.w % a.d;
+        try {
+            return ReelLamp.capture(file.blocks[id], file.metadata[id] & 15, world.getTileEntity(bx, by, bz))
+                    == file.metadata[id];
+        } catch (IOException invalid) {
+            return false;
+        }
+    }
+
+    private boolean writeCell(World world, Reel a, int i, int id) throws IOException {
+        int bx = x + i % a.w, by = y + i / (a.w * a.d), bz = z + i / a.w % a.d;
+        if (!isBlock(world, a, i, id) && !world.setBlock(bx, by, bz, file.blocks[id], file.metadata[id] & 15, 2))
+            return false;
+        if (ReelLamp.supported(file.blocks[id])) {
+            ReelLamp.configure(file.blocks[id], file.metadata[id], world.getTileEntity(bx, by, bz));
+            world.markBlockForUpdate(bx, by, bz);
+        }
+        return matches(world, a, i, id);
     }
 }

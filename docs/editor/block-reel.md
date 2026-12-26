@@ -21,7 +21,7 @@ Change the pattern in the same box. Repeat the command with a duration of 10 tic
 /blockreel capture lights 10 70 10 3 2 1 10
 ```
 
-Each frame stores all cells, including air. Use static vanilla building cubes or glass. Tile entities, falling blocks and several reactive blocks are rejected. Each side is limited to 64 blocks and the volume to 4,096 cells. One recording holds up to 64 frames of 1–1,728,000 ticks each.
+Each frame stores all cells, including air. You can use glass, static opaque building cubes from Minecraft or other mods, and supported ProjectRed lamps. A lamp keeps its colour and inversion and reads power at the destination. Moving previews use coloured glass for lamps. Other tile entities, falling blocks and many reactive blocks are rejected. Each side is limited to 64 blocks and the volume to 4,096 cells. One recording holds up to 64 frames of 1–1,728,000 ticks each.
 
 ## Arrange and play
 
@@ -49,9 +49,11 @@ Use `/reel route street` to edit the saved route or `/reel run street` to start 
 
 Install the same Block Reel build on the server and participating clients. Place the route file in the server's `blockreels/routes` directory and the referenced recordings in `blockreels`. With operator permission level 2 run `/blockreel route street` to start `street.json` in the current dimension.
 
-Each dimension stores one route name and its starting tick. Starting another replaces it. The server sends the route and models to participating clients in that dimension, including players who join later. Clients do not need local copies. The transfer limit is 8 MiB per route with up to 24,000 bytes sent per player per tick. Clients keep the received data in memory. Keep the files on the server for restarts.
+Each dimension stores up to eight named routes with independent starting ticks. Starting the same name again restarts just that route. The server sends the routes and models to participating clients in that dimension, including players who join later. Clients do not need local copies. The combined transfer limit is 8 MiB with up to 24,000 bytes sent per player per tick. Clients keep the received data in memory. Keep the files on the server for restarts.
 
-Use `/blockreel list` to see the route name and `/blockreel unroute` to stop sharing it. The client command `/reel stop` stops a local preview only.
+Use `/blockreel list` to see the active routes and `/blockreel unroute street` to stop sharing just `street`. Running `/blockreel unroute` without a name stops all shared routes in the current dimension. The client command `/reel stop` stops a local preview only.
+
+With [Distant Horizons 3.5.0 for Forge 1.7.10](https://modrinth.com/mod/distanthorizons/version/BK6dHniJ) on the client, distant moving models can use the custom render API. Each distant model uses up to 64 coloured boxes and the nearest cardinal heading. The regular preview takes over at close range. The integration leaves stored terrain data unchanged. Block Reel also runs without Distant Horizons.
 
 ## Finish
 
@@ -69,4 +71,4 @@ The client reads `blockreels/<name>.json` in the game directory. Copy a recordin
 3. Use `/reel path lights 240` to preview a closed curve with a 240-tick lap. Use `/reel path lights,blink 240 4 17` for four copies chosen from two local recordings with seed 17. A path accepts up to eight names and 32 copies.
 4. Use `/reel stop` to end the preview or `/reel clear` to also discard the path points.
 
-The moving models are visible only to the local player. They have no collision and leave the world unchanged. Physical playback with `/blockreel play` stays in a fixed box.
+Only you can see your local preview. Other players with Block Reel can see shared routes in the same dimension. The moving models have no collision and leave the world unchanged. Physical playback with `/blockreel play` stays in a fixed box.

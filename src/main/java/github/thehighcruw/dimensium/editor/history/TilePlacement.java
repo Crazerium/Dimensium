@@ -6,7 +6,11 @@ package github.thehighcruw.dimensium.editor.history;
 
 import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
+import java.util.ArrayDeque;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
 
@@ -22,10 +26,13 @@ public final class TilePlacement {
 
     public TilePlacement(int code, Vec3DFloat scale) {
         boolean scaled = scale.x() != 1 || scale.y() != 1 || scale.z() != 1;
-        all = TileTransform.detailed(code)
-                && Math.abs(scale.x()) == 1
-                && Math.abs(scale.y()) == 1
-                && Math.abs(scale.z()) == 1;
+        all = Math.abs(scale.x()) < 1
+                || Math.abs(scale.y()) < 1
+                || Math.abs(scale.z()) < 1
+                || TileTransform.detailed(code)
+                        && Math.abs(scale.x()) == 1
+                        && Math.abs(scale.y()) == 1
+                        && Math.abs(scale.z()) == 1;
         linked = scaled || TileTransform.detailed(code);
     }
 
@@ -42,7 +49,54 @@ public final class TilePlacement {
         return choose(center, p -> false);
     }
 
-    public Vec3DInt choose(Vec3DFloat center, Predicate<Vec3DInt> blocked) {
+    // Resolve conflicts before creating the preview. A rail at a half-cell boundary can
+    // share two candidate cells while the next block may have only one. Reassign the
+    // flexible block instead of dropping the second tile. Keep fixed blocks and layers intact.
+    public Vec3DInt[] assign(List<Vec3DFloat> centers, Predicate<Vec3DInt> blocked) {
+        var result = new Vec3DInt[centers.size()];
+        Map<Vec3DInt, Integer> owner = new HashMap<>();
+        // Bound the entire search as well as each conflict on severely compressed selections.
+        int remaining = 4096 + 2 * centers.size();
+        for (int i = 0; i < centers.size(); i++) {
+            var next = choose(centers.get(i), blocked);
+            if (next != null) {
+                owner.put(next, i);
+                result[i] = next;
+                continue;
+            }
+            if (remaining <= 0) continue;
+            var queue = new ArrayDeque<Integer>();
+            var parent = new HashMap<Integer, Integer>();
+            queue.add(i);
+            parent.put(i, -1);
+            while (!queue.isEmpty() && parent.size() <= 4096 && remaining-- > 0) {
+                int index = queue.removeFirst();
+                var free = candidate(centers.get(index), blocked, cell -> {
+                    Integer other = owner.get(cell);
+                    if (other != null && parent.putIfAbsent(other, index) == null) queue.addLast(other);
+                });
+                if (free == null) continue;
+                occupied.add(free);
+                for (int n = index; n >= 0; n = parent.get(n)) {
+                    var previous = result[n];
+                    result[n] = free;
+                    owner.put(free, n);
+                    free = previous;
+                }
+                break;
+            }
+        }
+        return result;
+    }
+
+    private Vec3DInt choose(Vec3DFloat center, Predicate<Vec3DInt> blocked) {
+        var best = candidate(center, blocked, null);
+        if (best != null) occupied.add(best);
+        return best;
+    }
+
+    private Vec3DInt candidate(
+            Vec3DFloat center, Predicate<Vec3DInt> blocked, java.util.function.Consumer<Vec3DInt> taken) {
         var p = center.floor();
         if (p.y() < 0 || p.y() > 255) return null;
         Vec3DInt best = null;
@@ -51,16 +105,20 @@ public final class TilePlacement {
             for (int x = -1; x <= 1; x++)
                 for (int z = -1; z <= 1; z++) {
                     var next = p.plus(Vec3DInt.from(x, dy, z));
-                    if (next.y() < 0 || next.y() > 255 || occupied.contains(next) || blocked.test(next)) continue;
+                    if (next.y() < 0 || next.y() > 255) continue;
                     var offset = next.toFloat().plus(.5f).minus(center);
                     if (Math.abs(offset.x()) >= 1 || Math.abs(offset.y()) >= 1 || Math.abs(offset.z()) >= 1) continue;
+                    if (occupied.contains(next)) {
+                        if (taken != null) taken.accept(next);
+                        continue;
+                    }
+                    if (blocked.test(next)) continue;
                     float d = offset.lengthSq();
                     if (d < score) {
                         score = d;
                         best = next;
                     }
                 }
-        if (best != null) occupied.add(best);
         return best;
     }
 }

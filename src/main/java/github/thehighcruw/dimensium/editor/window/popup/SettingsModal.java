@@ -1155,6 +1155,7 @@ public class SettingsModal {
                 "dimensium.move.box",
                 "dimensium.move.handles",
                 "dimensium.settings.approximateTiles",
+                "dimensium.settings.recoverTileArchives",
                 "dimensium.settings.extraDecorations",
                 "dimensium.settings.trustedTileNbt")) {
             live(
@@ -1179,6 +1180,12 @@ public class SettingsModal {
                 saveConfig();
             }
             help("approximateTiles");
+            if (ImGui.checkbox(
+                    I18n.format("dimensium.settings.recoverTileArchives"), DimensiumConfig.recoverTileArchives)) {
+                DimensiumConfig.recoverTileArchives = !DimensiumConfig.recoverTileArchives;
+                saveConfig();
+            }
+            help("recoverTileArchives");
             if (ImGui.checkbox(I18n.format("dimensium.settings.extraDecorations"), DimensiumConfig.extraDecorations)) {
                 DimensiumConfig.extraDecorations = !DimensiumConfig.extraDecorations;
                 saveConfig();

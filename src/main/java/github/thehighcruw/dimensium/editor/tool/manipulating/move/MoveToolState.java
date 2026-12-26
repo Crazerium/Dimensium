@@ -493,8 +493,8 @@ public class MoveToolState
             });
             if (!hosts.isEmpty()) {
                 for (var row : blocks) singles.reserve(Vec3DInt.from(row[0], row[1], row[2]));
+                var centers = new ArrayList<Vec3DFloat>(hosts.size());
                 for (var key : hosts.values()) {
-                    var bd = snapshot.get(key);
                     var v = SelectionState.unpack(key)
                             .toFloat()
                             .plus(.5f)
@@ -502,7 +502,13 @@ public class MoveToolState
                             .minus(bboxFloatCenter);
                     var xyz = gizmoPos.plus(
                             R.mul(bboxFloatCenter.plus(v.times(local))).times(factors));
-                    var pos = singles.place(bd.snapshot(), xyz);
+                    centers.add(xyz);
+                }
+                var positions = singles.assign(centers, unused -> false);
+                int hostIndex = 0;
+                for (var key : hosts.values()) {
+                    var bd = snapshot.get(key);
+                    var pos = positions[hostIndex++];
                     if (pos == null) {
                         clipped = true;
                         continue;

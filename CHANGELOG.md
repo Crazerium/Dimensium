@@ -4,6 +4,13 @@ All notable changes to Dimensium will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com). Run `scripts/release.sh <version>` to cut a release.
 
 ## [Unreleased]
+### Editor changes for 0.20.0
+- Keep inventory links to locally saved tile materials across synchronisation and restarts. Use native pick results for machine subtypes and support empty ArchitectureCraft sawbenches.
+- Resend available signed snapshots once when the server reports missing data. Review the preview and confirm again to apply the edit.
+- Support more ProjectRed devices, preserve OpenSecurity alarm playback settings and rotate configured fields in compound lists.
+- Improve fine LittleTiles cutouts and the placement of tightly packed tiles during Move and Paste. Use native ArchitectureCraft faces in new thumbnails and exports.
+- Share up to eight Block Reel routes per dimension. Add static mod cubes, ProjectRed lamps and optional Distant Horizons rendering for moving models.
+
 ### Editor changes for 0.19.0
 - Start G/R/S from an unfinished selection box, even when the editor needs to fetch distant blocks. Show both handles on one-block axes. Add **Continue moving after confirm** and apply selection visibility to Move previews.
 - Evaluate destination masks in existing chunks outside the client view. Check **Keep Existing** again on the server before writing. Cancel a masked Move if it would apply only part of the selection.

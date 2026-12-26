@@ -125,12 +125,6 @@ final class MiExExport {
         if (!name.startsWith("minecraft:") || id > 255 || data > 15) {
             var parts = new ArrayList<TileVisuals.Box>();
             for (var b : boxes) {
-                if (b.mesh() != null && !b.mesh().triangles().isEmpty()) {
-                    var pieces = LittleMesh.voxelize(b.mesh().triangles());
-                    for (var p : pieces)
-                        parts.add(new TileVisuals.Box(p[0], p[1], p[2], p[3], p[4], p[5], "", 0, b.rgb() & 0xffffff));
-                    if (!pieces.isEmpty()) continue;
-                }
                 parts.add(new TileVisuals.Box(
                         b.x() - ox,
                         b.y() - oy,
@@ -140,7 +134,8 @@ final class MiExExport {
                         b.maxZ() - oz,
                         "",
                         0,
-                        b.rgb() & 0xffffff));
+                        b.rgb() & 0xffffff,
+                        b.mesh()));
             }
             var variant = new Variant(id, data, name, parts);
             int index = variants.computeIfAbsent(variant, k -> variants.size());
@@ -302,6 +297,12 @@ final class MiExExport {
         return coords;
     }
 
+    private static JsonArray halfUnits(int[] point, int start) {
+        var coords = new JsonArray();
+        for (int i = 0; i < 3; i++) coords.add(new com.google.gson.JsonPrimitive(point[start + i] * .5));
+        return coords;
+    }
+
     private void model(Path assets, String name, List<TileVisuals.Box> parts) throws IOException {
         var state = new JsonObject();
         var reference = new JsonObject();
@@ -325,15 +326,28 @@ final class MiExExport {
                     throw new IOException("PNG writer unavailable");
             }
             textures.addProperty(swatch, "dimensium:block/" + swatch);
-            var element = new JsonObject();
-            element.add("from", xyz(p.x(), p.y(), p.z()));
-            element.add("to", xyz(p.maxX(), p.maxY(), p.maxZ()));
+            // Convert each distinct model only once. Vanilla model coordinates accept half units.
+            List<int[]> pieces = p.mesh() == null
+                    ? java.util.Collections.emptyList()
+                    : LittleMesh.voxelize(p.mesh().triangles(), 32);
             var faces = new JsonObject();
             var face = new JsonObject();
             face.addProperty("texture", "#" + swatch);
             for (String side : new String[] {"up", "down", "north", "south", "west", "east"}) faces.add(side, face);
-            element.add("faces", faces);
-            elements.add(element);
+            if (pieces.isEmpty()) {
+                var element = new JsonObject();
+                element.add("from", xyz(p.x(), p.y(), p.z()));
+                element.add("to", xyz(p.maxX(), p.maxY(), p.maxZ()));
+                element.add("faces", faces);
+                elements.add(element);
+            } else
+                for (int[] piece : pieces) {
+                    var element = new JsonObject();
+                    element.add("from", halfUnits(piece, 0));
+                    element.add("to", halfUnits(piece, 3));
+                    element.add("faces", faces);
+                    elements.add(element);
+                }
         }
         output.add("textures", textures);
         output.add("elements", elements);

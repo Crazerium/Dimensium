@@ -147,15 +147,13 @@ final class PaletteItems {
         var list = selected.isEmpty() ? cat : subset(cat, true);
         int n = Math.min(36, list.blocks.size());
         ItemStack[] before = new ItemStack[n], after = new ItemStack[n];
-        ItemStack[] previous = new ItemStack[n], supplied = new ItemStack[n];
         for (int i = 0; i < n; i++) {
             before[i] = ItemStack.copyItemStack(player.inventory.mainInventory[i]);
-            previous[i] = ItemStack.copyItemStack(PaletteTiles.fromInventory(player.inventory.mainInventory[i]));
-            supplied[i] = list.blocks.get(i).copy();
-            after[i] = supplied[i].copy();
-            PaletteTiles.strip(after[i]);
+            after[i] = list.blocks.get(i).copy();
             after[i].stackSize = 1;
-            if (!fitsInventoryPacket(before[i]) || !fitsInventoryPacket(after[i])) {
+            if (!PaletteTiles.prepareInventory(after[i])
+                    || !fitsInventoryPacket(before[i])
+                    || !fitsInventoryPacket(after[i])) {
                 StatusBar.INSTANCE.showMessage("dimensium.work.tile_archive");
                 return;
             }
@@ -169,7 +167,6 @@ final class PaletteItems {
                 if (!ItemStack.areItemStacksEqual(expected[i], player.inventory.mainInventory[i])) return false;
             for (int i = 0; i < n; i++) {
                 ItemStack stack = ItemStack.copyItemStack(next[i]);
-                PaletteTiles.link(stack, forward ? supplied[i] : previous[i]);
                 player.inventory.setInventorySlotContents(i, stack);
                 mc.playerController.sendSlotPacket(stack, i < 9 ? 36 + i : i);
             }

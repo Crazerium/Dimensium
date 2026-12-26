@@ -10,6 +10,7 @@ import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.editor.handler.RemoteSelection;
 import github.thehighcruw.dimensium.editor.history.ServerEditQueue;
 import github.thehighcruw.dimensium.editor.history.SourceGuard;
+import github.thehighcruw.dimensium.editor.history.TileMaterial;
 import github.thehighcruw.dimensium.editor.history.TileTransform;
 import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMaskRegistry;
@@ -61,7 +62,36 @@ public class BlockSender {
         final Map<Integer, java.util.function.Consumer<Boolean>> moves = new ConcurrentHashMap<>();
         final Map<Integer, Runnable> replayed = new ConcurrentHashMap<>();
         final Map<Integer, List<int[]>> pendingAfterOps = new ConcurrentHashMap<>();
+        // History only keeps placements. Retain the guarded source rows until preflight
+        // finishes so a missing source reference can be verified as well.
+        final Map<Integer, List<int[]>> pendingSources = new ConcurrentHashMap<>();
         final ConcurrentLinkedQueue<PacketBlockList> packets = new ConcurrentLinkedQueue<>();
+
+        boolean references(int txId, int handle, Vec3DInt at) {
+            var rows = pendingAfterOps.get(txId);
+            if (at == null || handle <= 0 || rows == null) return false;
+            for (int[] row : rows) {
+                if (row.length >= 6
+                        && row[5] == handle
+                        && atPosition(row, at)
+                        && (row.length == 6 || !TileMaterial.generated(row[6]))) return true;
+            }
+            var sources = pendingSources.get(txId);
+            if (sources != null) {
+                for (int[] source : sources)
+                    if (atPosition(source, at) && SourceGuard.sourceTile(source) == handle) return true;
+            }
+            return false;
+        }
+
+        private static boolean atPosition(int[] row, Vec3DInt at) {
+            return row[0] == at.x() && row[1] == at.y() && row[2] == at.z();
+        }
+
+        List<int[]> finishPreflight(int txId) {
+            pendingSources.remove(txId);
+            return pendingAfterOps.remove(txId);
+        }
 
         void stageChunks(List<int[]> ops, String action, int txId, boolean skipHistory) {
             if (ops.isEmpty()) return;
@@ -69,7 +99,12 @@ public class BlockSender {
                 ops = sectionOrder(ops);
                 if (ops.stream().anyMatch(SourceGuard::guarded)) {
                     var placements = new ArrayList<int[]>(ops.size());
-                    for (int[] op : ops) placements.add(SourceGuard.placement(op));
+                    var sources = new ArrayList<int[]>();
+                    for (int[] op : ops) {
+                        if (SourceGuard.sourceTile(op) > 0) sources.add(op);
+                        placements.add(SourceGuard.placement(op));
+                    }
+                    if (!sources.isEmpty()) pendingSources.put(txId, sources);
                     pendingAfterOps.put(txId, placements);
                 } else pendingAfterOps.put(txId, ops);
             }
@@ -105,7 +140,7 @@ public class BlockSender {
     }
 
     public static List<int[]> takeAfterOps(int txId) {
-        List<int[]> ops = session.pendingAfterOps.remove(txId);
+        List<int[]> ops = session.finishPreflight(txId);
         if (ops != null && (session.onApplied.containsKey(txId) || session.moves.containsKey(txId)))
             session.awaitingCompletion.put(txId, ops);
         return ops;
@@ -233,9 +268,13 @@ public class BlockSender {
         else if (callback != null && ops != null && count == ops.size()) callback.accept(txId, ops);
     }
 
+    public static boolean references(int txId, int handle, Vec3DInt at) {
+        return session.references(txId, handle, at);
+    }
+
     public static void complete(int txId, boolean accepted) {
         applied(txId, 0);
-        session.pendingAfterOps.remove(txId);
+        session.finishPreflight(txId);
         Runnable callback = session.replayed.remove(txId);
         if (accepted && callback != null) callback.run();
     }
