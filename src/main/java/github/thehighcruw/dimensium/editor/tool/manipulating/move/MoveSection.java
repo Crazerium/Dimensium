@@ -50,10 +50,8 @@ public class MoveSection implements ToolSection {
                 move.worldScale = !move.worldScale;
                 move.invalidateGhost();
             }
-            ImGui.beginDisabled(move.worldScale);
             if (ImGui.checkbox(I18n.format("dimensium.move.corners"), move.corners.enabled))
                 move.corners.enabled = !move.corners.enabled;
-            ImGui.endDisabled();
             if (ImGui.checkbox(I18n.format("dimensium.move.hide"), move.hideSource)) {
                 move.hideSource = !move.hideSource;
                 move.updateMask();

@@ -57,7 +57,8 @@ public class RulerToolRenderer implements ToolRenderer {
         var v = matrix.mul(Vec3DFloat.from(0, 0, guide.radii[1])).toDouble();
         GL11.glDisable(GL11.GL_TEXTURE_2D);
         GL11.glLineWidth(2f);
-        GL11.glColor4f(1, .85f, .1f, .95f);
+        if (guide == RulerToolState.INSTANCE.active) GL11.glColor4f(1, 1, 1, 1);
+        else GL11.glColor4f(1, .85f, .1f, .95f);
         GL11.glBegin(GL11.GL_LINE_LOOP);
         int segments = Math.max(64, Math.min(512, (int) Math.ceil(Math.max(guide.radii[0], guide.radii[1]) * 4)));
         for (int i = 0; i < segments; i++) {

@@ -20,6 +20,15 @@ import org.lwjgl.opengl.GL11;
  */
 public class ScalingGizmo {
 
+    public void filterHover(int onlyAxis) {
+        int index = hoveredAxis.ordinal() - 1;
+        if (index >= 0 && !visible(index, onlyAxis)) hoveredAxis = Axis.NONE;
+    }
+
+    private static boolean visible(int index, int onlyAxis) {
+        return onlyAxis == -1 || onlyAxis == index || onlyAxis <= -2 && index != -2 - onlyAxis;
+    }
+
     public enum Axis {
         NONE,
         X,
@@ -82,9 +91,14 @@ public class ScalingGizmo {
     // ── Rendering ─────────────────────────────────────────────────────────────
 
     public void render(Vec3DDouble pos, Vec3DDouble camPos, Vec3DFloat rot) {
+        render(pos, camPos, rot, -1);
+    }
+
+    public void render(Vec3DDouble pos, Vec3DDouble camPos, Vec3DFloat rot, int onlyAxis) {
         RotationGizmo.beginRender(proj, pos, camPos, rot);
 
         for (int a = 0; a < 3; a++) {
+            if (!visible(a, onlyAxis)) continue;
             boolean hot = hoveredAxis == AXES[a];
             Vec3DFloat color = AXIS_COL[a];
             Vec3DFloat dir = AXIS_DIR[a];

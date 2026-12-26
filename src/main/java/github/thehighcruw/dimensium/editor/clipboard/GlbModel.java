@@ -9,6 +9,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import github.thehighcruw.dimensium.editor.history.TileMaterial;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
+import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -18,6 +19,7 @@ import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import javax.imageio.ImageIO;
 
 /** GLB 2.0 static triangle meshes. Positions use glTF's column-major node transforms. */
 public final class GlbModel {
@@ -32,7 +34,89 @@ public final class GlbModel {
     private int visited, vertexBudget = 2000000;
 
     @Desugar
-    private record Triangle(double[] a, double[] b, double[] c, int color) {}
+    private record Triangle(double[] a, double[] b, double[] c, int color, Texture texture) {
+
+        int sample(int i, int j, int steps) {
+            if (texture == null) return color;
+            double u = ((steps - i - j) * a[3] + i * b[3] + j * c[3]) / steps;
+            double v = ((steps - i - j) * a[4] + i * b[4] + j * c[4]) / steps;
+            var image = texture.image;
+            int pixel = image.getRGB(texel(u, image.getWidth(), texture.s), texel(v, image.getHeight(), texture.t));
+            if ((pixel >>> 24) < 128) return -1;
+            int out = 0;
+            for (int shift = 0; shift <= 16; shift += 8)
+                out |= ((pixel >>> shift & 255) * (color >>> shift & 255) + 127) / 255 << shift;
+            return out;
+        }
+    }
+
+    static int texel(double uv, int size, int wrap) {
+        double v = uv;
+        if (wrap == 10497) v -= Math.floor(v);
+        else if (wrap == 33648) v = 1 - Math.abs(1 - (v - 2 * Math.floor(v / 2)));
+        return Math.max(0, Math.min(size - 1, (int) (v * size)));
+    }
+
+    @Desugar
+    private record Texture(BufferedImage image, int s, int t, Data uv) {}
+
+    private final HashMap<Integer, BufferedImage> images = new HashMap<>();
+    private long pixels = 16777216;
+
+    private BufferedImage image(int index) throws IOException {
+        var cached = images.get(index);
+        if (cached != null) return cached;
+        var source = entry("images", index);
+        require(!source.has("uri") && images.size() < 128);
+        var view = entry("bufferViews", number(source, "bufferView", -1));
+        int start = number(view, "byteOffset", 0), length = number(view, "byteLength", -1);
+        require(number(view, "buffer", 0) == 0 && start >= 0 && length > 0 && (long) start + length <= binary.limit());
+        try (var in = new javax.imageio.stream.MemoryCacheImageInputStream(
+                new java.io.ByteArrayInputStream(binary.array(), binary.arrayOffset() + start, length))) {
+            var readers = ImageIO.getImageReaders(in);
+            require(readers.hasNext());
+            var reader = readers.next();
+            try {
+                require("png".equalsIgnoreCase(reader.getFormatName())
+                        || "jpeg".equalsIgnoreCase(reader.getFormatName()));
+                reader.setInput(in, true, true);
+                pixels -= (long) reader.getWidth(0) * reader.getHeight(0);
+                require(pixels >= 0);
+                var decoded = reader.read(0);
+                images.put(index, decoded);
+                return decoded;
+            } finally {
+                reader.dispose();
+            }
+        }
+    }
+
+    private Texture texture(JsonObject primitive, int count) throws IOException {
+        if (!primitive.has("material")) return null;
+        var pbr = entry("materials", number(primitive, "material", -1)).getAsJsonObject("pbrMetallicRoughness");
+        if (pbr == null || !pbr.has("baseColorTexture")) return null;
+        var spec = pbr.getAsJsonObject("baseColorTexture");
+        int attr = number(primitive.getAsJsonObject("attributes"), "TEXCOORD_" + number(spec, "texCoord", 0), -1);
+        if (attr < 0) return null;
+        Data uv = data(attr, 2);
+        require(uv.count == count);
+        var tex = entry("textures", number(spec, "index", -1));
+        var sampler = tex.has("sampler") ? entry("samplers", number(tex, "sampler", -1)) : new JsonObject();
+        return new Texture(
+                image(number(tex, "source", -1)), number(sampler, "wrapS", 10497), number(sampler, "wrapT", 10497), uv);
+    }
+
+    private double coordinate(Data uv, int vertex, int component) throws IOException {
+        int pos = uv.offset + uv.stride * vertex;
+        double value =
+                switch (uv.type) {
+                    case 5121 -> (binary.get(pos + component) & 255) / 255d;
+                    case 5123 -> (binary.getShort(pos + component * 2) & 65535) / 65535d;
+                    default -> binary.getFloat(pos + component * 4);
+                };
+        require(Double.isFinite(value));
+        return value;
+    }
 
     @Desugar
     private record Data(int offset, int stride, int count, int type) {}
@@ -127,16 +211,18 @@ public final class GlbModel {
             for (var child : node.getAsJsonArray("children")) visit(child.getAsInt(), next, depth + 1);
     }
 
-    private Data data(int index, boolean position) throws IOException {
+    private Data data(int index, int components) throws IOException {
         var a = entry("accessors", index);
         var view = entry("bufferViews", number(a, "bufferView", -1));
         require(!a.has("sparse") && number(view, "buffer", 0) == 0);
         int type = number(a, "componentType", -1), count = number(a, "count", 0);
         require(count > 0
                 && count <= MAX_TRIANGLES * 3
-                && (position ? type == 5126 : type == 5121 || type == 5123 || type == 5125));
-        require(a.get("type").getAsString().equals(position ? "VEC3" : "SCALAR"));
-        int n = position ? 12 : type == 5121 ? 1 : type == 5123 ? 2 : 4;
+                && (components == 3
+                        ? type == 5126
+                        : type == 5121 || type == 5123 || type == (components == 2 ? 5126 : 5125)));
+        require(a.get("type").getAsString().equals(components == 3 ? "VEC3" : components == 2 ? "VEC2" : "SCALAR"));
+        int n = components * (type == 5121 ? 1 : type == 5123 ? 2 : 4);
         int stride = number(view, "byteStride", n),
                 start = number(view, "byteOffset", 0),
                 skip = number(a, "byteOffset", 0);
@@ -177,15 +263,20 @@ public final class GlbModel {
             int mode = number(primitive, "mode", 4), rgb = color(primitive);
             if (mode < 4 || mode > 6 || rgb < 0) continue;
             var positions =
-                    data(primitive.getAsJsonObject("attributes").get("POSITION").getAsInt(), true);
+                    data(primitive.getAsJsonObject("attributes").get("POSITION").getAsInt(), 3);
             var indices =
-                    primitive.has("indices") ? data(primitive.get("indices").getAsInt(), false) : null;
+                    primitive.has("indices") ? data(primitive.get("indices").getAsInt(), 1) : null;
             int n = indices == null ? positions.count : indices.count;
             vertexBudget -= positions.count;
             require(vertexBudget >= 0 && (mode != 4 || n % 3 == 0));
-            double[][] points = new double[positions.count][3];
+            var texture = texture(primitive, positions.count);
+            double[][] points = new double[positions.count][texture == null ? 3 : 5];
             for (int i = 0; i < positions.count; i++) {
                 int offset = positions.offset + i * positions.stride;
+                if (texture != null) {
+                    points[i][3] = coordinate(texture.uv, i, 0);
+                    points[i][4] = coordinate(texture.uv, i, 1);
+                }
                 for (int k = 0; k < 3; k++) {
                     double value = m[12 + k];
                     for (int j = 0; j < 3; j++) value += binary.getFloat(offset + 4 * j) * m[4 * j + k];
@@ -200,7 +291,7 @@ public final class GlbModel {
                 require(Math.min(a, Math.min(b, c)) >= 0
                         && Math.max(a, Math.max(b, c)) < points.length
                         && triangles.size() < MAX_TRIANGLES);
-                triangles.add(new Triangle(points[a], points[b], points[c], rgb));
+                triangles.add(new Triangle(points[a], points[b], points[c], rgb, texture));
             }
         }
     }
@@ -217,6 +308,11 @@ public final class GlbModel {
     }
 
     public List<ClipboardBlock> voxelize(int side, List<ImageMosaic.Material> palette, boolean little)
+            throws IOException {
+        return voxelize(side, palette, little, false);
+    }
+
+    public List<ClipboardBlock> voxelize(int side, List<ImageMosaic.Material> palette, boolean little, boolean solid)
             throws IOException {
         require(side >= 1 && side <= 256 && (little || !palette.isEmpty()));
         Vec3DInt dim = size(side);
@@ -239,10 +335,13 @@ public final class GlbModel {
                     for (int k = 0; k < 3; k++)
                         key = key << 8
                                 | (int) Math.round(((steps - i - j) * p[0][k] + i * p[1][k] + j * p[2][k]) / steps);
-                    cells.put(key, tri.color);
+                    int rgb = tri.sample(i, j, steps);
+                    if (rgb >= 0) cells.put(key, rgb);
+                    if (cells.size() > MAX_BLOCKS) throw new IOException("Too many voxels");
                 }
             require(cells.size() <= MAX_BLOCKS);
         }
+        if (solid) ModelInterior.fill(cells, dim, MAX_BLOCKS);
         var result = new ArrayList<ClipboardBlock>(cells.size());
         var mapped = new HashMap<Integer, ImageMosaic.Material>();
         for (var e : cells.entrySet()) {

@@ -39,6 +39,12 @@ To select one trigger, append its three local coordinates relative to the minimu
 
 Playback skips unloaded areas and areas outside the server view distance of all players. A loop uses elapsed world ticks to find its current frame on return. Instances cannot overlap. Each dimension supports up to 16 instances.
 
+## Saved visual routes
+
+Use `/reel point` at two or more positions. Open `/reel route`, enter a new route name and list up to eight local recordings under **Models**. Separate names with commas. The seed determines which recording each copy uses. **At feet** fills the coordinate fields. Press **Add** to insert a point or **Set point** to replace the selected point. **Play** previews the current route. **Save copy** writes a new file under `blockreels/routes`. Existing files are protected.
+
+Use `/reel route street` to edit the saved route or `/reel run street` to start it. An optional second argument to **run** sets an absolute total world tick. Two clients in the same dimension can use the same tick, route and recordings to align playback. Each client needs local copies of the JSON files. The server does not distribute them. Routes draw visual models only. They never place blocks.
+
 ## Finish
 
 - `/blockreel remove street` clears the current frame and unregisters the instance if the area still matches.

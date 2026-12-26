@@ -20,6 +20,26 @@ public class SpecialTileTest {
     private static final Mat3DFloat TURN = Mat3DFloat.fromEulerDeg(0, 90, 0);
 
     @Test
+    public void fortyFiveDegreeLittleTilesMatchPreviewAndKeepMaterial() {
+        var tag = TileMaterial.colorTag(0x456789);
+        var part = tag.getCompoundTag("t0");
+        part.setInteger("bBox0minZ", 6);
+        part.setInteger("bBox0maxZ", 10);
+        var rotated = (NBTTagCompound) tag.copy();
+        int code = TileTransform.placement(Mat3DFloat.fromEulerDeg(0, 45, 0), Vec3DFloat.ONE);
+        assertTrue(TileTransform.detailed(code));
+        assertTrue(MicroRotation.apply(tag, rotated, code));
+        assertTrue(rotated.getInteger("tilesCount") > 1);
+        assertEquals(1, tag.getInteger("tilesCount"));
+        var actual = TileVisuals.decode("little", TileSnapshots.LITTLE, rotated);
+        var ghost = TileVisuals.decode("little", TileSnapshots.LITTLE, tag).transform(code);
+        assertEquals(actual.parts(), ghost.parts());
+        assertEquals(0x456789, actual.parts().get(0).rgb());
+        part.setBoolean("isStructure", true);
+        assertFalse(MicroRotation.apply(tag, rotated, code));
+    }
+
+    @Test
     public void rgbImageMaterialSurvivesTagSerialization() {
         var tag = TileMaterial.colorTag(0xf012a0ff);
         assertTrue(LittleTileLinks.supported(tag));
@@ -44,6 +64,18 @@ public class SpecialTileTest {
                 new int[] {2, 5, 4}, saved.getCompoundTag("appearance").getIntArray("colors"));
         original.setString("ownerUUID", "secret");
         assertNull(TrustedTile.payload(original));
+    }
+
+    @Test
+    public void emptyContainerRequiresExplicitOptInAndNeverAcceptsContents() {
+        var tag = new NBTTagCompound();
+        tag.setString("id", "Chest");
+        var items = new NBTTagList();
+        tag.setTag("Items", items);
+        assertNull(TrustedTile.payload(tag));
+        assertNotNull(TrustedTile.payload(tag, true));
+        items.appendTag(new NBTTagCompound());
+        assertNull(TrustedTile.payload(tag, true));
     }
 
     @Test

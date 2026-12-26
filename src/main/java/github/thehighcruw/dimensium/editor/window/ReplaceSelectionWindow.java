@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.window;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.editor.history.TileMaterial;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import net.minecraft.block.Block;
 
@@ -61,8 +62,6 @@ public class ReplaceSelectionWindow extends AbstractReplaceWindow {
         Block findBlock = Block.getBlockFromItem(mapping.source().getItem());
         if (worldBlock != findBlock) return null;
         if (flag && worldMeta != mapping.source().getItemDamage()) return null;
-        Block replaceBlock = Block.getBlockFromItem(mapping.target().getItem());
-        return coord.toBlockOp(
-                Block.getIdFromBlock(replaceBlock), mapping.target().getItemDamage());
+        return TileMaterial.palette(coord, mapping.target());
     }
 }

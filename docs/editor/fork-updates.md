@@ -18,19 +18,21 @@ title: Fork updates
 | 0.9.0 | Weighted Fill and Replace, palette merging, adjustable boxes, source masks for Stack, numeric transforms, protractor and named measurements. |
 | 0.10.0 | Special block previews, remote reads, expanded libraries, new selection controls, model import and OBJ export. |
 | 0.11.0 | Large heightmaps, experimental tile NBT capture, tile palettes, blueprint drops and a local Block Reel timeline. |
+| 0.12.0 | Sparse remote reads, approximate microblock rotation, editable measurements, custom pivots, RGB libraries, textured models and Block Reel routes. |
 
 ## Special blocks
 
 Use the same Dimensium build on the client and server. Keep a backup before editing a complex structure. Select **all linked parts** of a LittleTiles build. Check the preview and use a quarter turn at the original scale for exact transforms.
 
-- **Ctrl+Enter** allows an approximate transform once in Move or Paste. Enable **Allow approximate special block transforms** in Settings to use it by default. Resampling can duplicate blocks. Internal parts use the closest supported orientation. A transform that drops required parts still fails.
-- The clipboard and in-world preview can show colored LittleTiles parts and ArchitectureCraft shapes. A saved thumbnail may use the base material when a full render is unavailable.
+- **Ctrl+Enter** allows an approximate transform once in Move or Paste. Enable **Allow approximate special block transforms** in Settings to use it by default. Simple independent LittleTiles boxes rotate on a 16³ grid inside each block. Edges may change and resampling can duplicate blocks. Other supported parts may use the closest supported orientation. A transform that drops required parts still fails.
+- The clipboard and in-world preview can show colored LittleTiles parts and ArchitectureCraft shapes. Generated thumbnails use oriented collision boxes when available and otherwise show the base material. Existing thumbnails are preserved.
 - The editor supports specific Forge Microblocks and ProjectRed parts, Carpenter's Barrier covers, Tiny Potato names and OpenSecurity alarm settings. A copied OpenSecurity data block receives its own network identity. The editor does not clone its filesystem. Catwalk and multipart connections refresh after edits.
 - For a tested decorative block without a dedicated adapter, enable **Allow listed decorative tiles** and set `extraTileBlocks` to an exact comma-separated list such as `example:column,example:trim` on both sides. This is off by default. Only simple appearance fields are accepted. Rotation preserves the internal values. Inventories, tanks, nested data and unknown fields are excluded. Test in a disposable world first.
 - An expired snapshot needs a fresh copy or a valid saved archive. A blueprint pack can carry tile data, but another server cannot validate that data without the original archive key. Keep the key private.
 - **Allow trusted tile NBT (experimental)** is off by default. Enable `trustedTileNbt` on both sides for an operator in creative mode. The server captures the tile in the world. Nested appearance data can survive a copy. Internal orientation and references may remain unchanged. Test a single copy in a disposable world first. Inventories, fluid handlers, common sensitive fields, incomplete linked structures and invalid archives can still stop the edit.
 - A session can hold 262,144 tile handles. The server spills snapshots to a temporary file after 16 MiB of encoded data or 16,384 entries in memory. The file is limited to 256 MiB per player and removed at logout. Each saved archive still has its own size and tile limits.
-- Copy, Cut and Move can read ordinary blocks in **existing** chunks beyond client view. The bounding box must fit 1,000,000 cells and 256 chunks. Use **Esc** while waiting to abandon the result. Move closer for special blocks. See [Clipboard](/editor/clipboard).
+- For a tested, empty inventory or tank, the server can also specify exact comma-separated block registry names in `trustedEmptyContainers`. This requires trusted tile NBT. The default list is empty. Filled containers and restricted fields can still stop the edit.
+- Copy, Cut and Move can read selected cells and supported tile snapshots in **existing** chunks beyond client view. Limit each read to 4,194,304 selected cells across 4,096 chunks. The copy side limit `maxCopyVolume` defaults to 512 for new configurations and can be set up to 4,096. Existing values are preserved. Press **Esc** while waiting to abandon the result. See [Clipboard](/editor/clipboard).
 
 ## Selection and transforms
 
@@ -38,7 +40,9 @@ Use the same Dimensium build on the client and server. Keep a backup before edit
 
 Open **Window → World visibility** to toggle the orthographic camera, adjust the view height and control the sky, celestial bodies, clouds, fog, precipitation, brightness and entities. Orthographic mode uses parallel selection rays. Other renderers may override some visibility options.
 
-In **Move**, try **Scale along world axes** after rotating. Alternatively, stretch from a bounding box corner in local space. The opposite corner stays fixed. Use **G**, **R** or **S** to choose a transform. Shift plus an axis excludes it. With **Hide original blocks during Move** enabled, supported chunk renderers rebuild the source sections. Cancel to restore them. A custom tile renderer may still draw a separate model.
+In **Move**, try **Scale along world axes** after rotating. Stretch from a bounding box corner in local or world space. The opposite corner stays fixed. Use **G**, **R** or **S** to choose a transform. Shift plus an axis excludes it. In Move or Paste, choose a custom offset and drag the pivot arrows or pick a block. With **Hide original blocks during Move** enabled, supported chunk renderers rebuild the source sections. Cancel to restore them. A custom tile renderer may still draw a separate model.
+
+With **Ruler** active, select an unlocked, pinned measurement. Choose **G**, **R** or **S** for translation, rotation or scaling and drag its handle. Drag the rim to resize a circle. Hold **Ctrl** while dragging the rim to make an ellipse. **Delete** removes the active measurement. The ruler remembers up to 48 previous states. Undo and redo return to normal editor history when there is no corresponding measurement action.
 
 **Path** supports insertion at either end, splitting a point, half-block spacing, initial orientation and seeded ranges for position, rotation and scale. Scale changes sample positions and may leave gaps. **Stamp** has scatter controls for radius and seed. Use the same seed to repeat a layout.
 
@@ -56,6 +60,8 @@ Select a saved palette to edit its blocks. Use Ctrl or Shift to select several e
 
 Painter and Magic Select share a color picker with recent colors. Painter can choose a close block from the full index or your palette. Saved palettes and exported palette files retain item NBT. Placement still depends on support for each block type.
 
+Expand **RGB palettes** in the color picker. Enter a name, optionally add a folder and tags and save to start a group with the current color. Select the group and press **+ #RRGGBB** to add another color. Click a swatch to choose it or right-click to remove it. Search matches names, folders and tags. Groups are stored in `dimensium/palettes/colors.json`.
+
 ## Import and export
 
 Use the **Operations** menu or panel. Confirm the preview to edit the world. Press Esc to cancel.
@@ -63,7 +69,7 @@ Use the **Operations** menu or panel. Confirm the preview to edit the world. Pre
 | Operation | Input and limits |
 |---|---|
 | Local image to blocks | PNG, JPEG or self-contained SVG. Choose a palette or enable **Use LittleTiles RGB**. The output is at most 256 blocks on each side. External SVG resources are disabled. |
-| Model to Blocks | Static GLB 2.0 triangle surfaces with material colors and node transforms. Set the longest side up to 256 blocks. Textures, skeletal animation and interior fill are excluded. |
+| Model to Blocks | Static GLB 2.0 triangles with material colors, embedded PNG/JPEG base color textures and node transforms. Set the longest side up to 256 blocks. Optional solid fill colors enclosed air from the surface. Open shells can leak. The output limit is 1,048,576 blocks. External textures and skeletal animation are unsupported. |
 | Text to blocks | Render text using a local font and a block or palette. Slabs and stairs are optional. Glyph coverage depends on the system fonts. |
 | Export selection to OBJ | Select up to 100,000 loaded cells and at most 100,000 output boxes. Each export creates a new folder under `dimensium/exports`. Keep the OBJ and MTL together. In Blender, import the OBJ with Y up. LittleTiles parts retain their box geometry. Other blocks use cubes and approximate colors. The accompanying `block-ids.json` maps numeric IDs in this running pack to registry names. |
 

@@ -6,7 +6,10 @@ package github.thehighcruw.dimensium.editor.tool.state;
 
 import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
+import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
+import github.thehighcruw.dimensium.editor.window.viewport.world.TranslationGizmo;
 import github.thehighcruw.dimensium.shared.math.Mat3DFloat;
+import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
 import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import imgui.ImGui;
@@ -36,6 +39,42 @@ public final class TransformPivot {
     }
 
     private boolean picking;
+    public final TranslationGizmo arrows = new TranslationGizmo();
+
+    public static TransformPivot editing() {
+        var paste = ClipboardPlacementState.INSTANCE;
+        var move = MoveToolState.INSTANCE;
+        var p = paste.active ? paste.pivot : move.active ? move.pivot : null;
+        return p != null && p.picking() ? p : null;
+    }
+
+    public Vec3DDouble point() {
+        var paste = ClipboardPlacementState.INSTANCE;
+        var move = MoveToolState.INSTANCE;
+        return this == paste.pivot
+                ? paste.center().plus(worldOffset(paste.scale, paste.rot).toDouble())
+                : move.gizmoPos().plus(move.pivotOffset().toDouble());
+    }
+
+    public void stopPicking() {
+        picking = false;
+        arrows.reset();
+    }
+
+    public void drag(int x, int y) {
+        if (!arrows.isDragging()) return;
+        if (!org.lwjgl.input.Mouse.isButtonDown(0)) {
+            stopPicking();
+            return;
+        }
+        var p = arrows.updateDrag(x, y);
+        if (p == null) return;
+        var paste = ClipboardPlacementState.INSTANCE;
+        var move = MoveToolState.INSTANCE;
+        if (this == paste.pivot) pick(p.minus(paste.center()).toFloat(), paste.scale, paste.rot, false);
+        else pick(p.minus(move.gizmoPos()).toFloat(), move.scale, move.rot, move.worldScale);
+        picking = true;
+    }
 
     public boolean picking() {
         return picking && custom();
@@ -89,7 +128,10 @@ public final class TransformPivot {
             I18n.format("dimensium.pivot.face"),
             I18n.format("dimensium.pivot.custom")
         };
-        if (ImGui.combo(I18n.format("dimensium.pivot"), selected, names)) mode = selected.get();
+        if (ImGui.combo(I18n.format("dimensium.pivot"), selected, names)) {
+            stopPicking();
+            mode = selected.get();
+        }
         if (mode == 2) {
             if (ImGui.button(I18n.format(picking ? "dimensium.pivot.stop" : "dimensium.pivot.pick")))
                 picking = !picking;

@@ -169,6 +169,15 @@ public final class TerrainQueue {
         PacketHandler.CHANNEL.sendTo(new PacketTerrainStatus(id, PacketTerrainStatus.REFUSED, 0, 0), player);
     }
 
+    static void releaseChunk(WorldServer world, int cx, int cz) {
+        if (world.getPersistentChunks().containsKey(new net.minecraft.world.ChunkCoordIntPair(cx, cz))) return;
+        for (var p : world.playerEntities) {
+            if (p instanceof EntityPlayerMP other && world.getPlayerManager().isPlayerWatchingChunk(other, cx, cz))
+                return;
+        }
+        world.theChunkProviderServer.unloadChunksIfNotNearSpawn(cx, cz);
+    }
+
     private static final class Edit {
 
         TerrainPlan plan;
@@ -202,12 +211,7 @@ public final class TerrainQueue {
         void release() {
             if (!borrowed) return;
             borrowed = false;
-            if (world.getPersistentChunks().containsKey(new net.minecraft.world.ChunkCoordIntPair(cx, cz))) return;
-            for (var p : world.playerEntities) {
-                if (p instanceof EntityPlayerMP other
-                        && world.getPlayerManager().isPlayerWatchingChunk(other, cx, cz)) return;
-            }
-            world.theChunkProviderServer.unloadChunksIfNotNearSpawn(cx, cz);
+            releaseChunk(world, cx, cz);
         }
 
         boolean load() {

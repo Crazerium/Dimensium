@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.network;
 
 import com.gtnewhorizon.gtnhlib.network.base.IPacket;
 import github.thehighcruw.dimensium.editor.history.ServerCaptureQueue;
+import github.thehighcruw.dimensium.editor.history.TileArchive;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import java.io.IOException;
 import net.minecraft.network.NetHandlerPlayServer;
@@ -18,7 +19,21 @@ public class PacketCaptureRequest implements IPacket {
     public Vec3DInt min = Vec3DInt.ZERO;
     public Vec3DInt max = Vec3DInt.ZERO;
 
+    public java.util.BitSet cells;
+    public int first, remaining;
+    public boolean trusted;
+
     public PacketCaptureRequest() {}
+
+    public static PacketCaptureRequest slice(
+            int id, Vec3DInt corner, java.util.BitSet cells, int first, int remaining, boolean trusted) {
+        var packet = new PacketCaptureRequest(id, corner, corner.plus(Vec3DInt.from(15, 255, 15)));
+        packet.cells = cells;
+        packet.first = first;
+        packet.remaining = remaining;
+        packet.trusted = trusted;
+        return packet;
+    }
 
     public PacketCaptureRequest(int txId, Vec3DInt min, Vec3DInt max) {
         this.txId = txId;
@@ -31,6 +46,9 @@ public class PacketCaptureRequest implements IPacket {
         buf.writeInt(txId);
         PacketUtils.writeCoords(buf, min);
         PacketUtils.writeCoords(buf, max);
+        if (cells != null) {
+            buf.writeInt(first).writeInt(remaining).writeBoolean(trusted).writeBytes(cells.toByteArray());
+        }
     }
 
     @Override
@@ -38,6 +56,28 @@ public class PacketCaptureRequest implements IPacket {
         txId = buf.readInt();
         min = PacketUtils.readCoords(buf);
         max = PacketUtils.readCoords(buf);
+        if (buf.isReadable()) {
+            if (txId >= 0
+                    || buf.readableBytes() < 10
+                    || buf.readableBytes() > 8201
+                    || min.y() != 0
+                    || (min.x() & 15) != 0
+                    || (min.z() & 15) != 0
+                    || !validRegion(min, max)
+                    || !max.equals(min.plus(Vec3DInt.from(15, 255, 15))))
+                throw new IOException("Invalid capture slice");
+            first = buf.readInt();
+            remaining = buf.readInt();
+            trusted = buf.readBoolean();
+            if (first <= 0
+                    || remaining < 0
+                    || remaining > TileArchive.MAX_TILES
+                    || first > Integer.MAX_VALUE - remaining) throw new IOException("Invalid capture handles");
+            byte[] data = new byte[buf.readableBytes()];
+            buf.readBytes(data);
+            cells = java.util.BitSet.valueOf(data);
+            if (cells.isEmpty()) throw new IOException("Empty selection mask");
+        }
     }
 
     public static boolean validRegion(Vec3DInt min, Vec3DInt max) {
@@ -57,7 +97,7 @@ public class PacketCaptureRequest implements IPacket {
         if (!PacketUtils.requireCreative(handler, "PacketCaptureRequest")) return null;
         if (txId < 0 && !validRegion(min, max)) return null;
         if (!PacketUtils.checkVolume(handler, "PacketCaptureRequest", min, max)) return null;
-        ServerCaptureQueue.enqueue(handler.playerEntity, txId, min, max);
+        ServerCaptureQueue.enqueue(handler.playerEntity, this);
         return null;
     }
 }

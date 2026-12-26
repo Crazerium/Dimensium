@@ -31,16 +31,12 @@ public class PacketPaste implements IPacket {
     public PacketPaste(Vec3DInt origin, Map<Long, SelectionState.BlockData> clip, Vec3DInt dim) {
         this.origin = origin;
         this.dim = dim;
-        int h = dim.y(), d = dim.z();
         int count = dim.product();
         blockIds = new int[count];
         blockMetas = new short[count];
         for (Map.Entry<Long, SelectionState.BlockData> entry : clip.entrySet()) {
             long key = entry.getKey();
-            int x = (int) (key >> 20) & 0xFFFFF;
-            int y = (int) (key >> 10) & 0x3FF;
-            int z = (int) key & 0x3FF;
-            int i = x * h * d + y * d + z;
+            int i = SelectionState.decodeClipboardKey(key).toIndex(dim);
             if (i >= 0 && i < count) {
                 SelectionState.BlockData bd = entry.getValue();
                 blockIds[i] = Block.getIdFromBlock(bd.block());

@@ -75,14 +75,21 @@ public class RulerSection implements ToolSection {
         var pts = state.points;
         if (!pts.isEmpty()) {
             if (ImGui.button(I18n.format("dimensium.ui.ruler.undo"))) state.removeLast();
-            if (ImGui.button(I18n.format("dimensium.ui.ruler.clear_points"))) pts.clear();
+            if (ImGui.button(I18n.format("dimensium.ui.ruler.clear_points"))) {
+                state.remember();
+                pts.clear();
+            }
             if (pts.size() >= 2) {
                 ImGui.text(I18n.format("dimensium.ui.ruler.distance") + "  "
                         + String.format("%.2f", RulerToolState.distance(pts)));
                 if (ImGui.button(I18n.format("dimensium.ui.ruler.pin"))) state.pin();
             }
         }
+        if (ImGui.smallButton("Undo##guides")) state.step(false);
+        ImGui.sameLine();
+        if (ImGui.smallButton("Redo##guides")) state.step(true);
         if (state.pinned.isEmpty()) return;
+        ImGui.textWrapped(I18n.format("dimensium.ruler.transform"));
         ImGui.separator();
         ImGui.setNextItemWidth(-1);
         ImGui.inputTextWithHint("##ruler_find", I18n.format("dimensium.ruler.search"), search);
@@ -103,6 +110,7 @@ public class RulerSection implements ToolSection {
                 if (ImGui.isWindowAppearing()) rename.set(guide.name);
                 boolean enter = ImGui.inputText("##newName", rename, imgui.flag.ImGuiInputTextFlags.EnterReturnsTrue);
                 if (ImGui.button(I18n.format("dimensium.library.save")) || enter) {
+                    state.remember();
                     guide.name = rename.get().trim();
                     ImGuiManager.INSTANCE.requestGlyphs(guide.name);
                     ImGui.closeCurrentPopup();
@@ -118,7 +126,10 @@ public class RulerSection implements ToolSection {
                 ImGui.textDisabled("(" + type + ")");
             }
             if (state.active == guide) {
-                if (ImGui.checkbox(I18n.format("dimensium.ruler.lock"), guide.locked)) guide.locked = !guide.locked;
+                if (ImGui.checkbox(I18n.format("dimensium.ruler.lock"), guide.locked)) {
+                    state.remember();
+                    guide.locked = !guide.locked;
+                }
                 ImGui.beginDisabled(guide.locked);
                 if (guide.mode != Mode.PROTRACTOR) worldControls(guide);
                 if (ImGui.smallButton(I18n.format("dimensium.library.delete"))) remove = guide;
@@ -128,6 +139,7 @@ public class RulerSection implements ToolSection {
         }
         if (remove != null) state.remove(remove);
         if (ImGui.button(I18n.format("dimensium.ui.ruler.remove_all"))) {
+            state.remember();
             state.pinned.clear();
             state.active = null;
         }
@@ -139,6 +151,7 @@ public class RulerSection implements ToolSection {
             int axis = DimensiumConfig.mapAxis(i);
             position[i].set(center.get(axis));
             if (ImGui.inputInt("XYZ".substring(i, i + 1), position[i])) {
+                RulerToolState.INSTANCE.remember();
                 int delta = position[i].get() - center.get(axis);
                 for (int p = 0; p < guide.points.size(); p++) {
                     var old = guide.points.get(p);
@@ -147,10 +160,17 @@ public class RulerSection implements ToolSection {
             }
         }
         if (guide.mode == Mode.CIRCLE) {
-            if (ImGui.inputFloat2(I18n.format("dimensium.ruler.radii"), guide.radii)) {
+            var radii = guide.radii.clone();
+            if (ImGui.inputFloat2(I18n.format("dimensium.ruler.radii"), radii)) {
+                RulerToolState.INSTANCE.remember();
+                System.arraycopy(radii, 0, guide.radii, 0, 2);
                 for (int i = 0; i < 2; i++) guide.radii[i] = Math.max(.5f, Math.min(30000000, guide.radii[i]));
             }
-            ImGui.inputFloat3(I18n.format("dimensium.ruler.rotation"), guide.rotation);
+            var angles = guide.rotation.clone();
+            if (ImGui.inputFloat3(I18n.format("dimensium.ruler.rotation"), angles)) {
+                RulerToolState.INSTANCE.remember();
+                System.arraycopy(angles, 0, guide.rotation, 0, 3);
+            }
         } else ImGui.text(String.format("%.2f", RulerToolState.distance(guide.points)));
     }
 }

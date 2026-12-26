@@ -8,6 +8,7 @@ import com.gtnewhorizon.gtnhlib.network.base.IPacket;
 import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.editor.history.ServerEditQueue;
 import github.thehighcruw.dimensium.editor.history.TerrainQueue;
+import github.thehighcruw.dimensium.editor.history.TileTransform;
 import github.thehighcruw.dimensium.shared.util.PerfTrace;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -92,10 +93,13 @@ public class PacketBlockList implements IPacket {
             buf.writeInt(b[2]);
             // Negative wire IDs flag an additional server-side snapshot handle.
             // The upper byte of an extended record carries its signed axis permutation.
-            int extended = b.length > 6 ? (b[6] << 24) | b[3] : b[3];
+            boolean wide = b.length > 6 && TileTransform.detailed(b[6]);
+            int extended = b.length > 6 ? ((b.length == 9 ? 126 : wide ? 127 : b[6]) << 24) | b[3] : b[3];
             buf.writeInt(b.length > 5 ? ~extended : b[3]);
             buf.writeShort(b[4]);
             if (b.length > 5) buf.writeInt(b[5]);
+            if (b.length == 9) buf.writeInt(b[6]).writeInt(b[7]).writeByte(b[8]);
+            else if (wide) buf.writeInt(b[6]);
         }
     }
 
@@ -114,6 +118,18 @@ public class PacketBlockList implements IPacket {
                 int code = (~id) >>> 24;
                 int block = (~id) & 0xffffff;
                 int handle = buf.readInt();
+                if (code == 126) {
+                    if (buf.readableBytes() < 9) throw new IOException("Missing source guard");
+                    int transform = buf.readInt(), expected = buf.readInt(), flags = buf.readUnsignedByte();
+                    if (flags > 15 || (flags & 7) < 5 || (flags >= 8 && expected <= 0))
+                        throw new IOException("Invalid source guard");
+                    list.add(new int[] {x, y, z, block, meta, handle, transform, expected, flags});
+                    continue;
+                }
+                if (code == 127) {
+                    if (buf.readableBytes() < 4 || !TileTransform.detailed(code = buf.readInt()))
+                        throw new IOException("Invalid tile orientation");
+                }
                 list.add(
                         code == 0
                                 ? new int[] {x, y, z, block, meta, handle}

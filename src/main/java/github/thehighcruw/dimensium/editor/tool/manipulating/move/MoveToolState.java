@@ -261,10 +261,10 @@ public class MoveToolState
         for (var entry : snapshot.entrySet()) {
             Vec3DInt pos = SelectionState.unpack(entry.getKey());
             var source = entry.getValue();
+            if (source.snapshot() != 0) handles.add(source.snapshot());
             if (remote && !world.blockExists(pos.x(), pos.y(), pos.z())) continue;
             if (world.getBlock(pos.x(), pos.y(), pos.z()) != source.block()
                     || world.getBlockMetadata(pos.x(), pos.y(), pos.z()) != source.meta()) return false;
-            if (source.snapshot() != 0) handles.add(source.snapshot());
         }
         boolean exact = TileTransform.encode(ShapeMath.buildRotationMatrix(rot.x(), rot.y(), rot.z()), scale) < 48;
         return TileTransform.validHandles(handles, ghostBlocks, exact, approximate);
@@ -373,10 +373,18 @@ public class MoveToolState
         Vec3DFloat scaledCenter = Vec3DFloat.from(scaledW, scaledH, scaledD).divide(2f);
 
         Mat3DFloat R = ShapeMath.buildRotationMatrix(rot.x(), rot.y(), rot.z());
-        int tileTransform = TileTransform.nearest(R, scale);
+        int tileTransform = TileTransform.placement(R, scale);
         Mat3DFloat Rinv = R.transpose();
         Vec3DFloat gizmoPos = cm.plus(delta);
-        corners.bounds(gizmoPos, R, bboxFloatCenter, scaledCenter, Vec3DFloat.from(bboxW, bboxH, bboxD));
+        if (worldScale) {
+            var extent = CornerStretch.span(R, Vec3DFloat.from(bboxW, bboxH, bboxD));
+            corners.bounds(
+                    gizmoPos,
+                    Mat3DFloat.IDENTITY,
+                    R.mul(bboxFloatCenter).times(factors),
+                    extent.times(factors.abs()).times(.5f),
+                    extent);
+        } else corners.bounds(gizmoPos, R, bboxFloatCenter, scaledCenter, Vec3DFloat.from(bboxW, bboxH, bboxD));
 
         // Inverse mapping: iterate world-space AABB of the rotated bbox, back-project each cell
         // through R^-1 to find its source block. Avoids gaps from arc spacing > 1 block/step.
@@ -485,6 +493,7 @@ public class MoveToolState
     }
 
     private void reset() {
+        pivot.stopPicking();
         command.reset();
         history.clear();
         delta = Vec3DFloat.ZERO;

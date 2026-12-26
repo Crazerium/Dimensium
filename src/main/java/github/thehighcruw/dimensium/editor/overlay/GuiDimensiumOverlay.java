@@ -32,6 +32,7 @@ import github.thehighcruw.dimensium.editor.tool.selecting.box.BoxSelectToolState
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.tool.state.MirrorOrigin;
 import github.thehighcruw.dimensium.editor.tool.state.PaletteTiles;
+import github.thehighcruw.dimensium.editor.tool.state.TransformPivot;
 import github.thehighcruw.dimensium.editor.window.RecentBlockHistory;
 import github.thehighcruw.dimensium.editor.window.popup.BlueprintBrowserPopup;
 import github.thehighcruw.dimensium.editor.window.popup.ConflictPopup;
@@ -115,6 +116,10 @@ public final class GuiDimensiumOverlay {
         var moving = MoveToolState.INSTANCE;
         var pivot = clipboard.active ? clipboard.pivot : moving.pivot;
         if ((clipboard.active || moving.active) && pivot.picking()) {
+            if (button == KeyConstants.LMB && pivot.arrows.hoveredAxis != TranslationGizmo.Axis.NONE) {
+                pivot.arrows.startDrag(mouseX, mouseY, pivot.point(), pivot.point(), Vec3DFloat.ZERO);
+                return;
+            }
             var hit = raycastFromMouse(mouseX, mouseY, scaledW, scaledH);
             var center = clipboard.active ? clipboard.center() : moving.gizmoPos();
             var d = button == KeyConstants.LMB
@@ -240,6 +245,11 @@ public final class GuiDimensiumOverlay {
     }
 
     public static void handleRelease(int button) {
+        var pivot = TransformPivot.editing();
+        if (button == KeyConstants.LMB && pivot != null && pivot.arrows.isDragging()) {
+            pivot.stopPicking();
+            return;
+        }
         if (button == KeyConstants.RMB || button == KeyConstants.LMB) {
             boolean subtract = InputHandler.isCtrlDown() || BoxSelectToolState.INSTANCE.leftSubtract;
             SelectionState.INSTANCE.releaseStroke(
@@ -694,6 +704,7 @@ public final class GuiDimensiumOverlay {
      * Used by TickHandler to suppress LMB camera rotation when a tool drag is active.
      */
     public static boolean anyGizmoDragging() {
+        if (TransformPivot.editing() != null && TransformPivot.editing().arrows.isDragging()) return true;
         if (MirrorOrigin.editing() != null && MirrorOrigin.editing().arrows.isDragging()) return true;
         if (StackPlacement.INSTANCE.arrows.isDragging()) return true;
         ShapePlacementState ps = ShapePlacementState.INSTANCE;

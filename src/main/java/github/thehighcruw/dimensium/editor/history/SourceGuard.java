@@ -8,7 +8,7 @@ import github.thehighcruw.dimensium.shared.SelectionState;
 import java.util.Arrays;
 import net.minecraft.block.Block;
 
-/** An ordinary placement with an expected source block. Never a tile snapshot. */
+/** Compare a remote source before writing, independently of destination tile metadata. */
 public final class SourceGuard {
 
     private static final int CHECK_SOURCE = 52;
@@ -16,7 +16,13 @@ public final class SourceGuard {
     private SourceGuard() {}
 
     public static int[] expect(int[] op, SelectionState.BlockData data) {
-        if (op.length != 5 || data.snapshot() != 0) throw new IllegalArgumentException("Expected a plain block");
+        if (op.length != 5 || data.snapshot() != 0) {
+            int[] guarded = Arrays.copyOf(op, 9);
+            guarded[7] =
+                    data.snapshot() != 0 ? data.snapshot() : packed(Block.getIdFromBlock(data.block()), data.meta());
+            guarded[8] = op.length + (data.snapshot() != 0 ? 8 : 0);
+            return guarded;
+        }
         int[] guarded = Arrays.copyOf(op, 7);
         guarded[5] = packed(Block.getIdFromBlock(data.block()), data.meta());
         guarded[6] = CHECK_SOURCE;
@@ -28,10 +34,10 @@ public final class SourceGuard {
     }
 
     public static boolean guarded(int[] op) {
-        return op.length == 7 && op[6] == CHECK_SOURCE;
+        return op.length == 9 || op.length == 7 && op[6] == CHECK_SOURCE;
     }
 
     public static int[] placement(int[] op) {
-        return guarded(op) ? Arrays.copyOf(op, 5) : op;
+        return guarded(op) ? Arrays.copyOf(op, op.length == 9 ? op[8] & 7 : 5) : op;
     }
 }

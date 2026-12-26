@@ -18,6 +18,7 @@ public final class ColourControls {
 
     public static final ColourControls INSTANCE = new ColourControls();
     private final List<Integer> colors = new ArrayList<>(java.util.Collections.singletonList(0x808080));
+    private final ColourLibrary library = new ColourLibrary();
     private int cursor;
     private long due;
     private final ImBoolean open = new ImBoolean();
@@ -118,6 +119,7 @@ public final class ColourControls {
                     break;
                 }
             }
+            library.render(this);
         }
         ImGui.end();
         if (!open.get()) close();

@@ -238,6 +238,7 @@ public class ClipboardPlacementState
     }
 
     public void cancel() {
+        pivot.stopPicking();
         imagePreview = false;
         MirrorOrigin.PASTE.clear();
         active = false;
@@ -374,7 +375,7 @@ public class ClipboardPlacementState
                 }
             }
         }
-        int code = TileTransform.nearest(R, scale);
+        int code = TileTransform.placement(R, scale);
         if (code != 0)
             p.proposed.replaceAll((k, data) -> data.length == 3 ? new int[] {data[0], data[1], data[2], code} : data);
         mirrorInvalid = !MirrorOrigin.PASTE.expand(p, null);

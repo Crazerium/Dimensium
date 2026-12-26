@@ -54,9 +54,27 @@ public final class TileVisuals {
     }
 
     @Desugar
-    public record Visual(String block, List<Box> parts, NBTTagCompound shape) {
+    public record Visual(String block, List<Box> parts, NBTTagCompound shape, boolean simple) {
+
+        Visual(String block, List<Box> parts, NBTTagCompound shape) {
+            this(block, parts, shape, false);
+        }
 
         public Visual transform(int code) {
+            if (simple && TileTransform.detailed(code)) {
+                List<int[]> boxes = new ArrayList<>(parts.size());
+                for (Box b : parts) boxes.add(new int[] {b.x, b.y, b.z, b.maxX, b.maxY, b.maxZ});
+                var rotated = MicroRotation.rotate(boxes, code);
+                if (rotated != null) {
+                    List<Box> result = new ArrayList<>(rotated.size());
+                    for (var b : rotated) {
+                        var p = parts.get(b[6]);
+                        result.add(new Box(b[0], b[1], b[2], b[3], b[4], b[5], p.material, p.meta, p.rgb));
+                    }
+                    return new Visual(block, result, null);
+                }
+            }
+            code = TileTransform.orthogonal(code);
             if (code <= 0 || code >= 48) return this;
             var orientation = new TileTransform(code);
             if (shape != null) {
@@ -70,14 +88,31 @@ public final class TileVisuals {
         }
     }
 
+    private final Map<Long, Visual> rotated = new LinkedHashMap<>();
+    private int rotatedBoxes;
+
     public void clear() {
+        rotated.clear();
+        rotatedBoxes = 0;
         handles.clear();
         boxes = 0;
     }
 
     public Visual find(int key, int code) {
         Visual source = handles.get(key);
-        return source == null ? null : source.transform(code);
+        if (source == null || !TileTransform.detailed(code)) return source == null ? null : source.transform(code);
+        long cacheKey = ((long) key << 32) | code;
+        var hit = rotated.get(cacheKey);
+        if (hit != null) return hit;
+        var visual = source.transform(code);
+        rotated.put(cacheKey, visual);
+        rotatedBoxes += visual.parts.size();
+        var it = rotated.values().iterator();
+        while (rotated.size() > 4096 || rotatedBoxes > 65536) {
+            rotatedBoxes -= it.next().parts.size();
+            it.remove();
+        }
+        return visual;
     }
 
     public static Visual material(Block target, int code, int value) {
@@ -93,7 +128,11 @@ public final class TileVisuals {
     private void put(int key, Visual visual) {
         if (visual == null || key <= 0) return;
         var old = handles.put(key, visual);
-        if (old != null) boxes -= old.parts.size();
+        if (old != null) {
+            boxes -= old.parts.size();
+            rotated.clear();
+            rotatedBoxes = 0;
+        }
         boxes += visual.parts.size();
         var it = handles.values().iterator();
         while (handles.size() > TileArchive.MAX_TILES || boxes > 131072) {
@@ -123,17 +162,25 @@ public final class TileVisuals {
         for (var entry : read(archive, count).entrySet()) put(first + entry.getKey() - 1, entry.getValue());
     }
 
-    public static Map<Integer, Visual> read(byte[] archive, int count) {
+    static net.minecraft.nbt.NBTTagList entries(byte[] archive, int count) throws IOException {
         if (archive == null
                 || archive.length <= 32
                 || archive.length > TileArchive.MAX_BYTES
                 || count < 1
-                || count > TileArchive.MAX_TILES) return Collections.emptyMap();
+                || count > TileArchive.MAX_TILES) throw new IOException("Invalid tile preview size");
         try (var body = new DataInputStream(new BufferedInputStream(
                 new GZIPInputStream(new ByteArrayInputStream(archive, 0, archive.length - 32))))) {
             var root = CompressedStreamTools.func_152456_a(body, new NBTSizeTracker(32L * 1024 * 1024));
             var entries = root.getTagList("tiles", 10);
-            if (root.getInteger("version") != 1 || entries.tagCount() != count) return Collections.emptyMap();
+            if (root.getInteger("version") != 1 || entries.tagCount() != count)
+                throw new IOException("Invalid tile preview");
+            return entries;
+        }
+    }
+
+    public static Map<Integer, Visual> read(byte[] archive, int count) {
+        try {
+            var entries = entries(archive, count);
             Map<Integer, Visual> result = new HashMap<>();
             for (int i = 0; i < count; i++) {
                 var entry = entries.getCompoundTagAt(i);
@@ -158,9 +205,11 @@ public final class TileVisuals {
             return new Visual(block, Collections.emptyList(), shape);
         }
         if (!TileSnapshots.LITTLE.equals(type) || !LittleTileLinks.supported(data)) return null;
+        boolean simple = true;
         List<Box> result = new ArrayList<>();
         for (int i = 0; i < data.getInteger("tilesCount"); i++) {
             var part = data.getCompoundTag("t" + i);
+            simple &= MicroRotation.simple(part);
             int size = part.getInteger("bSize");
             if (size < 1 || size > 4096 - result.size()) return null;
             for (int j = 0; j < size; j++) {
@@ -184,6 +233,6 @@ public final class TileVisuals {
                         part.hasKey("color") ? part.getInteger("color") & 0xffffff : -1));
             }
         }
-        return new Visual(block, result, null);
+        return new Visual(block, result, null, simple);
     }
 }

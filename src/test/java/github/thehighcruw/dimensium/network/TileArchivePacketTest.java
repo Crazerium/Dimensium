@@ -41,7 +41,9 @@ public class TileArchivePacketTest {
     public void wireKeepsTransformsAndCutPreconditions() throws Exception {
         List<int[]> ops = Arrays.asList(
                 new int[] {10, 1, 2, 4512, 15, 381, 12},
+                new int[] {11, 1, 2, 4512, 15, 381, 0x7ffffff0},
                 new int[] {12, 1, 2, 0, 0, 543, 49},
+                new int[] {13, 1, 2, 30, 0, 65, 0x40000040, 35, 15},
                 new int[] {3, 4, 5, 12, 0, -70},
                 new int[] {0, 0, 0, 1, 0});
         PacketBuffer buf = new PacketBuffer(Unpooled.buffer());

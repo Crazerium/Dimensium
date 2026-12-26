@@ -72,11 +72,49 @@ public final class TileTransform {
     }
 
     /** Resampling may duplicate a captured cell but must never silently discard one on a move. */
+    // Marker bit, three mirror flags and three 9-bit angles. Quarter turns keep their legacy codes.
+    public static boolean detailed(int code) {
+        return code >>> 30 == 1;
+    }
+
+    private static int angle(float degrees) {
+        return Math.round(degrees * (512f / 360f)) & 511;
+    }
+
+    public static int placement(Mat3DFloat m, Vec3DFloat scale) {
+        var signs = Vec3DFloat.from(Math.signum(scale.x()), Math.signum(scale.y()), Math.signum(scale.z()));
+        int exact = encode(m, signs);
+        if (exact < 48) return exact;
+        var a = m.toEulerDeg();
+        return 1 << 30
+                | (scale.x() < 0 ? 1 << 27 : 0)
+                | (scale.y() < 0 ? 1 << 28 : 0)
+                | (scale.z() < 0 ? 1 << 29 : 0)
+                | angle(a.x())
+                | angle(a.y()) << 9
+                | angle(a.z()) << 18;
+    }
+
+    static Mat3DFloat rotation(int code) {
+        float step = 360f / 512;
+        return Mat3DFloat.fromEulerDeg((code & 511) * step, ((code >>> 9) & 511) * step, ((code >>> 18) & 511) * step);
+    }
+
+    static Vec3DFloat mirrors(int code) {
+        return Vec3DFloat.from(
+                (code & (1 << 27)) == 0 ? 1 : -1, (code & (1 << 28)) == 0 ? 1 : -1, (code & (1 << 29)) == 0 ? 1 : -1);
+    }
+
+    static int orthogonal(int code) {
+        return detailed(code) ? nearest(rotation(code), mirrors(code)) : code;
+    }
+
     public static boolean validHandles(Set<Integer> source, List<int[]> ops, boolean exact, boolean approximate) {
         Set<Integer> seen = new HashSet<>();
         for (int[] op : ops) {
             if (op.length < 6 || (op.length > 6 && TileMaterial.generated(op[6]))) continue;
-            if (!source.contains(op[5]) || (op.length > 6 && (op[6] < 0 || op[6] >= 48))) return false;
+            if (!source.contains(op[5]) || (op.length > 6 && (op[6] < 0 || op[6] >= 48 && !detailed(op[6]))))
+                return false;
             if (!seen.add(op[5]) && !approximate) return false;
         }
         return seen.size() == source.size() && (source.isEmpty() || exact || approximate);

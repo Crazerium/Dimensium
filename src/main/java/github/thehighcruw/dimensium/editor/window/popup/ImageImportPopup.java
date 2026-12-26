@@ -44,7 +44,7 @@ public final class ImageImportPopup {
     private boolean original, erase, open, pending, failed;
     private PaletteRegistry.PaletteCategory restricted;
     private boolean useLittleTiles;
-    private boolean modelMode;
+    private boolean modelMode, solidModel;
     private GlbModel model;
     private CompletableFuture<GlbModel> readingModel;
     private final int[] side = {64};
@@ -188,10 +188,11 @@ public final class ImageImportPopup {
             }
         }
         var mesh = model;
+        boolean fillModel = solidModel;
         if (mesh != null) {
             mapping = CompletableFuture.supplyAsync(() -> {
                 try {
-                    return mesh.voxelize(w, colors, little);
+                    return mesh.voxelize(w, colors, little, fillModel);
                 } catch (IOException ex) {
                     throw new CompletionException(ex);
                 }
@@ -344,6 +345,7 @@ public final class ImageImportPopup {
         if (failed) ImGui.textWrapped(I18n.format(modelMode ? "dimensium.model.failed" : "dimensium.image.failed"));
         if (model != null) {
             EditorSlider.sliderInt(I18n.format("dimensium.model.side"), side, 1, ImageMosaic.MAX_SIDE);
+            if (ImGui.checkbox(I18n.format("dimensium.model.solid"), solidModel)) solidModel = !solidModel;
             var dim = model.size(side[0]);
             ImGui.textWrapped(I18n.format("dimensium.model.info", model.count(), dim.x(), dim.y(), dim.z()));
             if (ImGui.button(I18n.format("dimensium.model.preview"))) map(side[0], 0);

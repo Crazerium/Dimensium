@@ -21,13 +21,15 @@ public final class ProtractorOverlay {
 
     public static boolean mouse(int button, boolean down, float x, float y, boolean panel) {
         if (button != 0) return false;
+        boolean ruler = DimensiumEditorMode.INSTANCE.getSelectedTool() == Tool.RULER;
+        if (!down && GuideManipulator.mouse(false, x, y, panel)) return true;
         if (!down) {
             boolean consumed = held != null;
             held = null;
             return consumed;
         }
         var view = ViewportRegistry.INSTANCE.active();
-        if (panel || view == null || DimensiumEditorMode.INSTANCE.getSelectedTool() != Tool.RULER) return false;
+        if (panel || view == null || !ruler) return false;
         var state = RulerToolState.INSTANCE;
         for (int i = state.pinned.size() - 1; i >= 0; i--) {
             var g = state.pinned.get(i);
@@ -37,11 +39,12 @@ public final class ProtractorOverlay {
             double radius = g.radius * Math.min(view.contentW, view.contentH);
             pivot = Math.hypot(dx, dy) <= 12;
             if (pivot || Math.hypot(dx - radius * Math.cos(g.angle), dy - radius * Math.sin(g.angle)) <= 12) {
+                state.remember();
                 held = state.active = g;
                 return true;
             }
         }
-        return false;
+        return GuideManipulator.mouse(true, x, y, false);
     }
 
     private static String title(RulerToolState.Guide g) {
@@ -117,6 +120,7 @@ public final class ProtractorOverlay {
             if (Math.hypot(mouseX - x, mouseY - y) < 12)
                 draw.addText(x + 10, y + 10, color, title(g) + " · " + Math.round(radius * 2) + " px");
         }
+        if (DimensiumEditorMode.INSTANCE.getSelectedTool() == Tool.RULER) GuideManipulator.draw(mouseX, mouseY);
         draw.popClipRect();
     }
 }

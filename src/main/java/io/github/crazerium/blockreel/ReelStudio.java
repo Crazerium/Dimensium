@@ -34,7 +34,8 @@ public final class ReelStudio extends CommandBase {
 
     private final List<double[]> points = new ArrayList<>();
     private final RenderBlocks renderer = new RenderBlocks();
-    private ReelTimeline pending;
+    private net.minecraft.client.gui.GuiScreen pending;
+    private ReelRoute route = new ReelRoute();
     private World bound;
     private ReelCurve curve;
     private ReelFiles[] instances;
@@ -61,7 +62,7 @@ public final class ReelStudio extends CommandBase {
 
     @Override
     public String getCommandUsage(ICommandSender sender) {
-        return "/reel edit <local name> | point | back | path <name[,name]> <ticks> [copies] [seed] | stop | clear";
+        return "/reel edit <local name> | point | back | path <name[,name]> <ticks> [copies] [seed] | route [name] | run <name> [startTick] | stop | clear";
     }
 
     private static ReelFiles load(Path root, String name) throws IOException {
@@ -87,25 +88,23 @@ public final class ReelStudio extends CommandBase {
                     if (!points.isEmpty()) points.remove(points.size() - 1);
                 }
                 case "path" -> {
-                    String[] names = args[1].split(",");
-                    int duration = Integer.parseInt(args[2]), n = args.length > 3 ? Integer.parseInt(args[3]) : 1;
-                    if (names.length == 0
-                            || names.length > 8
-                            || duration < 2
-                            || duration > Reel.MAX_TICKS
-                            || n < 1
-                            || n > 32) throw new IOException("Use 1-8 files, 2-1728000 ticks and 1-32 copies");
-                    var next = new ReelCurve(points);
-                    var recordings = new ArrayList<ReelFiles>();
-                    for (String name : names) recordings.add(load(dir, name));
-                    Random rng = new Random(args.length > 4 ? Long.parseLong(args[4]) : 0);
-                    stop();
-                    instances = new ReelFiles[n];
-                    for (int i = 0; i < n; i++) instances[i] = recordings.get(rng.nextInt(names.length));
-                    curve = next;
-                    period = duration;
-                    start = bound.getTotalWorldTime();
+                    var next = new ReelRoute();
+                    next.points.addAll(points);
+                    next.recordings = args[1];
+                    next.ticks = Integer.parseInt(args[2]);
+                    next.copies = args.length > 3 ? Integer.parseInt(args[3]) : 1;
+                    next.seed = args.length > 4 ? Long.parseLong(args[4]) : 0;
+                    play(dir, next, bound.getTotalWorldTime());
                 }
+                case "route" -> {
+                    if (args.length > 1) use(ReelRoute.load(dir, args[1]));
+                    pending = new ReelRouteScreen(this, dir, route, args.length > 1 ? args[1] : "");
+                }
+                case "run" ->
+                    play(
+                            dir,
+                            ReelRoute.load(dir, args[1]),
+                            args.length > 2 ? Long.parseLong(args[2]) : bound.getTotalWorldTime());
                 case "stop" -> stop();
                 case "clear" -> reset(mc.theWorld);
                 default -> throw new IOException(getCommandUsage(sender));
@@ -116,7 +115,32 @@ public final class ReelStudio extends CommandBase {
         }
     }
 
-    private void stop() {
+    private void use(ReelRoute data) {
+        if (data.points != points) {
+            points.clear();
+            points.addAll(data.points);
+            data.points = points;
+        }
+        route = data;
+    }
+
+    void play(Path dir, ReelRoute data, long startTick) throws IOException {
+        if (startTick < 0) throw new IOException("Start tick must be non-negative");
+        data.validate();
+        var next = new ReelCurve(data.points);
+        var recordings = new ArrayList<ReelFiles>();
+        for (String name : data.recordings.split(",")) recordings.add(load(dir, name));
+        Random rng = new Random(data.seed);
+        stop();
+        use(data);
+        instances = new ReelFiles[data.copies];
+        for (int i = 0; i < instances.length; i++) instances[i] = recordings.get(rng.nextInt(recordings.size()));
+        curve = next;
+        period = data.ticks;
+        start = startTick;
+    }
+
+    void stop() {
         curve = null;
         instances = null;
         for (int id : models.values()) GL11.glDeleteLists(id, 1);
@@ -127,6 +151,8 @@ public final class ReelStudio extends CommandBase {
         bound = world;
         stop();
         points.clear();
+        route = new ReelRoute();
+        route.points = points;
         pending = null;
     }
 
@@ -178,6 +204,7 @@ public final class ReelStudio extends CommandBase {
         var mc = Minecraft.getMinecraft();
         if (curve == null || bound == null || bound != mc.theWorld) return;
         double elapsed = bound.getTotalWorldTime() - start + event.partialTicks;
+        if (elapsed < 0) return;
         double view = mc.gameSettings.renderDistanceChunks * 16.0 + 32;
         GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
         try {

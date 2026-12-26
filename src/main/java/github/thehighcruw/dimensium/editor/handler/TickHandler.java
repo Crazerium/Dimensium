@@ -42,6 +42,7 @@ import github.thehighcruw.dimensium.editor.tool.selecting.MoveSelectionState;
 import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.tool.state.MirrorOrigin;
+import github.thehighcruw.dimensium.editor.tool.state.TransformPivot;
 import github.thehighcruw.dimensium.editor.window.WorldVisibility;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportPanel;
@@ -412,6 +413,11 @@ public class TickHandler {
             lastDragBlock = null;
         }
         if (ImGuiManager.INSTANCE.anyModalOpen()) return;
+        var editingPivot = TransformPivot.editing();
+        if (editingPivot != null) {
+            editingPivot.drag((int) FreecamState.INSTANCE.cursorX, (int) FreecamState.INSTANCE.cursorY);
+            return;
+        }
         if (MirrorOrigin.editing() != null) {
             var cursor = FreecamState.INSTANCE;
             MirrorOrigin.editing().update((int) cursor.cursorX, (int) cursor.cursorY);

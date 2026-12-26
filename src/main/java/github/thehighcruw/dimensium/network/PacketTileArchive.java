@@ -7,6 +7,7 @@ package github.thehighcruw.dimensium.network;
 import com.gtnewhorizon.gtnhlib.network.base.IPacket;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.editor.handler.RemoteSelection;
 import github.thehighcruw.dimensium.editor.history.TileArchive;
 import github.thehighcruw.dimensium.editor.history.TileSnapshots;
 import github.thehighcruw.dimensium.editor.overlay.StatusBar;
@@ -126,6 +127,7 @@ public abstract class PacketTileArchive implements IPacket {
         @SideOnly(Side.CLIENT)
         public IPacket executeClient(NetHandlerPlayClient handler) {
             if (count == 1 && PaletteTiles.accept(first, this)) return null;
+            if (RemoteSelection.archive(first, count, this)) return null;
             SelectionState sel = SelectionState.INSTANCE;
             if (first != sel.firstTile || count != sel.tileCount) return null;
             byte[] archive = sel.tileReceiver.receive(this);

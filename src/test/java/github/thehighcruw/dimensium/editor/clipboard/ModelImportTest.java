@@ -67,4 +67,43 @@ public class ModelImportTest {
         bytes[bytes.length - 4] = 8;
         new GlbModel(bytes);
     }
+
+    @Test
+    public void textureCoordinatesSampleEmbeddedImage() throws Exception {
+        var image = new java.awt.image.BufferedImage(2, 1, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        image.setRGB(0, 0, 0xffff0000);
+        image.setRGB(1, 0, 0xff00ff00);
+        var png = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(image, "png", png);
+        String json = "{\"asset\":{\"version\":\"2.0\"},\"buffers\":[{\"byteLength\":" + (60 + png.size())
+                + "}],\"bufferViews\":[{\"byteLength\":36},{\"byteOffset\":36,\"byteLength\":24},{\"byteOffset\":60,\"byteLength\":"
+                + png.size()
+                + "}],\"accessors\":[{\"bufferView\":0,\"type\":\"VEC3\",\"componentType\":5126,\"count\":3},{\"bufferView\":1,\"type\":\"VEC2\",\"componentType\":5126,\"count\":3}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0,\"TEXCOORD_0\":1},\"material\":0}]}],\"materials\":[{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0}}}],\"textures\":[{\"source\":0}],\"images\":[{\"mimeType\":\"image/png\",\"bufferView\":2}],\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"mesh\":0}]}";
+        while (json.length() % 4 != 0) json += " ";
+        int bin = 60 + ((png.size() + 3) & ~3), length = 28 + json.length() + bin;
+        var buffer = ByteBuffer.allocate(length).order(ByteOrder.LITTLE_ENDIAN);
+        buffer.putInt(0x46546c67).putInt(2).putInt(length).putInt(json.length()).putInt(0x4e4f534a);
+        buffer.put(json.getBytes(StandardCharsets.UTF_8)).putInt(bin).putInt(0x004e4942);
+        for (float f : new float[] {0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, .9f, 0, 0, 0}) buffer.putFloat(f);
+        buffer.put(png.toByteArray());
+        var cells = new GlbModel(buffer.array()).voxelize(8, Collections.emptyList(), true);
+        var colors = new java.util.HashSet<Integer>();
+        for (var block : cells) colors.add(block.snapshot() & 0xffffff);
+        assertTrue(colors.contains(0xff0000));
+        assertTrue(colors.contains(0x00ff00));
+    }
+
+    @Test
+    public void fillOnlyEnclosedVoxels() throws Exception {
+        var cells = new java.util.HashMap<Integer, Integer>();
+        var size = Vec3DInt.from(3, 3, 3);
+        for (int x = 0; x < 3; x++)
+            for (int y = 0; y < 3; y++) for (int z = 0; z < 3; z++) cells.put(x << 16 | y << 8 | z, 0x33ccff);
+        cells.remove(0x10101);
+        ModelInterior.fill(cells, size, 27);
+        assertEquals(Integer.valueOf(0x33ccff), cells.remove(0x10101));
+        cells.remove(0x10100);
+        ModelInterior.fill(cells, size, 27);
+        assertEquals(25, cells.size());
+    }
 }

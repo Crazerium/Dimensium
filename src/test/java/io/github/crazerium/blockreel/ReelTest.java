@@ -35,4 +35,42 @@ public class ReelTest {
         assertFalse(data.valid());
         assertFalse(Reel.validSize(Integer.MAX_VALUE, 4, 4));
     }
+
+    @Test
+    public void routeFilesKeepPlaybackAndDoNotOverwrite() throws Exception {
+        var root = java.nio.file.Files.createTempDirectory("reel");
+        try {
+            var data = new ReelRoute();
+            data.recordings = "bus,truck";
+            data.points.add(new double[] {0, 64, 0});
+            data.points.add(new double[] {2, 66, 2});
+            data.seed = 212;
+            data.copies = 4;
+            data.save(root, "street");
+            var copy = ReelRoute.load(root, "street");
+            assertEquals(data.recordings, copy.recordings);
+            assertEquals(212, copy.seed);
+            assertEquals(4, copy.copies);
+            assertArrayEquals(data.points.get(1), copy.points.get(1), 0);
+            try {
+                data.save(root, "street");
+                fail();
+            } catch (java.nio.file.FileAlreadyExistsException expected) {
+                assertTrue(java.nio.file.Files.exists(root.resolve("routes/street.json")));
+            }
+        } finally {
+            java.nio.file.Files.deleteIfExists(root.resolve("routes/street.json"));
+            java.nio.file.Files.deleteIfExists(root.resolve("routes"));
+            java.nio.file.Files.deleteIfExists(root);
+        }
+    }
+
+    @Test(expected = java.io.IOException.class)
+    public void routeRejectsInvalidCoordinates() throws Exception {
+        var data = new ReelRoute();
+        data.recordings = "car";
+        data.points.add(new double[] {0, 64, 0});
+        data.points.add(new double[] {2, 66, Double.NaN});
+        data.validate();
+    }
 }

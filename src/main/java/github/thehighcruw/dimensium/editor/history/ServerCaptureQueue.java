@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.history;
 
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
+import github.thehighcruw.dimensium.network.PacketCaptureRequest;
 import github.thehighcruw.dimensium.network.PacketCaptureResponse;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import github.thehighcruw.dimensium.shared.util.PerfTrace;
@@ -43,6 +44,15 @@ public class ServerCaptureQueue {
         int cursor = 0;
         int chunk;
         boolean failed;
+        final PacketCaptureRequest request;
+        int captured;
+        boolean borrowed;
+
+        void release() {
+            if (!borrowed) return;
+            borrowed = false;
+            TerrainQueue.releaseChunk((net.minecraft.world.WorldServer) world, origin.x() >> 4, origin.z() >> 4);
+        }
 
         boolean ensureChunks() {
             if (txId >= 0) return true;
@@ -61,6 +71,7 @@ public class ServerCaptureQueue {
                     return true;
                 }
                 provider.loadChunk(x, z);
+                borrowed = request.cells != null;
                 return false;
             }
             return true;
@@ -77,10 +88,13 @@ public class ServerCaptureQueue {
             PacketCaptureResponse.sendChunked(player, txId, origin, Vec3DInt.ZERO, java.util.Collections.emptyList());
         }
 
-        CaptureJob(EntityPlayerMP player, int txId, World world, Vec3DInt min, Vec3DInt max) {
+        CaptureJob(EntityPlayerMP player, PacketCaptureRequest request) {
+            this.request = request;
+            var min = request.min;
+            var max = request.max;
             this.player = player;
-            this.txId = txId;
-            this.world = world;
+            this.txId = request.txId;
+            this.world = player.worldObj;
             this.origin = min;
             this.dims = max.minus(min).plus(1);
         }
@@ -94,9 +108,14 @@ public class ServerCaptureQueue {
         }
     }
 
-    public static void enqueue(EntityPlayerMP player, int txId, Vec3DInt min, Vec3DInt max) {
-        if (txId < 0) queue.removeIf(job -> job.txId < 0 && job.player == player);
-        queue.add(new CaptureJob(player, txId, player.worldObj, min, max));
+    public static void enqueue(EntityPlayerMP player, PacketCaptureRequest request) {
+        if (request.txId < 0)
+            queue.removeIf(job -> {
+                if (job.txId >= 0 || job.player != player) return false;
+                job.release();
+                return true;
+            });
+        queue.add(new CaptureJob(player, request));
     }
 
     @SubscribeEvent
@@ -105,6 +124,7 @@ public class ServerCaptureQueue {
         CaptureJob job = queue.peek();
         if (job == null) return;
         if (!job.valid()) {
+            job.release();
             queue.poll();
             return;
         }
@@ -114,6 +134,7 @@ public class ServerCaptureQueue {
         }
         if (job.failed) {
             queue.remove();
+            job.release();
             job.reject();
             return;
         }
@@ -122,6 +143,14 @@ public class ServerCaptureQueue {
         int read = 0;
         PerfTrace.push("worldReads");
         while (job.cursor < job.total() && read < (job.txId < 0 ? 8192 : READS_PER_TICK)) {
+            if (job.request.cells != null) {
+                int selected = job.request.cells.nextSetBit(job.cursor);
+                if (selected < 0) {
+                    job.cursor = job.total();
+                    break;
+                }
+                job.cursor = selected;
+            }
             Vec3DInt pos = job.posAt(job.cursor++);
             if (job.txId < 0 && !job.world.blockExists(pos.x(), pos.y(), pos.z())) {
                 job.failed = true;
@@ -130,7 +159,20 @@ public class ServerCaptureQueue {
             Block blk = WorldUtils.getBlock(job.world, pos);
             if (blk != null && blk != Blocks.air) {
                 int meta = WorldUtils.getBlockMetadata(job.world, pos);
-                job.results.add(pos.toBlockOp(Block.getIdFromBlock(blk), meta));
+                int id = Block.getIdFromBlock(blk);
+                if (job.request.cells != null && blk.hasTileEntity(meta)) {
+                    int handle = job.request.first + job.captured;
+                    if (job.captured >= job.request.remaining
+                            || !TileSnapshots.forPlayer(job.player)
+                                    .captureRequested(
+                                            job.world, handle, pos.x(), pos.y(), pos.z(), job.request.trusted)) {
+                        job.failed = true;
+                        break;
+                    }
+                    job.results.add(new int[] {pos.x(), pos.y(), pos.z(), id, meta, handle});
+                    job.captured++;
+                    read += 127;
+                } else job.results.add(pos.toBlockOp(id, meta));
             }
             read++;
         }
@@ -138,9 +180,11 @@ public class ServerCaptureQueue {
 
         if (job.failed) {
             queue.remove();
+            job.release();
             job.reject();
         } else if (job.cursor >= job.total()) {
             queue.poll();
+            job.release();
             PerfTrace.push("sendCaptureResponse results=" + job.results.size());
             PacketCaptureResponse.sendChunked(job.player, job.txId, job.origin, job.dims, job.results);
             PerfTrace.pop();

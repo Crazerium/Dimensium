@@ -7,6 +7,7 @@ package github.thehighcruw.dimensium.editor.window;
 import com.github.bsideup.jabel.Desugar;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.editor.history.MaterialMatcher;
 import github.thehighcruw.dimensium.editor.history.TileMaterial;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.overlay.OverlayRenderer;
@@ -89,12 +90,15 @@ abstract class AbstractReplaceWindow extends ToggleableWindow {
         if (completeMappings.isEmpty()) return;
 
         List<int[]> ops = new ArrayList<>();
+        var matcher = new MaterialMatcher();
         outer:
         for (long key : sel.getSelectedBlocks()) {
             Vec3DInt coord = SelectionState.unpack(key);
             Block worldBlock = WorldUtils.getBlock(world, coord);
             int worldMeta = WorldUtils.getBlockMetadata(world, coord);
             for (BlockMapping mapping : completeMappings) {
+                if (Block.getBlockFromItem(mapping.source().getItem()) != worldBlock
+                        || !matcher.matches(mapping.source(), world, coord)) continue;
                 int[] op = buildBlockOp(coord, worldBlock, worldMeta, mapping);
                 if (op != null) {
                     ops.add(op);
@@ -107,12 +111,12 @@ abstract class AbstractReplaceWindow extends ToggleableWindow {
 
     private void applyPalettes(SelectionState sel, World world) {
         if (find.palette.isEmpty() || replacement.palette.isEmpty()) return;
-        var matches = new java.util.HashMap<Block, java.util.Set<Integer>>();
+        var matches = new java.util.HashMap<Block, List<ItemStack>>();
+        var matcher = new MaterialMatcher();
         for (var item : find.palette) {
             Block block = Block.getBlockFromItem(item.getItem());
             if (block != null && block != Blocks.air)
-                matches.computeIfAbsent(block, ignored -> new java.util.HashSet<>())
-                        .add(item.getItemDamage());
+                matches.computeIfAbsent(block, ignored -> new ArrayList<>()).add(item);
         }
         int weight = replacement.totalPaletteWeight();
         var random = java.util.concurrent.ThreadLocalRandom.current();
@@ -120,7 +124,16 @@ abstract class AbstractReplaceWindow extends ToggleableWindow {
         for (long key : sel.getSelectedBlocks()) {
             Vec3DInt pos = SelectionState.unpack(key);
             var variants = matches.get(WorldUtils.getBlock(world, pos));
-            if (variants == null || flag && !variants.contains(WorldUtils.getBlockMetadata(world, pos))) continue;
+            if (variants == null) continue;
+            boolean found = false;
+            for (var variant : variants) {
+                if (flag && variant.getItemDamage() != WorldUtils.getBlockMetadata(world, pos)) continue;
+                if (matcher.matches(variant, world, pos)) {
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) continue;
             var target = replacement.samplePaletteAt(random.nextInt(weight));
             var block = Block.getBlockFromItem(target.getItem());
             if (block != null) ops.add(TileMaterial.palette(pos, target));

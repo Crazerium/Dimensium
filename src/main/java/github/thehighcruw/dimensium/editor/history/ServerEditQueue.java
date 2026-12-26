@@ -34,8 +34,7 @@ import net.minecraft.world.World;
  *
  * Flow per edit:
  * Tick 0 (capture): before-state is read from the world, PacketHistoryEntry sent to client.
- * Tick 1..N (drain): BLOCKS_PER_TICK blocks written via chunk internals (no per-block lighting).
- * Tick N+1 (finalize): sky light recalculated per affected chunk; clients notified.
+ * Drain section runs, then spread lighting updates and client notifications across ticks.
  *
  * drainPlayer() forces a full synchronous flush before undo/redo.
  */
@@ -43,10 +42,7 @@ public class ServerEditQueue {
 
     public static final ServerEditQueue INSTANCE = new ServerEditQueue();
 
-    /**
-     * Blocks applied per server tick. Lighting is deferred to finalize, so this
-     * can be much higher than the old 300. At 20 TPS = 40,000 blocks/sec.
-     */
+    // Sparse and special edits retain their original per-tick budget.
     private static final int BLOCKS_PER_TICK = 2000;
     // Let PlayerManager coalesce dense edits into section updates. Budget notifications
     // across the entire edit, not separately for every affected chunk.
@@ -67,7 +63,17 @@ public class ServerEditQueue {
         final boolean report;
         final boolean supportsProgress;
         boolean cancelRequested;
-        int notified, notifyTicks;
+        int notified, notifyTicks, writeTicks;
+        java.util.Iterator<Long> lighting;
+        int lightIndex, litChunks;
+
+        void reportUpdates() {
+            if (!report) return;
+            int done = litChunks + lightIndex + notified;
+            int total = affectedChunks.size() + 2 * ops.size();
+            PacketHandler.CHANNEL.sendTo(
+                    new PacketEditProgress(txId, PacketEditProgress.UPDATING, done, total), player);
+        }
 
         void report(int phase, int completed) {
             if (report
@@ -207,7 +213,7 @@ public class ServerEditQueue {
                 continue;
             }
 
-            // Phase 1: apply blocks at BLOCKS_PER_TICK rate.
+            // Dense sections use a separate budget. Keep linked tiles in their atomic group.
             if (edit.cancelRequested && edit.cursor == 0) {
                 edit.report(PacketEditProgress.CANCELLED, 0);
                 edit.report(PacketEditProgress.DONE, 0);
@@ -219,16 +225,22 @@ public class ServerEditQueue {
                 stopAtCursor(edit);
                 PerfTrace.push("applyBlocks");
                 int start = edit.cursor;
-                while (edit.cursor < edit.ops.size() && edit.cursor - start < BLOCKS_PER_TICK) {
-                    if (!applyNext(edit)) break;
+                long deadline = System.nanoTime() + 4000000L;
+                while (edit.cursor < edit.ops.size() && edit.cursor - start < 8192) {
+                    int end = Math.min(start + 8192, denseEnd(edit.ops, edit.before, edit.cursor));
+                    if (end - edit.cursor >= 128) {
+                        if (!writeSection(edit, end)) break;
+                    } else {
+                        int limit = Math.min(end, start + BLOCKS_PER_TICK);
+                        if (limit <= edit.cursor) break;
+                        while (edit.cursor < limit) if (!applyNext(edit)) break;
+                    }
+                    if (System.nanoTime() >= deadline) break;
                 }
                 PerfTrace.pop();
-                if (edit.cursor < edit.ops.size()
-                        && (edit.cursor == BLOCKS_PER_TICK || edit.cursor % (5 * BLOCKS_PER_TICK) == 0)) {
+                if (edit.cursor < edit.ops.size() && (edit.writeTicks++ % 5 == 0)) {
                     edit.report(PacketEditProgress.WRITING, edit.cursor);
                 }
-                // When drain completes, do skylight + light recalc in the same tick
-                // (cheap), then build pendingNotify for the throttled notify phase.
                 if (edit.cursor >= edit.ops.size()) {
                     edit.batch.neighbors.finish(edit.world);
                     edit.before = null;
@@ -239,25 +251,19 @@ public class ServerEditQueue {
                         PerfTrace.end(10);
                         continue;
                     }
-                    PerfTrace.push("skylightAndLightRecalc chunks=" + edit.affectedChunks.size());
-                    EditHistory.skylightAndLightRecalc(edit.world, edit.affectedChunks, edit.ops);
-                    PerfTrace.pop();
-                    PerfTrace.push("buildPendingNotify ops=" + edit.ops.size());
-                    edit.report(PacketEditProgress.UPDATING, 0);
+                    edit.lighting = edit.affectedChunks.iterator();
+                    edit.reportUpdates();
                     edit.pendingNotify = new HashMap<>();
-                    for (int[] op : edit.ops) {
-                        long ck = sectionKey(op);
-                        edit.pendingNotify
-                                .computeIfAbsent(ck, k -> new ArrayDeque<>())
-                                .add(op);
-                    }
-                    PerfTrace.pop();
                 }
                 PerfTrace.end(10);
                 continue;
             }
 
             // Send whole sections together whenever they fit in the remaining budget.
+            if (edit.lighting != null && !finishLighting(edit)) {
+                if (++edit.notifyTicks % 5 == 0) edit.reportUpdates();
+                continue;
+            }
             if (edit.pendingNotify != null && !edit.pendingNotify.isEmpty()) {
                 PerfTrace.begin("[SERVER] notifyBlocks sections=" + edit.pendingNotify.size());
                 PerfTrace.push("markBlockForUpdate");
@@ -269,13 +275,13 @@ public class ServerEditQueue {
                     edit.report(PacketEditProgress.DONE, edit.notified);
                     q.poll();
                 } else if (++edit.notifyTicks % 5 == 0) {
-                    edit.report(PacketEditProgress.UPDATING, edit.notified);
+                    edit.reportUpdates();
                 }
             }
         }
     }
 
-    static long sectionKey(int[] op) {
+    public static long sectionKey(int[] op) {
         // Chunk coordinates inside the world border fit in 22 bits each.
         return ((long) (op[0] >> 4) << 26) | (((op[2] >> 4) & 0x3fffffL) << 4) | (op[1] >> 4);
     }
@@ -393,6 +399,70 @@ public class ServerEditQueue {
             Dimensium.logger.error("Edit failed at {}, {}, {} for block {}", op[0], op[1], op[2], op[3], e);
             return false;
         }
+    }
+
+    private static boolean finishLighting(PendingEdit edit) {
+        long deadline = System.nanoTime() + 4000000L;
+        while (edit.lighting.hasNext()) {
+            long key = edit.lighting.next();
+            edit.litChunks++;
+            var chunk = edit.world.getChunkFromChunkCoords((int) (key >> 32), (int) key);
+            if (chunk != null) chunk.generateSkylightMap();
+            if (System.nanoTime() >= deadline) return false;
+        }
+        while (edit.lightIndex < edit.ops.size()) {
+            var op = edit.ops.get(edit.lightIndex++);
+            edit.world.func_147451_t(op[0], op[1], op[2]);
+            edit.pendingNotify
+                    .computeIfAbsent(sectionKey(op), k -> new ArrayDeque<>())
+                    .add(op);
+            if ((edit.lightIndex & 63) == 0 && System.nanoTime() >= deadline) return false;
+        }
+        edit.lighting = null;
+        return true;
+    }
+
+    static int denseEnd(List<int[]> ops, int[][] before, int start) {
+        long section = sectionKey(ops.get(start));
+        int end = start;
+        while (end < ops.size() && end - start < 4096) {
+            int[] op = ops.get(end);
+            if (op.length != 5 || op[4] > 15 || before[end].length != 5 || sectionKey(op) != section) break;
+            end++;
+        }
+        return Math.max(start + 1, end);
+    }
+
+    // One chunk lookup per dense run. Use the modded Chunk setter for lighting hooks and extended IDs.
+    private static boolean writeSection(PendingEdit edit, int end) {
+        var first = edit.ops.get(edit.cursor);
+        int x = first[0] >> 4, z = first[2] >> 4;
+        var chunk = edit.world.getChunkFromChunkCoords(x, z);
+        edit.affectedChunks.add(WorldUtils.packChunkKey(x, z));
+        while (edit.cursor < end) {
+            int i = edit.cursor;
+            var op = edit.ops.get(i);
+            var pos = Vec3DInt.from(op[0], op[1], op[2]);
+            var target = Block.getBlockById(op[3]);
+            try {
+                edit.batch.neighbors.record(pos, Block.getBlockById(edit.before[i][3]), target);
+                int meta = WorldUtils.adjustMetaForPlacement(target, op[4]);
+                if (!chunk.func_150807_a(op[0] & 15, op[1], op[2] & 15, target, meta)
+                        && (chunk.getBlock(op[0] & 15, op[1], op[2] & 15) != target
+                                || chunk.getBlockMetadata(op[0] & 15, op[1], op[2] & 15) != meta))
+                    throw new IllegalStateException("Chunk rejected block");
+                edit.cursor++;
+            } catch (RuntimeException error) {
+                Dimensium.logger.error("Section write failed at {}", pos, error);
+                write(edit.world, edit.tiles, edit.before[i], op[3], false, edit.batch);
+                edit.cancelRequested = true;
+                stopAtCursor(edit);
+                chunk.setChunkModified();
+                return false;
+            }
+        }
+        chunk.setChunkModified();
+        return true;
     }
 
     private static boolean applyNext(PendingEdit edit) {

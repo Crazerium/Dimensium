@@ -7,7 +7,9 @@ package github.thehighcruw.dimensium.shared;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.Dimensium;
+import github.thehighcruw.dimensium.editor.history.ServerEditQueue;
 import github.thehighcruw.dimensium.editor.history.SourceGuard;
+import github.thehighcruw.dimensium.editor.history.TileTransform;
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMaskRegistry;
 import github.thehighcruw.dimensium.editor.tool.selecting.BooleanOp;
 import github.thehighcruw.dimensium.network.PacketBlockList;
@@ -36,6 +38,20 @@ public class BlockSender {
     // queue on disconnect prevents a late chunk from a previous world reaching a new server.
     private static volatile Session session = new Session();
 
+    // Group ordinary large edits before sending. The same order is retained for partial undo.
+    static List<int[]> sectionOrder(List<int[]> ops) {
+        if (ops.size() <= 2000) return ops;
+        for (var op : ops) if (op.length != 5 || op[4] > 15) return ops;
+        var sections = new java.util.LinkedHashMap<Long, List<int[]>>();
+        for (var op : ops)
+            sections.computeIfAbsent(ServerEditQueue.sectionKey(op), key -> new ArrayList<>())
+                    .add(op);
+        if (sections.size() == 1) return ops;
+        var sorted = new ArrayList<int[]>(ops.size());
+        for (var section : sections.values()) sorted.addAll(section);
+        return sorted;
+    }
+
     static final class Session {
 
         final Map<Integer, java.util.function.BiConsumer<Integer, List<int[]>>> onApplied = new ConcurrentHashMap<>();
@@ -48,6 +64,7 @@ public class BlockSender {
         void stageChunks(List<int[]> ops, String action, int txId, boolean skipHistory) {
             if (ops.isEmpty()) return;
             if (!skipHistory) {
+                ops = sectionOrder(ops);
                 if (ops.stream().anyMatch(SourceGuard::guarded)) {
                     var placements = new ArrayList<int[]>(ops.size());
                     for (int[] op : ops) placements.add(SourceGuard.placement(op));
@@ -56,12 +73,18 @@ public class BlockSender {
             }
             for (int start = 0; start < ops.size(); ) {
                 int end = Math.min(start + CHUNK_SIZE, ops.size());
-                // 1,400 extended rows occupy at most 30,800 bytes.
-                for (int i = start; i < end; i++)
-                    if (ops.get(i).length > 5) {
-                        end = Math.min(end, start + 1400);
+                // Include the optional 32-bit orientation and leave room for the action label.
+                int bytes = 0;
+                for (int i = start; i < end; i++) {
+                    var row = ops.get(i);
+                    bytes += row.length == 9
+                            ? 31
+                            : row.length < 6 ? 18 : row.length > 6 && TileTransform.detailed(row[6]) ? 26 : 22;
+                    if (bytes > 30800) {
+                        end = i;
                         break;
                     }
+                }
                 packets.add(new PacketBlockList(
                         new ArrayList<>(ops.subList(start, end)), action, txId, end == ops.size(), skipHistory));
                 start = end;

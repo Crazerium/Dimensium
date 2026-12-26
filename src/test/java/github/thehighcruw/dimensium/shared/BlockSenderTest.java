@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.shared;
 
 import static org.junit.Assert.*;
 
+import github.thehighcruw.dimensium.editor.history.ServerEditQueue;
 import github.thehighcruw.dimensium.network.PacketBlockList;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
@@ -20,7 +21,8 @@ public class BlockSenderTest {
     public void tileHandlesSurviveChunkingAndWireRoundTrip() throws Exception {
         BlockSender.Session session = new BlockSender.Session();
         List<int[]> ops = new ArrayList<>();
-        for (int i = 0; i < 3200; i++) ops.add(new int[] {i, 60, 8, 121, 3, i + 1});
+        for (int i = 0; i < 3200; i++)
+            ops.add(i % 2 == 0 ? new int[] {i, 60, 8, 121, 3, i + 1, 0x40000040} : new int[] {i, 60, 8, 121, 3, i + 1});
         session.stageChunks(ops, "Move", 33, false);
         int n = 0;
         for (PacketBlockList packet : session.packets) {
@@ -46,7 +48,15 @@ public class BlockSenderTest {
         for (int i = 0; i < 27000; i++) ops.add(new int[] {i / 900, i / 30 % 30, i % 30, 1, 0});
         session.stageChunks(ops, "Paste", 42, false);
 
-        assertSame(ops, session.pendingAfterOps.get(42));
+        List<int[]> ordered = session.pendingAfterOps.get(42);
+        assertEquals(new java.util.HashSet<>(ops), new java.util.HashSet<>(ordered));
+        var visited = new java.util.HashSet<Long>();
+        long previous = Long.MIN_VALUE;
+        for (var op : ordered) {
+            long section = ServerEditQueue.sectionKey(op);
+            if (section != previous) assertTrue(visited.add(section));
+            previous = section;
+        }
         int count = 0;
         for (PacketBlockList packet : session.packets) {
             assertEquals(42, packet.transactionId);
@@ -61,7 +71,7 @@ public class BlockSenderTest {
             } finally {
                 buffer.release();
             }
-            for (int[] op : packet.blocks) assertArrayEquals(ops.get(count++), op);
+            for (int[] op : packet.blocks) assertArrayEquals(ordered.get(count++), op);
             assertEquals(count == ops.size(), packet.isFinalChunk);
         }
         assertEquals(ops.size(), count);

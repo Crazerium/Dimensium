@@ -38,6 +38,8 @@ import github.thehighcruw.dimensium.editor.tool.selecting.magic.ColourControls;
 import github.thehighcruw.dimensium.editor.tool.selecting.magic.MagicSelectToolState;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.tool.state.MirrorOrigin;
+import github.thehighcruw.dimensium.editor.tool.state.TransformPivot;
+import github.thehighcruw.dimensium.editor.tool.utility.ruler.GuideManipulator;
 import github.thehighcruw.dimensium.editor.tool.utility.ruler.RulerToolState;
 import github.thehighcruw.dimensium.editor.window.SidebarAction;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
@@ -289,6 +291,21 @@ public class KeyHandler {
         if (!DimensiumEditorMode.INSTANCE.isActive()) handleKey();
     }
 
+    private boolean handleGuideKey(int key, int mods) {
+        if (StackPlacement.INSTANCE.active()) return false;
+        var guides = RulerToolState.INSTANCE;
+        boolean undo = matches(key, mods, Dimensium.actionUndo, Dimensium.actionUndoMods);
+        boolean redo = matches(key, mods, Dimensium.actionRedo, Dimensium.actionRedoMods)
+                || key == Keyboard.KEY_Z && mods == (Dimensium.MOD_CTRL | Dimensium.MOD_SHIFT);
+        if ((undo || redo) && guides.step(redo)) return true;
+        if (mods == 0 && GuideManipulator.key(key)) {
+            heldShortcut = key;
+            return true;
+        }
+
+        return false;
+    }
+
     public void handleKey() {
         int key = Keyboard.getEventKey();
         boolean down = Keyboard.getEventKeyState();
@@ -399,6 +416,10 @@ public class KeyHandler {
         // ── Overlay-only bindings ─────────────────────────────────────────────
         if (DimensiumEditorMode.INSTANCE.isActive()) {
             int mods = currentMods();
+            if (key == Keyboard.KEY_ESCAPE && TransformPivot.editing() != null) {
+                TransformPivot.editing().stopPicking();
+                return;
+            }
             var mirror = MirrorOrigin.editing();
             if (mirror != null) {
                 if (key == Keyboard.KEY_ESCAPE) mirror.cancel();
@@ -407,6 +428,7 @@ public class KeyHandler {
                 return;
             }
             var paste = ClipboardPlacementState.INSTANCE;
+            if (editor.getSelectedTool() == Tool.RULER && !paste.active && handleGuideKey(key, mods)) return;
             if (paste.active && paste.command.key(paste, key, ch, mods)) return;
             MoveToolState moveCommandTarget = MoveToolState.INSTANCE;
             if (DimensiumConfig.selectionTransforms

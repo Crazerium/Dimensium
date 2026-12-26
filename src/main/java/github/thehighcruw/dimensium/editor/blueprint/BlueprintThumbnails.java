@@ -24,6 +24,44 @@ import net.minecraft.block.Block;
 // Generate missing sidecars serially. Never touch the live clipboard or OpenGL on a worker.
 public final class BlueprintThumbnails {
 
+    private static final class Job {
+
+        final File file;
+        final long version;
+        final Blueprint blueprint;
+        final Map<Integer, Integer> colors;
+        final Map<Integer, TileVisuals.Visual> visuals;
+        final java.util.Iterator<Map.Entry<Integer, TileVisuals.Visual>> iterator;
+        final Map<net.minecraft.nbt.NBTTagCompound, List<TileVisuals.Box>> cache = new java.util.HashMap<>();
+
+        Job(File file, long version, Blueprint blueprint, Map<Integer, Integer> colors) {
+            this.file = file;
+            this.version = version;
+            this.blueprint = blueprint;
+            this.colors = colors;
+            visuals = TileVisuals.read(blueprint.tileArchive(), blueprint.tileCount());
+            iterator = visuals.entrySet().iterator();
+        }
+
+        boolean prepare() {
+            int budget = 8;
+            while (iterator.hasNext() && budget > 0) {
+                var entry = iterator.next();
+                var visual = entry.getValue();
+                if (visual.shape() == null) continue;
+                var parts = cache.get(visual.shape());
+                if (parts == null) {
+                    budget--;
+                    parts = ArchitectureThumbnail.boxes(visual.shape());
+                    cache.put(visual.shape(), parts);
+                }
+                entry.setValue(new TileVisuals.Visual(visual.block(), parts, null, false));
+            }
+            return !iterator.hasNext();
+        }
+    }
+
+    private volatile Job ready;
     private long revision = -1;
     private List<Map.Entry<File, Blueprint>> entries = java.util.Collections.emptyList();
     private int index;
@@ -38,6 +76,14 @@ public final class BlueprintThumbnails {
     public void tick() {
         var registry = BlueprintRegistry.INSTANCE;
         if (registry.isLoading() || (pending != null && !pending.isDone())) return;
+        var job = ready;
+        if (job != null) {
+            if (job.prepare()) {
+                ready = null;
+                pending = CompletableFuture.runAsync(() -> generate(job));
+            }
+            return;
+        }
         if (revision != registry.revision()) {
             revision = registry.revision();
             entries = new ArrayList<>(registry.getAll());
@@ -51,7 +97,7 @@ public final class BlueprintThumbnails {
                     || BlueprintIO.sidecarFor(file).exists()) continue;
             if (colors == null) colors = BlockColorCache.INSTANCE.snapshot();
             var snapshot = colors;
-            pending = CompletableFuture.runAsync(() -> generate(file, limit, snapshot));
+            pending = CompletableFuture.runAsync(() -> load(file, limit, snapshot));
             break;
         }
     }
@@ -60,7 +106,7 @@ public final class BlueprintThumbnails {
         return d.x() > 0 && d.y() > 0 && d.z() > 0 && d.x() <= limit / d.y() / d.z();
     }
 
-    private static void generate(File file, int limit, Map<Integer, Integer> colors) {
+    private void load(File file, int limit, Map<Integer, Integer> colors) {
         long version = file.lastModified();
         try {
             if (!file.isFile() || file.length() > 33554432) return;
@@ -68,7 +114,17 @@ public final class BlueprintThumbnails {
             if (!fits(bp.clipDim(), limit)
                     || bp.offsets().isEmpty()
                     || bp.offsets().size() > limit) return;
-            var image = render(bp, colors);
+            ready = new Job(file, version, bp, colors);
+        } catch (Exception error) {
+            Dimensium.logger.warn("Cannot load preview for {}", file, error);
+        }
+    }
+
+    private static void generate(Job job) {
+        var file = job.file;
+        long version = job.version;
+        try {
+            var image = render(job.blueprint, job.colors, job.visuals);
             if (!file.isFile() || version != file.lastModified()) return;
             var out = BlueprintIO.sidecarFor(file).toPath();
             var data = new java.io.ByteArrayOutputStream();
@@ -106,7 +162,8 @@ public final class BlueprintThumbnails {
                 new int[] {cx - d, cx, cx + w, centerX}, new int[] {cy + d / 2, cy, cy + w / 2, centerY}, 4);
     }
 
-    static BufferedImage render(Blueprint bp, Map<Integer, Integer> colors) {
+    private static BufferedImage render(
+            Blueprint bp, Map<Integer, Integer> colors, Map<Integer, TileVisuals.Visual> visuals) {
         var image = new BufferedImage(256, 256, BufferedImage.TYPE_INT_ARGB);
         var graphics = image.createGraphics();
         try {
@@ -116,17 +173,11 @@ public final class BlueprintThumbnails {
             var dim = bp.clipDim();
             double unit = 232.0 / Math.max((double) dim.x() + dim.z(), dim.y() + .5 * (dim.x() + dim.z()));
             var ids = new java.util.HashMap<String, Integer>();
-            var visuals = TileVisuals.read(bp.tileArchive(), bp.tileCount());
             for (var item : blocks) {
                 if ("minecraft:air".equals(item.registryName())) continue;
                 var visual = visuals.get(item.snapshot());
                 if (visual != null && visual.block().equals(item.registryName())) {
                     var shapes = visual.parts();
-                    if (visual.shape() != null) {
-                        var shape = visual.shape();
-                        shapes = java.util.Collections.singletonList(new TileVisuals.Box(
-                                0, 0, 0, 16, 16, 16, shape.getString("BaseName"), shape.getInteger("BaseData"), -1));
-                    }
                     for (var box : shapes) {
                         int tint = box.rgb();
                         if (tint < 0) {

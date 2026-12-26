@@ -23,6 +23,15 @@ import org.lwjgl.opengl.GL11;
  */
 public class RotationGizmo {
 
+    public void filterHover(int onlyAxis) {
+        int index = hoveredAxis.ordinal() - 1;
+        if (index >= 0 && !visible(index, onlyAxis)) hoveredAxis = Axis.NONE;
+    }
+
+    private static boolean visible(int index, int onlyAxis) {
+        return onlyAxis == -1 || onlyAxis == index || onlyAxis <= -2 && index != -2 - onlyAxis;
+    }
+
     public enum Axis {
         NONE,
         X,
@@ -87,7 +96,7 @@ public class RotationGizmo {
         Tessellator wt = Tessellator.instance;
 
         for (int a = 0; a < 3; a++) {
-            if (onlyAxis >= 0 && a != onlyAxis) continue;
+            if (!visible(a, onlyAxis)) continue;
             boolean hot = hoveredAxis == AXES[a];
             Vec3DFloat col = AXIS_COL[a];
             Vec3DFloat p1 = ARC_P1[a], p2 = ARC_P2[a];

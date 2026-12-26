@@ -237,8 +237,7 @@ public final class CameraTarget {
         Vec3DDouble half = max.minus(min).plus(1).toDouble().times(0.5);
         Vec3DDouble center = min.toDouble().plus(half);
         if (move.active && !box.active && move.pivot.custom()) {
-            Vec3DDouble origin = move.gizmoPos()
-                    .plus(move.pivot.worldOffset(move.scale, move.rot).toDouble());
+            Vec3DDouble origin = move.gizmoPos().plus(move.pivotOffset().toDouble());
             half = half.plus(origin.minus(center).abs());
             center = origin;
         }

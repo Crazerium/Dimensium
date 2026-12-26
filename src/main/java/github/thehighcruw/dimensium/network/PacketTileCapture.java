@@ -22,7 +22,15 @@ public final class PacketTileCapture implements IPacket {
     private static final AtomicInteger NEXT = new AtomicInteger();
     private final List<int[]> entries = new ArrayList<>();
 
-    private int exportCount;
+    private int exportCount, exportFirst;
+
+    public static void requestArchive(int first, int count) {
+        var packet = new PacketTileCapture();
+        packet.exportCount = count;
+        packet.exportFirst = first;
+        PacketHandler.CHANNEL.sendToServer(packet);
+    }
+
     private boolean trusted;
 
     public static int reserve(int count) {
@@ -57,6 +65,7 @@ public final class PacketTileCapture implements IPacket {
     public void encode(PacketBuffer buf) {
         buf.writeShort(entries.size());
         buf.writeInt(exportCount);
+        if (entries.isEmpty()) buf.writeInt(exportFirst);
         for (int[] row : entries) for (int value : row) buf.writeInt(value);
         if (trusted) buf.writeBoolean(true);
     }
@@ -65,7 +74,13 @@ public final class PacketTileCapture implements IPacket {
     public void decode(PacketBuffer buf) throws IOException {
         int n = buf.readUnsignedShort();
         exportCount = buf.readInt();
-        if (n == 0 || exportCount < 0 || exportCount > TileArchive.MAX_TILES || n > 1024)
+        if (n == 0) {
+            if (buf.readableBytes() != 4 || exportCount <= 0) throw new IOException("Invalid archive request");
+            exportFirst = buf.readInt();
+            if (exportFirst <= 0 || exportFirst > Integer.MAX_VALUE - exportCount)
+                throw new IOException("Invalid archive handle");
+        }
+        if (exportCount < 0 || exportCount > TileArchive.MAX_TILES || n > 1024)
             throw new IOException("Tile capture too large");
         for (int i = 0; i < n; i++) entries.add(new int[] {buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt()});
         trusted = buf.isReadable() && buf.readBoolean();
@@ -79,7 +94,7 @@ public final class PacketTileCapture implements IPacket {
         for (int[] row : entries)
             if (row[0] > 0) snapshots.captureRequested(player.worldObj, row[0], row[1], row[2], row[3], trusted);
         if (exportCount > 0) {
-            int first = entries.get(entries.size() - 1)[0] - exportCount + 1;
+            int first = entries.isEmpty() ? exportFirst : entries.get(entries.size() - 1)[0] - exportCount + 1;
             if (first > 0)
                 PacketTileArchive.download(player, first, exportCount, snapshots.exportTiles(first, exportCount));
         }

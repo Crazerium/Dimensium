@@ -498,13 +498,26 @@ public class SelectionRenderer {
         if (cps.active) {
             cps.command.update(cps);
             if (cps.preview != null && cps.showPreview) renderProposalPreview(mc, camPos, cps.preview);
-            if (MirrorOrigin.editing() == null && (!cameraMoving || gizmoDragging)) {
+            if (MirrorOrigin.editing() == null
+                    && TransformPivot.editing() == null
+                    && (!cameraMoving || gizmoDragging)) {
                 Vec3DDouble cpsCenter = cps.center();
-                cps.viewPlaneGizmo.render(cpsCenter, camPos);
-                cps.getPlaneTranslationGizmo().render(cpsCenter, camPos, cps.translationRotation());
-                cps.getAxisTranslationGizmo().render(cpsCenter, camPos, cps.translationRotation());
-                cps.getScalingGizmo().render(cpsCenter, camPos, cps.rot);
-                cps.getRotationGizmo().render(cpsCenter, camPos, cps.rotationAxes());
+                if (cps.command.handles()) {
+                    int axis = cps.command.visibleAxis();
+                    if (cps.command.scaling) cps.getScalingGizmo().render(cpsCenter, camPos, cps.rot, axis);
+                    else if (cps.command.rotating)
+                        cps.getRotationGizmo().render(cpsCenter, camPos, cps.rotationAxes(), axis);
+                    else {
+                        cps.viewPlaneGizmo.render(cpsCenter, camPos);
+                        cps.getAxisTranslationGizmo().render(cpsCenter, camPos, cps.translationRotation(), axis);
+                    }
+                } else {
+                    cps.viewPlaneGizmo.render(cpsCenter, camPos);
+                    cps.getPlaneTranslationGizmo().render(cpsCenter, camPos, cps.translationRotation());
+                    cps.getAxisTranslationGizmo().render(cpsCenter, camPos, cps.translationRotation());
+                    cps.getScalingGizmo().render(cpsCenter, camPos, cps.rot);
+                    cps.getRotationGizmo().render(cpsCenter, camPos, cps.rotationAxes());
+                }
             }
         }
 
@@ -630,6 +643,8 @@ public class SelectionRenderer {
         PerfTrace.pop();
 
         // ── Orbit pivot marker ────────────────────────────────────────────────────
+        var editingPivot = TransformPivot.editing();
+        if (editingPivot != null) editingPivot.arrows.render(editingPivot.point(), camPos, Vec3DFloat.ZERO);
         var mirror = MirrorOrigin.current();
         if (DimensiumEditorMode.INSTANCE.isActive() && mirror != null && mirror.point() != null) {
             if (DimensiumConfig.showMirrorPlane && mirror.enabled()) renderMirrorPlanes(mirror, camPos);
@@ -730,7 +745,8 @@ public class SelectionRenderer {
             Vec3DDouble gizmoPos = ms.gizmoPos();
             ms.corners.render(ms, camPos);
             if (ms.command.handles()) {
-                if (ms.command.scaling) ms.getScalingGizmo().render(gizmoPos, camPos, ms.scalingAxes());
+                if (ms.command.scaling)
+                    ms.getScalingGizmo().render(gizmoPos, camPos, ms.scalingAxes(), ms.command.visibleAxis());
                 else if (ms.command.rotating)
                     ms.getRotationGizmo().render(gizmoPos, camPos, ms.rotationAxes(), ms.command.visibleAxis());
                 else {

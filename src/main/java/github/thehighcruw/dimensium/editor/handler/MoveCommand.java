@@ -76,7 +76,7 @@ public final class MoveCommand {
     }
 
     public int visibleAxis() {
-        return exclude || inverse ? -1 : axis;
+        return (exclude || inverse) && axis >= 0 ? -2 - axis : axis;
     }
 
     public void mouse() {
@@ -92,6 +92,7 @@ public final class MoveCommand {
             rotating = r;
             scaling = s;
             axis = a;
+            exclude = inv;
         }
     }
 
@@ -163,7 +164,7 @@ public final class MoveCommand {
         } else {
             if (key == Keyboard.KEY_X || key == Keyboard.KEY_Y || key == Keyboard.KEY_Z) {
                 direction = null;
-                exclude = !rotating && (mods & Dimensium.MOD_SHIFT) != 0;
+                exclude = (mods & Dimensium.MOD_SHIFT) != 0;
                 axis = DimensiumConfig.mapAxis(key == Keyboard.KEY_X ? 0 : key == Keyboard.KEY_Y ? 1 : 2);
             } else if (key == Keyboard.KEY_BACK && input.isEmpty()) {
                 direction = null;
@@ -216,7 +217,13 @@ public final class MoveCommand {
             RotationGizmo.Axis a =
                     axis == 0 ? RotationGizmo.Axis.X : axis == 1 ? RotationGizmo.Axis.Y : RotationGizmo.Axis.Z;
             if (direction != null) amount *= direction.get(axis);
-            move.rotate(AnchorSnap.rotate(rotation, a, amount, direction != null || move.useWorldRotation()));
+            if (exclude) {
+                var result = rotation;
+                for (var axisValue :
+                        new RotationGizmo.Axis[] {RotationGizmo.Axis.X, RotationGizmo.Axis.Y, RotationGizmo.Axis.Z})
+                    if (axisValue != a) result = AnchorSnap.rotate(result, axisValue, amount, move.useWorldRotation());
+                move.rotate(result);
+            } else move.rotate(AnchorSnap.rotate(rotation, a, amount, direction != null || move.useWorldRotation()));
         } else {
             Vec3DFloat r = move.translationRotation();
             Vec3DFloat d = direction == null

@@ -48,7 +48,7 @@ Press **Enter**, **Ctrl+V** or **Confirm paste** to place the blocks. Press **Es
 
 ## Recovering a cut
 
-The editor writes a recovery copy before removing blocks. Copy, Cut and Move can request ordinary blocks in existing chunks beyond the client view. Press **Esc** to cancel a pending request. A remote read covers at most 256 chunks and 1,000,000 cells. Load special blocks locally first. If the selection exceeds the limit, the read fails or the recovery copy cannot be saved, the cut stops. The next cut replaces the recovery copy.
+The editor writes a recovery copy before removing blocks. Copy, Cut and Move can request selected cells and supported tile snapshots from existing chunks beyond the client view. Press **Esc** to cancel a pending request. A remote read covers up to 4,096 chunks and 4,194,304 selected cells. Side length and snapshot limits still apply. If the selection exceeds a limit, the read fails or the recovery copy cannot be saved, the cut stops. The next cut replaces the recovery copy.
 
 After a restart, use **Ctrl+Z** to undo the cut at its original location if it is the latest history entry. Otherwise, open **Clipboard → Load last cut**, then use **Paste** to choose a location. The recovery file lives under `dimensium_history/<player UUID>/` and ends in `.cut.dblueprint`.
 

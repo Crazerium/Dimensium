@@ -21,6 +21,15 @@ import org.lwjgl.opengl.GL11;
  */
 public class TranslationGizmo {
 
+    public void filterHover(int onlyAxis) {
+        int index = hoveredAxis.ordinal() - 1;
+        if (index >= 0 && !visible(index, onlyAxis)) hoveredAxis = Axis.NONE;
+    }
+
+    private static boolean visible(int index, int onlyAxis) {
+        return onlyAxis == -1 || onlyAxis == index || onlyAxis <= -2 && index != -2 - onlyAxis;
+    }
+
     public enum Axis {
         NONE,
         X,
@@ -111,7 +120,7 @@ public class TranslationGizmo {
         Tessellator tessellator = Tessellator.instance;
 
         for (int a = 0; a < 3; a++) {
-            if (onlyAxis >= 0 && a != onlyAxis) continue;
+            if (!visible(a, onlyAxis)) continue;
             boolean hot = hoveredAxis == AXES[a];
             Vec3DFloat color = hot ? Vec3DFloat.ONE : AXIS_COL[a];
 
@@ -214,7 +223,7 @@ public class TranslationGizmo {
         double bestDist = (HIT_PX * DimensiumConfig.gizmoHit);
 
         for (int a = 0; a < 3; a++) {
-            if (onlyAxis >= 0 && a != onlyAxis) continue;
+            if (!visible(a, onlyAxis)) continue;
             Vec3DFloat dir = rotatedAxis(R, a);
             Vec2DDouble tip = proj.project(pos.plus(dir.toDouble().times(scaledArm)));
             if (tip == null) continue;

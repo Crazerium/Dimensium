@@ -4,12 +4,17 @@
  */
 package github.thehighcruw.dimensium.editor.handler;
 
+import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.DimensiumEditorMode;
+import github.thehighcruw.dimensium.editor.history.TileArchive;
+import github.thehighcruw.dimensium.editor.history.TileVisuals;
 import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.tool.Tool;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.network.PacketCaptureRequest;
 import github.thehighcruw.dimensium.network.PacketHandler;
+import github.thehighcruw.dimensium.network.PacketTileArchive;
+import github.thehighcruw.dimensium.network.PacketTileCapture;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import java.util.HashMap;
@@ -25,13 +30,21 @@ public final class RemoteSelection {
 
     private static int sequence;
     private static RemoteSelection pending;
-    private final int id = --sequence;
+    private int id;
+    private static final Vec3DInt SIZE = Vec3DInt.from(16, 256, 16);
+    private final Map<Vec3DInt, java.util.BitSet> slices = new java.util.LinkedHashMap<>();
+    private final Map<Long, SelectionState.BlockData> blocks = new HashMap<>();
+    private final int first = PacketTileCapture.reserve(TileArchive.MAX_TILES);
+    private final PacketTileArchive.Receiver receiver = new PacketTileArchive.Receiver();
+    private int captured, total;
+    private Vec3DInt corner;
+    private boolean waiting;
     private final World world = Minecraft.getMinecraft().theWorld;
     private final SelectionState selection = SelectionState.INSTANCE;
     private final long version = selection.renderVersion;
     private final Tool tool = DimensiumEditorMode.INSTANCE.getSelectedTool();
     private final Consumer<Map<Long, SelectionState.BlockData>> receive;
-    private final long started = System.nanoTime();
+    private long started = System.nanoTime();
 
     private RemoteSelection(Consumer<Map<Long, SelectionState.BlockData>> receive) {
         this.receive = receive;
@@ -39,14 +52,87 @@ public final class RemoteSelection {
 
     public static boolean request(Consumer<Map<Long, SelectionState.BlockData>> receive) {
         var sel = SelectionState.INSTANCE;
-        if (!sel.hasSelection() || !PacketCaptureRequest.validRegion(sel.min(), sel.max())) return false;
+        if (!sel.hasSelection()
+                || sel.size() > 4194304
+                || sel.min().y() < 0
+                || sel.max().y() > 255) return false;
         if (pending != null && pending.current() && System.nanoTime() - pending.started < 60_000_000_000L) {
             StatusBar.INSTANCE.showMessage("dimensium.remote.busy");
             return true;
         }
-        pending = new RemoteSelection(receive);
-        PacketHandler.CHANNEL.sendToServer(new PacketCaptureRequest(pending.id, sel.min(), sel.max()));
-        StatusBar.INSTANCE.showMessage("dimensium.remote.busy");
+        var job = new RemoteSelection(receive);
+        for (long key : sel.getSelectedBlocks()) {
+            var p = SelectionState.unpack(key);
+            var base = Vec3DInt.from(p.x() & ~15, 0, p.z() & ~15);
+            if (!PacketCaptureRequest.validRegion(base, base.plus(Vec3DInt.from(15, 255, 15)))) return false;
+            job.slices
+                    .computeIfAbsent(base, k -> new java.util.BitSet())
+                    .set(p.minus(base).toIndex(SIZE));
+            if (job.slices.size() > 4096) return false;
+        }
+        pending = job;
+        job.total = job.slices.size();
+        job.next();
+        return true;
+    }
+
+    private void next() {
+        started = System.nanoTime();
+        if (slices.isEmpty()) {
+            if (blocks.isEmpty()) {
+                fail("dimensium.clipboard.empty");
+                return;
+            }
+            if (captured == 0) {
+                finish(null);
+                return;
+            }
+            waiting = true;
+            PacketTileCapture.requestArchive(first, captured);
+            return;
+        }
+        corner = slices.keySet().iterator().next();
+        id = --sequence;
+        PacketHandler.CHANNEL.sendToServer(PacketCaptureRequest.slice(
+                id,
+                corner,
+                slices.remove(corner),
+                first + captured,
+                TileArchive.MAX_TILES - captured,
+                DimensiumConfig.trustedTileNbt));
+        StatusBar.INSTANCE.showMessage("dimensium.remote.progress", total - slices.size(), total);
+    }
+
+    private void fail(String message) {
+        pending = null;
+        StatusBar.INSTANCE.showMessage(message);
+    }
+
+    public static boolean archive(int first, int count, PacketTileArchive packet) {
+        var job = pending;
+        if (job == null || !job.waiting || job.first != first || job.captured != count) return false;
+        var data = job.receiver.receive(packet);
+        if (data != null) {
+            if (data.length == 0) job.fail("dimensium.work.tile_archive");
+            else job.finish(data);
+        }
+        return true;
+    }
+
+    private void finish(byte[] data) {
+        pending = null;
+        if (!current()) return;
+        if (data != null) TileVisuals.INSTANCE.load(first, captured, data);
+        if (copying) selection.beginArchive(captured == 0 ? 0 : first, captured, data);
+        receive.accept(blocks);
+    }
+
+    private boolean copying;
+
+    public static boolean requestCopy(boolean cut) {
+        var previous = pending;
+        if (!request(data -> copy(cut, data))) return false;
+        if (pending != null && previous != pending) pending.copying = true;
         return true;
     }
 
@@ -67,29 +153,30 @@ public final class RemoteSelection {
     public static void complete(int id, Vec3DInt origin, Vec3DInt dims, List<int[]> rows) {
         var request = pending;
         if (request == null || request.id != id) return;
-        pending = null;
-        if (!request.current() || System.nanoTime() - request.started >= 60_000_000_000L) return;
-        if (!origin.equals(request.selection.min())
-                || !dims.equals(request.selection.max().minus(origin).plus(1))) {
-            StatusBar.INSTANCE.showMessage("dimensium.remote.failed");
+        if (!request.current() || System.nanoTime() - request.started >= 60_000_000_000L) {
+            pending = null;
             return;
         }
-        Map<Long, SelectionState.BlockData> blocks = new HashMap<>();
+        if (!origin.equals(request.corner) || !SIZE.equals(dims)) {
+            request.fail("dimensium.remote.failed");
+            return;
+        }
         for (int[] row : rows) {
             var p = Vec3DInt.from(row[0], row[1], row[2]);
-            if (!request.selection.contains(p)) continue;
             Block block = Block.getBlockById(row[3]);
-            if (block == null || block.hasTileEntity(row[4]) || row[3] > 65535) {
-                StatusBar.INSTANCE.showMessage("dimensium.remote.tile", p.x(), p.y(), p.z());
+            int handle = row.length > 5 ? row[5] : 0;
+            if (!request.selection.contains(p)
+                    || block == null
+                    || row[3] > 65535
+                    || block.hasTileEntity(row[4]) != (handle != 0)
+                    || (handle != 0 && handle != request.first + request.captured)) {
+                request.fail("dimensium.remote.failed");
                 return;
             }
-            blocks.put(SelectionState.pack(p), new SelectionState.BlockData(block, row[4]));
+            if (handle != 0) request.captured++;
+            request.blocks.put(SelectionState.pack(p), new SelectionState.BlockData(block, row[4], handle));
         }
-        if (blocks.isEmpty()) {
-            StatusBar.INSTANCE.showMessage("dimensium.clipboard.empty");
-            return;
-        }
-        request.receive.accept(blocks);
+        request.next();
     }
 
     static void copy(boolean cut, Map<Long, SelectionState.BlockData> blocks) {
@@ -98,7 +185,6 @@ public final class RemoteSelection {
         Map<Long, SelectionState.BlockData> copy = new HashMap<>();
         blocks.forEach((key, data) ->
                 copy.put(SelectionState.clipboardKey(SelectionState.unpack(key).minus(origin)), data));
-        sel.beginArchive(0, 0, null);
         sel.clipDim = sel.max().minus(origin).plus(1);
         sel.clipboard = copy;
         sel.clipboardVersion++;

@@ -4,6 +4,13 @@ All notable changes to Dimensium will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com). Run `scripts/release.sh <version>` to cut a release.
 
 ## [Unreleased]
+### Editor changes for 0.12.0
+- Resample simple LittleTiles boxes on a 16³ grid for approximate rotations. Compare saved tile data in Replace filters and support an operator allowlist for empty containers.
+- Request sparse selections and supported tile snapshots in existing distant chunks. Group dense writes by section and distribute lighting work across ticks.
+- Drag custom pivots and stretch rotated Move bounds in world space. Edit pinned measurements with transform handles and undo their changes.
+- Store named RGB swatches with folders and tags. Sample embedded GLB base color textures, optionally fill enclosed cells and use ArchitectureCraft collision geometry in generated thumbnails.
+- Edit and save local Block Reel routes and start a shared copy at a specific world tick.
+
 ### Editor changes for 0.11.0
 - Import heightmaps up to 2,048 × 2,048 with linear grayscale sampling, a terrain preview, cancellable server placement and per-session undo.
 - Keep large tile snapshot sessions on disk, add opt-in operator capture for additional tile NBT and preserve supported tile data when picking palette materials. Store saved palettes in separate files.

@@ -29,6 +29,7 @@ import github.thehighcruw.dimensium.editor.tool.selecting.magic.MagicSelectToolS
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.tool.state.EditorFiles;
 import github.thehighcruw.dimensium.editor.tool.state.MirrorOrigin;
+import github.thehighcruw.dimensium.editor.tool.state.TransformPivot;
 import github.thehighcruw.dimensium.editor.tool.utility.ruler.ProtractorOverlay;
 import github.thehighcruw.dimensium.editor.window.AnalyzeWindow;
 import github.thehighcruw.dimensium.editor.window.AutoshadeWindow;
@@ -260,6 +261,25 @@ public class OverlayRenderer {
                     handleGizmoHoverWithScale(
                             cps, mx, my, cEye, cpsCenter, cps.rot, cps.translationRotation(), cps.rotationAxes());
                     cps.getAxisTranslationGizmo().resolveOverlap(cps.viewPlaneGizmo);
+                    if (cps.command.handles()) {
+                        int axis = cps.command.visibleAxis();
+                        cps.getPlaneTranslationGizmo().hoveredPlane = PlaneTranslationGizmo.Plane.NONE;
+                        cps.getRotationGizmo().hoveredAxis = RotationGizmo.Axis.NONE;
+                        cps.getScalingGizmo().hoveredAxis = ScalingGizmo.Axis.NONE;
+                        cps.getAxisTranslationGizmo().hoveredAxis = TranslationGizmo.Axis.NONE;
+                        if (cps.command.rotating || cps.command.scaling) {
+                            cps.viewPlaneGizmo.hovered = false;
+                            if (cps.command.rotating) {
+                                cps.getRotationGizmo().updateHover(mx, my, cEye, cpsCenter, cps.rotationAxes());
+                                cps.getRotationGizmo().filterHover(axis);
+                            } else {
+                                cps.getScalingGizmo().updateHover(mx, my, cEye, cpsCenter, cps.rot);
+                                cps.getScalingGizmo().filterHover(axis);
+                            }
+                        } else
+                            cps.getAxisTranslationGizmo()
+                                    .updateHover(mx, my, cEye, cpsCenter, cps.translationRotation(), axis);
+                    }
                 }
 
                 MoveToolState ms = MoveToolState.INSTANCE;
@@ -298,6 +318,15 @@ public class OverlayRenderer {
                     }
                 }
 
+                if (ms.active && ms.command.handles()) {
+                    int axis = ms.command.visibleAxis();
+                    ms.getRotationGizmo().filterHover(axis);
+                    ms.getScalingGizmo().filterHover(axis);
+                    ms.getAxisTranslationGizmo().filterHover(axis);
+                }
+                var editingPivot = TransformPivot.editing();
+                if (editingPivot != null && !editingPivot.arrows.isDragging() && mc.renderViewEntity != null)
+                    editingPivot.arrows.updateHover(mx, my, mc.renderViewEntity, editingPivot.point(), Vec3DFloat.ZERO);
                 MirrorOrigin editing = MirrorOrigin.editing();
                 if (editing != null && !editing.arrows.isDragging() && mc.renderViewEntity != null)
                     editing.arrows.updateHover(mx, my, mc.renderViewEntity, editing.point(), Vec3DFloat.ZERO);

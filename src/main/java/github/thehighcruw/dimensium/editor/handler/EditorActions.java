@@ -198,8 +198,7 @@ public final class EditorActions {
         SelectionState sel = SelectionState.INSTANCE;
         var result = sel.captureFromWorld(Minecraft.getMinecraft().theWorld);
         if (result != SelectionState.CaptureResult.SUCCESS) {
-            if (result == SelectionState.CaptureResult.UNLOADED
-                    && RemoteSelection.request(data -> RemoteSelection.copy(cutting, data))) return false;
+            if (result == SelectionState.CaptureResult.UNLOADED && RemoteSelection.requestCopy(cutting)) return false;
             reportCaptureFailure(result);
             return false;
         }
@@ -291,7 +290,7 @@ public final class EditorActions {
             Vec3DInt pos = origin.plus(SelectionState.decodeClipboardKey(key));
             int snapshot = sel.clipboard.get(key).snapshot();
             removals.add(
-                    remote
+                    remote && snapshot == 0
                             ? SourceGuard.expect(pos.toBlockOp(0, 0), sel.clipboard.get(key))
                             : snapshot == 0
                                     ? pos.toBlockOp(0, 0)

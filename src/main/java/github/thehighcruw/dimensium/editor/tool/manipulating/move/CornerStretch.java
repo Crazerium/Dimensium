@@ -44,12 +44,19 @@ public final class CornerStretch {
                     .toDouble();
     }
 
+    static Vec3DFloat span(Mat3DFloat m, Vec3DFloat size) {
+        var x = m.mul(Vec3DFloat.from(size.x(), 0, 0)).abs();
+        var y = m.mul(Vec3DFloat.from(0, size.y(), 0)).abs();
+        var z = m.mul(Vec3DFloat.from(0, 0, size.z())).abs();
+        return x.plus(y).plus(z);
+    }
+
     private static Vec3DFloat sign(int i) {
         return Vec3DFloat.from((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1);
     }
 
     private boolean available(MoveToolState move) {
-        return enabled && !move.worldScale && !move.command.handles() && corners[0] != null;
+        return enabled && !move.command.handles() && corners[0] != null;
     }
 
     public void render(MoveToolState move, Vec3DDouble camera) {

@@ -250,7 +250,9 @@ public final class TileSnapshots {
                 Block block = Block.getBlockFromName(entry.getString("block"));
                 String type = entry.getString("type");
                 if (type.startsWith(TrustedTile.PREFIX)) {
-                    if (!trusted || TrustedTile.payload(entry.getCompoundTag("data")) == null) return false;
+                    if (!trusted
+                            || TrustedTile.payload(entry.getCompoundTag("data"), TrustedTile.listed(block)) == null)
+                        return false;
                 } else if (!nativeAdapter(type)
                         && (!DecorativeTiles.accepts(block)
                                 || DecorativeTiles.extract(entry.getCompoundTag("data")) == null)) return false;
@@ -310,7 +312,7 @@ public final class TileSnapshots {
             if (fallback) {
                 NBTTagCompound complete = new NBTTagCompound();
                 tile.writeToNBT(complete);
-                data = TrustedTile.payload(complete);
+                data = TrustedTile.payload(complete, TrustedTile.listed(tile.getBlockType()));
             }
             if (data == null) return false;
             State state = fallback
@@ -381,11 +383,15 @@ public final class TileSnapshots {
                 if (!trusted) return false;
             } else if (!nativeAdapter(state.type) && !DecorativeTiles.accepts(state.block)) return false;
             int code = op.length > 6 ? op[6] : 0;
-            if (code < 0 || code >= 48) return false;
+            if (code < 0 || (code >= 48 && !TileTransform.detailed(code))) return false;
             NBTTagCompound tag = state.data;
             if (code != 0) {
                 tag = (NBTTagCompound) tag.copy();
                 transformed.put(op, tag);
+                if (TileTransform.detailed(code)
+                        && LITTLE.equals(state.type)
+                        && MicroRotation.apply(state.data, tag, code)) return true;
+                code = TileTransform.orthogonal(code);
             }
             if (LITTLE.equals(state.type)) {
                 (before ? sources : destinations).add(Vec3DInt.from(op[0], op[1], op[2]), state.data, tag, code);
@@ -442,11 +448,17 @@ public final class TileSnapshots {
                         || op[4] > 65535) return null;
                 Block target = Block.getBlockById(op[3]);
                 if (target == null || Block.getIdFromBlock(target) != op[3]) return null;
-                if (SourceGuard.guarded(op)) {
+                int expectedTile = 0;
+                if (op.length == 9 && op[8] >= 8) {
+                    expectedTile = op[7];
+                    op = SourceGuard.placement(op);
+                    ops.set(i, op);
+                } else if (SourceGuard.guarded(op)) {
                     Block previous = world.getBlock(x, y, z);
                     int previousMeta = world.getBlockMetadata(x, y, z);
                     if (previous.hasTileEntity(previousMeta)
-                            || op[5] != SourceGuard.packed(Block.getIdFromBlock(previous), previousMeta)) return null;
+                            || (op.length == 9 ? op[7] : op[5])
+                                    != SourceGuard.packed(Block.getIdFromBlock(previous), previousMeta)) return null;
                     op = SourceGuard.placement(op);
                     ops.set(i, op);
                 }
@@ -472,7 +484,7 @@ public final class TileSnapshots {
                 int id = Block.getIdFromBlock(old);
                 if (old.hasTileEntity(meta)) {
                     // Undo of a 256x256 RGB mosaic must not consume 65,536 session handles.
-                    if (!checkedCut && TileMaterial.valid(old, meta, TileMaterial.RGB, 0)) {
+                    if (expectedTile == 0 && !checkedCut && TileMaterial.valid(old, meta, TileMaterial.RGB, 0)) {
                         var tile = world.getTileEntity(x, y, z);
                         if (tile != null && LITTLE.equals(tile.getClass().getName())) {
                             int color = TileMaterial.compactColor(extract(tile, true));
@@ -500,8 +512,8 @@ public final class TileSnapshots {
                     before[i] = new int[] {x, y, z, id, meta, key};
                     State prior = saved.get(key);
                     if (!batch.add(before[i], prior, true)) return null;
-                    if (checkedCut) {
-                        State expected = saved.get(op[5]);
+                    if (checkedCut || expectedTile != 0) {
+                        State expected = saved.get(expectedTile == 0 ? op[5] : expectedTile);
                         if (expected == null
                                 || expected.block != old
                                 || expected.meta != meta
@@ -509,7 +521,7 @@ public final class TileSnapshots {
                                 || (!DATA.equals(prior.type) && !expected.data.equals(prior.data))) return null;
                     }
                 } else {
-                    if (checkedCut) return null;
+                    if (checkedCut || expectedTile != 0) return null;
                     before[i] = new int[] {x, y, z, id, meta};
                 }
             }
@@ -577,7 +589,7 @@ public final class TileSnapshots {
         }
         if (!DATA.equals(state.type) || tag.hasKey("oc:node")) tile.readFromNBT(tag);
         if (FLOOD.equals(state.type)) placedLamps.put(tile, fixture(tag, false));
-        if (LITTLE.equals(state.type) && !LittleTileLinks.matchesTileCount(tile, state.data.getInteger("tilesCount"))) {
+        if (LITTLE.equals(state.type) && !LittleTileLinks.matchesTileCount(tile, tag.getInteger("tilesCount"))) {
             throw new IllegalStateException("LittleTiles could not restore all microblocks");
         }
         if (PIPE.equals(state.type) && !supported(tile)) {

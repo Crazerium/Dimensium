@@ -52,6 +52,10 @@ public class DimensiumConfig {
     public static boolean trustedTileNbt;
 
     @Config.Comment(
+            "Operator fallback for tested, EMPTY inventory or tank blocks. Server-side comma-separated registry names. Requires trustedTileNbt.")
+    public static String trustedEmptyContainers = "";
+
+    @Config.Comment(
             "Comma-separated registry names of tested decorative blocks. No wildcards. Also configure on the server.")
     public static String extraTileBlocks = "";
 
@@ -279,8 +283,8 @@ public class DimensiumConfig {
 
     @Config.Comment(
             "Maximum side length (per dimension) of a selection that can be copied. Sparse storage — only non-air blocks are held in memory.")
-    @Config.RangeInt(min = 1, max = 1000)
-    public static int maxCopyVolume = 256;
+    @Config.RangeInt(min = 1, max = 4096)
+    public static int maxCopyVolume = 512;
 
     @Config.Comment("Maximum number of new blocks in one Stack operation.")
     @Config.RangeInt(min = 1000, max = 16777216)

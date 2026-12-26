@@ -92,6 +92,10 @@ public final class PaletteTiles {
         return true;
     }
 
+    public static byte[] archive(ItemStack stack) {
+        return stack.getTagCompound().getByteArray(KEY);
+    }
+
     public static boolean has(ItemStack stack) {
         return stack != null && stack.hasTagCompound() && stack.getTagCompound().hasKey(KEY, 7);
     }
