@@ -177,7 +177,9 @@ public class ServerEditQueue {
 
     /** Remove pending ops for a player without applying (on logout). */
     public static void clearPlayer(UUID playerId) {
-        queues.remove(playerId);
+        var q = queues.remove(playerId);
+        if (q != null)
+            for (var edit : q) if (edit.cursor > 0 && edit.batch != null) edit.batch.neighbors.finish(edit.world);
     }
 
     @SubscribeEvent
@@ -357,7 +359,7 @@ public class ServerEditQueue {
                 last = i;
                 if (!write(world, tiles, ops.get(i), before[i][3], false, batch)) break;
                 if (i == ops.size() - 1) {
-                    batch.neighbors.finish(world);
+                    if (ops.size() == before.length) batch.neighbors.finish(world);
                     return true;
                 }
             }

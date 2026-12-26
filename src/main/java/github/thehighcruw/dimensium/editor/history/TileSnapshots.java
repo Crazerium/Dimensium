@@ -31,7 +31,7 @@ public final class TileSnapshots {
     private static final String DATA = "pcl.opensecurity.tileentity.TileEntityDataBlock";
     private static final String CARPENTER = "com.carpentersblocks.tileentity.TEBase";
     private static final String FLOOD = "de.keridos.floodlights.tileentity.TileEntityElectricFloodlight";
-    private static final String PIPE = "gregtech.api.metatileentity.BaseMetaPipeEntity";
+    private static final String PIPE = GregTechParts.PIPE;
     private static final Map<UUID, TileSnapshots> sessions = new HashMap<>();
     private final SnapshotStore saved = new SnapshotStore();
     // An undo may remove an energized lamp only while the same tile placed by this
@@ -211,6 +211,7 @@ public final class TileSnapshots {
             NBTTagCompound root = new NBTTagCompound();
             NBTTagList list = new NBTTagList();
             LittleTileLinks links = new LittleTileLinks();
+            MachineLinks buses = new MachineLinks();
             Vec3DInt origin = null;
             for (int i = 0; i < count; i++) {
                 State state = saved.get(first + i);
@@ -221,6 +222,7 @@ public final class TileSnapshots {
                                         state.block,
                                         state.type.substring(MachineSnapshot.PREFIX.length()),
                                         state.data))) return null;
+                buses.include(state.type, state.pos, state.data);
                 if (origin == null) origin = state.pos;
                 if (LITTLE.equals(state.type)) links.add(state.pos, state.data, state.data, 0);
                 NBTTagCompound entry = new NBTTagCompound();
@@ -232,7 +234,7 @@ public final class TileSnapshots {
                 entry.setIntArray("offset", new int[] {relative.x(), relative.y(), relative.z()});
                 list.appendTag(entry);
             }
-            if (!links.complete()) return null;
+            if (!links.complete() || !buses.complete()) return null;
             root.setTag("tiles", list);
             root.setInteger("version", 1);
             return TileArchive.seal(root, TileArchive.key());
@@ -260,7 +262,7 @@ public final class TileSnapshots {
                     var payload = entry.getCompoundTag("data");
                     if (!trusted
                             || !MachineSnapshot.permitted(block, name, payload)
-                            || MachineSnapshot.payload(payload, MachineSnapshot.GT.equals(name)) == null) return false;
+                            || !MachineSnapshot.validArchive(payload, name)) return false;
                 } else if (type.startsWith(TrustedTile.PREFIX)) {
                     if (!trusted
                             || TrustedTile.payload(entry.getCompoundTag("data"), TrustedTile.listed(block)) == null)
@@ -316,32 +318,27 @@ public final class TileSnapshots {
                 tile.writeToNBT(backup);
                 if (matchesLamp(backup, placedLamps.get(tile))) data = backup;
             }
-            String prefix = null;
-            if (data == null
-                    && raw
-                    && trusted
-                    && tile != null
-                    && !nativeAdapter(tile.getClass().getName())) {
-                var full = new NBTTagCompound();
-                tile.writeToNBT(full);
-                if (MachineSnapshot.accepts(tile, full)) {
-                    prefix = MachineSnapshot.PREFIX;
-                    data = MachineSnapshot.payload(
-                            full, MachineSnapshot.GT.equals(tile.getClass().getName()));
-                } else if (TrustedTile.eligible(tile)) {
-                    prefix = TrustedTile.PREFIX;
-                    data = TrustedTile.payload(full, TrustedTile.listed(tile.getBlockType()));
+            String override = null;
+            if (raw && trusted && tile != null) {
+                String type = tile.getClass().getName();
+                boolean pipe = PIPE.equals(type) && !DimensiumConfig.trustedMachineBlocks.isEmpty();
+                if (pipe || data == null && !nativeAdapter(type)) {
+                    var full = new NBTTagCompound();
+                    tile.writeToNBT(full);
+                    var descriptor = MachineSnapshot.describe(tile, full);
+                    if (descriptor != null) {
+                        override = MachineSnapshot.PREFIX + descriptor;
+                        data = MachineSnapshot.capture(full, descriptor);
+                    } else if (!pipe && TrustedTile.eligible(tile)) {
+                        override = TrustedTile.PREFIX + type;
+                        data = TrustedTile.payload(full, TrustedTile.listed(tile.getBlockType()));
+                    }
                 }
             }
             if (data == null) return false;
-            State state = prefix == null
+            State state = override == null
                     ? new State(tile, data)
-                    : new State(
-                            tile.getBlockType(),
-                            tile.getBlockMetadata(),
-                            prefix + tile.getClass().getName(),
-                            data,
-                            Vec3DInt.from(x, y, z));
+                    : new State(tile.getBlockType(), tile.getBlockMetadata(), override, data, Vec3DInt.from(x, y, z));
             if (!saved.put(key, state)) return false;
             weight += state.bytes();
             return true;
@@ -370,9 +367,34 @@ public final class TileSnapshots {
 
         final java.util.Set<Vec3DInt> machines = new java.util.HashSet<>();
         final LinkedRotation rotated = new LinkedRotation();
+        final MachineLinks machineLinks = new MachineLinks();
+        final MachineLinks sourceBuses = new MachineLinks();
+        private java.util.function.LongSupplier gridIds;
+        final Map<Integer, Long> counters = new HashMap<>();
+
+        boolean sourceMatches(int handle, State expected, State live) {
+            if (expected == null
+                    || expected.block != live.block
+                    || expected.meta != live.meta
+                    || !expected.type.equals(live.type)) return false;
+            sourceBuses.include(live.type, live.pos, live.data);
+            if (DATA.equals(live.type) || expected.data.equals(live.data)) return true;
+            if (!MachineSnapshot.onlyRuntimeChanged(live.type, expected.data, live.data)) return false;
+            counters.put(handle, live.data.getLong("mTotalRunTime"));
+            return true;
+        }
 
         boolean complete() {
-            return sources.complete() && rotated.finish(destinations) && destinations.complete();
+            if (!counters.isEmpty())
+                transformed.forEach((op, tag) -> {
+                    Long ticks = counters.get(op[5]);
+                    if (ticks != null && tag.hasKey("mTotalRunTime", 4)) tag.setLong("mTotalRunTime", ticks);
+                });
+            return sources.complete()
+                    && sourceBuses.complete()
+                    && rotated.finish(destinations)
+                    && destinations.complete()
+                    && machineLinks.resolve();
         }
 
         boolean linked() {
@@ -417,6 +439,22 @@ public final class TileSnapshots {
             } else if (!nativeAdapter(state.type) && !DecorativeTiles.accepts(state.block)) return false;
             int code = op.length > 6 ? op[6] : 0;
             if (code < 0 || (code >= 48 && !TileTransform.detailed(code))) return false;
+            if (machine) {
+                String descriptor = state.type.substring(MachineSnapshot.PREFIX.length());
+                if (gridIds == null && (GridSnapshot.supported(descriptor) || state.data.hasKey("proxy")))
+                    gridIds = GridSnapshot.allocator();
+                if (before) return true;
+                var kind = GregTechParts.kind(descriptor);
+                var transform = new TileTransform(TileTransform.orthogonal(code));
+                var copy = (NBTTagCompound) state.data.copy();
+                if (code != 0) {
+                    if (GregTechParts.gt(descriptor)) GregTechParts.turn(copy, transform, kind);
+                    else if (GridSnapshot.supported(descriptor)) GridSnapshot.turn(copy, transform);
+                }
+                if (op[5] > 0) machineLinks.add(kind, state.pos, Vec3DInt.from(op[0], op[1], op[2]), transform, copy);
+                transformed.put(op, copy);
+                return true;
+            }
             NBTTagCompound tag = state.data;
             if (code != 0) {
                 tag = (NBTTagCompound) tag.copy();
@@ -444,8 +482,6 @@ public final class TileSnapshots {
                     case FLOOD -> tag.setByte("teDirection", (byte) transform.facing(tag.getByte("teDirection")));
                     case PIPE -> tag.setByte("mConnections", (byte) transform.sides(tag.getByte("mConnections")));
                     default -> {
-                        if (machine && state.type.equals(MachineSnapshot.PREFIX + MachineSnapshot.GT))
-                            MachineSnapshot.turn(tag, transform);
                         // Other explicitly listed machines keep their native fields.
                     }
                 }
@@ -551,12 +587,8 @@ public final class TileSnapshots {
                     State prior = saved.get(key);
                     if (!batch.add(before[i], prior, true)) return null;
                     if (checkedCut || expectedTile != 0) {
-                        State expected = saved.get(expectedTile == 0 ? op[5] : expectedTile);
-                        if (expected == null
-                                || expected.block != old
-                                || expected.meta != meta
-                                || !expected.type.equals(prior.type)
-                                || (!DATA.equals(prior.type) && !expected.data.equals(prior.data))) return null;
+                        int handle = expectedTile == 0 ? op[5] : expectedTile;
+                        if (!batch.sourceMatches(handle, saved.get(handle), prior)) return null;
                     }
                 } else {
                     if (checkedCut || expectedTile != 0) return null;
@@ -617,23 +649,39 @@ public final class TileSnapshots {
             return;
         }
         TileEntity tile = world.getTileEntity(op[0], op[1], op[2]);
-        String actual = tile == null ? "" : tile.getClass().getName();
+        String actual = tile == null ? "" : GridSnapshot.tileClass(tile.getClass());
         boolean machine = state.type.startsWith(MachineSnapshot.PREFIX);
+        String descriptor = machine ? state.type.substring(MachineSnapshot.PREFIX.length()) : "";
         boolean raw = state.type.startsWith(TrustedTile.PREFIX);
         if (tile == null
                 || !(machine
-                        ? state.type.equals(MachineSnapshot.PREFIX + actual)
+                        ? MachineSnapshot.matches(descriptor, actual)
                         : raw
                                 ? state.type.equals(TrustedTile.PREFIX + actual) && TrustedTile.eligible(tile)
                                 : state.type.equals(actual))) {
             throw new IllegalStateException("Expected " + state.type + " at " + op[0] + "," + op[1] + "," + op[2]);
         }
+        if (machine) {
+            if (GregTechParts.kind(descriptor) == GregTechParts.Kind.SLAVE)
+                MachineLinks.restore(tag, Vec3DInt.from(op[0], op[1], op[2]));
+            if (GridSnapshot.supported(descriptor) || tag.hasKey("proxy")) {
+                if (batch.gridIds == null) throw new IllegalStateException("Missing AE2 grid allocator");
+                GridSnapshot.nodes(descriptor, tag, batch.gridIds);
+            }
+        }
         if (!DATA.equals(state.type) || tag.hasKey("oc:node")) tile.readFromNBT(tag);
         if (machine) {
             var actualData = new NBTTagCompound();
             tile.writeToNBT(actualData);
-            if (!MachineSnapshot.accepts(tile, tag) || !MachineSnapshot.retained(state.data, actualData))
+            String restored = MachineSnapshot.describe(tile, actualData);
+            boolean legacy = descriptor.equals(MachineSnapshot.GT)
+                    && restored != null
+                    && GregTechParts.kind(restored) == GregTechParts.Kind.BASIC;
+            if ((!legacy && !descriptor.equals(restored))
+                    || !MachineSnapshot.retained(state.data, actualData)
+                    || !MachineSnapshot.sameOrientation(descriptor, tag, actualData))
                 throw new IllegalStateException("Machine did not restore its saved state");
+            batch.neighbors.machine(Vec3DInt.from(op[0], op[1], op[2]));
         }
         if (FLOOD.equals(state.type)) placedLamps.put(tile, fixture(tag, false));
         if (LITTLE.equals(state.type) && !LittleTileLinks.matchesTileCount(tile, tag.getInteger("tilesCount"))) {

@@ -12,6 +12,7 @@ import github.thehighcruw.dimensium.editor.handler.EditorWork;
 import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.shared.BlockColorCache;
 import github.thehighcruw.dimensium.shared.SelectionState;
+import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import java.io.IOException;
 import java.io.Writer;
 import java.nio.file.Files;
@@ -24,6 +25,8 @@ import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
+import net.minecraft.util.AxisAlignedBB;
+import net.minecraft.world.World;
 
 /** Snapshot on the game thread. The writer never touches a world, registry or renderer. */
 public final class SelectionExport {
@@ -101,8 +104,13 @@ public final class SelectionExport {
                                     rgb));
                         }
                     }
-                    if (boxes.size() == start)
-                        boxes.add(new TileVisuals.Box(x, y, z, x + 16, y + 16, z + 16, "", 0, color(block, meta)));
+                    if (boxes.size() == start) {
+                        int rgb = color(block, meta);
+                        if (!block.isOpaqueCube() || !block.renderAsNormalBlock())
+                            collisionShape(world, block, at, x, y, z, rgb, boxes);
+                        if (boxes.size() == start)
+                            boxes.add(new TileVisuals.Box(x, y, z, x + 16, y + 16, z + 16, "", 0, rgb));
+                    }
                     if (region != null) {
                         var biome = world.getBiomeGenForCoords(at.x(), at.z());
                         region.add(
@@ -155,6 +163,37 @@ public final class SelectionExport {
                     });
                 },
                 () -> StatusBar.INSTANCE.showMessage("dimensium.work.cancelled"));
+    }
+
+    private static void collisionShape(
+            World world, Block block, Vec3DInt at, int x, int y, int z, int rgb, List<TileVisuals.Box> boxes) {
+        var query = AxisAlignedBB.getBoundingBox(at.x(), at.y(), at.z(), at.x() + 1, at.y() + 1, at.z() + 1);
+        var bounds = new ArrayList<AxisAlignedBB>();
+        try {
+            block.addCollisionBoxesToList(world, at.x(), at.y(), at.z(), query, bounds, null);
+        } catch (RuntimeException | LinkageError unsupported) {
+            // Some blocks require an entity or a renderer. Keep the material fallback.
+            return;
+        }
+        collisionBoxes(bounds, at, x, y, z, rgb, boxes);
+    }
+
+    private static int pixel(double value) {
+        return (int) Math.round(Math.max(0, Math.min(1, value)) * 16);
+    }
+
+    static void collisionBoxes(
+            List<AxisAlignedBB> bounds, Vec3DInt at, int x, int y, int z, int rgb, List<TileVisuals.Box> boxes) {
+        if (bounds.isEmpty() || bounds.size() > 128) return;
+        var unique = new java.util.LinkedHashSet<TileVisuals.Box>();
+        for (var b : bounds) {
+            if (b == null || !Double.isFinite(b.minX + b.minY + b.minZ + b.maxX + b.maxY + b.maxZ)) continue;
+            int a = pixel(b.minX - at.x()), c = pixel(b.minY - at.y()), d = pixel(b.minZ - at.z());
+            int u = pixel(b.maxX - at.x()), v = pixel(b.maxY - at.y()), w = pixel(b.maxZ - at.z());
+            if (a < u && c < v && d < w)
+                unique.add(new TileVisuals.Box(x + a, y + c, z + d, x + u, y + v, z + w, "", 0, rgb));
+        }
+        boxes.addAll(unique);
     }
 
     private static int color(Block block, int meta) {

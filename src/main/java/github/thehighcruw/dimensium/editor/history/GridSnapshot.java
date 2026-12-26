@@ -1,0 +1,139 @@
+/*
+ * Copyright (c) 2026 TheHighcruw
+ * SPDX-License-Identifier: MIT
+ */
+package github.thehighcruw.dimensium.editor.history;
+
+import java.lang.reflect.Method;
+import java.util.function.LongSupplier;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraftforge.common.util.ForgeDirection;
+
+/** Only work on known AE node fields. Item, pattern and filter NBT must never be treated as grid proxies. */
+final class GridSnapshot {
+
+    static final String CABLE = "appeng.tile.networking.TileCableBus";
+
+    private GridSnapshot() {}
+
+    static boolean supported(String type) {
+        return switch (type) {
+            case CABLE,
+                    "appeng.tile.networking.TileController",
+                    "appeng.tile.networking.TileEnergyCell",
+                    "appeng.tile.networking.TileDenseEnergyCell",
+                    "appeng.tile.networking.TileEnergyAcceptor",
+                    "appeng.tile.misc.TileInterface",
+                    "appeng.tile.misc.TileCharger",
+                    "appeng.tile.misc.TileQuartzGrowthAccelerator",
+                    "appeng.tile.storage.TileDrive",
+                    "appeng.tile.storage.TileChest",
+                    "appeng.tile.crafting.TileMolecularAssembler" -> true;
+            default -> false;
+        };
+    }
+
+    static String tileClass(Class<?> type) {
+        for (Class<?> c = type; c != null; c = c.getSuperclass()) if (CABLE.equals(c.getName())) return CABLE;
+        return type.getName();
+    }
+
+    private static void proxy(NBTTagCompound parent, String key, LongSupplier allocate) {
+        if (parent.hasKey(key) && !parent.hasKey(key, 10)) throw new IllegalArgumentException("Invalid grid data");
+        var old = parent.getCompoundTag(key);
+        for (Object k : old.func_150296_c())
+            if (!"p".equals(k) && !"g".equals(k) && !"k".equals(k))
+                throw new IllegalArgumentException("Unknown grid data");
+        var fresh = new NBTTagCompound();
+        fresh.setInteger("p", old.hasKey("p", 99) ? old.getInteger("p") : -1);
+        if (allocate != null) {
+            fresh.setLong("g", allocate.getAsLong());
+            fresh.setLong("k", -1L);
+        }
+        parent.setTag(key, fresh);
+    }
+
+    static void nodes(String type, NBTTagCompound data, LongSupplier allocate) {
+        if (CABLE.equals(type)) {
+            for (int i = 0; i <= 6; i++) {
+                String key = "extra:" + i;
+                if (!data.hasKey(key) && !data.hasKey("def:" + i)) continue;
+                if (!data.hasKey(key, 10) || !data.hasKey("def:" + i, 10))
+                    throw new IllegalArgumentException("Incomplete cable part");
+                var extra = data.getCompoundTag(key);
+                if (extra.getLong("freq") != 0 || extra.hasKey("linkId"))
+                    throw new IllegalArgumentException("Bound network tunnel");
+                proxy(extra, "part", allocate);
+                if (extra.hasKey("outer")) proxy(extra, "outer", allocate);
+            }
+        } else if (supported(type)
+                || GregTechParts.kind(type) == GregTechParts.Kind.ME_HATCH
+                || GregTechParts.kind(type) == GregTechParts.Kind.MASTER) {
+            proxy(data, "proxy", allocate);
+        } else if (data.hasKey("proxy")) {
+            throw new IllegalArgumentException("Unrecognized network interface");
+        }
+    }
+
+    // AE2 loads a missing g as zero. Check the API before the edit can detach a block.
+    // Allocate IDs only for actual placements, including a possible rollback.
+    static LongSupplier allocator() {
+        try {
+            var world = Class.forName("appeng.core.worlddata.WorldData")
+                    .getMethod("instance")
+                    .invoke(null);
+            var storage = Class.forName("appeng.core.worlddata.IWorldData")
+                    .getMethod("storageData")
+                    .invoke(world);
+            Method reserve =
+                    Class.forName("appeng.core.worlddata.IWorldGridStorageData").getMethod("nextGridStorage");
+            if (storage == null || !reserve.getDeclaringClass().isInstance(storage))
+                throw new IllegalStateException("AE2 world storage is unavailable");
+            return () -> {
+                try {
+                    return ((Number) reserve.invoke(storage)).longValue();
+                } catch (ReflectiveOperationException | LinkageError failure) {
+                    throw new IllegalStateException("Cannot allocate a fresh AE2 grid", failure);
+                }
+            };
+        } catch (ReflectiveOperationException | LinkageError failure) {
+            throw new IllegalStateException("Cannot access AE2 world storage", failure);
+        }
+    }
+
+    static boolean restored(NBTTagCompound expected, NBTTagCompound actual) {
+        for (String key : new String[] {"orientation_forward", "orientation_up", "pushDirection", "pointAt"})
+            if (expected.hasKey(key) && !expected.getTag(key).equals(actual.getTag(key))) return false;
+        for (int i = 0; i <= 6; i++) {
+            for (String key : new String[] {"def:" + i, "facade:" + i})
+                if (!java.util.Objects.equals(expected.getTag(key), actual.getTag(key))) return false;
+            String key = "extra:" + i;
+            if (expected.hasKey(key)
+                    && (!actual.hasKey(key, 10)
+                            || !MachineSnapshot.retained(expected.getCompoundTag(key), actual.getCompoundTag(key))))
+                return false;
+        }
+        return true;
+    }
+
+    static void turn(NBTTagCompound tag, TileTransform transform) {
+        for (String key : new String[] {"orientation_forward", "orientation_up"}) {
+            if (!tag.hasKey(key, 8)) continue;
+            int side = ForgeDirection.valueOf(tag.getString(key)).ordinal();
+            if (side < 6)
+                tag.setString(
+                        key,
+                        ForgeDirection.getOrientation(transform.facing(side)).name());
+        }
+        for (String k : new String[] {"pointAt", "pushDirection"}) MachineSnapshot.rotateSide(tag, k, transform);
+        for (String prefix : new String[] {"def:", "extra:", "facade:"}) {
+            var copy = new NBTTagCompound();
+            for (int i = 0; i < 6; i++)
+                if (tag.hasKey(prefix + i)) {
+                    copy.setTag(prefix + transform.facing(i), tag.getTag(prefix + i));
+                    tag.removeTag(prefix + i);
+                }
+            for (Object key : copy.func_150296_c()) tag.setTag(key.toString(), copy.getTag(key.toString()));
+        }
+    }
+}

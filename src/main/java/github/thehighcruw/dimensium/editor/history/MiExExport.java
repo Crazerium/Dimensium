@@ -42,6 +42,8 @@ final class MiExExport {
 
     private final Map<Variant, Integer> variants = new LinkedHashMap<>();
     private final Map<Integer, String> biomes = new HashMap<>();
+    // Legacy Anvil has only a byte per column. Preserve overflow IDs and positions outside that stream.
+    private final Map<Long, int[]> extendedBiomes = new LinkedHashMap<>();
     private final Map<Long, Map<Long, List<Cell>>> regions = new LinkedHashMap<>();
     private final Set<Integer> colors = new HashSet<>();
 
@@ -81,6 +83,7 @@ final class MiExExport {
             data = index & 15;
         }
         biomes.put(biome, biomeName);
+        if (biome < 0 || biome > 255) extendedBiomes.putIfAbsent(key(x, z), new int[] {x, z, biome});
         regions.computeIfAbsent(key(x >> 9, z >> 9), k -> new LinkedHashMap<>())
                 .computeIfAbsent(key(x >> 4, z >> 4), k -> new ArrayList<>())
                 .add(new Cell(x, y, z, id, data, biome));
@@ -219,6 +222,7 @@ final class MiExExport {
         json(translation.resolve("block_ids.json"), java.util.Collections.singletonList(data));
         json(folder.resolve("variants.json"), originals);
         json(folder.resolve("biome-ids.json"), biomes);
+        if (!extendedBiomes.isEmpty()) json(folder.resolve("extended-biomes.json"), extendedBiomes.values());
     }
 
     private static JsonArray xyz(int x, int y, int z) {

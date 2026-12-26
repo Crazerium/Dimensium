@@ -89,9 +89,30 @@ final class MicroRotation {
             grid[i] = source[a + 16 * b + 256 * c];
             seen[grid[i]] = true;
         }
-        // Never silently drop a small detail. Fall back to the supported quarter turn.
-        for (int i = 1; i < seen.length; i++) if (!seen[i]) return null;
+        // Inverse sampling can miss a thin strip entirely. Project just the missed parts
+        // back onto the host, without overwriting any other material. Bound work to 16³ cells.
+        for (int id = 1; id < seen.length; id++) {
+            if (seen[id]) continue;
+            int[] box = boxes.get(id - 1);
+            for (int z = box[2]; z < box[5]; z++)
+                for (int y = box[1]; y < box[4]; y++)
+                    for (int x = box[0]; x < box[3]; x++) {
+                        float a = (x - 7.5f) * sign.x(), b = (y - 7.5f) * sign.y(), c = (z - 7.5f) * sign.z();
+                        int u = pixel(a * m.r00() + b * m.r01() + c * m.r02());
+                        int v = pixel(a * m.r10() + b * m.r11() + c * m.r12());
+                        int w = pixel(a * m.r20() + b * m.r21() + c * m.r22());
+                        int cell = u + 16 * v + 256 * w;
+                        if (grid[cell] != 0) continue;
+                        grid[cell] = id;
+                        seen[id] = true;
+                    }
+            if (!seen[id]) return null;
+        }
         return merge(grid);
+    }
+
+    private static int pixel(float offset) {
+        return Math.max(0, Math.min(15, Math.round(offset + 7.5f)));
     }
 
     private static List<int[]> merge(int[] grid) {

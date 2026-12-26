@@ -7,7 +7,9 @@ package github.thehighcruw.dimensium.editor.history;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
+import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import java.io.StringWriter;
+import net.minecraft.util.AxisAlignedBB;
 import org.junit.Test;
 
 public class SelectionExportTest {
@@ -22,6 +24,20 @@ public class SelectionExportTest {
         assertTrue(obj.toString().contains("v 1.0 0.5 0.125\n"));
         assertTrue(obj.toString().contains("f 9 13 15 11\n"));
         assertEquals(12, obj.toString().split("\nf ").length - 1);
+    }
+
+    @Test
+    public void clipsWorldBoundsToTheExportedHostAtNegativeCoordinates() {
+        var at = Vec3DInt.from(-111, 94, -10);
+        var part = AxisAlignedBB.getBoundingBox(-110.75, 94.25, -10.25, -110.25, 94.75, -9);
+        var other = AxisAlignedBB.getBoundingBox(-112, 94, -10, -111, 95, -9);
+        var invalid = AxisAlignedBB.getBoundingBox(Double.NaN, 94, -10, -110, 95, -9);
+        var boxes = new java.util.ArrayList<TileVisuals.Box>();
+        SelectionExport.collisionBoxes(
+                java.util.Arrays.asList(part, part, other, invalid), at, 16, 32, 48, 0x444444, boxes);
+        assertEquals(1, boxes.size());
+        assertEquals(new TileVisuals.Box(20, 36, 48, 28, 44, 64, "", 0, 0x444444), boxes.get(0));
+        assertEquals(-10.25, part.minZ, 0);
     }
 
     @Test
@@ -59,6 +75,11 @@ public class SelectionExportTest {
                 region.close();
             }
             assertTrue(java.nio.file.Files.exists(temp.resolve("world/level.dat")));
+            assertEquals(
+                    "[[0,0,854],[1,0,854]]",
+                    new String(
+                            java.nio.file.Files.readAllBytes(temp.resolve("extended-biomes.json")),
+                            java.nio.charset.StandardCharsets.UTF_8));
             assertTrue(java.nio.file.Files.exists(
                     temp.resolve("Dimensium-MiEx/assets/dimensium/models/block/part_1.json")));
             assertTrue(java.nio.file.Files.exists(

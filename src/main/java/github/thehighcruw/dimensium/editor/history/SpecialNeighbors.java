@@ -18,6 +18,42 @@ final class SpecialNeighbors {
     private static final String CATWALK = "com.thecodewarrior.catwalks.block.BlockCatwalk";
     private static final String MULTIPART = "codechicken.multipart.BlockMultipart";
     private final Set<Vec3DInt> changed = new HashSet<>();
+    private final Set<Vec3DInt> machines = new HashSet<>();
+
+    void machine(Vec3DInt position) {
+        machines.add(position);
+    }
+
+    // GregTech's ordinary structure check runs on the controller tick after the casing
+    // and hatch pass. Never form a multiblock by copying its old hatch list.
+    private void refreshMachines(World world) {
+        boolean warned = false;
+        for (var p : machines) {
+            if (!world.blockExists(p.x(), p.y(), p.z())) continue;
+            try {
+                var tile = world.getTileEntity(p.x(), p.y(), p.z());
+                if (tile == null) continue;
+                Class<?> type = tile.getClass();
+                if (type.getName().equals(MachineSnapshot.GT) || type.getName().equals(GregTechParts.PIPE)) {
+                    type.getMethod("onMachineBlockUpdate").invoke(tile);
+                    if (type.getName().equals(GregTechParts.PIPE))
+                        type.getMethod("updateConnections").invoke(tile);
+                    else {
+                        Object meta = type.getMethod("getMetaTileEntity").invoke(tile);
+                        if (meta != null && GregTechParts.classify(meta.getClass()) == GregTechParts.Kind.MULTI)
+                            meta.getClass()
+                                    .getMethod("setStructureUpdateTime", int.class)
+                                    .invoke(meta, 1);
+                    }
+                }
+                world.notifyBlocksOfNeighborChange(p.x(), p.y(), p.z(), tile.getBlockType());
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
+                if (!warned) Dimensium.logger.warn("Could not request machine update at {}", p, failure);
+                warned = true;
+            }
+        }
+        machines.clear();
+    }
 
     void record(Vec3DInt pos, Block old, Block target) {
         if (special(old) || special(target)) changed.add(pos);
@@ -29,6 +65,7 @@ final class SpecialNeighbors {
     }
 
     void finish(World world) {
+        if (!machines.isEmpty()) refreshMachines(world);
         if (changed.isEmpty()) return;
         try {
             for (var pos : changed) {

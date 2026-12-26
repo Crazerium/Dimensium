@@ -146,7 +146,7 @@ final class LittleTileLinks {
             min = read(source, "bBox0min", UPPER);
             newMin = min.clone();
             if (code == 0) return;
-            if (source.getInteger("bSize") != 1 || source.hasKey("cutoutType"))
+            if (source.getInteger("bSize") != 1)
                 throw new IllegalArgumentException("Unsupported LittleTiles cutout transform");
             int[] max = read(source, "bBox0max", UPPER);
             int[] a = transform.map(min, 16), b = transform.map(max, 16);
@@ -157,6 +157,7 @@ final class LittleTileLinks {
                 if (newMin[axis] < 0 || newMax[axis] > 16 || newMin[axis] >= newMax[axis])
                     throw new IllegalArgumentException("Invalid little tile bounds");
             }
+            if (source.hasKey("cutoutType")) LittleCutout.turn(target, min, max, transform);
             write(target, "bBox0min", UPPER, newMin);
             write(target, "bBox0max", UPPER, newMax);
             write(target, "cVec", LOWER, newMin);

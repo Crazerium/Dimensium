@@ -4,6 +4,12 @@ All notable changes to Dimensium will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com). Run `scripts/release.sh <version>` to cut a release.
 
 ## [Unreleased]
+### Editor changes for 0.14.0
+- Extend opt-in machine snapshots to GregTech multiblock controllers, hatches, pipes and selected AE2 devices. Rebuild controller alignments and ME crafting bus links, reserve fresh AE2 grid IDs and request a structure check after placement.
+- Accept changes to the GregTech controller lifetime counter during Move while still checking resources and production state.
+- Rotate LittleTiles cutout meshes and compound conditions. Keep thin details that fall between samples on diagonal turns.
+- Export collision geometry for more blocks in OBJ and MiEx and record extended biome IDs by column.
+
 ### Editor changes for 0.13.0
 - Rebuild links and door pivots when rotating supported LittleTiles structures, including parts split by voxelization. Allocate distinct destination cells for angled tile placements.
 - Add opt-in server snapshots for specific standalone machines. Preserve inventories, fluids and stored energy, check restored resources and move the machine group in the capture tick.

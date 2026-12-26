@@ -1,0 +1,88 @@
+/*
+ * Copyright (c) 2026 TheHighcruw
+ * SPDX-License-Identifier: MIT
+ */
+package github.thehighcruw.dimensium.editor.history;
+
+import github.thehighcruw.dimensium.shared.math.Vec3DInt;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import net.minecraft.nbt.NBTTagCompound;
+
+/**
+ * A GT crafting input slave stores an absolute master coordinate. Persist its displacement
+ * instead, then resolve against the actual placed master even after a rounded rotation.
+ */
+final class MachineLinks {
+
+    private final Map<Vec3DInt, List<Vec3DInt>> masters = new HashMap<>();
+    private final List<Slave> slaves = new ArrayList<>();
+
+    @com.github.bsideup.jabel.Desugar
+    private record Slave(Vec3DInt original, Vec3DInt placed, TileTransform transform, NBTTagCompound tag) {}
+
+    private static Vec3DInt read(NBTTagCompound tag) {
+        if (!tag.hasKey("x", 99) || !tag.hasKey("y", 99) || !tag.hasKey("z", 99))
+            throw new IllegalArgumentException("Missing coordinates");
+        return Vec3DInt.from(tag.getInteger("x"), tag.getInteger("y"), tag.getInteger("z"));
+    }
+
+    private static void write(NBTTagCompound tag, Vec3DInt p) {
+        tag.setInteger("x", p.x());
+        tag.setInteger("y", p.y());
+        tag.setInteger("z", p.z());
+    }
+
+    static void relative(NBTTagCompound original, NBTTagCompound copy) {
+        if (!copy.hasKey("master")) return;
+        if (!copy.hasKey("master", 10)) throw new IllegalArgumentException("Malformed GT master");
+        var master = copy.getCompoundTag("master");
+        write(master, read(master).minus(read(original)));
+    }
+
+    static void restore(NBTTagCompound copy, Vec3DInt position) {
+        if (!copy.hasKey("master", 10)) return;
+        var master = copy.getCompoundTag("master");
+        write(master, position.plus(read(master)));
+    }
+
+    void add(GregTechParts.Kind kind, Vec3DInt from, Vec3DInt to, TileTransform transform, NBTTagCompound copy) {
+        if (kind == GregTechParts.Kind.MASTER)
+            masters.computeIfAbsent(from, k -> new ArrayList<>()).add(to);
+        if (kind == GregTechParts.Kind.SLAVE && copy.hasKey("master", 10))
+            slaves.add(new Slave(from, to, transform, copy));
+    }
+
+    /** Reject a cut or saved blueprint that would leave a bound slave unusable on paste. */
+    void include(String type, Vec3DInt origin, NBTTagCompound data) {
+        if (!type.startsWith(MachineSnapshot.PREFIX)) return;
+        var kind = GregTechParts.kind(type.substring(MachineSnapshot.PREFIX.length()));
+        if (kind == GregTechParts.Kind.MASTER || kind == GregTechParts.Kind.SLAVE)
+            add(kind, origin, origin, new TileTransform(0), data);
+    }
+
+    boolean complete() {
+        for (var slave : slaves)
+            if (!masters.containsKey(slave.original.plus(read(slave.tag.getCompoundTag("master"))))) return false;
+        return true;
+    }
+
+    boolean resolve() {
+        for (var slave : slaves) {
+            var link = slave.tag.getCompoundTag("master");
+            var d = read(link);
+            var targets = masters.get(slave.original.plus(d));
+            if (targets == null) return false;
+            var target = targets.get(0);
+            if (targets.size() > 1) {
+                int[] rotated = slave.transform.map(new int[] {d.x(), d.y(), d.z()}, 0);
+                target = slave.placed.plus(Vec3DInt.from(rotated[0], rotated[1], rotated[2]));
+                if (!targets.contains(target)) return false;
+            }
+            write(link, target.minus(slave.placed));
+        }
+        return true;
+    }
+}

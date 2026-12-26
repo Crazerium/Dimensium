@@ -200,6 +200,92 @@ public class TileTransformTest {
         }
     }
 
+    private static void cutout(NBTTagCompound tag, int type) {
+        tag.setByte("cutoutType", (byte) type);
+        tag.setByte("cutoutOrientation", (byte) 0);
+        for (String axis : new String[] {"X", "Y", "Z"}) {
+            tag.setInteger("cutoutPos" + axis, axis.equals("X") ? -2 : 0);
+            tag.setInteger("cutoutSize" + axis, axis.equals("X") ? 8 : 16);
+            tag.setBoolean("cutoutNeg" + axis, false);
+        }
+    }
+
+    @Test
+    public void mirrorsMeshRelativeToClipAndRotatesPillarConditions() {
+        var tag = part(true, 2).getCompoundTag("t0");
+        cutout(tag, 1);
+        var extra = new net.minecraft.nbt.NBTTagList();
+        var pillar = new NBTTagCompound();
+        cutout(pillar, 2);
+        pillar.setByte("cutoutFaceStart", (byte) 4);
+        pillar.setByte("cutoutFaceEnd", (byte) 2);
+        extra.appendTag(pillar);
+        tag.setTag("cutoutFurtherShapes", extra);
+        var result = (NBTTagCompound) tag.copy();
+        new LittleTileLinks.Part(Vec3DInt.ZERO, tag, result, new TileTransform(1), 1);
+        assertEquals(11, result.getInteger("bBox0minX"));
+        assertEquals(-3, result.getInteger("cutoutPosX"));
+        assertEquals(24, result.getByte("cutoutOrientation"));
+        var condition = result.getTagList("cutoutFurtherShapes", 10).getCompoundTagAt(0);
+        assertTrue(condition.getBoolean("cutoutNegX"));
+        assertEquals(5, condition.getByte("cutoutFaceStart"));
+        assertEquals(2, condition.getByte("cutoutFaceEnd"));
+        assertEquals(0, tag.getByte("cutoutOrientation"));
+    }
+
+    @Test
+    public void everyCutoutOrientationIsAPermutationUnderMirrorsAndTurns() {
+        for (int code = 0; code < 48; code++) {
+            var ids = new java.util.HashSet<Integer>();
+            for (int id = 0; id < 48; id++) {
+                int next = LittleCutout.compose(new TileTransform(code), id);
+                assertTrue(ids.add(next));
+                for (int i = 0; i < 4; i++) next = LittleCutout.compose(new TileTransform(TURN), next);
+                assertEquals(LittleCutout.compose(new TileTransform(code), id), next);
+            }
+        }
+    }
+
+    @Test
+    public void diagonalDoorWithCutoutKeepsBothEndsOfLink() {
+        var root = part(true, 2);
+        cutout(root.getCompoundTag("t0"), 1);
+        var child = part(false, 6);
+        int code = TileTransform.placement(Mat3DFloat.fromEulerDeg(0, 62, 0), Vec3DFloat.ONE);
+        var batch = new TileSnapshots.Batch();
+        int[] a = {4, 10, 5, 1, 0, 1, code}, b = {4, 10, 4, 1, 0, 2, code};
+        assertTrue(batch.add(a, new TileSnapshots.State(null, 0, TileSnapshots.LITTLE, root, Vec3DInt.ZERO), false));
+        assertTrue(batch.add(
+                b, new TileSnapshots.State(null, 0, TileSnapshots.LITTLE, child, Vec3DInt.from(1, 0, 0)), false));
+        assertTrue(batch.complete());
+        var main = batch.transformed.get(a).getCompoundTag("t0");
+        assertNotEquals(0, main.getByte("cutoutOrientation"));
+        assertEquals(-1, main.getInteger("i0coordZ"));
+        assertEquals(1, batch.transformed.get(b).getCompoundTag("t0").getInteger("coordZ"));
+    }
+
+    @Test
+    public void diagonalRotationKeepsThinCornerStripInPlacementAndPreview() {
+        var host = part(false, 0);
+        var strip = host.getCompoundTag("t0");
+        strip.setBoolean("isStructure", false);
+        strip.setInteger("color", 0x332211);
+        strip.setInteger("bBox0maxX", 1);
+        strip.setInteger("bBox0maxZ", 1);
+        var out = (NBTTagCompound) host.copy();
+        int code = TileTransform.placement(Mat3DFloat.fromEulerDeg(0, 45, 0), Vec3DFloat.ONE);
+        assertTrue(MicroRotation.apply(host, out, code));
+        var preview = TileVisuals.decode("little", TileSnapshots.LITTLE, host).transform(code);
+        assertEquals(
+                preview.parts(),
+                TileVisuals.decode("little", TileSnapshots.LITTLE, out).parts());
+        assertEquals(1, preview.parts().size());
+        var box = preview.parts().get(0);
+        assertEquals(0x332211, box.rgb());
+        assertEquals(16, box.maxY() - box.y());
+        assertTrue(box.x() != 0 || box.z() != 0);
+    }
+
     @Test
     public void partialDiagonalStructureFailsBeforePlacement() {
         var batch = new TileSnapshots.Batch();

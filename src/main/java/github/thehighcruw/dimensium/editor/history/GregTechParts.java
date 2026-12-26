@@ -1,0 +1,138 @@
+/*
+ * Copyright (c) 2026 TheHighcruw
+ * SPDX-License-Identifier: MIT
+ */
+package github.thehighcruw.dimensium.editor.history;
+
+import java.util.Locale;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.tileentity.TileEntity;
+
+/**
+ * The block registry name is shared by many unrelated GregTech machines. Bind each
+ * snapshot to its MetaTileEntity as well as its ID before accepting server-side NBT.
+ */
+final class GregTechParts {
+
+    static final String PIPE = "gregtech.api.metatileentity.BaseMetaPipeEntity";
+    private static final String IMPL = "gregtech.api.metatileentity.implementations.";
+    private static final String ME = "gregtech.common.tileentities.machines.";
+
+    private GregTechParts() {}
+
+    enum Kind {
+        BASIC,
+        POWER,
+        MULTI,
+        HATCH,
+        ME_HATCH,
+        MASTER,
+        SLAVE,
+        FLUID_PIPE,
+        ITEM_PIPE,
+        CABLE,
+        OTHER
+    }
+
+    static Kind classify(Class<?> type) {
+        for (Class<?> c = type; c != null; c = c.getSuperclass()) {
+            var kind = known(c.getName());
+            if (kind != Kind.OTHER) return kind;
+        }
+        return Kind.OTHER;
+    }
+
+    static Kind known(String name) {
+        return switch (name) {
+            case IMPL + "MTEBasicMachine" -> Kind.BASIC;
+            case IMPL + "MTEBasicGenerator", IMPL + "MTEBasicBatteryBuffer", IMPL + "MTETransformer" -> Kind.POWER;
+            case IMPL + "MTEMultiBlockBase" -> Kind.MULTI;
+            case IMPL + "MTEHatch" -> Kind.HATCH;
+            case ME + "MTEHatchInputBusME",
+                    ME + "MTEHatchInputME",
+                    ME + "outputme.MTEHatchOutputBusME",
+                    ME + "outputme.MTEHatchOutputME" -> Kind.ME_HATCH;
+            case ME + "MTEHatchCraftingInputME" -> Kind.MASTER;
+            case ME + "MTEHatchCraftingInputSlave" -> Kind.SLAVE;
+            case IMPL + "MTEFluidPipe" -> Kind.FLUID_PIPE;
+            case IMPL + "MTEItemPipe" -> Kind.ITEM_PIPE;
+            case IMPL + "MTECable" -> Kind.CABLE;
+            default -> Kind.OTHER;
+        };
+    }
+
+    static Kind kind(String descriptor) {
+        if (descriptor.equals(MachineSnapshot.GT)) return Kind.BASIC;
+        int split = descriptor.indexOf('#');
+        if (split < 0) return Kind.OTHER;
+        return Kind.valueOf(descriptor.substring(split + 1, descriptor.indexOf(':', split + 1)));
+    }
+
+    private static String descriptor(String tile, Class<?> machine) {
+        var kind = classify(machine);
+        if (kind == Kind.OTHER) return null;
+        String name = machine.getName().toLowerCase(Locale.ROOT);
+        if (name.contains("wireless")
+                || name.contains("tesseract")
+                || name.contains("linkedinputbus")
+                || name.contains("teleport")
+                || name.contains("quantumbridge")) return null;
+        return tile + "#" + kind + ":" + machine.getName();
+    }
+
+    static String describe(TileEntity tile, int id) {
+        try {
+            var type = tile.getClass();
+            if (((Number) type.getMethod("getMetaTileID").invoke(tile)).intValue() != id) return null;
+            var machine = type.getMethod("getMetaTileEntity").invoke(tile);
+            return machine == null ? null : descriptor(type.getName(), machine.getClass());
+        } catch (ReflectiveOperationException | LinkageError failure) {
+            return null;
+        }
+    }
+
+    static boolean registered(String name, int id) {
+        try {
+            var entries = (Object[]) Class.forName("gregtech.api.GregTechAPI")
+                    .getField("METATILEENTITIES")
+                    .get(null);
+            if (id <= 0 || id >= entries.length || entries[id] == null) return false;
+            if (name.equals(MachineSnapshot.GT)) return classify(entries[id].getClass()) == Kind.BASIC;
+            int split = name.indexOf('#');
+            return split >= 0 && name.equals(descriptor(name.substring(0, split), entries[id].getClass()));
+        } catch (ReflectiveOperationException | LinkageError error) {
+            return false;
+        }
+    }
+
+    static boolean gt(String name) {
+        return name.equals(MachineSnapshot.GT)
+                || name.startsWith(MachineSnapshot.GT + "#")
+                || name.startsWith(PIPE + "#");
+    }
+
+    static void turn(NBTTagCompound tag, TileTransform transform, Kind kind) {
+        if (tag.hasKey("eRotation") || tag.hasKey("eFlip")) ControllerFacing.turn(tag, transform);
+        MachineSnapshot.turn(tag, transform);
+        for (String key : new String[] {"mConnections", "mDisableInput", "mStrongRedstone"}) {
+            if (tag.hasKey(key, 1)) tag.setByte(key, (byte) transform.sides(tag.getByte(key) & 255));
+        }
+        if (tag.hasKey("mLastReceivedFrom", 1)) {
+            int from = tag.getByte("mLastReceivedFrom") & 255;
+            if (kind == Kind.FLUID_PIPE) tag.setByte("mLastReceivedFrom", (byte) transform.sides(from));
+            if (kind == Kind.ITEM_PIPE && from < 6) tag.setByte("mLastReceivedFrom", (byte) transform.facing(from));
+        }
+        if (tag.hasKey("mRedstoneSided", 7)) {
+            byte[] old = tag.getByteArray("mRedstoneSided"), sides = old.clone();
+            if (sides.length < 6) throw new IllegalArgumentException("Invalid GT side data");
+            for (int i = 0; i < 6; i++) sides[transform.facing(i)] = old[i];
+            tag.setByteArray("mRedstoneSided", sides);
+        }
+        var covers = tag.getTagList("gt.covers", 10);
+        for (int i = 0; i < covers.tagCount(); i++) {
+            var cover = covers.getCompoundTagAt(i);
+            if (!cover.hasKey("s", 1)) throw new IllegalArgumentException("Unknown GT cover side");
+            cover.setByte("s", (byte) transform.facing(cover.getByte("s")));
+        }
+    }
+}
