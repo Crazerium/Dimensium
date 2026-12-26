@@ -8,7 +8,6 @@ import github.thehighcruw.dimensium.DimensiumConfig;
 import java.util.Locale;
 import net.minecraft.block.Block;
 import net.minecraft.nbt.NBTTagCompound;
-import net.minecraft.nbt.NBTTagList;
 import net.minecraft.tileentity.TileEntity;
 
 /** A separate policy for explicitly authorized full machine snapshots. All payloads originate on this server. */
@@ -68,6 +67,10 @@ final class MachineSnapshot {
         try {
             if (kind == GregTechParts.Kind.SLAVE) MachineLinks.relative(source, copy);
             else if (copy.hasKey("master") || copy.hasKey("target.x") || copy.hasKey("controllerX")) return null;
+            if (kind == GregTechParts.Kind.TELEPORTER) MachineLinks.relativeTarget(source, copy, dimension);
+            if (kind == GregTechParts.Kind.LINKED_BUS
+                    && (!copy.hasKey("private", 1) || copy.hasKey("channel") && !copy.hasKey("channel", 8)))
+                return null;
             if (GridLinks.radio(descriptor)) GridLinks.relative(source, copy, dimension);
             if (!rollback) GridSnapshot.stripIdentity(descriptor, copy);
             GridSnapshot.nodes(descriptor, copy, null);
@@ -102,44 +105,9 @@ final class MachineSnapshot {
     }
 
     private static NBTTagCompound normalize(NBTTagCompound tag, boolean gt) {
-        if (!safe(tag, gt, 0)) return null;
+        if (!(gt ? SnapshotFields.GREGTECH : SnapshotFields.MACHINE).safe(tag)) return null;
         for (String k : new String[] {"x", "y", "z"}) tag.removeTag(k);
         return tag;
-    }
-
-    private static boolean safe(NBTTagCompound tag, boolean gt, int depth) {
-        if (depth > 32) return false;
-        // A requester embedded in a machine must not be cloned while it still owns an order.
-        if (tag.hasKey("CraftID") && !tag.getBoolean("canceled") && !tag.getBoolean("done")) return false;
-        // Never preserve storage or security IDs from an unrecognized AE proxy (e.g. on a cover).
-        if (tag.hasKey("g", 4) && (tag.hasKey("k", 4) || tag.hasKey("p", 3))) return false;
-        for (Object key : tag.func_150296_c()) {
-            String field = key.toString().toLowerCase(Locale.ROOT);
-            if (gt
-                    && depth == 0
-                    && (field.equals("mowneruuid") || field.equals("mownername"))
-                    && tag.hasKey(key.toString(), 8)) continue;
-            if (field.contains("password")
-                    || field.contains("command")
-                    || field.contains("network")
-                    || field.startsWith("oc:")
-                    || field.contains("uuid")
-                    || field.contains("owner")
-                    || field.contains("channelkey")
-                    || field.equals("nodeid")
-                    || field.equals("controller")
-                    || field.equals("gridnode")
-                    || field.equals("linkid")) return false;
-            var value = tag.getTag(key.toString());
-            if (value instanceof NBTTagCompound child && !safe(child, gt, depth + 1)) return false;
-            if (value instanceof NBTTagList list) {
-                if (list.func_150303_d() == 9) return false;
-                if (list.func_150303_d() == 10)
-                    for (int i = 0; i < list.tagCount(); i++)
-                        if (!safe(list.getCompoundTagAt(i), gt, depth + 1)) return false;
-            }
-        }
-        return true;
     }
 
     // Some mods swallow load errors. Check the stored resources before reporting success.
@@ -184,6 +152,12 @@ final class MachineSnapshot {
         if (GridSnapshot.supported(descriptor)) return GridSnapshot.restored(expected, actual);
         if (!GregTechParts.gt(descriptor)) return true;
         if (expected.getInteger("mID") != actual.getInteger("mID")) return false;
+        if (GregTechParts.kind(descriptor) == GregTechParts.Kind.TELEPORTER) {
+            for (String key : MachineLinks.TARGET) if (!expected.getTag(key).equals(actual.getTag(key))) return false;
+        }
+        if (GregTechParts.kind(descriptor) == GregTechParts.Kind.LINKED_BUS
+                && (!expected.getString("channel").equals(actual.getString("channel"))
+                        || expected.getBoolean("private") != actual.getBoolean("private"))) return false;
         for (String key : new String[] {"mFacing", "mMainFacing"})
             if (expected.hasKey(key, 99)
                     && (!actual.hasKey(key, 99) || expected.getInteger(key) != actual.getInteger(key))) return false;

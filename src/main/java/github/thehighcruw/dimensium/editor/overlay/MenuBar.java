@@ -78,6 +78,7 @@ public final class MenuBar {
     private boolean openSaveAsPopup = false;
     private boolean openChanges;
     private static final String[] CHANGE_SECTIONS = {
+        "edition18",
         "edition17",
         "edition16",
         "edition15",
@@ -556,6 +557,7 @@ public final class MenuBar {
             ImGui.textColored(0.55f, 0.79f, 1f, 1f, I18n.format(key));
             String version =
                     switch (section) {
+                        case "edition18" -> "0.18.0";
                         case "edition17" -> "0.17.0";
                         case "edition16" -> "0.16.0";
                         case "edition15" -> "0.15.0";

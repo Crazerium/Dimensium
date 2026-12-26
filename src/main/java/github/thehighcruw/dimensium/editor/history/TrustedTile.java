@@ -55,42 +55,16 @@ final class TrustedTile {
 
     static NBTTagCompound payload(NBTTagCompound original, boolean container) {
         if (!original.hasKey("id", 8) || original.getString("id").isEmpty()) return null;
-        if (!safeFields(original, 0, container)) return null;
+        if (!(container ? SnapshotFields.EMPTY_CONTAINER : SnapshotFields.DECORATION).safe(original)) return null;
         var copy = (NBTTagCompound) original.copy();
         for (String key : new String[] {"x", "y", "z"}) copy.removeTag(key);
         return copy;
     }
 
-    private static boolean safeFields(NBTTagCompound tag, int depth, boolean container) {
-        if (depth > 32) return false;
-        for (Object key : tag.func_150296_c()) {
-            String field = key.toString().toLowerCase(java.util.Locale.ROOT);
-            if (container
-                    && depth == 0
-                    && (field.equals("items") || field.equals("inventory") || field.equals("tank"))) {
-                var value = tag.getTag(key.toString());
-                if (value instanceof net.minecraft.nbt.NBTTagList empty && empty.tagCount() == 0) continue;
-                if (value instanceof NBTTagCompound empty && empty.hasNoTags()) continue;
-            }
-            if (field.contains("owner")
-                    || field.contains("password")
-                    || field.contains("network")
-                    || field.contains("inventory")
-                    || field.contains("command")
-                    || field.contains("uuid")
-                    || field.startsWith("oc:")
-                    || field.equals("items")
-                    || field.equals("tank")) return false;
-            var child = tag.getTag(key.toString());
-            if (child instanceof NBTTagCompound compound && !safeFields(compound, depth + 1, container)) return false;
-            if (child instanceof net.minecraft.nbt.NBTTagList list) {
-                // In 1.7.10 nested lists do not expose a generic element accessor.
-                if (list.func_150303_d() == 9) return false;
-                if (list.func_150303_d() == 10) {
-                    for (int i = 0; i < list.tagCount(); i++)
-                        if (!safeFields(list.getCompoundTagAt(i), depth + 1, container)) return false;
-                }
-            }
+    static boolean restored(NBTTagCompound expected, NBTTagCompound actual) {
+        for (Object key : expected.func_150296_c()) {
+            String name = key.toString();
+            if (!expected.getTag(name).equals(actual.getTag(name))) return false;
         }
         return true;
     }

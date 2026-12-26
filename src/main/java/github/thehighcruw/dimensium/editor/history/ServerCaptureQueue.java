@@ -44,6 +44,7 @@ public class ServerCaptureQueue {
         int cursor = 0;
         int chunk;
         boolean failed;
+        Vec3DInt failure;
         final PacketCaptureRequest request;
         int captured;
         boolean borrowed;
@@ -85,7 +86,12 @@ public class ServerCaptureQueue {
         }
 
         void reject() {
-            PacketCaptureResponse.sendChunked(player, txId, origin, Vec3DInt.ZERO, java.util.Collections.emptyList());
+            PacketCaptureResponse.sendChunked(
+                    player,
+                    txId,
+                    failure == null ? origin : failure,
+                    failure == null ? Vec3DInt.ZERO : PacketCaptureResponse.FAILED_CELL,
+                    java.util.Collections.emptyList());
         }
 
         CaptureJob(EntityPlayerMP player, PacketCaptureRequest request) {
@@ -153,11 +159,29 @@ public class ServerCaptureQueue {
             }
             Vec3DInt pos = job.posAt(job.cursor++);
             if (job.txId < 0 && !job.world.blockExists(pos.x(), pos.y(), pos.z())) {
+                job.failure = pos;
                 job.failed = true;
                 break;
             }
             Block blk = WorldUtils.getBlock(job.world, pos);
-            if (blk != null && blk != Blocks.air) {
+            if (job.request.sampling()) {
+                if (blk == null) {
+                    job.failure = pos;
+                    job.failed = true;
+                    break;
+                }
+                int flags = job.world.isAirBlock(pos.x(), pos.y(), pos.z()) ? PacketCaptureRequest.AIR : 0;
+                if (blk instanceof net.minecraft.block.BlockLiquid) flags |= PacketCaptureRequest.LIQUID;
+                if (job.world.canBlockSeeTheSky(pos.x(), pos.y(), pos.z())) flags |= PacketCaptureRequest.SKY;
+                job.results.add(new int[] {
+                    pos.x(),
+                    pos.y(),
+                    pos.z(),
+                    Block.getIdFromBlock(blk),
+                    WorldUtils.getBlockMetadata(job.world, pos),
+                    flags
+                });
+            } else if (blk != null && blk != Blocks.air) {
                 int meta = WorldUtils.getBlockMetadata(job.world, pos);
                 int id = Block.getIdFromBlock(blk);
                 if (job.request.cells != null && blk.hasTileEntity(meta)) {
@@ -166,6 +190,7 @@ public class ServerCaptureQueue {
                             || !TileSnapshots.forPlayer(job.player)
                                     .captureRequested(
                                             job.world, handle, pos.x(), pos.y(), pos.z(), job.request.trusted)) {
+                        job.failure = pos;
                         job.failed = true;
                         break;
                     }

@@ -36,15 +36,16 @@ final class MicroRotation {
         if (result == null) return false;
         int n = 0;
         for (var box : result) {
-            var part = (NBTTagCompound) source.getCompoundTag("t" + box[6]).copy();
-            writeBox(part, box);
+            var part =
+                    (NBTTagCompound) source.getCompoundTag("t" + box.source()).copy();
+            box.write(part);
             out.setTag("t" + n++, part);
         }
         out.setInteger("tilesCount", n);
         return true;
     }
 
-    static List<int[]> rotate(NBTTagCompound source, int code, boolean linked) {
+    static List<LittleDeformation> rotate(NBTTagCompound source, int code, boolean linked) {
         int count = source.getInteger("tilesCount");
         if (count < 1 || count > 4096) return null;
         List<int[]> boxes = new ArrayList<>(count);
@@ -70,17 +71,18 @@ final class MicroRotation {
         }
     }
 
-    static List<int[]> rotate(List<int[]> boxes, List<LittleMesh> cuts, int code) {
+    static List<LittleDeformation> rotate(List<int[]> boxes, List<LittleMesh> cuts, int code) {
         if (boxes.isEmpty() || boxes.size() > 4096) return null;
+        // A scale-only operation may carry a detailed code for an exact rotation. Keep the
+        // original cutout parameters on the ordinary orthogonal placement path.
+        if ((code & (127 | 127 << 9 | 127 << 18)) == 0) return null;
+        var nativeParts = LittleDeformation.nativeParts(boxes, cuts, code);
+        if (nativeParts != null) return nativeParts;
         int[] source = new int[4096], grid = new int[4096];
         for (int id = 0; id < boxes.size(); id++) {
             var b = boxes.get(id);
             for (int i = 0; i < 3; i++) if (b[i] < 0 || b[i + 3] > 16 || b[i] >= b[i + 3]) return null;
-            if (cuts.get(id) != null) {
-                // Precise transforms can encode a quarter turn. Preserve native cutout NBT exactly in that case.
-                if ((code & (127 | 127 << 9 | 127 << 18)) == 0) return null;
-                continue;
-            }
+            if (cuts.get(id) != null) continue;
             for (int z = b[2]; z < b[5]; z++)
                 for (int y = b[1]; y < b[4]; y++)
                     for (int x = b[0]; x < b[3]; x++) {
@@ -127,7 +129,10 @@ final class MicroRotation {
                     }
             if (!seen[id]) return null;
         }
-        return merge(grid);
+        var merged = merge(grid);
+        var result = new ArrayList<LittleDeformation>(merged.size());
+        for (int[] b : merged) result.add(new LittleDeformation(b, null, b[6]));
+        return result;
     }
 
     private static int pixel(float offset) {

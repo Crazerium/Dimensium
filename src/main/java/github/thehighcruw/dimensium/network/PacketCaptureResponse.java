@@ -26,6 +26,8 @@ import net.minecraft.network.PacketBuffer;
 /** Server → client: block data for a captured AABB. Chunked for large selections. */
 public class PacketCaptureResponse implements IPacket {
 
+    // Impossible capture dimensions. For a failed sparse read the origin is the offending block.
+    public static final Vec3DInt FAILED_CELL = Vec3DInt.from(0, 1, 0);
     private static final int CHUNK_SIZE = 1000;
 
     private int txId;

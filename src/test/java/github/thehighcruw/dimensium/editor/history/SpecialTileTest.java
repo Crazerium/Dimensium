@@ -29,7 +29,10 @@ public class SpecialTileTest {
         int code = TileTransform.placement(Mat3DFloat.fromEulerDeg(0, 45, 0), Vec3DFloat.ONE);
         assertTrue(TileTransform.detailed(code));
         assertTrue(MicroRotation.apply(tag, rotated, code));
-        assertTrue(rotated.getInteger("tilesCount") > 1);
+        assertEquals(1, rotated.getInteger("tilesCount"));
+        var plate = rotated.getCompoundTag("t0");
+        assertEquals(12, plate.getByte("cutoutType"));
+        assertNotEquals(plate.getInteger("cutoutCorner0Z"), plate.getInteger("cutoutCorner1Z"));
         assertEquals(1, tag.getInteger("tilesCount"));
         var actual = TileVisuals.decode("little", TileSnapshots.LITTLE, rotated);
         var ghost = TileVisuals.decode("little", TileSnapshots.LITTLE, tag).transform(code);
@@ -316,5 +319,133 @@ public class SpecialTileTest {
                 new int[] {0, 0, 0, 1, 0, 1},
                 new TileSnapshots.State(null, 0, MachineSnapshot.PREFIX + "mod.Machine", tag, Vec3DInt.ZERO),
                 false));
+    }
+
+    @Test
+    public void opaqueNestedListsSurviveInspectionButNestedLiveIdentitiesDoNot() {
+        var tag = new NBTTagCompound();
+        tag.setString("id", "foo:decor");
+        var matrix = new NBTTagList();
+        var row = new NBTTagList();
+        var p = new NBTTagCompound();
+        p.setIntArray("points", new int[] {12, 34, 56});
+        row.appendTag(p);
+        matrix.appendTag(row);
+        tag.setTag("matrix", matrix);
+        var before = (NBTTagCompound) tag.copy();
+        assertEquals(before, TrustedTile.payload(tag));
+        assertEquals(before, MachineSnapshot.payload(tag, false));
+        assertEquals(before, tag);
+        p.setString("nodeId", "external");
+        assertNull(TrustedTile.payload(tag));
+        assertNull(MachineSnapshot.payload(tag, false));
+        assertEquals(1, matrix.tagCount());
+        assertEquals(1, row.tagCount());
+    }
+
+    @Test
+    public void unknownDirectionFieldsRequireExactNamesAndPreserveUnderlyingTypes() {
+        var tag = new NBTTagCompound();
+        tag.setString("id", "foo:decor");
+        var nested = new NBTTagCompound();
+        nested.setString("front", "west");
+        nested.setByte("unchanged", (byte) 4);
+        tag.setTag("appearance", nested);
+        tag.setShort("side", (short) 4);
+        tag.setLong("port", 5);
+        var flip = new TileTransform(1);
+        TileDirections.apply("foo:decorator=side,foo:decor=side|appearance/front|port|side", "foo:decor", tag, flip);
+        assertTrue(tag.hasKey("side", 2));
+        assertEquals(5, tag.getShort("side"));
+        assertTrue(tag.hasKey("port", 4));
+        assertEquals(4, tag.getLong("port"));
+        assertEquals("east", nested.getString("front"));
+        assertEquals(4, nested.getByte("unchanged"));
+        var restored = (NBTTagCompound) tag.copy();
+        restored.setInteger("newDefault", 1);
+        assertTrue(TrustedTile.restored(tag, restored));
+        restored.getCompoundTag("appearance").removeTag("front");
+        assertFalse(TrustedTile.restored(tag, restored));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> TileDirections.apply("foo:decor=missing", "foo:decor", tag, flip));
+    }
+
+    @Test
+    public void projectRedDevicesRotateAllConnectionPlanesAndRetainControlBits() {
+        var tag = new NBTTagCompound();
+        var parts = new NBTTagList();
+        tag.setTag("parts", parts);
+        for (String id : new String[] {
+            "pr_solar",
+            "pr_rgate",
+            "pr_icgate",
+            "pr_fixture",
+            "pr_cagelamp",
+            "pr_cagelamp2",
+            "pr_lantern",
+            "pr_insulated",
+            "pr_fredwire",
+            "pr_pipe",
+            "pr_pt",
+            "pr_rpt",
+            "pr_netlatency",
+            "pr_netvalve",
+            "pr_lightbutton",
+            "pr_flightbutton"
+        }) {
+            var part = new NBTTagCompound();
+            part.setString("id", id);
+            part.setInteger("connMap", 0x11111);
+            part.setByte("side", (byte) 4);
+            part.setByte("orient", (byte) 17);
+            part.setByte("meta", (byte) 9);
+            if (id.equals("pr_netvalve")) part.setShort("ioflag", (short) (3 << 8));
+            parts.appendTag(part);
+        }
+        var original = tag.copy();
+        var flip = new TileTransform(1);
+        assertTrue(MultipartTiles.remap(tag, flip));
+        assertEquals(5, parts.getCompoundTagAt(7).getByte("side"));
+        assertEquals(10, parts.getCompoundTagAt(14).getByte("meta"));
+        assertEquals(3 << 10, parts.getCompoundTagAt(13).getShort("ioflag"));
+        assertTrue(MultipartTiles.remap(tag, flip));
+        assertEquals(original, tag);
+        var centre = parts.getCompoundTagAt(8);
+        centre.setInteger("connMap", 0x1041 << 4);
+        var left = parts.getCompoundTagAt(7);
+        left.setByte("side", (byte) 0);
+        left.setInteger("connMap", 0x12222);
+        assertTrue(MultipartTiles.remap(tag, flip));
+        assertEquals(0x1041 << 5, centre.getInteger("connMap"));
+        assertEquals(0x18888, left.getInteger("connMap"));
+    }
+
+    @Test
+    public void routedPipesNeverCloneLiveRouterIdsOrTravellingPayloads() {
+        var root = new NBTTagCompound();
+        var parts = new NBTTagList();
+        root.setTag("parts", parts);
+        var id = java.util.UUID.randomUUID().toString();
+        var part = new NBTTagCompound();
+        part.setString("id", "pr_rinterface");
+        part.setString("rid", id);
+        part.setByte("io", (byte) 4);
+        parts.appendTag(part);
+        var batch = new TileSnapshots.Batch();
+        var state = new TileSnapshots.State(null, 0, MultipartTiles.TYPE, root, Vec3DInt.ZERO);
+        int[] op = {1, 2, 3, 4, 0, 8, 1};
+        assertTrue(batch.add(op, state, false));
+        var copy = batch.transformed.get(op).getTagList("parts", 10).getCompoundTagAt(0);
+        assertNotEquals(id, copy.getString("rid"));
+        assertEquals(id, part.getString("rid"));
+        assertEquals(5, copy.getByte("io"));
+        var items = new NBTTagList();
+        items.appendTag(new NBTTagCompound());
+        part.setTag("chipsitems", items);
+        assertFalse(batch.add(op, state, false));
+        part.removeTag("chipsitems");
+        part.setTag("itemFlow", items);
+        assertFalse(batch.add(op, state, false));
     }
 }

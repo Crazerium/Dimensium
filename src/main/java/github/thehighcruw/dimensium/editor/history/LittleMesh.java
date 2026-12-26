@@ -88,6 +88,20 @@ public final class LittleMesh {
         return new LittleMesh(shape);
     }
 
+    NBTTagCompound deformation() {
+        return shape;
+    }
+
+    @Override
+    public boolean equals(Object other) {
+        return other instanceof LittleMesh mesh && shape.equals(mesh.shape);
+    }
+
+    @Override
+    public int hashCode() {
+        return shape.hashCode();
+    }
+
     LittleMesh turn(int[] box, TileTransform transform) {
         var tag = (NBTTagCompound) shape.copy();
         try {
@@ -98,7 +112,7 @@ public final class LittleMesh {
         }
     }
 
-    /** MiEx's legacy block models accept cuboids. Intersect each row of 16 voxel centres with the mesh. */
+    /** MiEx's legacy block models accept cuboids. Measure how much of each voxel the mesh fills. */
     static List<int[]> voxelize(List<Triangle> faces) {
         int[] grid = new int[4096];
         fill(faces, grid, 1);
@@ -113,48 +127,72 @@ public final class LittleMesh {
             if (face != null) faces.add(face);
         }
         if (fill(faces, grid, id)) return true;
-        // A very thin tip may miss every cell centre. Keep one cell on its surface, never the full clip box.
+        // A narrow cut can fall entirely outside the host after rotation. Project each face onto the
+        // host boundary, including the spans between its vertices, instead of keeping a single dot.
+        boolean any = false;
         for (var f : faces) {
-            int x = pixel(f.a.x + f.b.x + f.c.x), y = pixel(f.a.y + f.b.y + f.c.y), z = pixel(f.a.z + f.b.z + f.c.z);
-            int i = x + 16 * y + 256 * z;
-            if (grid[i] != 0) continue;
-            grid[i] = id;
-            return true;
+            int steps = 1;
+            for (int j = 0; j < 3; j++) {
+                Vertex a = f.vertex(j), b = f.vertex((j + 1) % 3);
+                double extent = Math.max(Math.abs(a.x - b.x), Math.max(Math.abs(a.y - b.y), Math.abs(a.z - b.z)));
+                steps = Math.max(steps, Math.min(32, (int) Math.ceil(extent * 16)));
+            }
+            for (int i = 0; i < steps; i++)
+                for (int j = 0; j < steps - i; j++) {
+                    double u = (i + 1d / 3) / steps, v = (j + 1d / 3) / steps, w = 1 - u - v;
+                    int x = pixel(u * f.a.x + v * f.b.x + w * f.c.x);
+                    int y = pixel(u * f.a.y + v * f.b.y + w * f.c.y);
+                    int z = pixel(u * f.a.z + v * f.b.z + w * f.c.z);
+                    int cell = x + 16 * y + 256 * z;
+                    if (grid[cell] != 0) continue;
+                    grid[cell] = id;
+                    any = true;
+                }
         }
-        return false;
+        return any;
     }
 
     private static int pixel(double sum) {
-        return Math.max(0, Math.min(15, (int) Math.floor(sum * (16d / 3))));
+        return Math.max(0, Math.min(15, (int) Math.floor(sum * 16)));
     }
 
     private static boolean fill(List<Triangle> faces, int[] grid, int id) {
         boolean any = false;
         double[] hits = new double[faces.size()];
+        // Four sub-rays per row and continuous X coverage avoid losing an entire thin face
+        // between cell centres. Offset the two axes differently to avoid shared triangle edges.
+        double[] coverage = new double[16];
         for (int z = 0; z < 16; z++)
             for (int y = 0; y < 16; y++) {
-                int count = 0;
-                for (var face : faces) {
-                    var a = face.a;
-                    var b = face.b;
-                    var c = face.c;
-                    double u = (y + .500013) / 16 - a.y, v = (z + .500037) / 16 - a.z;
-                    double by = b.y - a.y, bz = b.z - a.z, cy = c.y - a.y, cz = c.z - a.z;
-                    double det = by * cz - bz * cy;
-                    if (Math.abs(det) < 1e-12) continue;
-                    double i = (u * cz - v * cy) / det, j = (v * by - u * bz) / det;
-                    if (i >= 0 && j >= 0 && i + j <= 1) hits[count++] = a.x + i * (b.x - a.x) + j * (c.x - a.x);
-                }
-                java.util.Arrays.sort(hits, 0, count);
-                for (int i = 1; i < count; i += 2)
-                    for (int x = 0; x < 16; x++) {
-                        double p = (x + .5) / 16;
-                        int cell = x + 16 * y + 256 * z;
-                        if (p >= hits[i - 1] && p < hits[i] && grid[cell] == 0) {
-                            grid[cell] = id;
-                            any = true;
-                        }
+                java.util.Arrays.fill(coverage, 0);
+                for (int sample = 0; sample < 4; sample++) {
+                    int count = 0;
+                    for (var face : faces) {
+                        var a = face.a;
+                        var b = face.b;
+                        var c = face.c;
+                        double u = (y + .250013 + .5 * (sample & 1)) / 16 - a.y,
+                                v = (z + .250037 + .5 * (sample >> 1)) / 16 - a.z;
+                        double by = b.y - a.y, bz = b.z - a.z, cy = c.y - a.y, cz = c.z - a.z;
+                        double det = by * cz - bz * cy;
+                        if (Math.abs(det) < 1e-12) continue;
+                        double i = (u * cz - v * cy) / det, j = (v * by - u * bz) / det;
+                        if (i >= 0 && j >= 0 && i + j <= 1) hits[count++] = a.x + i * (b.x - a.x) + j * (c.x - a.x);
                     }
+                    java.util.Arrays.sort(hits, 0, count);
+                    for (int i = 1; i < count; i += 2) {
+                        double low = hits[i - 1] * 16, high = hits[i] * 16;
+                        for (int x = Math.max(0, (int) Math.floor(low)); x < 16 && x < high; x++)
+                            coverage[x] += Math.min(x + 1, high) - Math.max(x, low);
+                    }
+                }
+                for (int x = 0; x < 16; x++) {
+                    int cell = x + 16 * y + 256 * z;
+                    if (coverage[x] >= 1.5 && grid[cell] == 0) {
+                        grid[cell] = id;
+                        any = true;
+                    }
+                }
             }
         return any;
     }

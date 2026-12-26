@@ -28,6 +28,10 @@ final class LittleCutout {
 
     private LittleCutout() {}
 
+    static TileTransform orientation(int orientation) {
+        return orientation < 0 || orientation >= CODES.length ? null : new TileTransform(CODES[orientation]);
+    }
+
     static int compose(TileTransform transform, int orientation) {
         if (orientation < 0 || orientation >= BASIS.length)
             throw new IllegalArgumentException("Invalid cutout orientation");

@@ -60,6 +60,10 @@ public class DimensiumConfig {
     public static String trustedMachineBlocks = "";
 
     @Config.Comment(
+            "Optional server rules for unknown tiles only. Forge sides 0..5 or names. Comma-separated mod:block=facing|nested/side. Grants no permissions.")
+    public static String tileDirectionFields = "";
+
+    @Config.Comment(
             "Comma-separated registry names of tested decorative blocks. No wildcards. Also configure on the server.")
     public static String extraTileBlocks = "";
 

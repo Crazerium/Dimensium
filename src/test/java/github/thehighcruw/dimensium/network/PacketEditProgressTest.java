@@ -44,4 +44,20 @@ public class PacketEditProgressTest {
             }
         }
     }
+
+    @Test
+    public void boundDeviceFailureUsesExistingRejectionPacket() {
+        var buf = new PacketBuffer(Unpooled.buffer());
+        try {
+            var at = Vec3DInt.from(-29, 50, 13);
+            PacketEditProgress.deviceRejected(77, at).encode(buf);
+            org.junit.Assert.assertEquals(25, buf.readableBytes());
+            var packet = new PacketEditProgress();
+            packet.decode(buf);
+            org.junit.Assert.assertEquals("dimensium.work.bound_device_at", packet.rejectionKey());
+            org.junit.Assert.assertEquals(at, packet.failurePosition());
+        } finally {
+            buf.release();
+        }
+    }
 }

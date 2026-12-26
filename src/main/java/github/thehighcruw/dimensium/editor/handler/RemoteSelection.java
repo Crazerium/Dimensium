@@ -10,8 +10,11 @@ import github.thehighcruw.dimensium.editor.history.TileArchive;
 import github.thehighcruw.dimensium.editor.history.TileVisuals;
 import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.tool.Tool;
+import github.thehighcruw.dimensium.editor.tool.mask.MaskNode;
+import github.thehighcruw.dimensium.editor.tool.mask.RemoteMask;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.network.PacketCaptureRequest;
+import github.thehighcruw.dimensium.network.PacketCaptureResponse;
 import github.thehighcruw.dimensium.network.PacketHandler;
 import github.thehighcruw.dimensium.network.PacketTileArchive;
 import github.thehighcruw.dimensium.network.PacketTileCapture;
@@ -51,12 +54,91 @@ public final class RemoteSelection {
     }
 
     private boolean allowEmpty;
+    private MaskNode mask;
+    private final Map<Vec3DInt, RemoteSamples> samples = new HashMap<>();
+    private boolean sampling;
+    private java.util.BitSet requested;
+    private java.util.Iterator<Long> cursor;
+    private int reads, distinct;
+    private static final RemoteMask.Cell OUTSIDE = new RemoteMask.Cell(0, 0, true, false, true);
+
+    private RemoteMask.Cell plan(Vec3DInt p) {
+        if (++reads > 33554432) throw new IllegalArgumentException("Too many mask reads");
+        if (p.y() < 0 || p.y() > 255) return OUTSIDE;
+        var base = Vec3DInt.from(p.x() & ~15, 0, p.z() & ~15);
+        var cells = slices.get(base);
+        if (cells == null) {
+            if (slices.size() >= 4096 || !PacketCaptureRequest.validRegion(base, base.plus(Vec3DInt.from(15, 255, 15))))
+                throw new IllegalArgumentException("Invalid capture slice");
+            cells = new java.util.BitSet();
+            slices.put(base, cells);
+        }
+        int index = p.minus(base).toIndex(SIZE);
+        if (!cells.get(index) && ++distinct > 4194304) throw new IllegalArgumentException("Mask too large");
+        cells.set(index);
+        return OUTSIDE;
+    }
+
+    private RemoteMask.Cell read(Vec3DInt p) {
+        if (p.y() < 0 || p.y() > 255) return OUTSIDE;
+        var base = Vec3DInt.from(p.x() & ~15, 0, p.z() & ~15);
+        var slice = samples.get(base);
+        if (slice == null) throw new IllegalArgumentException("Missing mask slice");
+        return slice.read(p.minus(base).toIndex(SIZE));
+    }
+
+    private void filter(long key, Vec3DInt pos) {
+        var cell = read(pos);
+        if (cell.id() == 0 && !allowEmpty || !RemoteMask.matches(mask, pos, this::read, selection::contains)) return;
+        var block = Block.getBlockById(cell.id());
+        if (block == null) throw new IllegalArgumentException("Unknown source block");
+        if (block.hasTileEntity(cell.meta())) plan(pos);
+        else blocks.put(key, new SelectionState.BlockData(block, cell.meta()));
+    }
+
+    // Limit both expanding the mask's footprint and evaluating it on very large selections.
+    static void tick() {
+        var job = pending;
+        if (job == null) return;
+        if (!job.current()) {
+            pending = null;
+            return;
+        }
+        if (job.cursor == null) {
+            if (System.nanoTime() - job.started >= 60_000_000_000L) job.fail("dimensium.remote.failed");
+            return;
+        }
+        job.started = System.nanoTime();
+        long deadline = job.started + 3000000L;
+        try {
+            while (job.cursor.hasNext()) {
+                long key = job.cursor.next();
+                var pos = SelectionState.unpack(key);
+                if (job.sampling) {
+                    job.plan(pos);
+                    RemoteMask.matches(job.mask, pos, job::plan, job.selection::contains);
+                } else job.filter(key, pos);
+                if (System.nanoTime() >= deadline) return;
+            }
+        } catch (IllegalArgumentException ex) {
+            job.fail("dimensium.stack.remote_mask");
+            return;
+        }
+        job.cursor = null;
+        job.total = job.slices.size();
+        job.next();
+    }
 
     public static boolean request(Consumer<Map<Long, SelectionState.BlockData>> receive) {
         return request(false, receive);
     }
 
     public static boolean request(boolean allowEmpty, Consumer<Map<Long, SelectionState.BlockData>> receive) {
+        return request(allowEmpty, null, receive);
+    }
+
+    public static boolean request(
+            boolean allowEmpty, MaskNode mask, Consumer<Map<Long, SelectionState.BlockData>> receive) {
         var sel = SelectionState.INSTANCE;
         if (!sel.hasSelection()
                 || sel.size() > 4194304
@@ -68,14 +150,17 @@ public final class RemoteSelection {
         }
         var job = new RemoteSelection(receive);
         job.allowEmpty = allowEmpty;
-        for (long key : sel.getSelectedBlocks()) {
-            var p = SelectionState.unpack(key);
-            var base = Vec3DInt.from(p.x() & ~15, 0, p.z() & ~15);
-            if (!PacketCaptureRequest.validRegion(base, base.plus(Vec3DInt.from(15, 255, 15)))) return false;
-            job.slices
-                    .computeIfAbsent(base, k -> new java.util.BitSet())
-                    .set(p.minus(base).toIndex(SIZE));
-            if (job.slices.size() > 4096) return false;
+        if (mask != null) {
+            job.mask = mask;
+            job.sampling = true;
+            job.cursor = sel.getSelectedBlocks().iterator();
+            pending = job;
+            return true;
+        }
+        try {
+            for (long key : sel.getSelectedBlocks()) job.plan(SelectionState.unpack(key));
+        } catch (IllegalArgumentException invalid) {
+            return false;
         }
         pending = job;
         job.total = job.slices.size();
@@ -86,6 +171,12 @@ public final class RemoteSelection {
     private void next() {
         started = System.nanoTime();
         if (slices.isEmpty()) {
+            if (sampling) {
+                sampling = false;
+                reads = distinct = 0;
+                cursor = selection.getSelectedBlocks().iterator();
+                return;
+            }
             if (blocks.isEmpty() && !allowEmpty) {
                 fail("dimensium.clipboard.empty");
                 return;
@@ -100,13 +191,14 @@ public final class RemoteSelection {
         }
         corner = slices.keySet().iterator().next();
         id = --sequence;
+        requested = slices.remove(corner);
         PacketHandler.CHANNEL.sendToServer(PacketCaptureRequest.slice(
                 id,
                 corner,
-                slices.remove(corner),
-                first + captured,
-                TileArchive.MAX_TILES - captured,
-                DimensiumConfig.trustedTileNbt));
+                requested,
+                sampling ? 0 : first + captured,
+                sampling ? 0 : TileArchive.MAX_TILES - captured,
+                !sampling && DimensiumConfig.trustedTileNbt));
         StatusBar.INSTANCE.showMessage("dimensium.remote.progress", total - slices.size(), total);
     }
 
@@ -164,7 +256,26 @@ public final class RemoteSelection {
             pending = null;
             return;
         }
+        if (PacketCaptureResponse.FAILED_CELL.equals(dims)) {
+            pending = null;
+            StatusBar.INSTANCE.showMessage("dimensium.work.unsupported_at", origin.x(), origin.y(), origin.z());
+            return;
+        }
         if (!origin.equals(request.corner) || !SIZE.equals(dims)) {
+            request.fail("dimensium.remote.failed");
+            return;
+        }
+        if (request.sampling) {
+            try {
+                request.samples.put(origin, new RemoteSamples(origin, dims, request.requested, rows));
+            } catch (IllegalArgumentException invalid) {
+                request.fail("dimensium.remote.failed");
+                return;
+            }
+            request.next();
+            return;
+        }
+        if (request.mask != null && rows.size() != request.requested.cardinality()) {
             request.fail("dimensium.remote.failed");
             return;
         }
@@ -172,6 +283,21 @@ public final class RemoteSelection {
             var p = Vec3DInt.from(row[0], row[1], row[2]);
             Block block = Block.getBlockById(row[3]);
             int handle = row.length > 5 ? row[5] : 0;
+            if (request.mask != null) {
+                var local = p.minus(origin);
+                if ((local.x() | local.z()) >>> 4 != 0
+                        || local.y() >>> 8 != 0
+                        || !request.requested.get(local.toIndex(SIZE))) {
+                    request.fail("dimensium.remote.failed");
+                    return;
+                }
+                request.requested.clear(local.toIndex(SIZE));
+                var cell = request.read(p);
+                if (handle == 0 || cell.id() != row[3] || cell.meta() != row[4]) {
+                    request.fail("dimensium.remote.failed");
+                    return;
+                }
+            }
             if (!request.selection.contains(p)
                     || block == null
                     || row[3] > 65535

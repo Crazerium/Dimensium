@@ -390,4 +390,89 @@ public class TileTransformTest {
         assertTrue(TileTransform.detailed(diagonal));
         assertEquals(TURN, TileTransform.compose(diagonal, Mat3DFloat.fromEulerDeg(0, 45, 0), 0));
     }
+
+    @Test
+    public void containedSolidKeepsNativeFacesAndCanBeRotatedAgain() {
+        var tag = TileMaterial.colorTag(0x305070);
+        var part = tag.getCompoundTag("t0");
+        for (String axis : new String[] {"X", "Y", "Z"}) {
+            part.setInteger("bBox0min" + axis, 5);
+            part.setInteger("bBox0max" + axis, 11);
+        }
+        for (var scale : new Vec3DFloat[] {Vec3DFloat.ONE, Vec3DFloat.from(-1, 1, 1)}) {
+            int code = TileTransform.precise(Mat3DFloat.fromEulerDeg(22, 33, 44), scale);
+            var source = (NBTTagCompound) tag.copy();
+            for (int i = 0; i < 2; i++) {
+                var out = (NBTTagCompound) source.copy();
+                assertTrue(MicroRotation.apply(source, out, code));
+                assertEquals(1, out.getInteger("tilesCount"));
+                assertEquals(12, out.getCompoundTag("t0").getByte("cutoutType"));
+                assertEquals(
+                        TileVisuals.decode("little", TileSnapshots.LITTLE, source)
+                                .transform(code)
+                                .parts(),
+                        TileVisuals.decode("little", TileSnapshots.LITTLE, out).parts());
+                source = out;
+            }
+        }
+        assertFalse(part.hasKey("cutoutType"));
+    }
+
+    @Test
+    public void projectedThinCutRetainsItsSpanAndNeverOverwritesAnotherMaterial() {
+        var a = new LittleMesh.Vertex(0, 0, 0);
+        var b = new LittleMesh.Vertex(.04, 0, 0);
+        var c = new LittleMesh.Vertex(0, 1, 0);
+        var d = new LittleMesh.Vertex(.04, 1, 0);
+        var grid = new int[4096];
+        java.util.Arrays.fill(grid, 128, 144, 2);
+        assertTrue(LittleMesh.rasterize(
+                java.util.Arrays.asList(LittleMesh.Triangle.of(a, b, c), LittleMesh.Triangle.of(c, b, d)),
+                Mat3DFloat.fromEulerDeg(0, 45, 0),
+                Vec3DFloat.ONE,
+                grid,
+                1));
+        assertEquals(16, java.util.Arrays.stream(grid).filter(i -> i == 2).count());
+        assertTrue(java.util.Arrays.stream(grid).filter(i -> i == 1).count() >= 15);
+    }
+
+    @Test
+    public void separatedPartsKeepTheirOwnNativeBoundsAndColors() {
+        var host = TileMaterial.colorTag(0x102030);
+        host.setInteger("tilesCount", 2);
+        host.setTag("t1", TileMaterial.colorTag(0x405060).getCompoundTag("t0"));
+        for (int i = 0; i < 2; i++) {
+            var p = host.getCompoundTag("t" + i);
+            p.setInteger("bBox0minY", 2 + 8 * i);
+            p.setInteger("bBox0maxY", 5 + 8 * i);
+            for (String a : new String[] {"X", "Z"}) {
+                p.setInteger("bBox0min" + a, 5);
+                p.setInteger("bBox0max" + a, 11);
+            }
+        }
+        var out = (NBTTagCompound) host.copy();
+        int code = TileTransform.precise(Mat3DFloat.fromEulerDeg(0, 37, 0), Vec3DFloat.ONE);
+        assertTrue(MicroRotation.apply(host, out, code));
+        assertEquals(2, out.getInteger("tilesCount"));
+        var placed = TileVisuals.decode("little", TileSnapshots.LITTLE, out);
+        assertEquals(
+                placed.parts(),
+                TileVisuals.decode("little", TileSnapshots.LITTLE, host)
+                        .transform(code)
+                        .parts());
+        for (int i = 0; i < 2; i++) {
+            assertEquals(12, out.getCompoundTag("t" + i).getByte("cutoutType"));
+            assertEquals(i == 0 ? 0x102030 : 0x405060, placed.parts().get(i).rgb());
+        }
+    }
+
+    @Test
+    public void scaleWithQuarterTurnPreservesNativeShapeParameters() {
+        var tag = TileMaterial.colorTag(0x123456);
+        int code = TileTransform.precise(Mat3DFloat.fromEulerDeg(0, 90, 0), Vec3DFloat.from(2, 2, 2));
+        var op = new int[] {0, 0, 0, 10, 0, 12, code};
+        var batch = new TileSnapshots.Batch();
+        assertTrue(batch.add(op, new TileSnapshots.State(null, 0, TileSnapshots.LITTLE, tag, Vec3DInt.ZERO), false));
+        assertFalse(batch.transformed.get(op).getCompoundTag("t0").hasKey("cutoutType"));
+    }
 }

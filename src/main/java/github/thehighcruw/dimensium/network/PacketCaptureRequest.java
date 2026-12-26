@@ -25,6 +25,14 @@ public class PacketCaptureRequest implements IPacket {
 
     public PacketCaptureRequest() {}
 
+    // A zero handle range is reserved for source mask samples. The response carries block flags,
+    // never a reusable snapshot. Normal capture ranges still start at one.
+    public boolean sampling() {
+        return cells != null && first == 0 && remaining == 0 && !trusted;
+    }
+
+    public static final int AIR = 1, LIQUID = 2, SKY = 4;
+
     public static PacketCaptureRequest slice(
             int id, Vec3DInt corner, java.util.BitSet cells, int first, int remaining, boolean trusted) {
         var packet = new PacketCaptureRequest(id, corner, corner.plus(Vec3DInt.from(15, 255, 15)));
@@ -69,7 +77,8 @@ public class PacketCaptureRequest implements IPacket {
             first = buf.readInt();
             remaining = buf.readInt();
             trusted = buf.readBoolean();
-            if (first <= 0
+            if (first < 0
+                    || first == 0 && (remaining != 0 || trusted)
                     || remaining < 0
                     || remaining > TileArchive.MAX_TILES
                     || first > Integer.MAX_VALUE - remaining) throw new IOException("Invalid capture handles");

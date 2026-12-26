@@ -34,6 +34,17 @@ public class PacketEditProgress implements IPacket {
         return packet;
     }
 
+    public static PacketEditProgress deviceRejected(int txId, Vec3DInt failure) {
+        var packet = rejected(txId, failure);
+        packet.total = 2;
+        return packet;
+    }
+
+    String rejectionKey() {
+        if (craftingFailure()) return "dimensium.work.cpu_at";
+        return total == 2 ? "dimensium.work.bound_device_at" : "dimensium.work.unsupported_at";
+    }
+
     boolean craftingFailure() {
         return phase == REJECTED && total == 1;
     }
@@ -79,11 +90,7 @@ public class PacketEditProgress implements IPacket {
             BlockSender.complete(txId, phase == REPLAYED);
             if (phase == REJECTED) {
                 if (failure != null)
-                    StatusBar.INSTANCE.showMessage(
-                            craftingFailure() ? "dimensium.work.cpu_at" : "dimensium.work.unsupported_at",
-                            failure.x(),
-                            failure.y(),
-                            failure.z());
+                    StatusBar.INSTANCE.showMessage(rejectionKey(), failure.x(), failure.y(), failure.z());
                 else StatusBar.INSTANCE.showMessage("dimensium.work.unsupported");
             }
         } else {

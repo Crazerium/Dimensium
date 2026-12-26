@@ -19,10 +19,6 @@ final class MultipartTiles {
     private static final String[] EDGES = {
         "-Y-", "-Y+", "+Y-", "+Y+", "--Z", "+-Z", "-+Z", "++Z", "X--", "X+-", "X-+", "X++"
     };
-    // Tangent directions for the four local rotations of a gate on each support face.
-    private static final int[][] TANGENT = {
-        {3, 4, 2, 5}, {3, 5, 2, 4}, {1, 5, 0, 4}, {1, 4, 0, 5}, {1, 2, 0, 3}, {1, 3, 0, 2}
-    };
 
     private MultipartTiles() {}
 
@@ -67,23 +63,8 @@ final class MultipartTiles {
                             };
                     part.setByte("shape", (byte) ((shape & 240) | mapped));
                 }
-                case "pr_redwire", "pr_insulated", "pr_bundled", "pr_pwrlow" -> {
-                    if (!part.hasKey("side", 1)) return false;
-                    part.setByte("side", (byte) transform.facing(part.getByte("side")));
-                }
-                case "pr_fredwire", "pr_finsulated", "pr_fbundled", "pr_fpwrlow" -> {
-                    /* centred */
-                }
-                case "pr_sgate", "pr_igate", "pr_bgate", "pr_agate", "pr_tgate" -> {
-                    int orientation = part.getByte("orient") & 255;
-                    if (!part.hasKey("orient", 1) || orientation >= 24) return false;
-                    int face = transform.facing(orientation >> 2);
-                    int tangent = transform.facing(TANGENT[orientation >> 2][orientation & 3]);
-                    for (int rot = 0; rot < 4; rot++)
-                        if (TANGENT[face][rot] == tangent) part.setByte("orient", (byte) (4 * face + rot));
-                }
                 default -> {
-                    return false;
+                    if (!ProjectRedParts.remap(id, part, transform)) return false;
                 }
             }
         }

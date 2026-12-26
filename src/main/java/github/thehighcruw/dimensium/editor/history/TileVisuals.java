@@ -83,11 +83,22 @@ public final class TileVisuals {
                 var rotated = MicroRotation.rotate(boxes, cuts, code);
                 if (rotated != null) {
                     List<Box> result = new ArrayList<>(rotated.size());
-                    for (var b : rotated) {
-                        var p = parts.get(b[6]);
-                        result.add(new Box(b[0], b[1], b[2], b[3], b[4], b[5], p.material, p.meta, p.rgb));
+                    for (var piece : rotated) {
+                        var b = piece.bounds();
+                        var p = parts.get(piece.source());
+                        result.add(new Box(
+                                b[0],
+                                b[1],
+                                b[2],
+                                b[3],
+                                b[4],
+                                b[5],
+                                p.material,
+                                p.meta,
+                                p.rgb,
+                                piece.shape() == null ? null : LittleMesh.read(piece.shape())));
                     }
-                    return new Visual(block, result, null);
+                    return new Visual(block, result, null, true, linked);
                 }
             }
             code = TileTransform.orthogonal(code);

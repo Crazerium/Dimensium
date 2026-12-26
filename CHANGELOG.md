@@ -4,6 +4,13 @@ All notable changes to Dimensium will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com). Run `scripts/release.sh <version>` to cut a release.
 
 ## [Unreleased]
+### Editor changes for 0.18.0
+- Use native LittleTiles deformed boxes for compatible angled shapes. Sample complex cutouts more accurately and keep thin surfaces visible. Preserve exact quarter turns.
+- Inspect nested NBT lists and check restored data for trusted unknown tiles. Add optional per-block Forge direction mappings in `tileDirectionFields`.
+- Rotate additional ProjectRed components and pipe connections. Allocate fresh router IDs and refuse in-flight payloads.
+- Support more AE2 network devices, GregTech linked input buses and same-dimension teleporter targets. Guard bound AE2 items against duplication and deletion.
+- Apply remote Stack source masks before capturing NBT, including masks that read neighboring blocks and sky visibility. Report the failed position on a remote block read.
+
 ### Editor changes for 0.17.0
 - Keep server tile snapshots through Stamp, Path, Modify, Stack, mirrored copies, brush strokes, palette fills, pipelines and image, model and terrain imports. Group linked parts per copy and preserve source checks when mirrored copies overlap their source.
 - Use Ctrl+Enter for one approximate Path or Modify transform. For Stamp, hold Ctrl on release or press Ctrl+Enter during the stroke. Undo Path stamp settings along with points.

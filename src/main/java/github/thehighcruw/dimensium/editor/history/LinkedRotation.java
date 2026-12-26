@@ -65,12 +65,12 @@ final class LinkedRotation {
         var orientation = new TileTransform(nearest);
         for (int i = 0; i < length; i++) {
             var box = rotated == null ? null : rotated.get(i);
-            var old = tag.getCompoundTag("t" + (box == null ? i : box[6]));
+            var old = tag.getCompoundTag("t" + (box == null ? i : box.source()));
             Address key = new Address(original, min(old));
             boolean split = old.getBoolean("main") && fragments.containsKey(key);
             var part = split ? child(old) : (NBTTagCompound) old.copy();
             if (box == null) new LittleTileLinks.Part(destination, old, part, orientation, nearest);
-            else MicroRotation.writeBox(part, box);
+            else box.write(part);
             out.setTag("t" + i, part);
             if (!old.getBoolean("isStructure")) continue;
             fragments.computeIfAbsent(key, k -> new ArrayList<>()).add(new Piece(destination, part));

@@ -281,4 +281,123 @@ public class NetworkMachineTest {
         assertEquals(5, tag.getInteger("pointAt"));
         assertEquals(6, tag.getByte("pushDirection"));
     }
+
+    @Test
+    public void gtTeleporterTransformsTargetRelativeToItsNewBlockAndDimension() {
+        var t = machine();
+        String type = GT + "#TELEPORTER:gregtech.common.tileentities.machines.basic.MTETeleporter";
+        t.setInteger("mTargetX", -42);
+        t.setInteger("mTargetY", 64);
+        t.setInteger("mTargetZ", 91);
+        t.setInteger("mTargetD", 25);
+        assertNull(MachineSnapshot.capture(t, type, 0, false));
+        var copy = MachineSnapshot.capture(t, type, 25, false);
+        assertNotNull(copy);
+        assertTrue(MachineSnapshot.validArchive(copy, type));
+        MachineLinks.turnTarget(copy, new TileTransform(1));
+        MachineLinks.absoluteTarget(copy, Vec3DInt.from(-20, 10, 40), 4);
+        assertEquals(-18, copy.getInteger("mTargetX"));
+        assertEquals(13, copy.getInteger("mTargetY"));
+        assertEquals(38, copy.getInteger("mTargetZ"));
+        assertEquals(4, copy.getInteger("mTargetD"));
+        assertEquals(-42, t.getInteger("mTargetX"));
+        assertTrue(MachineSnapshot.sameOrientation(type, copy, (NBTTagCompound) copy.copy()));
+        assertFalse(MachineSnapshot.sameOrientation(type, copy, t));
+    }
+
+    @Test
+    public void linkedInputBusMovesKeepChannelAndCopiesAreIsolatedByGroupAndOwner() {
+        var transfers = new DeviceTransfers();
+        var moved = machine();
+        moved.setString("channel", "ore");
+        moved.setBoolean("private", true);
+        String type = GT + "#LINKED_BUS:ggfab.mte.MTELinkedInputBus";
+        var profile = new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "test");
+        assertFalse(GridSnapshot.owned(type, moved, profile));
+        moved.setString("mOwnerUuid", profile.getId().toString());
+        assertTrue(GridSnapshot.owned(type, moved, profile));
+        var copies = new NBTTagCompound[5];
+        transfers.source(1);
+        for (int i = 0; i < 5; i++) {
+            copies[i] = (NBTTagCompound) moved.copy();
+            if (i == 4) copies[i].setString("mOwnerUuid", "different");
+            transfers.bus(
+                    i + 1, i == 3 ? 2 : 1, Vec3DInt.ZERO, Vec3DInt.from(i, 0, 0), new TileTransform(0), copies[i]);
+        }
+        assertNull(transfers.finish());
+        assertEquals("ore", copies[0].getString("channel"));
+        assertNotEquals("ore", copies[1].getString("channel"));
+        assertEquals(copies[1].getString("channel"), copies[2].getString("channel"));
+        assertNotEquals(copies[1].getString("channel"), copies[3].getString("channel"));
+        assertNotEquals(copies[1].getString("channel"), copies[4].getString("channel"));
+    }
+
+    @Test
+    public void spatialCellsAndSingularitiesRequireBalancedMovesIncludingUndo() {
+        var a = Vec3DInt.from(1, 2, -3);
+        var b = Vec3DInt.from(-9, 42, 123);
+        for (String type : new String[] {GridSnapshot.QUANTUM, GridSnapshot.PORT, GridSnapshot.SPATIAL}) {
+            var host = new NBTTagCompound();
+            var inventory = new NBTTagCompound();
+            host.setTag("inv", inventory);
+            var item = new NBTTagCompound();
+            var data = new NBTTagCompound();
+            data.setInteger("StorageDim", 24);
+            item.setTag("tag", data);
+            inventory.setTag("item0", item);
+            var transfers = new DeviceTransfers();
+            transfers.device(type, host, b, false);
+            assertEquals(b, transfers.finish());
+            transfers.device(type, (NBTTagCompound) host.copy(), a, true);
+            assertNull(transfers.finish());
+            transfers.device(type, host, a, true);
+            assertEquals(a, transfers.finish());
+            var different = (NBTTagCompound) host.copy();
+            different
+                    .getCompoundTag("inv")
+                    .getCompoundTag("item0")
+                    .getCompoundTag("tag")
+                    .setInteger("StorageDim", 12);
+            transfers.device(type, different, b, false);
+            assertNotNull(transfers.finish());
+        }
+    }
+
+    @Test
+    public void additionalNetworkDevicesRefreshNodesAndValidateBuffers() {
+        for (String name : new String[] {
+            "appeng.tile.qnb.TileQuantumBridge",
+            "appeng.tile.spatial.TileSpatialIOPort",
+            "appeng.tile.spatial.TileSpatialPylon",
+            "appeng.tile.spatial.TileSpatialLinkChamber",
+            "appeng.tile.spatial.TileSpatialNetworkRelay",
+            "appeng.tile.misc.TileInscriber",
+            "appeng.tile.misc.TileAdvancedInscriber",
+            "appeng.tile.storage.TileIOPort",
+            "appeng.tile.misc.TileCrystalGrowthChamber",
+            "appeng.tile.misc.TilePatternOptimizationMatrix",
+            "appeng.tile.misc.TileStorageReshuffle",
+            "appeng.tile.misc.TileSuperMEReplenisher",
+            "appeng.tile.misc.TileVibrationChamber"
+        }) {
+            assertTrue(name, GridSnapshot.supported(name));
+            var t = point(32, 42, -7);
+            t.setString("id", name);
+            t.setTag("proxy", node());
+            t.setIntArray("moveQueue", new int[] {1, 3});
+            var copy = MachineSnapshot.capture(t, name);
+            assertNotNull(name, copy);
+            assertTrue(MachineSnapshot.validArchive(copy, name));
+            assertFalse(copy.getCompoundTag("proxy").hasKey("g"));
+            GridSnapshot.nodes(name, copy, () -> 999);
+            assertEquals(999, copy.getCompoundTag("proxy").getLong("g"));
+            assertTrue(GridSnapshot.restored(t, copy));
+            copy.setIntArray("moveQueue", new int[] {1});
+            assertFalse(GridSnapshot.restored(t, copy));
+        }
+        var running = new NBTTagCompound();
+        running.setString("id", "reshuffle");
+        running.setTag("injectQueue", new NBTTagList());
+        assertNull(MachineSnapshot.capture(running, GridSnapshot.RESHUFFLE));
+    }
 }

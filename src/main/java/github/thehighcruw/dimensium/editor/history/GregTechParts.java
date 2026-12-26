@@ -26,6 +26,8 @@ final class GregTechParts {
         MULTI,
         HATCH,
         WIRELESS,
+        LINKED_BUS,
+        TELEPORTER,
         ME_HATCH,
         MASTER,
         SLAVE,
@@ -45,6 +47,8 @@ final class GregTechParts {
 
     static Kind known(String name) {
         return switch (name) {
+            case "ggfab.mte.MTELinkedInputBus" -> Kind.LINKED_BUS;
+            case ME + "basic.MTETeleporter" -> Kind.TELEPORTER;
             case IMPL + "MTEBasicMachine" -> Kind.BASIC;
             case IMPL + "MTEBasicGenerator", IMPL + "MTEBasicBatteryBuffer", IMPL + "MTETransformer" -> Kind.POWER;
             case IMPL + "MTEMultiBlockBase" -> Kind.MULTI;
@@ -82,8 +86,8 @@ final class GregTechParts {
         String name = machine.getName().toLowerCase(Locale.ROOT);
         if ((name.contains("wireless") && kind != Kind.WIRELESS)
                 || name.contains("tesseract")
-                || name.contains("linkedinputbus")
-                || name.contains("teleport")
+                || (name.contains("linkedinputbus") && kind != Kind.LINKED_BUS)
+                || (name.contains("teleport") && kind != Kind.TELEPORTER)
                 || name.contains("quantumbridge")) return null;
         return tile + "#" + kind + ":" + machine.getName();
     }

@@ -6,9 +6,20 @@ package github.thehighcruw.dimensium.editor.tool.selecting;
 
 import static org.junit.Assert.*;
 
+import github.thehighcruw.dimensium.editor.tool.mask.AboveMask;
+import github.thehighcruw.dimensium.editor.tool.mask.AdjacentMask;
 import github.thehighcruw.dimensium.editor.tool.mask.AndNode;
+import github.thehighcruw.dimensium.editor.tool.mask.AngleMask;
+import github.thehighcruw.dimensium.editor.tool.mask.BelowMask;
 import github.thehighcruw.dimensium.editor.tool.mask.BlockMask;
+import github.thehighcruw.dimensium.editor.tool.mask.CanSeeSkyMask;
+import github.thehighcruw.dimensium.editor.tool.mask.InSelectionMask;
+import github.thehighcruw.dimensium.editor.tool.mask.NearMask;
+import github.thehighcruw.dimensium.editor.tool.mask.NeighbourMask;
+import github.thehighcruw.dimensium.editor.tool.mask.OffsetNode;
 import github.thehighcruw.dimensium.editor.tool.mask.OrNode;
+import github.thehighcruw.dimensium.editor.tool.mask.RemoteMask;
+import github.thehighcruw.dimensium.editor.tool.mask.SurfaceMask;
 import github.thehighcruw.dimensium.editor.tool.mask.YMask;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import java.util.Arrays;
@@ -106,10 +117,52 @@ public class StackCopiesTest {
         allowed.children.add(new BlockMask(90, 2));
         root.children.add(allowed);
         var pos = Vec3DInt.from(3, 5, 7);
-        assertTrue(StackPlacement.supportsRemoteMask(root));
-        assertTrue(StackPlacement.matchesRemote(root, pos, 90, 2));
-        assertFalse(StackPlacement.matchesRemote(root, pos, 90, 1));
-        assertTrue(StackPlacement.matchesRemote(root, pos, 0, 0));
-        assertFalse(StackPlacement.matchesRemote(root, Vec3DInt.ZERO, 0, 0));
+        assertTrue(RemoteMask.matches(root, pos, p -> new RemoteMask.Cell(90, 2, 90 == 0, false, false), p -> true));
+        assertFalse(RemoteMask.matches(root, pos, p -> new RemoteMask.Cell(90, 1, 90 == 0, false, false), p -> true));
+        assertTrue(RemoteMask.matches(root, pos, p -> new RemoteMask.Cell(0, 0, 0 == 0, false, false), p -> true));
+        assertFalse(RemoteMask.matches(
+                root, Vec3DInt.ZERO, p -> new RemoteMask.Cell(0, 0, 0 == 0, false, false), p -> true));
+    }
+
+    @Test
+    public void worldDependentMasksReadTheSameFootprintBeforeFiltering() {
+        var p = Vec3DInt.from(-16, 40, -16);
+        var root = new AndNode();
+        root.children.add(new SurfaceMask());
+        root.children.add(new AboveMask(4, -1));
+        root.children.add(new BelowMask(0, 0));
+        root.children.add(new NeighbourMask(4, 3));
+        root.children.add(new AdjacentMask(7, 2));
+        root.children.add(new CanSeeSkyMask());
+        root.children.add(new NearMask(8, 3, 2));
+        root.children.add(new AngleMask(45, 0));
+        var offset = new OffsetNode(Vec3DInt.from(1, 0, 0));
+        offset.children.add(new InSelectionMask());
+        offset.children.add(new BlockMask(7, 2));
+        root.children.add(offset);
+        var reads = new HashSet<Vec3DInt>();
+        var air = new RemoteMask.Cell(0, 0, true, false, true);
+        assertFalse(RemoteMask.matches(
+                root,
+                p,
+                at -> {
+                    reads.add(at);
+                    return air;
+                },
+                at -> false));
+        var second = new HashSet<Vec3DInt>();
+        assertTrue(RemoteMask.matches(
+                root,
+                p,
+                at -> {
+                    second.add(at);
+                    if (at.equals(p.plus(0, 1, 0))) return new RemoteMask.Cell(4, 3, false, false, true);
+                    if (at.equals(p.plus(1, 0, 0))) return new RemoteMask.Cell(7, 2, false, false, false);
+                    if (at.equals(p.plus(0, 0, -2))) return new RemoteMask.Cell(8, 3, false, true, false);
+                    return air;
+                },
+                at -> at.equals(p.plus(1, 0, 0))));
+        assertEquals(reads, second);
+        assertTrue(reads.contains(p.plus(-1, 0, 0)));
     }
 }

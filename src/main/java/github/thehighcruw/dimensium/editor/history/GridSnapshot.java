@@ -13,6 +13,10 @@ import net.minecraftforge.common.util.ForgeDirection;
 /** Only work on known AE node fields. Item, pattern and filter NBT must never be treated as grid proxies. */
 final class GridSnapshot {
 
+    static final String QUANTUM = "appeng.tile.qnb.TileQuantumBridge";
+    static final String SPATIAL = "appeng.tile.spatial.TileSpatialLinkChamber";
+    static final String PORT = "appeng.tile.spatial.TileSpatialIOPort";
+    static final String RESHUFFLE = "appeng.tile.misc.TileStorageReshuffle";
     static final String CABLE = "appeng.tile.networking.TileCableBus";
 
     static final String SECURITY = "appeng.tile.misc.TileSecurity";
@@ -23,7 +27,8 @@ final class GridSnapshot {
     private GridSnapshot() {}
 
     static boolean owned(String type, NBTTagCompound data, GameProfile actor) {
-        if (GregTechParts.kind(type) == GregTechParts.Kind.WIRELESS)
+        if (GregTechParts.kind(type) == GregTechParts.Kind.WIRELESS
+                || GregTechParts.kind(type) == GregTechParts.Kind.LINKED_BUS && data.getBoolean("private"))
             return actor != null
                     && actor.getId() != null
                     && actor.getId().toString().equalsIgnoreCase(data.getString("mOwnerUuid"));
@@ -64,6 +69,19 @@ final class GridSnapshot {
     static boolean supported(String type) {
         return switch (type) {
             case CABLE,
+                    QUANTUM,
+                    SPATIAL,
+                    PORT,
+                    RESHUFFLE,
+                    "appeng.tile.spatial.TileSpatialPylon",
+                    "appeng.tile.spatial.TileSpatialNetworkRelay",
+                    "appeng.tile.storage.TileIOPort",
+                    "appeng.tile.misc.TileInscriber",
+                    "appeng.tile.misc.TileAdvancedInscriber",
+                    "appeng.tile.misc.TileCrystalGrowthChamber",
+                    "appeng.tile.misc.TilePatternOptimizationMatrix",
+                    "appeng.tile.misc.TileSuperMEReplenisher",
+                    "appeng.tile.misc.TileVibrationChamber",
                     CraftingTransfer.UNIT,
                     CraftingTransfer.STORAGE,
                     CraftingTransfer.MONITOR,
@@ -106,6 +124,8 @@ final class GridSnapshot {
     }
 
     static void nodes(String type, NBTTagCompound data, LongSupplier allocate) {
+        if (RESHUFFLE.equals(type) && (data.hasKey("injectQueue") || data.hasKey("extracted")))
+            throw new IllegalArgumentException("Wait for the AE2 reshuffle task to finish");
         if (CABLE.equals(type)) {
             for (int i = 0; i <= 6; i++) {
                 String key = "extra:" + i;
@@ -158,6 +178,25 @@ final class GridSnapshot {
         for (String key :
                 new String[] {"orientation_forward", "orientation_up", "pushDirection", "pointAt", "securityKey"})
             if (expected.hasKey(key) && !expected.getTag(key).equals(actual.getTag(key))) return false;
+        for (String key : new String[] {
+            "inscriberInv",
+            "upgrades",
+            "progress",
+            "topLocked",
+            "bottomLocked",
+            "output",
+            "cells",
+            "pendingRedstonePulse",
+            "moveQueue",
+            "paintedColor",
+            "cantInject",
+            "threshold",
+            "tickRate",
+            "out",
+            "burnTime",
+            "maxBurnTime",
+            "burnSpeed"
+        }) if (expected.hasKey(key) && !expected.getTag(key).equals(actual.getTag(key))) return false;
         if (expected.hasKey("securityKey")) {
             if (!java.util.Objects.equals(expected.getTag("config"), actual.getTag("config"))) return false;
             var owner = expected.getCompoundTag("proxy");

@@ -19,6 +19,32 @@ final class MachineLinks {
 
     Vec3DInt failure;
 
+    static final String[] TARGET = {"mTargetX", "mTargetY", "mTargetZ", "mTargetD"};
+
+    static void relativeTarget(NBTTagCompound original, NBTTagCompound copy, int dimension) {
+        for (String key : TARGET)
+            if (!original.hasKey(key, 3)) throw new IllegalArgumentException("Missing GT teleporter target");
+        if (original.getInteger(TARGET[3]) != dimension)
+            throw new IllegalArgumentException("Cross-dimensional GT target");
+        Vec3DInt p = read(original);
+        int[] from = {p.x(), p.y(), p.z()};
+        for (int i = 0; i < 3; i++)
+            copy.setInteger(TARGET[i], Math.subtractExact(original.getInteger(TARGET[i]), from[i]));
+        copy.setInteger(TARGET[3], 0);
+    }
+
+    static void turnTarget(NBTTagCompound copy, TileTransform transform) {
+        int[] point = {copy.getInteger(TARGET[0]), copy.getInteger(TARGET[1]), copy.getInteger(TARGET[2])};
+        var rotated = transform.map(point, 0);
+        for (int i = 0; i < 3; i++) copy.setInteger(TARGET[i], rotated[i]);
+    }
+
+    static void absoluteTarget(NBTTagCompound copy, Vec3DInt position, int dimension) {
+        int[] base = {position.x(), position.y(), position.z()};
+        for (int i = 0; i < 3; i++) copy.setInteger(TARGET[i], Math.addExact(base[i], copy.getInteger(TARGET[i])));
+        copy.setInteger(TARGET[3], dimension);
+    }
+
     final GridLinks grid = new GridLinks();
     private final Map<Vec3DInt, List<Vec3DInt>> masters = new HashMap<>();
     private final List<Slave> slaves = new ArrayList<>();
