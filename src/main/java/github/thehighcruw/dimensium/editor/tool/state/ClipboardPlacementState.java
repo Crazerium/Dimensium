@@ -374,6 +374,9 @@ public class ClipboardPlacementState
                 }
             }
         }
+        int code = TileTransform.nearest(R, scale);
+        if (code != 0)
+            p.proposed.replaceAll((k, data) -> data.length == 3 ? new int[] {data[0], data[1], data[2], code} : data);
         mirrorInvalid = !MirrorOrigin.PASTE.expand(p, null);
         preview = p;
     }
@@ -388,14 +391,12 @@ public class ClipboardPlacementState
         proposal.proposed.put(ChangeProposal.packKey(pos), data);
     }
 
-    public boolean validTilePlacement(List<int[]> ops) {
+    public boolean validTilePlacement(List<int[]> ops, boolean approximate) {
         if (offsets == null) return true;
         java.util.Set<Integer> handles = new java.util.HashSet<>();
-        for (ClipboardBlock offset : offsets) if (offset.snapshot() != 0) handles.add(offset.snapshot());
-        for (int[] op : ops) {
-            if (op.length > 5 && (!handles.remove(op[5]) || (op.length > 6 && op[6] >= 48))) return false;
-        }
-        return handles.isEmpty();
+        for (ClipboardBlock offset : offsets) if (offset.snapshot() > 0) handles.add(offset.snapshot());
+        boolean exact = TileTransform.encode(ShapeMath.buildRotationMatrix(rot.x(), rot.y(), rot.z()), scale) < 48;
+        return TileTransform.validHandles(handles, ops, exact, approximate);
     }
 
     public boolean isOutsideWorld() {
@@ -405,10 +406,7 @@ public class ClipboardPlacementState
     /** Returns ops ready for BlockSender.sendChunked, with rotation and scale applied. */
     public List<int[]> toOps() {
         if (preview != null) {
-            List<int[]> blocks = ChangeProposal.mapToOps(preview.proposed);
-            int transform = TileTransform.encode(ShapeMath.buildRotationMatrix(rot.x(), rot.y(), rot.z()), scale);
-            if (transform != 0) blocks.replaceAll(op -> TileTransform.operation(op, transform));
-            return blocks;
+            return ChangeProposal.mapToOps(preview.proposed);
         }
         // Fallback: no scale/rotation, direct placement.
         List<int[]> ops = new ArrayList<>(offsets.size());

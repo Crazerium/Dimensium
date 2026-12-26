@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.shared.util;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.editor.history.TileMaterial;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import javax.annotation.Nullable;
 import net.minecraft.block.Block;
@@ -14,6 +15,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.world.World;
 
@@ -76,6 +78,22 @@ public final class WorldUtils {
         if (mop == null || mop.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK) return null;
         Block block = world.getBlock(mop.blockX, mop.blockY, mop.blockZ);
         if (block == null || block == Blocks.air) return null;
+        if (TileMaterial.shape(block)) {
+            var tile = world.getTileEntity(mop.blockX, mop.blockY, mop.blockZ);
+            if (tile != null) {
+                var stack = new ItemStack(block, 1, 0);
+                var tag = new NBTTagCompound();
+                try {
+                    tile.getClass()
+                            .getMethod("writeToItemStackNBT", NBTTagCompound.class)
+                            .invoke(tile, tag);
+                    stack.setTagCompound(tag);
+                    return stack;
+                } catch (ReflectiveOperationException ignored) {
+                    return null;
+                }
+            }
+        }
         if (Item.getItemFromBlock(block) == null) return null;
         int meta = world.getBlockMetadata(mop.blockX, mop.blockY, mop.blockZ);
         return new ItemStack(block, 1, meta);

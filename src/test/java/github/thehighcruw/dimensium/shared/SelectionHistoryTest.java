@@ -19,6 +19,28 @@ import org.junit.Test;
 public class SelectionHistoryTest {
 
     @Test
+    public void releaseModifierAppliesToAllTouchedCellsIncludingUnchangedOnes() {
+        var sel = new SelectionState();
+        sel.applyOp(Collections.singleton(1L), BooleanOp.ADD);
+        List<SelectionState.Delta> changes = new ArrayList<>();
+        sel.onChange = changes::add;
+        sel.beginStroke();
+        sel.paintSelection(Collections.singleton(1L), false);
+        sel.paintSelection(Collections.singleton(2L), false);
+        sel.releaseStroke(true, null);
+        assertEquals(0, sel.size());
+        assertEquals(1, changes.size());
+        changes.get(0).apply(sel, false);
+        assertEquals(Collections.singleton(1L), sel.getSelectedBlocks());
+        sel.paintSelection(Collections.singleton(2L), true);
+        sel.releaseStroke(false, null);
+        assertEquals(2, sel.size());
+        sel.beginFlood(Collections.singleton(1L));
+        sel.releaseStroke(true, BooleanOp.SUBTRACT);
+        assertEquals(Collections.singleton(2L), sel.getSelectedBlocks());
+    }
+
+    @Test
     public void freehandStrokeOnlyRecordsNetChanges() {
         SelectionState sel = new SelectionState();
         List<SelectionState.Delta> changes = new ArrayList<>();

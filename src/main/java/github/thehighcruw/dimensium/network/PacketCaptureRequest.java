@@ -40,9 +40,22 @@ public class PacketCaptureRequest implements IPacket {
         max = PacketUtils.readCoords(buf);
     }
 
+    public static boolean validRegion(Vec3DInt min, Vec3DInt max) {
+        if (min.y() < 0
+                || max.y() > 255
+                || min.x() < -30000000
+                || min.z() < -30000000
+                || max.x() >= 30000000
+                || max.z() >= 30000000) return false;
+        if (max.x() < min.x() || max.y() < min.y() || max.z() < min.z()) return false;
+        long chunks = (long) ((max.x() >> 4) - (min.x() >> 4) + 1) * ((max.z() >> 4) - (min.z() >> 4) + 1);
+        return chunks <= 256 && max.minus(min).plus(1).longProduct() <= 1000000;
+    }
+
     @Override
     public IPacket executeServer(NetHandlerPlayServer handler) {
         if (!PacketUtils.requireCreative(handler, "PacketCaptureRequest")) return null;
+        if (txId < 0 && !validRegion(min, max)) return null;
         if (!PacketUtils.checkVolume(handler, "PacketCaptureRequest", min, max)) return null;
         ServerCaptureQueue.enqueue(handler.playerEntity, txId, min, max);
         return null;

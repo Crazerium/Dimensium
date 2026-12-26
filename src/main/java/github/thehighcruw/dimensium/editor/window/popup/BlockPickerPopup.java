@@ -563,7 +563,7 @@ public class BlockPickerPopup {
     private static boolean stacksSameBlock(ItemStack a, ItemStack b) {
         if (a == null || b == null) return a == b;
         if (a.getItem() != b.getItem()) return false;
-        return a.getItemDamage() == b.getItemDamage();
+        return a.getItemDamage() == b.getItemDamage() && ItemStack.areItemStackTagsEqual(a, b);
     }
 
     static boolean containsTerms(String name, String[] terms) {

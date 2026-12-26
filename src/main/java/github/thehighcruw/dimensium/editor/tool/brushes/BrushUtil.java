@@ -5,6 +5,7 @@
 package github.thehighcruw.dimensium.editor.tool.brushes;
 
 import github.thehighcruw.dimensium.DimensiumConfig;
+import github.thehighcruw.dimensium.editor.history.TileMaterial;
 import github.thehighcruw.dimensium.shared.math.Vec2DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
@@ -25,6 +26,15 @@ public final class BrushUtil {
     public static void writeFromItem(World world, Vec3DInt pos, ItemStack item) {
         if (item == null) return;
         Block blk = Block.getBlockFromItem(item.getItem());
+        if (TileMaterial.shape(blk) && ChangeProposal.getActiveDrag() != null) {
+            if (pos.y() >= 0 && pos.y() < world.getHeight() && ChangeProposal.testDestination(world, pos)) {
+                var row = TileMaterial.palette(pos, item);
+                ChangeProposal.getActiveDrag()
+                        .proposed
+                        .put(ChangeProposal.packKey(pos), java.util.Arrays.copyOfRange(row, 3, row.length));
+            }
+            return;
+        }
         int meta = item.getItemDamage();
         if (blk != null && blk != Blocks.air) ChangeProposal.write(world, pos, blk, meta);
     }
@@ -40,7 +50,7 @@ public final class BrushUtil {
         if (replacement != null) {
             ChangeProposal.write(world, pos, Block.getBlockById(replacement[0]), replacement[1]);
         } else {
-            ChangeProposal.write(world, pos, target, targetMeta);
+            writeFromItem(world, pos, item);
         }
     }
 

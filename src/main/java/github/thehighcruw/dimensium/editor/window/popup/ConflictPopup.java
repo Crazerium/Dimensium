@@ -70,6 +70,7 @@ public class ConflictPopup {
                 imgui.flag.ImGuiCond.Always,
                 0.5f,
                 DimensiumConfig.centerConflict ? .5f : 0f);
+        ImGui.setNextWindowSize(Math.min(ImGui.getIO().getDisplaySizeX() * .95f, ImGui.getFontSize() * 33), 0);
         ImBoolean pOpen = new ImBoolean(true);
         if (ImGui.beginPopupModal(
                 I18n.format("dimensium.popup.conflict.title") + "###conflict_modal",
@@ -83,7 +84,7 @@ public class ConflictPopup {
                 return;
             }
 
-            ImGui.text(message);
+            ImGui.textWrapped(message);
             ImGui.textWrapped(I18n.format("dimensium.popup.conflict.explain"));
             ImGui.separator();
 

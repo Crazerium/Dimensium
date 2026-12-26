@@ -9,6 +9,7 @@ import github.thehighcruw.dimensium.editor.freecam.FreecamState;
 import github.thehighcruw.dimensium.editor.handler.EditorWork;
 import github.thehighcruw.dimensium.editor.handler.ExtrudeHelper;
 import github.thehighcruw.dimensium.editor.handler.KeyHandler;
+import github.thehighcruw.dimensium.editor.handler.RemoteSelection;
 import github.thehighcruw.dimensium.editor.history.ClientEditHistory;
 import github.thehighcruw.dimensium.editor.overlay.EditingModeScreen;
 import github.thehighcruw.dimensium.editor.overlay.GuiDimensiumOverlay;
@@ -21,7 +22,7 @@ import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
 import github.thehighcruw.dimensium.editor.tool.painting.gradient.GradientToolState;
 import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
 import github.thehighcruw.dimensium.editor.tool.selecting.lasso.LassoSelectToolState;
-import github.thehighcruw.dimensium.editor.tool.selecting.magic.MagicSelectToolState;
+import github.thehighcruw.dimensium.editor.tool.selecting.magic.ColourControls;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.tool.state.MirrorOrigin;
 import github.thehighcruw.dimensium.editor.tool.utility.ruler.RulerToolState;
@@ -32,6 +33,7 @@ import github.thehighcruw.dimensium.editor.window.popup.CreateBlueprintPopup;
 import github.thehighcruw.dimensium.editor.window.popup.ImageImportPopup;
 import github.thehighcruw.dimensium.editor.window.popup.PaletteBrowser;
 import github.thehighcruw.dimensium.editor.window.popup.SettingsModal;
+import github.thehighcruw.dimensium.editor.window.popup.SignPopup;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportRegistry;
 import github.thehighcruw.dimensium.shared.KeyConstants;
 import github.thehighcruw.dimensium.shared.SelectionState;
@@ -68,7 +70,9 @@ public class DimensiumEditorMode {
     public void selectTool(Tool tool) {
         if (tool == Tool.MOVE) MoveToolState.INSTANCE.failedVersion = -1;
         if (selectedTool != tool) {
-            MagicSelectToolState.INSTANCE.finish(false);
+            if (selectedTool == Tool.MOVE) MoveToolState.INSTANCE.cancel();
+            RemoteSelection.cancel();
+            ColourControls.INSTANCE.close();
             SelectionState.INSTANCE.endStroke();
             BuilderToolState.INSTANCE.fillPreview = null;
             if (MirrorOrigin.editing() != null) MirrorOrigin.editing().cancel();
@@ -175,10 +179,11 @@ public class DimensiumEditorMode {
         StackPlacement.INSTANCE.cancel();
         ExtrudeHelper.INSTANCE.cancelHold();
         OverlayRenderer.picker.close();
-        MagicSelectToolState.INSTANCE.finish(false);
+        ColourControls.INSTANCE.close();
         CreateBlueprintPopup.INSTANCE.close();
         PaletteBrowser.INSTANCE.close();
         ImageImportPopup.INSTANCE.close();
+        SignPopup.INSTANCE.close();
         BlueprintBrowserPopup.INSTANCE.close();
         SettingsModal.INSTANCE.scheduleClose();
     }
@@ -199,6 +204,7 @@ public class DimensiumEditorMode {
      * client-side editor state so re-joining a world starts clean.
      */
     public void fullReset() {
+        RemoteSelection.cancel();
         MirrorOrigin.reset();
         MoveToolState.INSTANCE.submittedVersion = -1;
         MoveToolState.INSTANCE.failedVersion = -1;

@@ -12,8 +12,9 @@ import github.thehighcruw.dimensium.editor.tool.brushes.BrushSection;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushState;
 import github.thehighcruw.dimensium.editor.tool.painting.MultiPaletteSection;
 import github.thehighcruw.dimensium.editor.tool.selecting.SelectedBlockState;
+import github.thehighcruw.dimensium.editor.tool.selecting.magic.ColourControls;
 import github.thehighcruw.dimensium.editor.tool.state.PaletteState;
-import github.thehighcruw.dimensium.editor.window.popup.PaletteBrowser;
+import github.thehighcruw.dimensium.editor.window.imgui.DeferredItemRender;
 import github.thehighcruw.dimensium.shared.InputHandler;
 import github.thehighcruw.dimensium.shared.util.BlockFamilyRegistry;
 import imgui.ImGui;
@@ -26,7 +27,7 @@ public class PainterSection implements ToolSection {
     private final PainterToolState state;
     private final BrushSection brushSection;
     private final MultiPaletteSection palette = new MultiPaletteSection(PaletteState.INSTANCE);
-    private final ImBoolean usePalette = new ImBoolean();
+
     private final ImBoolean blend = new ImBoolean();
     private final ImBoolean maskSurface = new ImBoolean();
     private final ImBoolean typeReplace = new ImBoolean();
@@ -45,41 +46,58 @@ public class PainterSection implements ToolSection {
         ImGui.endDisabled();
         if (ImGui.isItemHovered(imgui.flag.ImGuiHoveredFlags.AllowWhenDisabled))
             ImGui.setTooltip(I18n.format("dimensium.painter.restore"));
-        usePalette.set(state.usePalette);
-        if (ImGui.checkbox(I18n.format("dimensium.ui.painter.palette"), usePalette))
-            state.usePalette = usePalette.get();
-        if (state.usePalette) {
+        var mode = new imgui.type.ImInt(state.rgb ? 2 : state.usePalette ? 1 : 0);
+        String[] choices = {I18n.format("dimensium.painter.single"), I18n.format("dimensium.ui.painter.palette"), "RGB"
+        };
+        if (ImGui.combo("##paintSource", mode, choices)) {
+            state.rgb = mode.get() == 2;
+            state.usePalette = mode.get() == 1;
+            if (state.rgb) {
+                state.blend = false;
+                state.painterTypeReplace = false;
+            }
+        }
+        if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.painter.source"));
+        if (state.rgb) {
+            ColourControls.INSTANCE.controls();
+            if (ImGui.checkbox(I18n.format("dimensium.blend.restrict"), state.restrictColor))
+                state.restrictColor = !state.restrictColor;
+        } else if (!state.usePalette && SelectedBlockState.INSTANCE.selectedBlock != null)
+            DeferredItemRender.placeDummy(SelectedBlockState.INSTANCE.selectedBlock, 16);
+        if (state.usePalette || state.rgb && state.restrictColor) {
             palette.render();
             if (PaletteState.INSTANCE.palette.isEmpty()) ImGui.textWrapped(I18n.format("dimensium.ui.painter.empty"));
-        } else if (ImGui.button(I18n.format("dimensium.palette.browse"))) {
-            PaletteBrowser.INSTANCE.openForPainter();
         }
         brushSection.render(false);
 
         ImGui.separator();
         ImGui.text(I18n.format("dimensium.ui.section.options"));
 
-        blend.set(state.blend);
-        if (ImGui.checkbox(I18n.format("dimensium.ui.painter.blend"), blend)) state.blend = blend.get();
-        if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.blend.air"));
-        if (state.blend) {
-            if (ImGui.checkbox(I18n.format("dimensium.blend.single"), state.singleBlend))
-                state.singleBlend = !state.singleBlend;
-            if (state.usePalette && !PaletteState.INSTANCE.palette.isEmpty()) {
-                ImBoolean restrict = new ImBoolean(state.restrictBlend);
-                if (ImGui.checkbox(I18n.format("dimensium.blend.restrict"), restrict))
-                    state.restrictBlend = restrict.get();
+        if (!state.rgb) {
+            blend.set(state.blend);
+            if (ImGui.checkbox(I18n.format("dimensium.ui.painter.blend"), blend)) state.blend = blend.get();
+            if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.blend.air"));
+            if (state.blend) {
+                if (ImGui.checkbox(I18n.format("dimensium.blend.single"), state.singleBlend))
+                    state.singleBlend = !state.singleBlend;
+                if (state.usePalette && !PaletteState.INSTANCE.palette.isEmpty()) {
+                    ImBoolean restrict = new ImBoolean(state.restrictBlend);
+                    if (ImGui.checkbox(I18n.format("dimensium.blend.restrict"), restrict))
+                        state.restrictBlend = restrict.get();
+                }
+                ImBoolean local = new ImBoolean(state.blendNeighbours);
+                if (ImGui.checkbox(I18n.format("dimensium.blend.neighbours"), local))
+                    state.blendNeighbours = local.get();
+                ImGui.textWrapped(I18n.format(
+                        state.blendNeighbours ? "dimensium.ui.painter.blend_hint" : "dimensium.blend.gradient"));
             }
-            ImBoolean local = new ImBoolean(state.blendNeighbours);
-            if (ImGui.checkbox(I18n.format("dimensium.blend.neighbours"), local)) state.blendNeighbours = local.get();
-            ImGui.textWrapped(I18n.format(
-                    state.blendNeighbours ? "dimensium.ui.painter.blend_hint" : "dimensium.blend.gradient"));
         }
         maskSurface.set(state.painterMaskSurface);
         if (ImGui.checkbox(I18n.format("dimensium.ui.painter.mask_surface") + "##paint_mask", maskSurface)) {
             state.painterMaskSurface = maskSurface.get();
         }
 
+        if (state.rgb) return;
         Block paintBlock = SelectedBlockState.INSTANCE.getPaintBlock();
         int paintMeta = SelectedBlockState.INSTANCE.getPaintMeta();
         boolean canTypeReplace = state.usePalette

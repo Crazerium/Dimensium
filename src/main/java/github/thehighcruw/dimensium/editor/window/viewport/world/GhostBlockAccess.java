@@ -4,13 +4,13 @@
  */
 package github.thehighcruw.dimensium.editor.window.viewport.world;
 
+import github.thehighcruw.dimensium.editor.history.TileMaterial;
+import github.thehighcruw.dimensium.editor.history.TileVisuals;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import github.thehighcruw.dimensium.tool.ChangeProposal;
 import java.util.Map;
 import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
-import net.minecraft.tileentity.TileEntity;
-import net.minecraft.world.IBlockAccess;
 import net.minecraft.world.biome.BiomeGenBase;
 import net.minecraftforge.common.util.ForgeDirection;
 
@@ -24,7 +24,7 @@ import net.minecraftforge.common.util.ForgeDirection;
  * are treated as local (origin-relative) and the offset is added back before
  * looking up in the world-space block map.
  */
-class GhostBlockAccess implements IBlockAccess {
+class GhostBlockAccess extends PreviewBlockAccess {
 
     private final Map<Long, int[]> blocks;
     private final int offsetX;
@@ -66,8 +66,13 @@ class GhostBlockAccess implements IBlockAccess {
     }
 
     @Override
-    public TileEntity getTileEntity(int x, int y, int z) {
-        return null;
+    TileVisuals.Visual visual(int x, int y, int z) {
+        var entry = at(x, y, z);
+        if (entry != null && entry.length >= 4 && TileMaterial.generated(entry[3]))
+            return TileVisuals.material(getBlock(x, y, z), entry[3], entry[2]);
+        return entry == null || entry.length < 3
+                ? null
+                : TileVisuals.INSTANCE.find(entry[2], entry.length > 3 ? entry[3] : 0);
     }
 
     @Override

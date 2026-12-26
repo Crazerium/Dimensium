@@ -5,11 +5,15 @@
 package github.thehighcruw.dimensium.editor.tool.painting.painter;
 
 import github.thehighcruw.dimensium.editor.history.ClientEditHistory;
+import github.thehighcruw.dimensium.editor.history.TileMaterial;
+import github.thehighcruw.dimensium.editor.tool.ActiveDragState;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushState;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushStrategy;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushUtil;
 import github.thehighcruw.dimensium.editor.tool.creating.path.PathMath;
+import github.thehighcruw.dimensium.editor.tool.mask.ToolMaskRegistry;
 import github.thehighcruw.dimensium.editor.tool.selecting.SelectedBlockState;
+import github.thehighcruw.dimensium.editor.tool.selecting.magic.ColourControls;
 import github.thehighcruw.dimensium.editor.tool.state.PaletteState;
 import github.thehighcruw.dimensium.shared.BlockColorCache;
 import github.thehighcruw.dimensium.shared.InputHandler;
@@ -19,6 +23,7 @@ import github.thehighcruw.dimensium.shared.util.WorldUtils;
 import github.thehighcruw.dimensium.tool.ChangeProposal;
 import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
+import net.minecraft.item.ItemStack;
 import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.world.World;
 
@@ -57,6 +62,50 @@ public class PainterBrush implements BrushStrategy {
         });
     }
 
+    private static final PainterBrush HOVER = new PainterBrush();
+
+    public static ChangeProposal preview(World world, MovingObjectPosition hit) {
+        if (hit == null
+                || hit.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK
+                || BrushState.INSTANCE.brushRadius > 16
+                || ChangeProposal.getActiveDrag() != null) return null;
+        var preview = ChangeProposal.forPreview(ToolMaskRegistry.INSTANCE.getActiveMask());
+        ActiveDragState.INSTANCE.activeDrag = preview;
+        try {
+            HOVER.apply(world, hit);
+        } finally {
+            ActiveDragState.INSTANCE.activeDrag = null;
+        }
+        return preview;
+    }
+
+    private static ItemStack match(PainterToolState s, PaletteState palette) {
+        var cache = BlockColorCache.INSTANCE;
+        cache.init();
+        int rgb = ColourControls.INSTANCE.rgb();
+        if (!s.restrictColor) {
+            int[] candidate = cache.blend(rgb, rgb, 0);
+            if (candidate == null) return null;
+            return new ItemStack(Block.getBlockById(candidate[0]), 1, candidate[1]);
+        }
+        ItemStack best = null;
+        int distance = Integer.MAX_VALUE;
+        for (var item : palette.palette) {
+            var block = Block.getBlockFromItem(item.getItem());
+            int col = cache.blockColor(Block.getIdFromBlock(block), item.getItemDamage());
+            if (col < 0) continue;
+            int dr = (col >> 16) - (rgb >> 16),
+                    dg = (col >> 8 & 255) - (rgb >> 8 & 255),
+                    db = (col & 255) - (rgb & 255);
+            int d = dr * dr + dg * dg + db * db;
+            if (d < distance) {
+                best = item;
+                distance = d;
+            }
+        }
+        return best;
+    }
+
     @Override
     public void apply(World world, MovingObjectPosition mop) {
         PainterToolState s = PainterToolState.INSTANCE;
@@ -69,6 +118,8 @@ public class PainterBrush implements BrushStrategy {
             return;
         }
         PaletteState palette = PaletteState.INSTANCE;
+        var rgb = s.rgb ? match(s, palette) : null;
+        if (s.rgb && rgb == null) return;
         int total = s.usePalette ? palette.totalPaletteWeight() : 0;
         if (s.usePalette && total == 0 && !s.blend) return;
         if (s.blend) BlockColorCache.INSTANCE.init();
@@ -84,6 +135,10 @@ public class PainterBrush implements BrushStrategy {
             Block existing = staged != null ? Block.getBlockById(staged[0]) : WorldUtils.getBlock(world, pos);
             if (existing == Blocks.air) return;
             if (s.painterMaskSurface && BrushUtil.hasSolidNeighbor(world, pos)) return;
+            if (rgb != null) {
+                BrushUtil.writeFromItem(world, pos, rgb);
+                return;
+            }
             if (s.blend && !local) {
                 Block target = paint;
                 int targetMeta = meta;
@@ -123,7 +178,9 @@ public class PainterBrush implements BrushStrategy {
                 else BrushUtil.writeFromItem(world, pos, palette.samplePaletteAt(index));
                 return;
             }
-            paint(world, pos, existing, paint, meta, s.painterTypeReplace);
+            if (TileMaterial.shape(paint))
+                BrushUtil.writeFromItem(world, pos, SelectedBlockState.INSTANCE.selectedBlock);
+            else paint(world, pos, existing, paint, meta, s.painterTypeReplace);
         });
     }
 

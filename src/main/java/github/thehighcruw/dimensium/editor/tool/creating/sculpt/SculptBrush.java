@@ -38,6 +38,7 @@ public class SculptBrush implements BrushStrategy {
 
     @Override
     public void apply(World world, MovingObjectPosition mop) {
+        lastPreview = null;
         compute(world, mop, ChangeProposal.getActiveDrag(), SculptToolState.INSTANCE.sculptInvert);
     }
 
@@ -154,7 +155,7 @@ public class SculptBrush implements BrushStrategy {
             if (!invert) {
                 Block surfBlock = WorldUtils.getBlock(world, surf);
                 int surfMeta = WorldUtils.getBlockMetadata(world, surf);
-                if (surfBlock == null || surfBlock == Blocks.air) surfBlock = Blocks.dirt;
+                if (surfBlock == null || surfBlock == Blocks.air || surfBlock.hasTileEntity(surfMeta)) continue;
                 Vec3DInt prev = surf;
                 for (int d = 1; d <= depth; d++) {
                     Vec3DInt t = surf.plus(normal.times(d).round());
@@ -167,7 +168,10 @@ public class SculptBrush implements BrushStrategy {
                 }
             } else {
                 carve(surf, normal, depth, t -> {
-                    if (WorldUtils.getBlock(world, t) == Blocks.air) return false;
+                    Block current = WorldUtils.getBlock(world, t);
+                    if (current == null
+                            || current == Blocks.air
+                            || current.hasTileEntity(WorldUtils.getBlockMetadata(world, t))) return false;
                     if (proposal != null) proposal.stage(world, t, Blocks.air, 0);
                     else ChangeProposal.write(world, t, Blocks.air, 0);
                     return true;

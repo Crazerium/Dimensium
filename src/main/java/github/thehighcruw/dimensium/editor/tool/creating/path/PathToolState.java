@@ -170,8 +170,11 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
             }
         }
         adjustStamp = false;
-        points.add(point);
-        selectedIndex = points.size() - 1;
+        if (insertBefore && selectedPoint() != null) points.add(selectedIndex, point);
+        else {
+            selectedIndex = selectedPoint() == null ? points.size() : selectedIndex + 1;
+            points.add(selectedIndex, point);
+        }
         gizmo.reset();
         invalidatePath();
     }
@@ -257,7 +260,10 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
     /** Blueprint to stamp along path. Null means use current clipboard. */
     public Blueprint stampBlueprint = null;
     /** Arc-length distance between stamp placements in blocks. */
-    public int stampSpacing = 4;
+    public float stampSpacing = 4;
+
+    public boolean insertBefore;
+    public final PathStampOptions options = new PathStampOptions();
     /** Rotate stamp around Y axis to align with path tangent direction. */
     public boolean orientYaw = false;
     /** Also rotate stamp around X axis to follow vertical slope of path. Only applied when orientYaw is true. */
@@ -295,6 +301,27 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
         gizmo.reset();
         planeGizmo.reset();
         invalidatePath();
+    }
+
+    public void splitPoint() {
+        if (selectedPoint() == null) return;
+        remember();
+        PathPoint a = selectedPoint(), b = a.copy();
+        Vec3DInt origin = a.pos;
+        if (selectedIndex > 0) a.pos = nearby(origin, points.get(selectedIndex - 1).pos);
+        if (selectedIndex + 1 < points.size()) b.pos = nearby(origin, points.get(selectedIndex + 1).pos);
+        if (a.pos.equals(b.pos)) b.pos = origin.plus(1, 0, 0);
+        points.add(++selectedIndex, b);
+        adjustStamp = false;
+        gizmo.reset();
+        planeGizmo.reset();
+        invalidatePath();
+    }
+
+    private static Vec3DInt nearby(Vec3DInt p, Vec3DInt q) {
+        var delta = q.toDouble().minus(p.toDouble());
+        if (delta.length() < 2) return p;
+        return Vec3DInt.round(p.toDouble().plus(delta.times(1d / delta.length())));
     }
 
     public void removeCurrentPoint() {
@@ -335,7 +362,7 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
                 keep = keepExisting,
                 yaw = orientYaw,
                 pitch = orientPitch;
-        int spacing = stampSpacing;
+        float spacing = stampSpacing;
         float slack = catenarySlack;
         return () -> {
             clear();
@@ -426,7 +453,8 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
                 .append(extendToGround)
                 .append(',');
         if (fillMode == PathFillMode.STAMP) {
-            sb.append(stampOffset)
+            sb.append(options.signature())
+                    .append(stampOffset)
                     .append(':')
                     .append(System.identityHashCode(activeClipboard))
                     .append(activeClipDim);

@@ -7,6 +7,7 @@ package github.thehighcruw.dimensium.shared;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.Dimensium;
+import github.thehighcruw.dimensium.editor.history.SourceGuard;
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMaskRegistry;
 import github.thehighcruw.dimensium.editor.tool.selecting.BooleanOp;
 import github.thehighcruw.dimensium.network.PacketBlockList;
@@ -46,7 +47,13 @@ public class BlockSender {
 
         void stageChunks(List<int[]> ops, String action, int txId, boolean skipHistory) {
             if (ops.isEmpty()) return;
-            if (!skipHistory) pendingAfterOps.put(txId, ops);
+            if (!skipHistory) {
+                if (ops.stream().anyMatch(SourceGuard::guarded)) {
+                    var placements = new ArrayList<int[]>(ops.size());
+                    for (int[] op : ops) placements.add(SourceGuard.placement(op));
+                    pendingAfterOps.put(txId, placements);
+                } else pendingAfterOps.put(txId, ops);
+            }
             for (int start = 0; start < ops.size(); ) {
                 int end = Math.min(start + CHUNK_SIZE, ops.size());
                 // 1,400 extended rows occupy at most 30,800 bytes.

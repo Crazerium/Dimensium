@@ -9,6 +9,7 @@ import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.DimensiumEditorMode;
 import github.thehighcruw.dimensium.editor.handler.EditorActions;
+import github.thehighcruw.dimensium.editor.history.SelectionExport;
 import github.thehighcruw.dimensium.editor.tool.Tool;
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapePlacementState;
 import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
@@ -43,10 +44,13 @@ import github.thehighcruw.dimensium.editor.window.SmoothSelectionWindow;
 import github.thehighcruw.dimensium.editor.window.ToolMaskEditorWindow;
 import github.thehighcruw.dimensium.editor.window.ToolMaskListWindow;
 import github.thehighcruw.dimensium.editor.window.TypeReplaceSelectionWindow;
+import github.thehighcruw.dimensium.editor.window.WorldVisibility;
 import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
+import github.thehighcruw.dimensium.editor.window.popup.BlueprintShelf;
 import github.thehighcruw.dimensium.editor.window.popup.ImageImportPopup;
 import github.thehighcruw.dimensium.editor.window.popup.SettingsModal;
+import github.thehighcruw.dimensium.editor.window.popup.SignPopup;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportPanel;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportRegistry;
 import github.thehighcruw.dimensium.shared.SelectionState;
@@ -201,6 +205,13 @@ public final class MenuBar {
                         I18n.format("dimensium.menu.window.palette"), null, PaletteWindow.INSTANCE.isOpen())) {
                     PaletteWindow.INSTANCE.setOpen(!PaletteWindow.INSTANCE.isOpen());
                 }
+                if (ImGui.menuItem(I18n.format("dimensium.shelf.title"), null, BlueprintShelf.INSTANCE.isOpen())) {
+                    BlueprintShelf.INSTANCE.setOpen(!BlueprintShelf.INSTANCE.isOpen());
+                }
+                if (ImGui.menuItem(
+                        I18n.format("dimensium.visibility.title"), null, WorldVisibility.INSTANCE.isOpen())) {
+                    WorldVisibility.INSTANCE.setOpen(!WorldVisibility.INSTANCE.isOpen());
+                }
                 if (ImGui.menuItem(
                         I18n.format("dimensium.menu.window.palette_editor"),
                         null,
@@ -350,6 +361,9 @@ public final class MenuBar {
                 || MoveToolState.INSTANCE.active
                 || ShapePlacementState.INSTANCE.active);
         if (ImGui.menuItem(I18n.format("dimensium.image.title"))) ImageImportPopup.INSTANCE.open();
+        if (ImGui.menuItem(I18n.format("dimensium.model.title"))) ImageImportPopup.INSTANCE.open(true);
+        if (ImGui.menuItem(I18n.format("dimensium.obj.title"))) SelectionExport.start();
+        if (ImGui.menuItem(I18n.format("dimensium.sign.title"))) SignPopup.INSTANCE.open();
         ImGui.endDisabled();
         SidebarAction.ANALYZE.menuItem();
     }

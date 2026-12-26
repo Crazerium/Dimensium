@@ -16,6 +16,7 @@ import github.thehighcruw.dimensium.shared.InputHandler;
 import github.thehighcruw.dimensium.shared.KeyConstants;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec2DFloat;
+import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import github.thehighcruw.dimensium.shared.util.RenderUtils;
 import java.util.Set;
 import net.minecraft.client.Minecraft;
@@ -38,7 +39,13 @@ public class LassoBrushInput implements BrushInput {
     @Override
     public void onMouseClick(int button, Minecraft mc, net.minecraft.util.MovingObjectPosition hit) {
         var lasso = LassoSelectToolState.INSTANCE;
-        if (!lasso.polygon || button != KeyConstants.RMB) return;
+        if (button != KeyConstants.RMB) return;
+        if (lasso.convex) {
+            if (hit != null && hit.typeOfHit == net.minecraft.util.MovingObjectPosition.MovingObjectType.BLOCK)
+                lasso.hull.place(Vec3DInt.from(hit.blockX, hit.blockY, hit.blockZ));
+            return;
+        }
+        if (!lasso.polygon) return;
         var fs = FreecamState.INSTANCE;
         lasso.addPoint(fs.cursorX, fs.cursorY);
     }
@@ -50,7 +57,19 @@ public class LassoBrushInput implements BrushInput {
         else if (key == Dimensium.actionErase.getKeyCode() && InputState.currentMods() == Dimensium.actionEraseMods) {
             lasso.step(false);
         } else if (confirm) {
-            if (lasso.polygonPoints.size() >= (lasso.closed ? 3 : 2)) {
+            if (lasso.convex) {
+                if (!lasso.hull.ready()) return true;
+                Set<Long> selected = new java.util.HashSet<>();
+                var world = Minecraft.getMinecraft().theWorld;
+                lasso.hull.visit(p -> {
+                    var block = world.getBlock(p.x(), p.y(), p.z());
+                    if (block != net.minecraft.init.Blocks.air && (lasso.lassoIncludeNonSolid || block.isOpaqueCube()))
+                        selected.add(SelectionState.pack(p));
+                });
+                if (!selected.isEmpty())
+                    SelectionState.INSTANCE.applyOp(ToolMaskRegistry.INSTANCE.filterSelection(selected), operation());
+                lasso.cancel();
+            } else if (lasso.polygonPoints.size() >= (lasso.closed ? 3 : 2)) {
                 Set<Long> blocks = LassoComputer.compute(
                         Minecraft.getMinecraft(),
                         lasso.polygonPoints,
@@ -70,7 +89,7 @@ public class LassoBrushInput implements BrushInput {
     public boolean onDragTick(Minecraft mc, int sw, int sh) {
         FreecamState fs = FreecamState.INSTANCE;
         LassoSelectToolState lasso = LassoSelectToolState.INSTANCE;
-        if (lasso.polygon) return true;
+        if (lasso.convex || lasso.polygon) return true;
         if ((Mouse.isButtonDown(KeyConstants.RMB)
                         || (InputHandler.isCtrlDown() && Mouse.isButtonDown(KeyConstants.LMB)))
                 && !fs.isMoving()) {

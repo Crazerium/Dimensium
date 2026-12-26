@@ -41,6 +41,41 @@ public class ServerCaptureQueue {
         final Vec3DInt dims;
         final List<int[]> results = new ArrayList<>();
         int cursor = 0;
+        int chunk;
+        boolean failed;
+
+        boolean ensureChunks() {
+            if (txId >= 0) return true;
+            var server = (net.minecraft.world.WorldServer) world;
+            var provider = server.theChunkProviderServer;
+            int x0 = origin.x() >> 4, z0 = origin.z() >> 4;
+            int w = ((origin.x() + dims.x() - 1) >> 4) - x0 + 1;
+            int h = ((origin.z() + dims.z() - 1) >> 4) - z0 + 1;
+            while (chunk < w * h) {
+                int x = x0 + chunk % w, z = z0 + chunk / w;
+                chunk++;
+                if (provider.chunkExists(x, z)) continue;
+                if (!(provider.currentChunkLoader instanceof net.minecraft.world.chunk.storage.AnvilChunkLoader loader)
+                        || !loader.chunkExists(world, x, z)) {
+                    failed = true;
+                    return true;
+                }
+                provider.loadChunk(x, z);
+                return false;
+            }
+            return true;
+        }
+
+        boolean valid() {
+            return !player.isDead
+                    && player.worldObj == world
+                    && player.capabilities.isCreativeMode
+                    && player.playerNetServerHandler.netManager.isChannelOpen();
+        }
+
+        void reject() {
+            PacketCaptureResponse.sendChunked(player, txId, origin, Vec3DInt.ZERO, java.util.Collections.emptyList());
+        }
 
         CaptureJob(EntityPlayerMP player, int txId, World world, Vec3DInt min, Vec3DInt max) {
             this.player = player;
@@ -60,6 +95,7 @@ public class ServerCaptureQueue {
     }
 
     public static void enqueue(EntityPlayerMP player, int txId, Vec3DInt min, Vec3DInt max) {
+        if (txId < 0) queue.removeIf(job -> job.txId < 0 && job.player == player);
         queue.add(new CaptureJob(player, txId, player.worldObj, min, max));
     }
 
@@ -68,12 +104,29 @@ public class ServerCaptureQueue {
         if (event.phase != TickEvent.Phase.END) return;
         CaptureJob job = queue.peek();
         if (job == null) return;
+        if (!job.valid()) {
+            queue.poll();
+            return;
+        }
+        if (!job.ensureChunks()) {
+            queue.add(queue.remove());
+            return;
+        }
+        if (job.failed) {
+            queue.remove();
+            job.reject();
+            return;
+        }
 
         PerfTrace.begin("[SERVER] captureRead cursor=" + job.cursor + "/" + job.total());
         int read = 0;
         PerfTrace.push("worldReads");
-        while (job.cursor < job.total() && read < READS_PER_TICK) {
+        while (job.cursor < job.total() && read < (job.txId < 0 ? 8192 : READS_PER_TICK)) {
             Vec3DInt pos = job.posAt(job.cursor++);
+            if (job.txId < 0 && !job.world.blockExists(pos.x(), pos.y(), pos.z())) {
+                job.failed = true;
+                break;
+            }
             Block blk = WorldUtils.getBlock(job.world, pos);
             if (blk != null && blk != Blocks.air) {
                 int meta = WorldUtils.getBlockMetadata(job.world, pos);
@@ -83,7 +136,10 @@ public class ServerCaptureQueue {
         }
         PerfTrace.pop();
 
-        if (job.cursor >= job.total()) {
+        if (job.failed) {
+            queue.remove();
+            job.reject();
+        } else if (job.cursor >= job.total()) {
             queue.poll();
             PerfTrace.push("sendCaptureResponse results=" + job.results.size());
             PacketCaptureResponse.sendChunked(job.player, job.txId, job.origin, job.dims, job.results);

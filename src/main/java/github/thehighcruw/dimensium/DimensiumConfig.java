@@ -35,6 +35,22 @@ public class DimensiumConfig {
     @Config.Comment("Commit a Move after a handle drag or a valid numeric transform")
     public static boolean moveAutoConfirm = true;
 
+    @Config.Comment("Start Box Select with RMB in an empty Move tool.")
+    public static boolean moveBox = true;
+
+    @Config.Comment("Keep the active G/R/S handles until the end of the drag.")
+    public static boolean keepTransformHandles = true;
+
+    @Config.Comment("Allow resampling of captured tiles with the nearest supported orientation")
+    public static boolean approximateTiles;
+
+    @Config.Comment("Enable additional decorative tiles from extraTileBlocks. Both peers must opt in.")
+    public static boolean extraDecorations;
+
+    @Config.Comment(
+            "Comma-separated registry names of tested decorative blocks. No wildcards. Also configure on the server.")
+    public static String extraTileBlocks = "";
+
     public static boolean clearAfterMove = false;
     public static boolean rmbConfirmPaste = true;
     public static boolean cancelOperatorShortcut;
@@ -135,6 +151,11 @@ public class DimensiumConfig {
     @Config.Comment("Point distance from camera")
     @Config.RangeInt(min = 1, max = 10000)
     public static int pathRadius = 20;
+
+    @Config.Comment("Random stamp offset limits on a path.")
+    public static int pathPositionMin = -100, pathPositionMax = 100;
+    @Config.Comment("Random stamp scale limits on a path.")
+    public static int pathScaleMin = -256, pathScaleMax = 256;
 
     @Config.Comment("Show hotbar above inventory")
     public static boolean hotbarFirst = true;
@@ -737,6 +758,12 @@ public class DimensiumConfig {
 
     @Config.Comment("Palette window open state.")
     public static boolean windowPaletteOpen = true;
+
+    @Config.Comment("Blueprint library window open state.")
+    public static boolean shelfOpen = true;
+
+    @Config.Comment("Hold time before moving palette entries in milliseconds.")
+    public static int paletteDragMs = 1000;
 
     @Config.Comment("Palette Editor window open state.")
     public static boolean windowPaletteEditorOpen = true;

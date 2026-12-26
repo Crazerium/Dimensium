@@ -50,7 +50,7 @@ public class MagicSelectToolState {
     public final float[] color = {.5f, .5f, .5f};
     public final int[] tolerance = {30};
     public boolean picking;
-    private int sampled = -1;
+    int sampled = -1;
     private java.nio.ByteBuffer pixel;
 
     public void sample(ViewportState view, int width, int height) {
@@ -71,7 +71,7 @@ public class MagicSelectToolState {
 
     public void finish(boolean accept) {
         if (accept && sampled >= 0) {
-            for (int i = 0; i < 3; i++) color[i] = (sampled >> (16 - i * 8) & 255) / 255f;
+            ColourControls.INSTANCE.set(sampled);
         }
         picking = false;
         sampled = -1;

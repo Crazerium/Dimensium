@@ -452,22 +452,24 @@ public class PathMath {
 
         Map<Long, int[]> out = new HashMap<>();
         double arcSoFar = 0;
-        double nextStamp = 0;
+        double spacing = Math.max(.5, state.stampSpacing);
+        double nextStamp = spacing;
+        long index = 0;
         SplinePoint prev = spline.get(0);
-        Mat3DFloat rotation = state.orientYaw ? tangentRotation(spline, 0, state.orientPitch) : null;
-        placeStamp(out, offsets, clipDim, prev, rotation, state.stampOffset);
-
+        placeStamp(out, offsets, clipDim, prev, options(state, spline, 0, index++));
         for (int i = 1; i < spline.size(); i++) {
             SplinePoint cur = spline.get(i);
-            arcSoFar += prev.pos().minus(cur.pos()).length();
-            if (arcSoFar >= nextStamp + state.stampSpacing) {
-                nextStamp = arcSoFar;
-                rotation = state.orientYaw ? tangentRotation(spline, i, state.orientPitch) : null;
-                placeStamp(out, offsets, clipDim, cur, rotation, state.stampOffset);
+            var delta = cur.pos().minus(prev.pos());
+            double segment = delta.length();
+            while (segment > 0 && nextStamp <= arcSoFar + segment) {
+                double t = (nextStamp - arcSoFar) / segment;
+                var point = SplinePoint.of(prev.pos().plus(delta.times(t)), t);
+                placeStamp(out, offsets, clipDim, point, options(state, spline, i, index++));
+                nextStamp += spacing;
             }
+            arcSoFar += segment;
             prev = cur;
         }
-
         return ChangeProposal.mapToOps(out);
     }
 
@@ -495,33 +497,39 @@ public class PathMath {
         return ShapeMath.buildRotationMatrix(pitchDeg, yawDeg, 0f);
     }
 
+    private static PathStampOptions.Transform options(
+            PathToolState state, List<SplinePoint> spline, int i, long index) {
+        var tangent = state.orientYaw ? tangentRotation(spline, i, state.orientPitch) : Mat3DFloat.IDENTITY;
+        return state.options.sample(tangent, state.stampOffset, state.interpSeed + index * 0x9E3779B97F4A7C15L);
+    }
+
     private static void placeStamp(
             Map<Long, int[]> out,
             List<ClipboardBlock> offsets,
             Vec3DInt clipDim,
             SplinePoint center,
-            Mat3DFloat rotation,
-            Vec3DInt shift) {
-        int cx = (int) Math.round(center.x());
-        int cy = (int) Math.round(center.y());
-        int cz = (int) Math.round(center.z());
-        Vec3DInt anchor = Vec3DInt.from(cx, cy, cz);
-
-        Mat3DFloat axes = rotation == null ? Mat3DFloat.IDENTITY : rotation;
+            PathStampOptions.Transform options) {
+        Mat3DFloat axes = options.rotation();
+        Vec3DFloat centerOffset = clipDim.minus(1).toFloat().times(.5f);
         int transform = -1;
         for (ClipboardBlock cb : offsets) {
             Block block = Block.getBlockFromName(cb.registryName());
             if (block == null) continue;
-            Vec3DInt position = anchor.plus(centeredOffset(cb.offset(), clipDim, shift, axes));
+            var offset = cb.offset().toFloat().minus(centerOffset).times(options.scale());
+            var position = Vec3DInt.round(
+                    center.pos().plus(axes.mul(offset).plus(options.shift()).toDouble()));
             if (position.y() < 0 || position.y() > 255) continue;
             if (cb.snapshot() != 0) {
-                if (transform < 0) transform = TileTransform.encode(axes, Vec3DFloat.ONE);
+                if (transform < 0)
+                    transform = DimensiumConfig.approximateTiles
+                            ? TileTransform.nearest(axes, options.scale())
+                            : TileTransform.encode(axes, options.scale());
                 out.put(
                         ChangeProposal.packKey(position),
                         new int[] {Block.getIdFromBlock(block), cb.meta(), cb.snapshot(), transform});
                 continue;
             }
-            int meta = rotation == null ? cb.meta() : BlockMetaRotator.rotateOrKeep(block, cb.meta(), axes);
+            int meta = BlockMetaRotator.rotateOrKeep(block, cb.meta(), axes);
             out.put(ChangeProposal.packKey(position), new int[] {Block.getIdFromBlock(block), meta});
         }
     }

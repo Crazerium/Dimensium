@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.overlay;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.editor.window.popup.BlueprintShelf;
 import imgui.flag.ImGuiDir;
 import imgui.flag.ImGuiDockNodeFlags;
 import imgui.internal.ImGui;
@@ -91,6 +92,8 @@ final class DockDefaultLayout {
 
         // Right column
         ImGui.dockBuilderDockWindow(paletteTitle, rightTopId.get());
+        BlueprintShelf.INSTANCE.setOpen(true);
+        ImGui.dockBuilderDockWindow(BlueprintShelf.title(), rightTopId.get());
         ImGui.dockBuilderDockWindow(palEditorTitle, rightTopId.get()); // tab alongside Palette
 
         ImGui.dockBuilderDockWindow(selectionTitle, rightMidId.get());

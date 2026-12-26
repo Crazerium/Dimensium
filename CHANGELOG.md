@@ -4,6 +4,14 @@ All notable changes to Dimensium will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com). Run `scripts/release.sh <version>` to cut a release.
 
 ## [Unreleased]
+### Editor changes for 0.10.0
+- Preview LittleTiles boxes and ArchitectureCraft shapes, preserve more multipart blocks and Carpenter's Barrier covers, and reconnect Catwalks after edits. Ctrl+Enter allows approximate transforms on supported tiles.
+- Read ordinary blocks in existing chunks outside the client's view for Copy, Cut and Move. Cancel pending reads with Esc. Report Roughen preparation and server progress.
+- Add convex selection, orthographic view, visibility controls, world-axis scaling and corner stretching. Hide original blocks during Move in supported chunk renderers.
+- Add the Blueprints panel, ZIP exchange, palette item editing and creative inventory transfer. Share color history between Painter and Magic Select.
+- Import SVG and static GLB files, generate colored LittleTiles, build text and filled heightmaps, and export a selection for Blender. Add seeded stamp settings and Path point editing.
+- Build Block Reel as a separate optional mod for server-side frame playback. See the [editor guide](docs/editor/fork-updates.md) and [Block Reel commands](docs/editor/block-reel.md).
+
 ### Editor changes for 0.9.0
 - Keep boxes inside build height and let the last added box move independently. Copy the selection area without changing the block clipboard.
 - Fix dragging a recent block to a palette. Fill and Replace now accept weighted palettes. Merge saved palettes and filter blueprints by multiple tags.

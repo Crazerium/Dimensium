@@ -15,6 +15,7 @@ import github.thehighcruw.dimensium.editor.tool.creating.path.PathToolState.Path
 import github.thehighcruw.dimensium.editor.tool.creating.path.PathToolState.PathInterp;
 import github.thehighcruw.dimensium.editor.tool.selecting.SelectedBlockState;
 import github.thehighcruw.dimensium.editor.tool.state.PaletteState;
+import github.thehighcruw.dimensium.editor.window.SidebarAction;
 import github.thehighcruw.dimensium.editor.window.imgui.DeferredItemRender;
 import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
@@ -41,7 +42,7 @@ public class PathSection implements ToolSection {
     private final ImInt fillModeIdx = new ImInt();
     private boolean radiusEditing;
     private final int[] radiusBuf = new int[1];
-    private final int[] stampSpacingBuf = new int[1];
+    private final float[] stampSpacingBuf = new float[1];
 
     public PathSection(PathToolState state) {
         this.state = state;
@@ -201,10 +202,15 @@ public class PathSection implements ToolSection {
                 state.stampOffset = Vec3DInt.ZERO;
                 state.invalidatePath();
             }
+            if (state.adjustStamp) state.options.render();
             stampSpacingBuf[0] = state.stampSpacing;
-            if (EditorSlider.sliderInt(
-                    I18n.format("dimensium.ui.path.stamp_spacing") + "##path_stamp_sp", stampSpacingBuf, 1, 64)) {
-                state.stampSpacing = stampSpacingBuf[0];
+            if (EditorSlider.sliderFloat(
+                    I18n.format("dimensium.ui.path.stamp_spacing") + "##path_stamp_sp",
+                    stampSpacingBuf,
+                    .5f,
+                    64,
+                    "%.1f")) {
+                state.stampSpacing = Math.max(.5f, Math.round(stampSpacingBuf[0] * 2) * .5f);
                 state.invalidatePath();
             }
 
@@ -254,6 +260,11 @@ public class PathSection implements ToolSection {
                                 state.setMaterial(sel, null, loaded);
                             });
                 }
+                if (sel.palette != null) {
+                    ImGui.sameLine();
+                    if (ImGui.button(I18n.format("dimensium.palette.clear_items") + "##path_clear"))
+                        state.setMaterial(sel, null, null);
+                }
                 radiusBuf[0] = sel.radius;
                 ImGui.setNextItemWidth(120f);
                 if (EditorSlider.sliderInt(
@@ -272,10 +283,11 @@ public class PathSection implements ToolSection {
             ImGui.pushStyleColor(ImGuiCol.Button, 0.65f, 0.10f, 0.10f, 1.0f);
             ImGui.pushStyleColor(ImGuiCol.ButtonHovered, 0.80f, 0.20f, 0.20f, 1.0f);
             ImGui.pushStyleColor(ImGuiCol.ButtonActive, 0.50f, 0.05f, 0.05f, 1.0f);
-            if (ImGui.button(I18n.format("dimensium.ui.path.remove_point") + "##path_rm_pt")) {
-                state.removeCurrentPoint();
-            }
+            SidebarAction.PATH_REMOVE.button(0);
             ImGui.popStyleColor(3);
+            SidebarAction.PATH_SPLIT.button(0);
+            if (ImGui.checkbox(I18n.format("dimensium.ui.path.before"), state.insertBefore))
+                state.insertBefore = !state.insertBefore;
         }
     }
 }

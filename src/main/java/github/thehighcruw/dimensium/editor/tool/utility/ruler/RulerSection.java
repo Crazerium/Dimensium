@@ -24,7 +24,8 @@ import java.util.Locale;
 public class RulerSection implements ToolSection {
 
     private final RulerToolState state;
-    private final ImInt modeIdx = new ImInt();
+    private int hovered = -1;
+    private double since;
     private final Mode[] modes = Mode.values();
     private final ImString search = new ImString(128);
     private final ImString rename = new ImString(256);
@@ -38,14 +39,25 @@ public class RulerSection implements ToolSection {
     public void render() {
         ImGui.separator();
         ImGui.text(I18n.format("dimensium.ui.section.ruler"));
-        modeIdx.set(state.mode.ordinal());
-        String[] names = new String[modes.length];
-        for (int i = 0; i < modes.length; i++) names[i] = I18n.format(modes[i].label);
         ImGui.setNextItemWidth(Math.max(60, ImGui.getContentRegionAvailX() - ImGui.getFrameHeight() - 10));
-        if (ImGui.combo("##ruler_mode", modeIdx, names)) {
-            state.pin();
-            state.mode = modes[modeIdx.get()];
-        }
+        if (ImGui.beginCombo("##ruler_mode", I18n.format(state.mode.label))) {
+            int current = -1;
+            for (Mode mode : modes) {
+                if (ImGui.selectable(I18n.format(mode.label), state.mode == mode)) {
+                    state.pin();
+                    state.mode = mode;
+                }
+                if (ImGui.isItemHovered()) {
+                    current = mode.ordinal();
+                    if (current != hovered) since = ImGui.getTime();
+                    if (ImGui.getTime() - since >= DimensiumConfig.toolDescriptionDelayMs / 1000d)
+                        ImGui.setTooltip(
+                                I18n.format(mode == Mode.DEFAULT ? "dimensium.ui.ruler.hint" : mode.label + ".hint"));
+                }
+            }
+            hovered = current;
+            ImGui.endCombo();
+        } else hovered = -1;
         ImGui.sameLine();
         if (ImGui.button("+##addGuide")) {
             var camera = FreecamState.INSTANCE.cameraEntity;
@@ -81,8 +93,12 @@ public class RulerSection implements ToolSection {
             String label = guide.name.isEmpty() ? type + " " + guide.id : guide.name + " (" + type + ")";
             if (!label.toLowerCase(Locale.ROOT).contains(query)) continue;
             ImGui.pushID(guide.id);
-            if (ImGui.selectable(label + "###guide", state.active == guide))
-                state.active = state.active == guide ? null : guide;
+            if (ImGui.selectable(
+                    (guide.name.isEmpty() ? label : guide.name) + "###guide",
+                    state.active == guide,
+                    imgui.flag.ImGuiSelectableFlags.None,
+                    guide.name.isEmpty() ? 0 : ImGui.calcTextSizeX(guide.name) + 4,
+                    0)) state.active = state.active == guide ? null : guide;
             if (ImGui.beginPopupContextItem("renameGuide")) {
                 if (ImGui.isWindowAppearing()) rename.set(guide.name);
                 boolean enter = ImGui.inputText("##newName", rename, imgui.flag.ImGuiInputTextFlags.EnterReturnsTrue);
@@ -96,6 +112,10 @@ public class RulerSection implements ToolSection {
                     ImGui.closeCurrentPopup();
                 }
                 ImGui.endPopup();
+            }
+            if (!guide.name.isEmpty()) {
+                ImGui.sameLine();
+                ImGui.textDisabled("(" + type + ")");
             }
             if (state.active == guide) {
                 if (ImGui.checkbox(I18n.format("dimensium.ruler.lock"), guide.locked)) guide.locked = !guide.locked;

@@ -137,6 +137,13 @@ public class AutoshadeWindow extends ToggleableWindow {
                 });
             }
 
+            if (!palette.isEmpty()) {
+                ImGui.sameLine();
+                if (ImGui.button(I18n.format("dimensium.palette.clear_items") + "##as_clear")) {
+                    palette.clear();
+                    weights.clear();
+                }
+            }
             float cellSize = 20f * scale;
             for (int i = 0; i < palette.size(); i++) {
                 DeferredItemRender.placeButton("##as_pal_" + i, palette.get(i), cellSize * 0.5f, false);

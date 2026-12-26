@@ -22,7 +22,7 @@ public class StampToolState {
     public static final int OFFSET_Y_MAX = 64;
 
     /** Persistent seed. Combined with each location's x/z to deterministically vary placements. */
-    public long toolSeed = ThreadLocalRandom.current().nextLong();
+    public long toolSeed = ThreadLocalRandom.current().nextInt();
 
     public float baseChance = 1.0f;
     /** Fraction of max(clipW, clipD) used as minimum distance between stamp anchors. */

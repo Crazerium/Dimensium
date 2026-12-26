@@ -212,7 +212,15 @@ public class FreecamState {
     }
 
     /** Zoom along the view direction, or towards the focused pivot or cursor in orbit mode. */
+    public boolean orthographic;
+
+    public float halfHeight = 16;
+
     public void zoom(float amount) {
+        if (orthographic) {
+            halfHeight = Math.max(1, Math.min(256, halfHeight * (float) Math.exp(-amount * .12)));
+            return;
+        }
         if (cameraEntity == null) return;
         FreecamEntity cam = cameraEntity;
         if (focusedPivot || DimensiumConfig.blenderNavigation) {

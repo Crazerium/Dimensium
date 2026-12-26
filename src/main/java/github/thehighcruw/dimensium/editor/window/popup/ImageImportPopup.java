@@ -6,9 +6,11 @@ package github.thehighcruw.dimensium.editor.window.popup;
 
 import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardBlock;
+import github.thehighcruw.dimensium.editor.clipboard.GlbModel;
 import github.thehighcruw.dimensium.editor.clipboard.ImageMosaic;
 import github.thehighcruw.dimensium.editor.freecam.CameraTarget;
 import github.thehighcruw.dimensium.editor.freecam.FreecamState;
+import github.thehighcruw.dimensium.editor.history.TileMaterial;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.tool.state.PaletteRegistry;
@@ -41,6 +43,11 @@ public final class ImageImportPopup {
     private final float[] scale = {1};
     private boolean original, erase, open, pending, failed;
     private PaletteRegistry.PaletteCategory restricted;
+    private boolean useLittleTiles;
+    private boolean modelMode;
+    private GlbModel model;
+    private CompletableFuture<GlbModel> readingModel;
+    private final int[] side = {64};
     private BufferedImage image;
     private CompletableFuture<File> choosing;
     private CompletableFuture<BufferedImage> reading;
@@ -48,6 +55,15 @@ public final class ImageImportPopup {
     private List<ClipboardBlock> placed;
 
     public void open() {
+        open(false);
+    }
+
+    public void open(boolean loadModel) {
+        if (modelMode != loadModel) {
+            close();
+            path.set("");
+        }
+        modelMode = loadModel;
         open = pending = true;
         failed = false;
     }
@@ -60,13 +76,15 @@ public final class ImageImportPopup {
         open = pending = false;
         choosing = null;
         reading = null;
+        readingModel = null;
+        model = null;
         mapping = null;
         placed = null;
         image = null;
     }
 
     public void cancelPlacement() {
-        if (placed != null && ClipboardPlacementState.INSTANCE.offsets == placed) open();
+        if (placed != null && ClipboardPlacementState.INSTANCE.offsets == placed) open(modelMode);
         placed = null;
     }
 
@@ -75,14 +93,16 @@ public final class ImageImportPopup {
             failed = true;
             return;
         }
+        boolean chooseModel = modelMode;
         var choice = new CompletableFuture<File>();
         choosing = choice;
         java.awt.EventQueue.invokeLater(() -> {
             try {
-                var dialog = new FileDialog((java.awt.Frame) null, "PNG / JPEG", FileDialog.LOAD);
+                var dialog = new FileDialog(
+                        (java.awt.Frame) null, chooseModel ? "GLB" : "PNG / JPEG / SVG", FileDialog.LOAD);
                 try {
-                    dialog.setFilenameFilter((directory, name) ->
-                            name.toLowerCase(java.util.Locale.ROOT).matches(".*\\.(png|jpe?g)"));
+                    dialog.setFilenameFilter((directory, name) -> name.toLowerCase(java.util.Locale.ROOT)
+                            .matches(chooseModel ? ".*\\.glb" : ".*\\.(png|jpe?g|svg)"));
                     if (dialog.isAlwaysOnTopSupported()) dialog.setAlwaysOnTop(true);
                     dialog.setVisible(true);
                     choice.complete(
@@ -99,6 +119,17 @@ public final class ImageImportPopup {
     private void read(File file) {
         failed = false;
         image = null;
+        model = null;
+        if (modelMode) {
+            readingModel = CompletableFuture.supplyAsync(() -> {
+                try {
+                    return GlbModel.read(file);
+                } catch (IOException e) {
+                    throw new CompletionException(e);
+                }
+            });
+            return;
+        }
         reading = CompletableFuture.supplyAsync(() -> {
             try {
                 return ImageMosaic.load(file);
@@ -109,24 +140,38 @@ public final class ImageImportPopup {
     }
 
     private void map(int w, int h) {
-        var cache = BlockColorCache.INSTANCE;
-        cache.init();
+        boolean little = useLittleTiles && restricted == null;
         var colors = new ArrayList<ImageMosaic.Material>();
-        for (int[] row : cache.getColourFieldCandidates()) {
-            if (row[3] != BlockColorCache.CAT_SOLID) continue;
-            if (restricted != null
-                    && restricted.blocks.stream()
-                            .noneMatch(s -> Block.getIdFromBlock(Block.getBlockFromItem(s.getItem())) == row[0]
-                                    && s.getItemDamage() == row[1])) continue;
-            Block block = Block.getBlockById(row[0]);
-            if (block == null || block instanceof BlockFalling || block.hasTileEntity(row[1])) continue;
-            String name = Block.blockRegistry.getNameForObject(block);
-            if (name != null) colors.add(new ImageMosaic.Material(name, row[1], row[2]));
+        if (!little) {
+            var cache = BlockColorCache.INSTANCE;
+            cache.init();
+            for (int[] row : cache.getColourFieldCandidates()) {
+                if (row[3] != BlockColorCache.CAT_SOLID) continue;
+                if (restricted != null
+                        && restricted.blocks.stream()
+                                .noneMatch(s -> Block.getIdFromBlock(Block.getBlockFromItem(s.getItem())) == row[0]
+                                        && s.getItemDamage() == row[1])) continue;
+                Block block = Block.getBlockById(row[0]);
+                if (block == null || block instanceof BlockFalling || block.hasTileEntity(row[1])) continue;
+                String name = Block.blockRegistry.getNameForObject(block);
+                if (name != null) colors.add(new ImageMosaic.Material(name, row[1], row[2]));
+            }
+        }
+        var mesh = model;
+        if (mesh != null) {
+            mapping = CompletableFuture.supplyAsync(() -> {
+                try {
+                    return mesh.voxelize(w, colors, little);
+                } catch (IOException ex) {
+                    throw new CompletionException(ex);
+                }
+            });
+            return;
         }
         var pixels = image;
         boolean clear = erase;
         failed = false;
-        mapping = CompletableFuture.supplyAsync(() -> ImageMosaic.convert(pixels, w, h, clear, colors));
+        mapping = CompletableFuture.supplyAsync(() -> ImageMosaic.convert(pixels, w, h, clear, colors, little));
     }
 
     private boolean poll() {
@@ -138,6 +183,10 @@ public final class ImageImportPopup {
                     path.set(file.getPath());
                     read(file);
                 }
+            }
+            if (readingModel != null && readingModel.isDone()) {
+                model = readingModel.join();
+                readingModel = null;
             }
             if (reading != null && reading.isDone()) {
                 image = reading.join();
@@ -162,8 +211,10 @@ public final class ImageImportPopup {
                     failed = true;
                     return false;
                 }
-                var size = ImageMosaic.faceCamera(
-                        placed, scaled(width), scaled(height), FreecamState.INSTANCE.cameraEntity.rotationYaw);
+                var size = model != null
+                        ? model.size(side[0])
+                        : ImageMosaic.faceCamera(
+                                placed, scaled(width), scaled(height), FreecamState.INSTANCE.cameraEntity.rotationYaw);
                 var origin = CameraTarget.pastePosition(size);
                 origin = origin.withAxis(1, Math.max(0, Math.min(256 - size.y(), origin.y())));
                 ClipboardPlacementState.INSTANCE.startImage(placed, size, origin, mc.theWorld);
@@ -173,6 +224,7 @@ public final class ImageImportPopup {
         } catch (CompletionException error) {
             choosing = null;
             reading = null;
+            readingModel = null;
             mapping = null;
             failed = true;
             Dimensium.logger.warn("Image import failed", error.getCause());
@@ -212,7 +264,7 @@ public final class ImageImportPopup {
             if (placed != null && ClipboardPlacementState.INSTANCE.offsets != placed) close();
             return;
         }
-        String id = I18n.format("dimensium.image.title") + "###imageImport";
+        String id = I18n.format(modelMode ? "dimensium.model.title" : "dimensium.image.title") + "###imageImport";
         if (pending) {
             ImGui.openPopup(id);
             pending = false;
@@ -230,11 +282,12 @@ public final class ImageImportPopup {
             ImGui.endPopup();
             return;
         }
-        boolean busy = choosing != null || reading != null || mapping != null;
+        boolean busy = choosing != null || reading != null || readingModel != null || mapping != null;
         ImGui.beginDisabled(busy);
         ImGui.setNextItemWidth(-1);
-        ImGui.inputTextWithHint("##local_path", I18n.format("dimensium.image.path"), path);
-        if (ImGui.button(I18n.format("dimensium.image.select"))) choose();
+        ImGui.inputTextWithHint(
+                "##local_path", I18n.format(modelMode ? "dimensium.model.path" : "dimensium.image.path"), path);
+        if (ImGui.button(I18n.format(modelMode ? "dimensium.model.select" : "dimensium.image.select"))) choose();
         ImGui.sameLine();
         if (ImGui.button(I18n.format("dimensium.image.load")))
             read(new File(path.get().trim()));
@@ -252,9 +305,20 @@ public final class ImageImportPopup {
             ImGui.endCombo();
         }
         if (ImGui.isItemClicked(1)) restricted = null;
-        if (ImGui.checkbox(I18n.format("dimensium.image.original"), original)) original = !original;
-        if (ImGui.checkbox(I18n.format("dimensium.image.erase"), erase)) erase = !erase;
-        if (failed) ImGui.textWrapped(I18n.format("dimensium.image.failed"));
+        if (restricted != null) useLittleTiles = false;
+        ImGui.beginDisabled(restricted != null || !Block.blockRegistry.containsKey(TileMaterial.LITTLE_BLOCK));
+        if (ImGui.checkbox(I18n.format("dimensium.image.little"), useLittleTiles)) useLittleTiles = !useLittleTiles;
+        ImGui.endDisabled();
+        if (!modelMode && ImGui.checkbox(I18n.format("dimensium.image.original"), original)) original = !original;
+        if (!modelMode && ImGui.checkbox(I18n.format("dimensium.image.erase"), erase)) erase = !erase;
+        if (failed) ImGui.textWrapped(I18n.format(modelMode ? "dimensium.model.failed" : "dimensium.image.failed"));
+        if (model != null) {
+            EditorSlider.sliderInt(I18n.format("dimensium.model.side"), side, 1, ImageMosaic.MAX_SIDE);
+            var dim = model.size(side[0]);
+            ImGui.textWrapped(I18n.format("dimensium.model.info", model.count(), dim.x(), dim.y(), dim.z()));
+            if (ImGui.button(I18n.format("dimensium.model.preview"))) map(side[0], 0);
+            ImGui.sameLine();
+        }
         if (image != null) {
             EditorSlider.sliderInt(I18n.format("dimensium.image.width"), width, 1, ImageMosaic.MAX_SIDE);
             EditorSlider.sliderInt(I18n.format("dimensium.image.height"), height, 1, ImageMosaic.MAX_SIDE);

@@ -158,6 +158,7 @@ public class ServerEditQueue {
                 if (!applyNext(edit)) break;
             }
             // Synchronous finalize: sky light + notifications all at once (undo/redo path, player-triggered).
+            if (edit.batch != null) edit.batch.neighbors.finish(edit.world);
             EditHistory.finalizeChunks(edit.world, edit.affectedChunks, edit.ops);
             edit.report(PacketEditProgress.DONE, edit.cursor);
         }
@@ -223,6 +224,7 @@ public class ServerEditQueue {
                 // When drain completes, do skylight + light recalc in the same tick
                 // (cheap), then build pendingNotify for the throttled notify phase.
                 if (edit.cursor >= edit.ops.size()) {
+                    edit.batch.neighbors.finish(edit.world);
                     edit.before = null;
                     edit.batch = null;
                     if (edit.ops.isEmpty()) {
@@ -329,8 +331,11 @@ public class ServerEditQueue {
         if (clearStructures(world, ops, batch.sources)) {
             for (int i = 0; i < ops.size(); i++) {
                 last = i;
-                if (!write(world, tiles, ops.get(i), false, batch)) break;
-                if (i == ops.size() - 1) return true;
+                if (!write(world, tiles, ops.get(i), before[i][3], false, batch)) break;
+                if (i == ops.size() - 1) {
+                    batch.neighbors.finish(world);
+                    return true;
+                }
             }
             if (ops.isEmpty()) return true;
         }
@@ -340,9 +345,10 @@ public class ServerEditQueue {
             int[] old = before[i];
             if (i <= last
                     || (batch.sources.linked() && batch.sources.contains(Vec3DInt.from(old[0], old[1], old[2])))) {
-                write(world, tiles, old, false, batch);
+                write(world, tiles, old, ops.get(i)[3], false, batch);
             }
         }
+        batch.neighbors.finish(world);
         return false;
     }
 
@@ -366,10 +372,12 @@ public class ServerEditQueue {
         return TileSnapshots.forPlayer(player).replay(player.worldObj, ops);
     }
 
-    private static boolean write(World world, TileSnapshots tiles, int[] op, boolean fast, TileSnapshots.Batch batch) {
+    private static boolean write(
+            World world, TileSnapshots tiles, int[] op, int priorId, boolean fast, TileSnapshots.Batch batch) {
         try {
             Vec3DInt pos = Vec3DInt.from(op[0], op[1], op[2]);
             Block block = Block.getBlockById(op[3]);
+            batch.neighbors.record(pos, Block.getBlockById(priorId), block);
             if (fast) EditHistory.applyBlockFast(world, pos, block, op[4]);
             else EditHistory.applyBlock(world, pos, block, op[4]);
             if (op.length > 5 && op[3] != 0) tiles.restore(world, op, batch);
@@ -395,9 +403,9 @@ public class ServerEditQueue {
         }
         int[] op = edit.ops.get(edit.cursor);
         edit.affectedChunks.add(WorldUtils.packChunkKey(op[0] >> 4, op[2] >> 4));
-        if (!write(edit.world, edit.tiles, op, true, edit.batch)) {
+        if (!write(edit.world, edit.tiles, op, edit.before[edit.cursor][3], true, edit.batch)) {
             // Previous ticks may already be visible. Retain the completed prefix in history.
-            write(edit.world, edit.tiles, edit.before[edit.cursor], false, edit.batch);
+            write(edit.world, edit.tiles, edit.before[edit.cursor], op[3], false, edit.batch);
             edit.cancelRequested = true;
             stopAtCursor(edit);
             return false;

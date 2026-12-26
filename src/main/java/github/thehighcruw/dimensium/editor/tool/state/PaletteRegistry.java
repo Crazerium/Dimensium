@@ -47,6 +47,13 @@ public class PaletteRegistry {
             weights.add(Math.max(1, Math.min(100, weight)));
         }
 
+        public void replaceContents(PaletteCategory other) {
+            if (other == this) return;
+            blocks.clear();
+            weights.clear();
+            for (int i = 0; i < other.blocks.size(); i++) add(other.blocks.get(i), other.weight(i));
+        }
+
         private void remove(int i) {
             blocks.remove(i);
             weights.remove(i);
@@ -122,7 +129,9 @@ public class PaletteRegistry {
         PaletteCategory category = categories.get(categoryIndex);
         for (int i = category.blocks.size() - 1; i >= 0; i--) {
             ItemStack s = category.blocks.get(i);
-            if (s.getItem() == stack.getItem() && s.getItemDamage() == stack.getItemDamage()) category.remove(i);
+            if (s.getItem() == stack.getItem()
+                    && s.getItemDamage() == stack.getItemDamage()
+                    && ItemStack.areItemStackTagsEqual(s, stack)) category.remove(i);
         }
         category.add(stack, 50);
         save();

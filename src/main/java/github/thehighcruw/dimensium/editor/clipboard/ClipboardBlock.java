@@ -5,6 +5,7 @@
 package github.thehighcruw.dimensium.editor.clipboard;
 
 import com.github.bsideup.jabel.Desugar;
+import github.thehighcruw.dimensium.editor.history.TileMaterial;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 
 @Desugar
@@ -15,6 +16,7 @@ public record ClipboardBlock(Vec3DInt offset, String registryName, int meta, int
     }
 
     public int[] blockData(int id) {
+        if (snapshot < 0) return new int[] {id, meta, snapshot & 0xffffff, TileMaterial.RGB};
         return snapshot == 0 ? new int[] {id, meta} : new int[] {id, meta, snapshot};
     }
 }

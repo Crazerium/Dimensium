@@ -60,6 +60,13 @@ public final class PipelineBlockPaletteWidget {
             });
         }
 
+        if (!palette.isEmpty()) {
+            ImGui.sameLine();
+            if (ImGui.button(I18n.format("dimensium.palette.clear_items") + "##pip_clear_" + paramKey)) {
+                palette.clear();
+                if (onChanged != null) onChanged.run();
+            }
+        }
         int removeIdx = -1;
 
         for (int i = 0; i < palette.size(); i++) {

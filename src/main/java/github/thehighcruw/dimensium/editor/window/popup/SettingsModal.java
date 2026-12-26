@@ -995,7 +995,10 @@ public class SettingsModal {
                 "dimensium.settings.general.escape_close",
                 pendingEscapeClose,
                 value -> DimensiumConfig.escapeClosesEditor = value);
-        ImGui.checkbox(I18n.format("dimensium.settings.general.selectionHistory"), pendingSelectionHistory);
+        live("dimensium.settings.general.selectionHistory", pendingSelectionHistory, value -> {
+            if (!value) ClientEditHistory.INSTANCE.forgetSelections();
+            DimensiumConfig.selectionHistory = value;
+        });
         live(
                 "dimensium.settings.general.contrastSelection",
                 pendingContrastSelection,
@@ -1147,7 +1150,9 @@ public class SettingsModal {
         if (toolSection(
                 "dimensium.settings.transforms",
                 "dimensium.settings.selectionTransforms",
-                "dimensium.settings.scaleOverridesMotion")) {
+                "dimensium.settings.scaleOverridesMotion",
+                "dimensium.settings.approximateTiles",
+                "dimensium.settings.extraDecorations")) {
             live(
                     "dimensium.settings.selectionTransforms",
                     pending_selectionTransforms,
@@ -1157,6 +1162,24 @@ public class SettingsModal {
                     "dimensium.settings.scaleOverridesMotion",
                     pending_scaleOverridesMotion,
                     value -> DimensiumConfig.scaleOverridesMotion = value);
+            if (ImGui.checkbox(I18n.format("dimensium.move.box"), DimensiumConfig.moveBox)) {
+                DimensiumConfig.moveBox = !DimensiumConfig.moveBox;
+                saveConfig();
+            }
+            if (ImGui.checkbox(I18n.format("dimensium.move.handles"), DimensiumConfig.keepTransformHandles)) {
+                DimensiumConfig.keepTransformHandles = !DimensiumConfig.keepTransformHandles;
+                saveConfig();
+            }
+            if (ImGui.checkbox(I18n.format("dimensium.settings.approximateTiles"), DimensiumConfig.approximateTiles)) {
+                DimensiumConfig.approximateTiles = !DimensiumConfig.approximateTiles;
+                saveConfig();
+            }
+            help("approximateTiles");
+            if (ImGui.checkbox(I18n.format("dimensium.settings.extraDecorations"), DimensiumConfig.extraDecorations)) {
+                DimensiumConfig.extraDecorations = !DimensiumConfig.extraDecorations;
+                saveConfig();
+            }
+            help("extraDecorations");
         }
         if (toolSection(
                 "dimensium.mirror.origin",
@@ -1172,7 +1195,9 @@ public class SettingsModal {
                     pending_fitMirrorPlane,
                     value -> DimensiumConfig.fitMirrorPlane = value);
             if (!pending_fitMirrorPlane.get())
-                EditorSlider.sliderInt(I18n.format("dimensium.settings.mirrorSize"), mirrorSize, 1, 100, "%d");
+                if (EditorSlider.sliderInt(I18n.format("dimensium.settings.mirrorSize"), mirrorSize, 1, 100, "%d"))
+                    DimensiumConfig.mirrorSize = mirrorSize[0];
+            if (ImGui.isItemDeactivatedAfterEdit()) saveConfig();
         }
         if (toolSection("dimensium.settings.general.limitBrushToSelection")) {
             if (ImGui.checkbox(
@@ -1184,8 +1209,12 @@ public class SettingsModal {
             ImGui.beginDisabled(!pendingLimitBrushToSelection.get());
             for (Tool t : BrushLimits.TOOLS) {
                 if (ImGui.checkbox(
-                        I18n.format(t.label) + "##restrict" + t.name(), !BrushLimits.disabled(pendingUnrestricted, t)))
+                        I18n.format(t.label) + "##restrict" + t.name(),
+                        !BrushLimits.disabled(pendingUnrestricted, t))) {
                     pendingUnrestricted = BrushLimits.toggle(pendingUnrestricted, t);
+                    DimensiumConfig.unrestrictedBrushes = pendingUnrestricted;
+                    saveConfig();
+                }
             }
             ImGui.endDisabled();
         }
@@ -1199,13 +1228,21 @@ public class SettingsModal {
                 "dimensium.settings.zoomToView",
                 "dimensium.settings.hoveredMod")) {
             ImGui.text(I18n.format("dimensium.settings.general.gizmoSize"));
-            EditorSlider.sliderFloat("##gizmoSize", pendingGizmoSize, .5f, 5f, "%.2fx");
+            if (EditorSlider.sliderFloat("##gizmoSize", pendingGizmoSize, .5f, 5f, "%.2fx"))
+                DimensiumConfig.gizmoSize = pendingGizmoSize[0];
+            if (ImGui.isItemDeactivatedAfterEdit()) saveConfig();
             ImGui.text(I18n.format("dimensium.settings.gizmoNear"));
-            EditorSlider.sliderFloat("##gizmoNear", pGizmoNear, 0.1f, 5f, "%.2f");
+            if (EditorSlider.sliderFloat("##gizmoNear", pGizmoNear, 0.1f, 5f, "%.2f"))
+                DimensiumConfig.gizmoNear = pGizmoNear[0];
+            if (ImGui.isItemDeactivatedAfterEdit()) saveConfig();
             ImGui.text(I18n.format("dimensium.settings.gizmoFar"));
-            EditorSlider.sliderFloat("##gizmoFar", pGizmoFar, 0.1f, 5f, "%.2f");
+            if (EditorSlider.sliderFloat("##gizmoFar", pGizmoFar, 0.1f, 5f, "%.2f"))
+                DimensiumConfig.gizmoFar = pGizmoFar[0];
+            if (ImGui.isItemDeactivatedAfterEdit()) saveConfig();
             ImGui.text(I18n.format("dimensium.settings.gizmoHit"));
-            EditorSlider.sliderFloat("##gizmoHit", pGizmoHit, 1f, 5f, "%.2f");
+            if (EditorSlider.sliderFloat("##gizmoHit", pGizmoHit, 1f, 5f, "%.2f"))
+                DimensiumConfig.gizmoHit = pGizmoHit[0];
+            if (ImGui.isItemDeactivatedAfterEdit()) saveConfig();
             ImGui.text(I18n.format("dimensium.settings.directionalRadius"));
             EditorSlider.sliderInt("##directionalRadius", pDirectionalRadius, 1, 10000, "%d");
             help("directionalRadius");
@@ -1307,6 +1344,10 @@ public class SettingsModal {
             ImGui.spacing();
             ImGui.text(I18n.format("dimensium.palette.history"));
             EditorSlider.sliderInt("##paletteHistory", paletteHistory, 1, DimensiumConfig.paletteHistoryMax, "%d");
+            int[] delay = {DimensiumConfig.paletteDragMs};
+            if (EditorSlider.sliderInt(I18n.format("dimensium.library.drag"), delay, 0, 3000, "%d ms"))
+                DimensiumConfig.paletteDragMs = delay[0];
+            if (ImGui.isItemDeactivatedAfterEdit()) DimensiumConfig.save();
         }
     }
 
@@ -1323,9 +1364,10 @@ public class SettingsModal {
         EditorSlider.sliderFloat("##fastMovementSpeed", pendingFastMovementSpeed, 1f, 20f, "%.2fx");
 
         ImGui.spacing();
-        ImGui.checkbox(
-                I18n.format("dimensium.settings.navigation.orbit_use_cursor") + "##orbit_use_cursor",
-                pendingOrbitUseCursor);
+        live(
+                "dimensium.settings.navigation.orbit_use_cursor",
+                pendingOrbitUseCursor,
+                v -> DimensiumConfig.orbitUseCursor = v);
         ImGui.textDisabled(I18n.format("dimensium.settings.navigation.orbit_use_cursor.hint"));
         ImGui.spacing();
         if (ImGui.checkbox(I18n.format("dimensium.settings.navigation.blender"), pendingBlender)) {

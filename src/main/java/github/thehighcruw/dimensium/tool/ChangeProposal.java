@@ -4,6 +4,7 @@
  */
 package github.thehighcruw.dimensium.tool;
 
+import github.thehighcruw.dimensium.editor.handler.EditorWork;
 import github.thehighcruw.dimensium.editor.tool.ActiveDragState;
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMask;
 import github.thehighcruw.dimensium.editor.window.BrushLimits;
@@ -102,6 +103,27 @@ public class ChangeProposal {
     }
 
     /** Clears activeDrag and returns all accumulated ops as [x, y, z, blockId, meta] rows. */
+    public static boolean prepareLargeStroke(String action) {
+        var drag = getActiveDrag();
+        if (drag == null || drag.proposed.size() < 4096 || EditorWork.active()) return false;
+        ActiveDragState.INSTANCE.activeDrag = null;
+        boolean restricted = BrushLimits.restricted() && SelectionState.INSTANCE.hasSelection();
+        var selected = SelectionState.INSTANCE;
+        var entries = drag.proposed.entrySet().iterator();
+        long version = selected.renderVersion;
+        EditorWork.place(
+                drag.proposed.size(),
+                ignored -> {
+                    var entry = entries.next();
+                    if (restricted
+                            && (version != selected.renderVersion
+                                    || !selected.getSelectedBlocks().contains(entry.getKey()))) return null;
+                    return toOperation(entry.getKey(), entry.getValue());
+                },
+                action);
+        return true;
+    }
+
     public static List<int[]> flush() {
         ChangeProposal drag = ActiveDragState.INSTANCE.activeDrag;
         ActiveDragState.INSTANCE.activeDrag = null;

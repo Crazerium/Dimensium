@@ -6,11 +6,15 @@ package github.thehighcruw.dimensium.editor.window;
 
 import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.DimensiumConfig;
+import github.thehighcruw.dimensium.DimensiumEditorMode;
 import github.thehighcruw.dimensium.editor.handler.EditorActions;
 import github.thehighcruw.dimensium.editor.handler.EditorWork;
+import github.thehighcruw.dimensium.editor.handler.KeyHandler;
 import github.thehighcruw.dimensium.editor.history.ClientEditHistory;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.overlay.ViewState;
+import github.thehighcruw.dimensium.editor.tool.Tool;
+import github.thehighcruw.dimensium.editor.tool.creating.path.PathToolState;
 import github.thehighcruw.dimensium.editor.tool.selecting.BooleanOp;
 import github.thehighcruw.dimensium.editor.tool.selecting.MoveSelectionState;
 import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
@@ -37,6 +41,8 @@ public enum SidebarAction {
     GAPS("dimensium.op.fill_gaps"),
     COLOUR("dimensium.op.generate_colour_field"),
     ANALYZE("dimensium.op.analyze"),
+    PATH_REMOVE("dimensium.ui.path.remove_point"),
+    PATH_SPLIT("dimensium.ui.path.split"),
     CLEAR("dimensium.select.clear"),
     MOVE("dimensium.select.move"),
     FILTER("dimensium.select.filter"),
@@ -66,6 +72,10 @@ public enum SidebarAction {
     private boolean available() {
         SelectionState sel = SelectionState.INSTANCE;
         return switch (this) {
+            case PATH_REMOVE, PATH_SPLIT ->
+                DimensiumEditorMode.INSTANCE.getSelectedTool() == Tool.PATH
+                        && PathToolState.INSTANCE.selectedPoint() != null
+                        && !ClipboardPlacementState.INSTANCE.active;
             case STACK, EXTEND -> StackPlacement.INSTANCE.available();
             case CLEAR ->
                 !StackPlacement.INSTANCE.active() && (sel.hasSelection() || sel.boxConfirmed || sel.pendingPos1);
@@ -84,6 +94,8 @@ public enum SidebarAction {
     private void run() {
         SelectionState sel = SelectionState.INSTANCE;
         switch (this) {
+            case PATH_REMOVE -> PathToolState.INSTANCE.removeCurrentPoint();
+            case PATH_SPLIT -> PathToolState.INSTANCE.splitPoint();
             case STACK -> StackPlacement.INSTANCE.start();
             case EXTEND -> StackPlacement.INSTANCE.start(true);
             case FILL_DIALOG -> FillSelectionWindow.INSTANCE.open();
@@ -136,6 +148,7 @@ public enum SidebarAction {
     }
 
     public boolean shortcutEnabled() {
+        if (KeyHandler.reservedMotion(key, mods)) return false;
         return this != CLEAR
                 || DimensiumConfig.clearSelectionShortcut
                 || key != Keyboard.KEY_D
@@ -184,6 +197,7 @@ public enum SidebarAction {
             action.key = 0;
             action.mods = 0;
         }
+        PATH_REMOVE.key = Keyboard.KEY_DELETE;
         CLEAR.key = Keyboard.KEY_D;
         CLEAR.mods = Dimensium.MOD_CTRL;
         STACK.key = Keyboard.KEY_S;
@@ -214,8 +228,11 @@ public enum SidebarAction {
         this.mods = mods;
         StringJoiner joined = new StringJoiner(",");
         for (SidebarAction action : values()) {
-            if (action.key != Keyboard.KEY_NONE || action == CLEAR || action == STACK || action == EXTEND)
-                joined.add(action.name() + ":" + action.key + ":" + action.mods);
+            if (action.key != Keyboard.KEY_NONE
+                    || action == PATH_REMOVE
+                    || action == CLEAR
+                    || action == STACK
+                    || action == EXTEND) joined.add(action.name() + ":" + action.key + ":" + action.mods);
         }
         DimensiumConfig.sidebarBindings = joined.toString();
         loaded = DimensiumConfig.sidebarBindings;

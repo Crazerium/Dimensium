@@ -9,6 +9,7 @@ import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.history.TileArchive;
 import github.thehighcruw.dimensium.editor.history.TileSnapshots;
+import github.thehighcruw.dimensium.editor.history.TileVisuals;
 import github.thehighcruw.dimensium.editor.tool.selecting.BooleanOp;
 import github.thehighcruw.dimensium.editor.tool.selecting.magic.MagicSelectToolState;
 import github.thehighcruw.dimensium.network.PacketTileArchive;
@@ -55,6 +56,38 @@ public class SelectionState {
     }
 
     private Set<Long> strokeAdded, strokeRemoved;
+    private Set<Long> painted, flood;
+    private long gestureVersion = -1;
+    private boolean addedDuringDrag, removedDuringDrag;
+
+    /** Keep live feedback, but make the modifier at release decide the whole stroke. */
+    public void paintSelection(Set<Long> cells, boolean subtract) {
+        if (painted != null && gestureVersion != renderVersion) endStroke();
+        if (painted == null) painted = new HashSet<>();
+        if (DimensiumConfig.groupFreehand) beginStroke();
+        painted.addAll(cells);
+        if (subtract) removedDuringDrag = true;
+        else addedDuringDrag = true;
+        applyOp(cells, subtract ? BooleanOp.SUBTRACT : BooleanOp.ADD);
+        gestureVersion = renderVersion;
+    }
+
+    public void beginFlood(Set<Long> cells) {
+        flood = cells;
+        gestureVersion = renderVersion;
+    }
+
+    public void releaseStroke(boolean subtract, BooleanOp floodMode) {
+        if (gestureVersion == renderVersion) {
+            if (painted != null && (subtract ? addedDuringDrag : removedDuringDrag))
+                applyOp(painted, subtract ? BooleanOp.SUBTRACT : BooleanOp.ADD);
+            if (flood != null && floodMode != null) {
+                applyOp(flood, floodMode);
+                pendingPos1 = false;
+            }
+        }
+        endStroke();
+    }
 
     public void beginStroke() {
         if (strokeAdded != null || onChange == null || !DimensiumConfig.selectionHistory) return;
@@ -63,6 +96,9 @@ public class SelectionState {
     }
 
     public void endStroke() {
+        painted = flood = null;
+        addedDuringDrag = removedDuringDrag = false;
+        gestureVersion = -1;
         if (strokeAdded == null) return;
         var added = strokeAdded;
         var removed = strokeRemoved;
@@ -538,6 +574,7 @@ public class SelectionState {
                     }
                     if (captures.size() >= TileArchive.MAX_TILES) return CaptureResult.TOO_LARGE;
                     snapshot = captures.add(pos);
+                    TileVisuals.INSTANCE.capture(snapshot, tile);
                 }
                 sink.accept(pos, new BlockData(block, meta, snapshot));
                 empty = false;

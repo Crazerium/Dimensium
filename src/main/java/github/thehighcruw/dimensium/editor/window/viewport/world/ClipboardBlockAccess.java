@@ -4,17 +4,16 @@
  */
 package github.thehighcruw.dimensium.editor.window.viewport.world;
 
+import github.thehighcruw.dimensium.editor.history.TileVisuals;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import java.util.Map;
 import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
-import net.minecraft.tileentity.TileEntity;
-import net.minecraft.world.IBlockAccess;
 import net.minecraft.world.biome.BiomeGenBase;
 import net.minecraftforge.common.util.ForgeDirection;
 
-public class ClipboardBlockAccess implements IBlockAccess {
+public class ClipboardBlockAccess extends PreviewBlockAccess {
 
     private final Map<Long, SelectionState.BlockData> data;
     private final Vec3DInt dims;
@@ -47,8 +46,9 @@ public class ClipboardBlockAccess implements IBlockAccess {
     }
 
     @Override
-    public TileEntity getTileEntity(int x, int y, int z) {
-        return null;
+    TileVisuals.Visual visual(int x, int y, int z) {
+        var entry = at(x, y, z);
+        return entry == null || entry.snapshot() == 0 ? null : TileVisuals.INSTANCE.find(entry.snapshot(), 0);
     }
 
     @Override

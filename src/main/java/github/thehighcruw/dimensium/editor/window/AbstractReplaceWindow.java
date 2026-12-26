@@ -7,6 +7,7 @@ package github.thehighcruw.dimensium.editor.window;
 import com.github.bsideup.jabel.Desugar;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.editor.history.TileMaterial;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.overlay.OverlayRenderer;
 import github.thehighcruw.dimensium.editor.tool.painting.MultiPaletteSection;
@@ -122,7 +123,7 @@ abstract class AbstractReplaceWindow extends ToggleableWindow {
             if (variants == null || flag && !variants.contains(WorldUtils.getBlockMetadata(world, pos))) continue;
             var target = replacement.samplePaletteAt(random.nextInt(weight));
             var block = Block.getBlockFromItem(target.getItem());
-            if (block != null) ops.add(pos.toBlockOp(Block.getIdFromBlock(block), target.getItemDamage()));
+            if (block != null) ops.add(TileMaterial.palette(pos, target));
         }
         BlockSender.sendChunked(ops, I18n.format(applyActionKey()));
     }

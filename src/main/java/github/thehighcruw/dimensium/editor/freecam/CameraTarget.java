@@ -59,17 +59,34 @@ public final class CameraTarget {
         return pointAtDistance(eye, distance);
     }
 
+    private static Vec3DDouble rayStart(EntityLivingBase eye, Vec3DDouble origin, Vec3DDouble ray) {
+        var fs = FreecamState.INSTANCE;
+        if (!fs.orthographic || !fs.active) return origin;
+        var forward = FreecamUtils.cameraBasis(eye.rotationYaw, eye.rotationPitch)[0];
+        double dot = forward.dot(ray);
+        if (dot <= 0 || fs.projTanHY <= 0) return origin;
+        return origin.plus(ray.divide(dot).minus(forward).times(fs.halfHeight / fs.projTanHY));
+    }
+
+    private static Vec3DDouble rayAxis(EntityLivingBase eye, Vec3DDouble ray) {
+        var fs = FreecamState.INSTANCE;
+        return fs.active && fs.orthographic ? FreecamUtils.cameraBasis(eye.rotationYaw, eye.rotationPitch)[0] : ray;
+    }
+
     public static Vec3DInt pointAtDistance(EntityLivingBase eye, double distance) {
         Vec3DDouble origin = Vec3DDouble.from(eye.posX, eye.posY + eye.getEyeHeight(), eye.posZ);
         FreecamState fs = FreecamState.INSTANCE;
         Vec3DDouble ray =
                 cursorDirection(eye, fs.cursorX, fs.cursorY, RenderUtils.scaledWidth(), RenderUtils.scaledHeight());
-        Vec3DInt result = Vec3DInt.floor(origin.plus(ray.times(distance)));
+        Vec3DInt result =
+                Vec3DInt.floor(rayStart(eye, origin, ray).plus(rayAxis(eye, ray).times(distance)));
         return result.withAxis(1, Math.max(0, Math.min(255, result.y())));
     }
 
     public static MovingObjectPosition raycast(EntityLivingBase eye, Vec3DDouble ray) {
         Vec3DDouble origin = Vec3DDouble.from(eye.posX, eye.posY + eye.getEyeHeight(), eye.posZ);
+        origin = rayStart(eye, origin, ray);
+        ray = rayAxis(eye, ray);
         Vec3DDouble start = origin.plus(ray.times(DimensiumConfig.raycastNearClip));
         Vec3DDouble end = origin.plus(ray.times(DimensiumConfig.raycastDistance));
         return Minecraft.getMinecraft()
@@ -255,6 +272,14 @@ public final class CameraTarget {
             local[i] = matrix.mulTransposeD(axis.x(), axis.y(), axis.z());
         }
         fs.orbitDist = fitDistance(half, local, tanX, tanY);
+        if (fs.orthographic) {
+            double aspect = vp == null || vp.contentW <= 1
+                    ? (double) mc.displayWidth / mc.displayHeight
+                    : vp.contentW / vp.contentH;
+            double height = 1.12 * Math.max(half.dot(local[1].abs()) / aspect, half.dot(local[2].abs()));
+            double multiplier = vp == null || vp.contentH <= 1 ? 1 : mc.displayHeight / vp.contentH;
+            fs.halfHeight = (float) Math.max(1, height * multiplier);
+        }
         fs.orbiting = false;
         fs.focusedPivot = true;
         Vec3DDouble p = fs.pivot.minus(basis[0].times(fs.orbitDist));

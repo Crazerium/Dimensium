@@ -1,0 +1,180 @@
+/*
+ * Copyright (c) 2026 TheHighcruw
+ * SPDX-License-Identifier: MIT
+ */
+package github.thehighcruw.dimensium.editor.history;
+
+import com.google.gson.Gson;
+import github.thehighcruw.dimensium.Dimensium;
+import github.thehighcruw.dimensium.editor.handler.EditorActions;
+import github.thehighcruw.dimensium.editor.handler.EditorWork;
+import github.thehighcruw.dimensium.editor.overlay.StatusBar;
+import github.thehighcruw.dimensium.shared.BlockColorCache;
+import github.thehighcruw.dimensium.shared.SelectionState;
+import java.io.IOException;
+import java.io.Writer;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.concurrent.CompletableFuture;
+import net.minecraft.block.Block;
+import net.minecraft.client.Minecraft;
+
+/** Snapshot on the game thread. The writer never touches a world, registry or renderer. */
+public final class SelectionExport {
+
+    private static final int LIMIT = 100000;
+    private static CompletableFuture<Path> writing;
+    private static final int[][] FACES = {
+        {0, 4, 6, 2}, {1, 3, 7, 5}, {0, 1, 5, 4}, {2, 6, 7, 3}, {0, 2, 3, 1}, {4, 5, 7, 6}
+    };
+
+    private SelectionExport() {}
+
+    public static void start() {
+        if (writing != null || EditorWork.active()) {
+            StatusBar.INSTANCE.showMessage("dimensium.obj.busy");
+            return;
+        }
+        var sel = SelectionState.INSTANCE;
+        if (!EditorActions.prepareCopySelection()) {
+            StatusBar.INSTANCE.showMessage("dimensium.status.no_selection");
+            return;
+        }
+        if (sel.size() > LIMIT) {
+            StatusBar.INSTANCE.showMessage("dimensium.obj.limit", LIMIT);
+            return;
+        }
+        var mc = Minecraft.getMinecraft();
+        var world = mc.theWorld;
+        var origin = sel.min();
+        long revision = sel.renderVersion;
+        var coords = sel.getSelectedBlocks().iterator();
+        List<TileVisuals.Box> boxes = new ArrayList<>();
+        BlockColorCache.INSTANCE.init();
+        EditorWork.start(
+                sel.size(),
+                () -> world == mc.theWorld && sel.renderVersion == revision,
+                index -> {
+                    var at = SelectionState.unpack(coords.next());
+                    if (!world.blockExists(at.x(), at.y(), at.z())) {
+                        EditorWork.cancel();
+                        StatusBar.INSTANCE.showMessage("dimensium.obj.unloaded");
+                        return;
+                    }
+                    Block block = world.getBlock(at.x(), at.y(), at.z());
+                    if (Block.getIdFromBlock(block) == 0) return;
+                    int meta = world.getBlockMetadata(at.x(), at.y(), at.z());
+                    var relative = at.minus(origin);
+                    int x = relative.x() * 16, y = relative.y() * 16, z = relative.z() * 16;
+                    var tile = block.hasTileEntity(meta) ? world.getTileEntity(at.x(), at.y(), at.z()) : null;
+                    var visual = tile == null ? null : TileVisuals.describe(tile);
+                    if (visual != null && !visual.parts().isEmpty()) {
+                        for (var b : visual.parts()) {
+                            int rgb = b.rgb() < 0 ? color(Block.getBlockFromName(b.material()), b.meta()) : b.rgb();
+                            boxes.add(new TileVisuals.Box(
+                                    x + b.x(),
+                                    y + b.y(),
+                                    z + b.z(),
+                                    x + b.maxX(),
+                                    y + b.maxY(),
+                                    z + b.maxZ(),
+                                    "",
+                                    0,
+                                    rgb));
+                        }
+                    } else {
+                        if (visual != null && visual.shape() != null) {
+                            block = Block.getBlockFromName(visual.shape().getString("BaseName"));
+                            meta = visual.shape().getInteger("BaseData");
+                        }
+                        boxes.add(new TileVisuals.Box(x, y, z, x + 16, y + 16, z + 16, "", 0, color(block, meta)));
+                    }
+                    if (boxes.size() > LIMIT) {
+                        EditorWork.cancel();
+                        StatusBar.INSTANCE.showMessage("dimensium.obj.limit", LIMIT);
+                    }
+                },
+                () -> {
+                    if (boxes.isEmpty()) {
+                        StatusBar.INSTANCE.showMessage("dimensium.clipboard.empty");
+                        return;
+                    }
+                    Map<Integer, String> names = new TreeMap<>();
+                    for (Object entry : Block.blockRegistry) {
+                        if (entry instanceof Block b)
+                            names.put(Block.getIdFromBlock(b), Block.blockRegistry.getNameForObject(b));
+                    }
+                    Path root = mc.mcDataDir.toPath().resolve("dimensium/exports");
+                    StatusBar.INSTANCE.showMessage("dimensium.obj.busy");
+                    writing = CompletableFuture.supplyAsync(() -> {
+                        try {
+                            Files.createDirectories(root);
+                            Path folder = Files.createTempDirectory(root, "selection-");
+                            try (var obj = Files.newBufferedWriter(folder.resolve("selection.obj"));
+                                    var mtl = Files.newBufferedWriter(folder.resolve("selection.mtl"));
+                                    var ids = Files.newBufferedWriter(folder.resolve("block-ids.json"))) {
+                                write(boxes, obj, mtl);
+                                new Gson().toJson(names, ids);
+                            }
+                            return folder;
+                        } catch (IOException e) {
+                            throw new java.io.UncheckedIOException(e);
+                        }
+                    });
+                },
+                () -> StatusBar.INSTANCE.showMessage("dimensium.work.cancelled"));
+    }
+
+    private static int color(Block block, int meta) {
+        int rgb = block == null ? -1 : BlockColorCache.INSTANCE.blockColor(Block.getIdFromBlock(block), meta);
+        return rgb < 0 ? 0x999999 : rgb;
+    }
+
+    public static void poll() {
+        if (writing == null || !writing.isDone()) return;
+        try {
+            StatusBar.INSTANCE.showMessage(
+                    "dimensium.obj.ok", writing.join().getFileName().toString());
+        } catch (java.util.concurrent.CompletionException e) {
+            Dimensium.logger.warn("OBJ export failed", e);
+            StatusBar.INSTANCE.showMessage("dimensium.obj.failed");
+        } finally {
+            writing = null;
+        }
+    }
+
+    static void write(List<TileVisuals.Box> boxes, Writer obj, Writer mtl) throws IOException {
+        obj.write("mtllib selection.mtl\n");
+        var materials = new HashSet<Integer>();
+        int base = 1;
+        for (var box : boxes) {
+            int rgb = box.rgb();
+            if (materials.add(rgb)) {
+                mtl.write("newmtl c" + rgb
+                        + "\nKd "
+                        + ((rgb >> 16 & 255) / 255f)
+                        + " "
+                        + ((rgb >> 8 & 255) / 255f)
+                        + " "
+                        + ((rgb & 255) / 255f)
+                        + "\n");
+            }
+            obj.write("usemtl c" + rgb + "\n");
+            for (int i = 0; i < 8; i++) {
+                double x = ((i & 1) == 0 ? box.x() : box.maxX()) / 16.0;
+                double y = ((i & 2) == 0 ? box.y() : box.maxY()) / 16.0;
+                double z = ((i & 4) == 0 ? box.z() : box.maxZ()) / 16.0;
+                obj.write("v " + x + " " + y + " " + z + "\n");
+            }
+            for (int[] f : FACES)
+                obj.write(
+                        "f " + (base + f[0]) + " " + (base + f[1]) + " " + (base + f[2]) + " " + (base + f[3]) + "\n");
+            base += 8;
+        }
+    }
+}

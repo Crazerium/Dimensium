@@ -8,14 +8,11 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.editor.tool.BrushInput;
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMaskRegistry;
-import github.thehighcruw.dimensium.editor.tool.selecting.box.BoxSelectToolState;
-import github.thehighcruw.dimensium.shared.InputHandler;
 import github.thehighcruw.dimensium.shared.KeyConstants;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.MovingObjectPosition;
-import org.lwjgl.input.Keyboard;
 
 @SideOnly(Side.CLIENT)
 public class MagicSelectBrushInput implements BrushInput {
@@ -28,11 +25,6 @@ public class MagicSelectBrushInput implements BrushInput {
         MagicSelectToolState ts = MagicSelectToolState.INSTANCE;
         Set<Long> flooded = ts.floodFillFrom(mc.theWorld, mop);
         if (flooded.isEmpty()) return;
-        sel.applyOp(
-                ToolMaskRegistry.INSTANCE.filterSelection(flooded),
-                BoxSelectToolState.INSTANCE.effective(
-                        InputHandler.isCtrlDown(),
-                        Keyboard.isKeyDown(Keyboard.KEY_LSHIFT) || Keyboard.isKeyDown(Keyboard.KEY_RSHIFT)));
-        sel.pendingPos1 = false;
+        sel.beginFlood(ToolMaskRegistry.INSTANCE.filterSelection(flooded));
     }
 }

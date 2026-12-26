@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.blueprint;
 
 import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.DimensiumConfig;
+import github.thehighcruw.dimensium.editor.history.TileVisuals;
 import github.thehighcruw.dimensium.shared.BlockColorCache;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import java.awt.Color;
@@ -79,6 +80,32 @@ public final class BlueprintThumbnails {
         }
     }
 
+    private static void drawPart(
+            java.awt.Graphics2D graphics, Vec3DInt p, Vec3DInt dim, double unit, TileVisuals.Box b, int rgb) {
+        double x = p.x() + b.x() / 16d - dim.x() * .5,
+                z = p.z() + b.z() / 16d - dim.z() * .5,
+                y = p.y() + b.maxY() / 16d - dim.y() * .5;
+        int cx = (int) Math.round(128 + (x - z) * unit), cy = (int) Math.round(128 + (.5 * (x + z) - y) * unit);
+        int w = Math.max(1, (int) Math.round((b.maxX() - b.x()) * unit / 16));
+        int d = Math.max(1, (int) Math.round((b.maxZ() - b.z()) * unit / 16));
+        int h = Math.max(1, (int) Math.round((b.maxY() - b.y()) * unit / 16));
+        var color = new Color(rgb);
+        int centerX = cx + w - d, centerY = cy + (w + d) / 2;
+        graphics.setColor(color.darker());
+        graphics.fillPolygon(
+                new int[] {cx - d, centerX, centerX, cx - d},
+                new int[] {cy + d / 2, centerY, centerY + h, cy + d / 2 + h},
+                4);
+        graphics.setColor(color.darker().darker());
+        graphics.fillPolygon(
+                new int[] {cx + w, centerX, centerX, cx + w},
+                new int[] {cy + w / 2, centerY, centerY + h, cy + w / 2 + h},
+                4);
+        graphics.setColor(color);
+        graphics.fillPolygon(
+                new int[] {cx - d, cx, cx + w, centerX}, new int[] {cy + d / 2, cy, cy + w / 2, centerY}, 4);
+    }
+
     static BufferedImage render(Blueprint bp, Map<Integer, Integer> colors) {
         var image = new BufferedImage(256, 256, BufferedImage.TYPE_INT_ARGB);
         var graphics = image.createGraphics();
@@ -89,8 +116,28 @@ public final class BlueprintThumbnails {
             var dim = bp.clipDim();
             double unit = 232.0 / Math.max((double) dim.x() + dim.z(), dim.y() + .5 * (dim.x() + dim.z()));
             var ids = new java.util.HashMap<String, Integer>();
+            var visuals = TileVisuals.read(bp.tileArchive(), bp.tileCount());
             for (var item : blocks) {
                 if ("minecraft:air".equals(item.registryName())) continue;
+                var visual = visuals.get(item.snapshot());
+                if (visual != null && visual.block().equals(item.registryName())) {
+                    var shapes = visual.parts();
+                    if (visual.shape() != null) {
+                        var shape = visual.shape();
+                        shapes = java.util.Collections.singletonList(new TileVisuals.Box(
+                                0, 0, 0, 16, 16, 16, shape.getString("BaseName"), shape.getInteger("BaseData"), -1));
+                    }
+                    for (var box : shapes) {
+                        int tint = box.rgb();
+                        if (tint < 0) {
+                            int material = ids.computeIfAbsent(
+                                    box.material(), name -> Block.getIdFromBlock(Block.getBlockFromName(name)));
+                            tint = colors.getOrDefault(material * 65536 + box.meta(), 0x999999);
+                        }
+                        drawPart(graphics, item.offset(), dim, unit, box, tint);
+                    }
+                    continue;
+                }
                 int id = ids.computeIfAbsent(
                         item.registryName(), name -> Block.getIdFromBlock(Block.getBlockFromName(name)));
                 int rgb = colors.getOrDefault(id * 65536 + item.meta(), 0x999999);

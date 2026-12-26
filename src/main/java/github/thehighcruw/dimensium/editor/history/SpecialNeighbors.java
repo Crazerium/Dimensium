@@ -1,0 +1,76 @@
+/*
+ * Copyright (c) 2026 TheHighcruw
+ * SPDX-License-Identifier: MIT
+ */
+package github.thehighcruw.dimensium.editor.history;
+
+import github.thehighcruw.dimensium.Dimensium;
+import github.thehighcruw.dimensium.shared.math.Vec3DInt;
+import java.util.HashSet;
+import java.util.Set;
+import net.minecraft.block.Block;
+import net.minecraft.world.World;
+import net.minecraftforge.common.util.ForgeDirection;
+
+/** Block-specific callbacks run after placement, once all immediate neighbours exist. */
+final class SpecialNeighbors {
+
+    private static final String CATWALK = "com.thecodewarrior.catwalks.block.BlockCatwalk";
+    private static final String MULTIPART = "codechicken.multipart.BlockMultipart";
+    private final Set<Vec3DInt> changed = new HashSet<>();
+
+    void record(Vec3DInt pos, Block old, Block target) {
+        if (special(old) || special(target)) changed.add(pos);
+    }
+
+    private static boolean special(Block block) {
+        String type = block.getClass().getName();
+        return CATWALK.equals(type) || MULTIPART.equals(type);
+    }
+
+    void finish(World world) {
+        if (changed.isEmpty()) return;
+        try {
+            for (var pos : changed) {
+                int x = pos.x(), y = pos.y(), z = pos.z();
+                Block block = world.getBlock(x, y, z);
+                if (CATWALK.equals(block.getClass().getName())) {
+                    updateCatwalk(world, block, x, y, z, true);
+                } else {
+                    if (MULTIPART.equals(block.getClass().getName())) {
+                        var tile = world.getTileEntity(x, y, z);
+                        if (tile != null && MultipartTiles.isMultipart(tile.getClass()))
+                            tile.getClass().getMethod("onNeighborBlockChange").invoke(tile);
+                    }
+                    for (var step : ForgeDirection.VALID_DIRECTIONS) {
+                        int nx = x + step.offsetX, ny = y + step.offsetY, nz = z + step.offsetZ;
+                        if (!world.blockExists(nx, ny, nz)) continue;
+                        Block adjacent = world.getBlock(nx, ny, nz);
+                        if (CATWALK.equals(adjacent.getClass().getName())) {
+                            adjacent.getClass()
+                                    .getMethod(
+                                            "updateOpenStatus",
+                                            World.class,
+                                            int.class,
+                                            int.class,
+                                            int.class,
+                                            ForgeDirection.class)
+                                    .invoke(adjacent, world, nx, ny, nz, step.getOpposite());
+                        }
+                    }
+                }
+            }
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            Dimensium.logger.warn("Special block neighbour update failed", error);
+        } finally {
+            changed.clear();
+        }
+    }
+
+    private static void updateCatwalk(World world, Block block, int x, int y, int z, boolean self)
+            throws ReflectiveOperationException {
+        block.getClass()
+                .getMethod("updateNeighborSides", World.class, int.class, int.class, int.class, boolean.class)
+                .invoke(block, world, x, y, z, self);
+    }
+}

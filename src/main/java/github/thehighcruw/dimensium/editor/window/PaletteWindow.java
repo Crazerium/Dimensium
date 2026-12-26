@@ -95,7 +95,7 @@ public class PaletteWindow extends ToggleableWindow {
                         registry.getCategories().get(registry.getCategories().size() - 1);
                 registry.used(created);
                 created.applyTo(PaletteState.INSTANCE);
-                PainterToolState.INSTANCE.usePalette = true;
+                PainterToolState.INSTANCE.selectPalette(true);
                 StatusBar.INSTANCE.showMessage("dimensium.palette.imported", name);
             } else StatusBar.INSTANCE.showMessage("dimensium.palette.no_hotbar");
         }
@@ -110,7 +110,7 @@ public class PaletteWindow extends ToggleableWindow {
             ImGui.pushID("temporaryPalette");
             editor.render();
             if (!PaletteState.INSTANCE.palette.isEmpty() && ImGui.button(I18n.format("dimensium.palette.activate")))
-                PainterToolState.INSTANCE.usePalette = true;
+                PainterToolState.INSTANCE.selectPalette(true);
             ImGui.popID();
         }
         PanelSection.end();
@@ -134,7 +134,7 @@ public class PaletteWindow extends ToggleableWindow {
                 if (ImGui.button(I18n.format("dimensium.layout.preset.manage.load") + "##recent" + i, -1, 0)) {
                     cat.applyTo(PaletteState.INSTANCE);
                     PaletteRegistry.INSTANCE.used(cat);
-                    PainterToolState.INSTANCE.usePalette = true;
+                    PainterToolState.INSTANCE.selectPalette(true);
                 }
                 List<ItemStack> blocks = cat.blocks;
                 int pendingRemoveBlock = -1;
@@ -274,7 +274,7 @@ public class PaletteWindow extends ToggleableWindow {
     }
 
     public void applyPickedBlock(ItemStack picked) {
-        PainterToolState.INSTANCE.usePalette = false;
+        PainterToolState.INSTANCE.selectPalette(false);
         if (picked == null) {
             SelectedBlockState.INSTANCE.selectedBlock = null;
             SelectedBlockState.INSTANCE.selectedIsAir = true;
@@ -286,7 +286,7 @@ public class PaletteWindow extends ToggleableWindow {
     }
 
     private void setActive(ItemStack stack) {
-        PainterToolState.INSTANCE.usePalette = false;
+        PainterToolState.INSTANCE.selectPalette(false);
         SelectedBlockState.INSTANCE.selectedBlock = stack.copy();
         SelectedBlockState.INSTANCE.selectedIsAir = false;
         RecentBlockHistory.add(stack);

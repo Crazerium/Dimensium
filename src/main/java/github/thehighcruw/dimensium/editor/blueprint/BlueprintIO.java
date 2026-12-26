@@ -319,7 +319,7 @@ public class BlueprintIO {
         Arrays.sort(children);
         for (File f : children) {
             if (Files.isSymbolicLink(f.toPath())) continue;
-            if (f.isDirectory()) scanRecursive(f, result);
+            if (f.isDirectory() && !f.getName().startsWith(".unpack-")) scanRecursive(f, result);
             else if (f.getName().endsWith(".dblueprint")) result.add(f);
         }
     }

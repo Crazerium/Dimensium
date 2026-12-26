@@ -5,6 +5,7 @@
 package github.thehighcruw.dimensium.editor.history;
 
 import github.thehighcruw.dimensium.Dimensium;
+import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.network.PacketTileArchive;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import java.io.IOException;
@@ -23,8 +24,12 @@ import net.minecraft.world.World;
 /** Server-owned, session-local tile data. Clients can request a copy of a loaded block, never supply NBT. */
 public final class TileSnapshots {
 
-    private static final String LITTLE = "com.creativemd.littletiles.common.tileentity.TileEntityLittleTiles";
-    private static final String ARCH = "gcewing.architecture.common.tile.TileShape";
+    static final String LITTLE = "com.creativemd.littletiles.common.tileentity.TileEntityLittleTiles";
+    static final String ARCH = "gcewing.architecture.common.tile.TileShape";
+    private static final String POTATO = "vazkii.botania.common.block.tile.TileTinyPotato";
+    private static final String ALARM = "pcl.opensecurity.tileentity.TileEntityAlarm";
+    private static final String DATA = "pcl.opensecurity.tileentity.TileEntityDataBlock";
+    private static final String CARPENTER = "com.carpentersblocks.tileentity.TEBase";
     private static final String FLOOD = "de.keridos.floodlights.tileentity.TileEntityElectricFloodlight";
     private static final String PIPE = "gregtech.api.metatileentity.BaseMetaPipeEntity";
     private static final Map<UUID, TileSnapshots> sessions = new HashMap<>();
@@ -47,7 +52,22 @@ public final class TileSnapshots {
     public static boolean supported(TileEntity tile) {
         if (tile == null) return false;
         String name = tile.getClass().getName();
-        if (!PIPE.equals(name)) return LITTLE.equals(name) || ARCH.equals(name) || FLOOD.equals(name);
+        if (CARPENTER.equals(name))
+            return tile.getBlockType() != null
+                    && "com.carpentersblocks.block.BlockCarpentersBarrier"
+                            .equals(tile.getBlockType().getClass().getName());
+        if (!PIPE.equals(name))
+            return LITTLE.equals(name)
+                    || ARCH.equals(name)
+                    || FLOOD.equals(name)
+                    || POTATO.equals(name)
+                    || ALARM.equals(name)
+                    || DATA.equals(name)
+                    || MultipartTiles.isMultipart(tile.getClass())
+                    || (DimensiumConfig.extraDecorations
+                            && !(tile instanceof net.minecraft.inventory.IInventory)
+                            && !(tile instanceof net.minecraftforge.fluids.IFluidHandler)
+                            && DecorativeTiles.accepts(tile.getBlockType()));
         try {
             Object pipe = tile.getClass().getMethod("getMetaTileEntity").invoke(tile);
             return pipe != null
@@ -57,18 +77,35 @@ public final class TileSnapshots {
         }
     }
 
-    private static NBTTagCompound fields(NBTTagCompound tag, String... names) {
+    static NBTTagCompound fields(NBTTagCompound tag, String... names) {
         NBTTagCompound out = new NBTTagCompound();
         for (String name : names)
             if (tag.hasKey(name)) out.setTag(name, tag.getTag(name).copy());
         return out;
     }
 
-    private static NBTTagCompound extract(TileEntity tile, boolean replacing) {
+    static NBTTagCompound extract(TileEntity tile, boolean replacing) {
         if (!supported(tile)) return null;
         NBTTagCompound tag = new NBTTagCompound();
         tile.writeToNBT(tag);
+        if (MultipartTiles.isMultipart(tile.getClass())) {
+            return MultipartTiles.remap(tag, new TileTransform(0)) ? fields(tag, "parts") : null;
+        }
         switch (tile.getClass().getName()) {
+            case POTATO:
+                return fields(tag, "name");
+            case ALARM:
+                return fields(tag, "alarmName", "volume");
+            case DATA:
+                // The data component runs a built-in ROM. Copies must get fresh OC addresses.
+                return replacing ? fields(tag, "oc:node", "oc:fs") : new NBTTagCompound();
+            case CARPENTER:
+                NBTTagCompound barrier = fields(tag, "cbMetadata", "cbAttrList", "cbDesign", "cbOwner");
+                for (int i = 0; i < 7; i++) {
+                    String name = "cbChiselDesign_" + i;
+                    if (tag.hasKey(name, 8)) barrier.setString(name, tag.getString(name));
+                }
+                return barrier;
             case LITTLE:
                 if (!LittleTileLinks.supported(tag)
                         || !LittleTileLinks.matchesTileCount(tile, tag.getInteger("tilesCount"))) return null;
@@ -100,7 +137,7 @@ public final class TileSnapshots {
                 }
                 return fields(tag, "mID", "mConnections", "mColor", "mWorks");
             default:
-                return null;
+                return DecorativeTiles.extract(tag);
         }
     }
 
@@ -139,7 +176,9 @@ public final class TileSnapshots {
             this(
                     tile.getBlockType(),
                     tile.getBlockMetadata(),
-                    tile.getClass().getName(),
+                    MultipartTiles.isMultipart(tile.getClass())
+                            ? MultipartTiles.TYPE
+                            : tile.getClass().getName(),
                     data,
                     Vec3DInt.from(tile.xCoord, tile.yCoord, tile.zCoord));
         }
@@ -201,6 +240,9 @@ public final class TileSnapshots {
                 NBTTagCompound entry = list.getCompoundTagAt(i);
                 Block block = Block.getBlockFromName(entry.getString("block"));
                 String type = entry.getString("type");
+                if (!nativeAdapter(type)
+                        && (!DecorativeTiles.accepts(block)
+                                || DecorativeTiles.extract(entry.getCompoundTag("data")) == null)) return false;
                 int meta = entry.getInteger("meta");
                 if (block == null || !block.hasTileEntity(meta)) return false;
                 NBTTagCompound data = entry.getCompoundTag("data");
@@ -253,9 +295,17 @@ public final class TileSnapshots {
     }
 
     /** Each queued edit owns its transformed data. Undo always uses the unmodified snapshot. */
+    private static boolean nativeAdapter(String type) {
+        return switch (type) {
+            case LITTLE, ARCH, POTATO, ALARM, DATA, CARPENTER, FLOOD, PIPE, MultipartTiles.TYPE -> true;
+            default -> false;
+        };
+    }
+
     static final class Batch {
 
         private boolean replay;
+        final SpecialNeighbors neighbors = new SpecialNeighbors();
 
         final Map<int[], NBTTagCompound> transformed = new java.util.IdentityHashMap<>();
         final LittleTileLinks sources = new LittleTileLinks(), destinations = new LittleTileLinks();
@@ -290,6 +340,7 @@ public final class TileSnapshots {
         }
 
         boolean add(int[] op, State state, boolean before) {
+            if (!nativeAdapter(state.type) && !DecorativeTiles.accepts(state.block)) return false;
             int code = op.length > 6 ? op[6] : 0;
             if (code < 0 || code >= 48) return false;
             NBTTagCompound tag = state.data;
@@ -303,10 +354,16 @@ public final class TileSnapshots {
                 TileTransform transform = new TileTransform(code);
                 switch (state.type) {
                     case ARCH -> transform.architecture(tag);
+                    case MultipartTiles.TYPE -> {
+                        if (!MultipartTiles.remap(tag, transform)) return false;
+                    }
+                    case POTATO, ALARM, DATA, CARPENTER -> {
+                        /* no tile orientation */
+                    }
                     case FLOOD -> tag.setByte("teDirection", (byte) transform.facing(tag.getByte("teDirection")));
                     case PIPE -> tag.setByte("mConnections", (byte) transform.sides(tag.getByte("mConnections")));
                     default -> {
-                        return false;
+                        // An explicitly listed decoration keeps its internal orientation.
                     }
                 }
             }
@@ -345,8 +402,18 @@ public final class TileSnapshots {
                         || op[4] > 65535) return null;
                 Block target = Block.getBlockById(op[3]);
                 if (target == null || Block.getIdFromBlock(target) != op[3]) return null;
+                if (SourceGuard.guarded(op)) {
+                    Block previous = world.getBlock(x, y, z);
+                    int previousMeta = world.getBlockMetadata(x, y, z);
+                    if (previous.hasTileEntity(previousMeta)
+                            || op[5] != SourceGuard.packed(Block.getIdFromBlock(previous), previousMeta)) return null;
+                    op = SourceGuard.placement(op);
+                    ops.set(i, op);
+                }
                 boolean checkedCut = op.length > 6 && op[6] == 49 && op[3] == 0;
-                if (op.length > 5 && !checkedCut) {
+                if (op.length > 6 && TileMaterial.generated(op[6])) {
+                    if (!TileMaterial.valid(target, op[4], op[6], op[5])) return null;
+                } else if (op.length > 5 && !checkedCut) {
                     State state = saved.get(op[5]);
                     if (state == null || state.block != target || state.meta != op[4] || !batch.add(op, state, false))
                         return null;
@@ -364,6 +431,17 @@ public final class TileSnapshots {
                 int meta = world.getBlockMetadata(x, y, z);
                 int id = Block.getIdFromBlock(old);
                 if (old.hasTileEntity(meta)) {
+                    // Undo of a 256x256 RGB mosaic must not consume 65,536 session handles.
+                    if (!checkedCut && TileMaterial.valid(old, meta, TileMaterial.RGB, 0)) {
+                        var tile = world.getTileEntity(x, y, z);
+                        if (tile != null && LITTLE.equals(tile.getClass().getName())) {
+                            int color = TileMaterial.compactColor(extract(tile, true));
+                            if (color >= 0) {
+                                before[i] = new int[] {x, y, z, id, meta, color, TileMaterial.RGB};
+                                continue;
+                            }
+                        }
+                    }
                     int key = nextHistoryKey--;
                     if (!capture(world, key, x, y, z, batch.replay)) {
                         var tile = world.getTileEntity(x, y, z);
@@ -387,7 +465,8 @@ public final class TileSnapshots {
                         if (expected == null
                                 || expected.block != old
                                 || expected.meta != meta
-                                || !expected.data.equals(prior.data)) return null;
+                                || !expected.type.equals(prior.type)
+                                || (!DATA.equals(prior.type) && !expected.data.equals(prior.data))) return null;
                     }
                 } else {
                     if (checkedCut) return null;
@@ -427,17 +506,31 @@ public final class TileSnapshots {
     }
 
     void restore(World world, int[] op, Batch batch) {
-        State state = saved.get(op[5]);
-        TileEntity tile = world.getTileEntity(op[0], op[1], op[2]);
-        if (tile == null || !state.type.equals(tile.getClass().getName())) {
-            throw new IllegalStateException("Expected " + state.type + " at " + op[0] + "," + op[1] + "," + op[2]);
-        }
+        State state;
+        if (op.length > 6 && TileMaterial.generated(op[6])) {
+            boolean rgb = op[6] == TileMaterial.RGB;
+            state = new State(
+                    Block.getBlockById(op[3]),
+                    op[4],
+                    rgb ? LITTLE : ARCH,
+                    rgb ? TileMaterial.colorTag(op[5]) : TileMaterial.shapeTag(op[5]),
+                    Vec3DInt.from(op[0], op[1], op[2]));
+        } else state = saved.get(op[5]);
         NBTTagCompound tag =
                 (NBTTagCompound) batch.transformed.getOrDefault(op, state.data).copy();
         tag.setInteger("x", op[0]);
         tag.setInteger("y", op[1]);
         tag.setInteger("z", op[2]);
-        tile.readFromNBT(tag);
+        if (MultipartTiles.TYPE.equals(state.type)) {
+            MultipartTiles.restore(world, tag);
+            world.markBlockForUpdate(op[0], op[1], op[2]);
+            return;
+        }
+        TileEntity tile = world.getTileEntity(op[0], op[1], op[2]);
+        if (tile == null || !state.type.equals(tile.getClass().getName())) {
+            throw new IllegalStateException("Expected " + state.type + " at " + op[0] + "," + op[1] + "," + op[2]);
+        }
+        if (!DATA.equals(state.type) || tag.hasKey("oc:node")) tile.readFromNBT(tag);
         if (FLOOD.equals(state.type)) placedLamps.put(tile, fixture(tag, false));
         if (LITTLE.equals(state.type) && !LittleTileLinks.matchesTileCount(tile, state.data.getInteger("tilesCount"))) {
             throw new IllegalStateException("LittleTiles could not restore all microblocks");

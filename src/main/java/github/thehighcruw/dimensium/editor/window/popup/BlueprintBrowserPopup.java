@@ -50,6 +50,7 @@ public class BlueprintBrowserPopup {
     private long tagRevision;
     private long nextRefresh;
     private ImString editTags;
+    private final LibraryCompletion tagSearch = new LibraryCompletion(), tagEdit = new LibraryCompletion();
     private final ImString folder = new ImString(1024);
     private java.nio.file.Path library;
 
@@ -313,8 +314,10 @@ public class BlueprintBrowserPopup {
         if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.blueprint.browser.search.name.tip"));
         ImGui.sameLine(0, 8f);
         ImGui.setNextItemWidth(halfW);
-        if (ImGui.inputText("##bb_tag", tagSearchBuf)) ImGuiManager.INSTANCE.requestGlyphs(tagSearchBuf.get());
-        if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.blueprint.browser.search.tag.tip"));
+        if (tagSearch.input("##bb_tag", I18n.format("dimensium.library.tags"), tagSearchBuf, tagCloud, true, false))
+            ImGuiManager.INSTANCE.requestGlyphs(tagSearchBuf.get());
+        if (!ImGui.isItemActive() && ImGui.isItemHovered())
+            ImGui.setTooltip(I18n.format("dimensium.blueprint.browser.search.tag.tip"));
         ImGui.separator();
     }
 
@@ -392,7 +395,8 @@ public class BlueprintBrowserPopup {
             focusTags = false;
         }
         ImGui.setNextItemWidth(420f);
-        if (ImGui.inputText("##edit_tags", editTags)) ImGuiManager.INSTANCE.requestGlyphs(editTags.get());
+        if (tagEdit.input("##edit_tags", "", editTags, tagCloud, true, false))
+            ImGuiManager.INSTANCE.requestGlyphs(editTags.get());
         CreateBlueprintPopup.renderSuggestedTags(editTags, tagCloud);
         ImGui.setNextItemWidth(420f);
         if (ImGui.inputTextWithHint("##folder", I18n.format("dimensium.library.folder"), folder))

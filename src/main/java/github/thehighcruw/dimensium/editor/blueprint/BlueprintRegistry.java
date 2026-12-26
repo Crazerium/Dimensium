@@ -38,20 +38,12 @@ public class BlueprintRegistry {
 
     /** Called once from ClientProxy.postInit — kicks off background header load. */
     public void init() {
-        scheduleReload();
+        scheduleReload(true);
     }
 
-    /**
-     * Re-scans if the blueprints directory has changed since the last scan.
-     * Fast (stat only) when nothing changed.
-     */
+    /** Even a timestamp scan of nested libraries belongs on the worker thread. */
     public void refresh() {
-        File dir = BlueprintIO.getBlueprintsDir();
-        long mtime = dirMtime(dir);
-        if (mtime != lastDirMtime) {
-            lastDirMtime = mtime;
-            scheduleReload();
-        }
+        scheduleReload(false);
     }
 
     /** Snapshot of all loaded headers, in scan order. */
@@ -67,27 +59,27 @@ public class BlueprintRegistry {
 
     /** Forces a background reload regardless of directory mtime. */
     public void forceReload() {
-        lastDirMtime = -1;
-        scheduleReload();
+        scheduleReload(true);
     }
 
     // ── Internals ─────────────────────────────────────────────────────────────
 
-    private synchronized void scheduleReload() {
+    private synchronized void scheduleReload(boolean force) {
         if (loading) {
-            reloadRequested = true;
+            reloadRequested |= force;
             return;
         }
         loading = true;
-        Thread t = new Thread(this::reload, "bp-registry-reload");
+        Thread t = new Thread(() -> reload(force), "bp-registry-reload");
         t.setDaemon(true);
         t.start();
     }
 
-    private void reload() {
+    private void reload(boolean force) {
         try {
             File dir = BlueprintIO.getBlueprintsDir();
             long scanStart = dirMtime(dir);
+            if (!force && scanStart == lastDirMtime) return;
             List<File> files = BlueprintIO.scanBlueprints(dir);
             Map<File, Blueprint> next = new LinkedHashMap<>();
             for (File f : files) {
@@ -108,7 +100,7 @@ public class BlueprintRegistry {
                 loading = false;
                 if (reloadRequested) {
                     reloadRequested = false;
-                    scheduleReload();
+                    scheduleReload(true);
                 }
             }
         }
@@ -117,8 +109,12 @@ public class BlueprintRegistry {
     private static long dirMtime(File dir) {
         File[] children = dir.listFiles();
         if (children == null) return dir.lastModified();
-        long max = dir.lastModified();
-        for (File f : children) if (f.lastModified() > max) max = f.lastModified();
-        return max;
+        long revision = dir.lastModified();
+        for (File f : children) {
+            if (java.nio.file.Files.isSymbolicLink(f.toPath()) || f.getName().startsWith(".unpack-")) continue;
+            if (f.isDirectory()) revision += dirMtime(f);
+            else if (f.getName().endsWith(".dblueprint")) revision += 31 * f.lastModified() + f.length();
+        }
+        return revision;
     }
 }

@@ -4,6 +4,7 @@
  */
 package github.thehighcruw.dimensium.editor.window.imgui;
 
+import com.github.bsideup.jabel.Desugar;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import java.nio.ByteBuffer;
@@ -14,6 +15,7 @@ import net.minecraft.client.renderer.RenderHelper;
 import net.minecraft.client.renderer.entity.RenderItem;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL14;
@@ -41,19 +43,20 @@ public final class ItemIconCache {
     private static final RenderItem RENDER_ITEM = new RenderItem();
 
     // key = item numeric id * 65536 + damage value
-    private final Map<Integer, Integer> cache = new HashMap<>();
+    private final Map<IconKey, Integer> cache = new HashMap<>();
     private int fboId = 0;
 
-    private static int cacheKey(ItemStack stack) {
-        return Item.getIdFromItem(stack.getItem()) * 65536 + stack.getItemDamage();
-    }
+    @Desugar
+    private record IconKey(Item item, int meta, NBTTagCompound tag) {}
 
     /** Returns the GL texture id for this stack, baking it on first access. */
     public int getTexture(ItemStack stack) {
         if (stack == null) return 0;
-        int key = cacheKey(stack);
+        var key = new IconKey(stack.getItem(), stack.getItemDamage(), stack.getTagCompound());
         Integer cached = cache.get(key);
         if (cached != null) return cached;
+        if (key.tag() != null)
+            key = new IconKey(key.item(), key.meta(), (NBTTagCompound) key.tag().copy());
         return bake(stack, key);
     }
 
@@ -69,7 +72,7 @@ public final class ItemIconCache {
         GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
     }
 
-    private int bake(ItemStack stack, int key) {
+    private int bake(ItemStack stack, IconKey key) {
         ensureFBO();
         Minecraft mc = Minecraft.getMinecraft();
 

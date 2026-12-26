@@ -14,6 +14,20 @@ import org.junit.Test;
 public class PathToolStateTest {
 
     @Test
+    public void splitAndPrepend() {
+        var path = new PathToolState();
+        path.addPoint(new PathToolState.PathPoint(Vec3DInt.ZERO, 4, null));
+        path.addPoint(new PathToolState.PathPoint(Vec3DInt.from(8, 0, 0), 4, null));
+        path.splitPoint();
+        assertEquals(3, path.points.size());
+        assertEquals(7, path.points.get(1).pos.x());
+        path.selectedIndex = 0;
+        path.insertBefore = true;
+        path.addPoint(new PathToolState.PathPoint(Vec3DInt.from(-4, 0, 0), 4, null));
+        assertEquals(-4, path.points.get(0).pos.x());
+    }
+
+    @Test
     public void appliedCurveRetainsEditablePointsAndParameters() {
         PathToolState path = new PathToolState();
         path.addPoint(new PathToolState.PathPoint(Vec3DInt.ZERO, 4, null));

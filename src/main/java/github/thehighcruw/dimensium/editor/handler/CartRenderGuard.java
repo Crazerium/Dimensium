@@ -10,10 +10,12 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.entity.Render;
 import net.minecraft.client.renderer.entity.RenderManager;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.item.EntityFallingBlock;
+import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.item.EntityMinecart;
 import net.minecraft.util.ResourceLocation;
 
-/** Minecart payloads do not fire RenderLivingEvent. Suppress the cart and its cargo only for the editor frame. */
+/** Non-living item entities bypass RenderLivingEvent. Hide only during the requested editor frame. */
 final class CartRenderGuard {
 
     private static final Render HIDDEN = new Render() {
@@ -38,7 +40,9 @@ final class CartRenderGuard {
         var map = RenderManager.instance.entityRenderMap;
         // RenderManager also caches the inherited renderer separately for each subclass.
         for (var entry : map.entrySet()) {
-            if (EntityMinecart.class.isAssignableFrom(entry.getKey())) {
+            if (EntityMinecart.class.isAssignableFrom(entry.getKey())
+                    || EntityItem.class.isAssignableFrom(entry.getKey())
+                    || EntityFallingBlock.class.isAssignableFrom(entry.getKey())) {
                 originals.put(entry.getKey(), entry.getValue());
                 entry.setValue(HIDDEN);
             }

@@ -39,6 +39,9 @@ public class EntityRendererTransformer implements IClassTransformer {
     @Override
     public byte[] transform(String name, String transformedName, byte[] bytes) {
         if (bytes == null) return null;
+        if (transformedName.equals("net.minecraft.client.renderer.WorldRenderer")) return maskMesh(bytes, false);
+        if (transformedName.equals("com.gtnewhorizons.angelica.rendering.celeritas.AngelicaChunkBuilderMeshingTask"))
+            return maskMesh(bytes, true);
         if (!transformedName.equals(ENTITY_RENDERER_CLASS)) return bytes;
 
         ClassNode classNode = new ClassNode();
@@ -47,13 +50,14 @@ public class EntityRendererTransformer implements IClassTransformer {
         boolean patched = false;
         for (MethodNode method : classNode.methods) {
             if (!method.desc.equals(SETUP_CAMERA_TRANSFORM_DESC)) continue;
-            if (!method.name.equals(SETUP_CAMERA_TRANSFORM_MCP) && !method.name.equals(SETUP_CAMERA_TRANSFORM_OBF))
-                continue;
+            if (!method.name.equals(SETUP_CAMERA_TRANSFORM_MCP)
+                    && !method.name.equals("func_78479_a")
+                    && !method.name.equals(SETUP_CAMERA_TRANSFORM_OBF)) continue;
 
             for (AbstractInsnNode insn : method.instructions.toArray()) {
                 if (insn.getOpcode() != Opcodes.INVOKESTATIC) continue;
                 MethodInsnNode call = (MethodInsnNode) insn;
-                if (!call.owner.equals(GLU_PROJECT_OWNER)
+                if ((!call.owner.equals(GLU_PROJECT_OWNER) && !call.owner.equals("org/lwjgl/util/glu/GLU"))
                         || !call.name.equals(GLU_PERSPECTIVE_NAME)
                         || !call.desc.equals(GLU_PERSPECTIVE_DESC)) continue;
 
@@ -68,8 +72,50 @@ public class EntityRendererTransformer implements IClassTransformer {
 
         if (!patched) return bytes;
 
-        ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS | ClassWriter.COMPUTE_FRAMES);
+        ClassWriter writer = new ClassWriter(0);
         classNode.accept(writer);
+        return writer.toByteArray();
+    }
+
+    /** Redirect only the chunk mesher. World, pathfinding and editor raycasts still see real blocks. */
+    private static byte[] maskMesh(byte[] bytes, boolean angelica) {
+        ClassNode node = new ClassNode();
+        new ClassReader(bytes).accept(node, 0);
+        boolean patched = false;
+        for (MethodNode method : node.methods) {
+            if (!angelica
+                    && !method.name.equals("updateRenderer")
+                    && !method.name.equals("func_147892_a")
+                    && !(method.name.equals("a") && method.desc.equals("(Lsv;)V"))) continue;
+            for (var instruction : method.instructions.toArray()) {
+                if (!(instruction instanceof MethodInsnNode call)) continue;
+                boolean notch = (call.owner.equals("ahr") || call.owner.equals("ahl"))
+                        && call.name.equals("a")
+                        && call.desc.equals("(III)Laji;");
+                boolean mapped = (call.owner.equals("net/minecraft/world/ChunkCache")
+                                || call.owner.equals("net/minecraft/world/IBlockAccess"))
+                        && (call.name.equals("getBlock") || call.name.equals("func_147439_a"))
+                        && call.desc.equals("(III)Lnet/minecraft/block/Block;");
+                if (!notch && !mapped) continue;
+                // Keep the original result type and frame layout before and after Forge remapping.
+                method.instructions.insert(
+                        call,
+                        new org.objectweb.asm.tree.TypeInsnNode(
+                                Opcodes.CHECKCAST, notch ? "aji" : "net/minecraft/block/Block"));
+                method.instructions.set(
+                        call,
+                        new MethodInsnNode(
+                                Opcodes.INVOKESTATIC,
+                                "github/thehighcruw/dimensium/editor/tool/manipulating/move/MoveRenderMask",
+                                "read",
+                                "(Ljava/lang/Object;III)Ljava/lang/Object;",
+                                false));
+                patched = true;
+            }
+        }
+        if (!patched) return bytes;
+        ClassWriter writer = new ClassWriter(0);
+        node.accept(writer);
         return writer.toByteArray();
     }
 }

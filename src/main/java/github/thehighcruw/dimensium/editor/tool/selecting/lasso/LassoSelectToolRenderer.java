@@ -8,6 +8,7 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.editor.freecam.FreecamState;
 import github.thehighcruw.dimensium.editor.tool.ToolRenderer;
+import github.thehighcruw.dimensium.editor.window.viewport.world.GizmoProjection;
 import github.thehighcruw.dimensium.shared.InputHandler;
 import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
@@ -22,6 +23,37 @@ public class LassoSelectToolRenderer implements ToolRenderer {
 
     private LassoSelectToolRenderer() {}
 
+    private static final GizmoProjection PROJECTION = new GizmoProjection();
+    private static boolean captured;
+
+    @Override
+    public void renderWorldPreview(Minecraft mc, Vec3DDouble camPos) {
+        if (LassoSelectToolState.INSTANCE.convex) {
+            PROJECTION.capture(camPos);
+            captured = true;
+        }
+    }
+
+    private static void drawHull(ConvexDraft hull, float scale) {
+        if (!captured) return;
+        var draw = ImGui.getForegroundDrawList();
+        for (int i = 0; i < hull.points.size(); i++) {
+            var a = hull.points.get(i);
+            var screen = PROJECTION.project(a.toDouble().plus(.5));
+            if (screen == null) continue;
+            float x = (float) screen.x() * scale, y = (float) screen.y() * scale;
+            for (int j = 0; j < i; j++) {
+                var b = hull.points.get(j);
+                if (!hull.edge(a, b)) continue;
+                var other = PROJECTION.project(b.toDouble().plus(.5));
+                if (other != null)
+                    draw.addLine(x, y, (float) other.x() * scale, (float) other.y() * scale, 0xffcbec65, 2f);
+            }
+            draw.addCircleFilled(x, y, 5f, i == hull.editing ? 0xff33bbff : 0xffffffff);
+            draw.addText(x + 6, y + 5, 0xffffffff, "" + (i + 1));
+        }
+    }
+
     @Override
     public boolean isBlockAffected(Minecraft mc, Vec3DInt wc) {
         return false;
@@ -34,6 +66,10 @@ public class LassoSelectToolRenderer implements ToolRenderer {
 
     public static void draw(float scale) {
         var lasso = LassoSelectToolState.INSTANCE;
+        if (lasso.convex) {
+            drawHull(lasso.hull, scale);
+            return;
+        }
         var points = lasso.polygonPoints;
         if (!lasso.dragging || points.isEmpty()) return;
         var draw = ImGui.getForegroundDrawList();

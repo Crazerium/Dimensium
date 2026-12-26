@@ -5,10 +5,18 @@
 package github.thehighcruw.dimensium.editor.clipboard;
 
 import com.github.bsideup.jabel.Desugar;
+import com.github.weisj.jsvg.attributes.ViewBox;
+import com.github.weisj.jsvg.parser.ElementLoader;
+import com.github.weisj.jsvg.parser.LoaderContext;
+import com.github.weisj.jsvg.parser.SVGLoader;
+import github.thehighcruw.dimensium.editor.history.TileMaterial;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -27,6 +35,7 @@ public final class ImageMosaic {
     public static BufferedImage load(File file) throws IOException {
         if (!file.isFile() || file.length() > 64L * 1024 * 1024)
             throw new IOException("Image file exceeds 64 MiB or is missing");
+        if (file.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".svg")) return svg(file);
         try (var stream = new FileImageInputStream(file)) {
             var readers = ImageIO.getImageReaders(stream);
             if (!readers.hasNext()) throw new IOException("Unknown image format");
@@ -49,11 +58,41 @@ public final class ImageMosaic {
         }
     }
 
+    private static BufferedImage svg(File file) throws IOException {
+        if (file.length() > 8 * 1024 * 1024) throw new IOException("SVG exceeds 8 MiB");
+        byte[] content = Files.readAllBytes(file.toPath());
+        String xml = new String(content, StandardCharsets.UTF_8);
+        if (xml.indexOf(0) >= 0 || xml.contains("<!DOCTYPE") || xml.contains("<!ENTITY"))
+            throw new IOException("Expected standalone UTF-8 SVG");
+        var context = LoaderContext.builder()
+                .elementLoader(ElementLoader.create(ElementLoader.ExternalDocumentPolicy.DENY))
+                .resourceLoader(uri -> {
+                    throw new IOException("External SVG resources disabled");
+                })
+                .build();
+        var doc = new SVGLoader().load(new ByteArrayInputStream(content), null, context);
+        if (doc == null) throw new IOException("Invalid SVG");
+        double w = doc.size().getWidth(), h = doc.size().getHeight();
+        if (!(w > 0 && h > 0 && Double.isFinite(w + h))) throw new IOException("Invalid SVG bounds");
+        double factor = 1024 / Math.max(w, h);
+        BufferedImage image = new BufferedImage(
+                Math.max(1, (int) Math.round(w * factor)),
+                Math.max(1, (int) Math.round(h * factor)),
+                BufferedImage.TYPE_INT_ARGB);
+        var graphics = image.createGraphics();
+        try {
+            doc.render(null, graphics, new ViewBox(image.getWidth(), image.getHeight()));
+        } finally {
+            graphics.dispose();
+        }
+        return image;
+    }
+
     public static int fit(int pixels, int longest, int side) {
         return Math.max(1, Math.min(MAX_SIDE, Math.round((float) pixels * side / longest)));
     }
 
-    private static Material closest(int rgb, List<Material> candidates) {
+    static Material closest(int rgb, List<Material> candidates) {
         int distance = Integer.MAX_VALUE;
         Material best = null;
         for (var block : candidates) {
@@ -87,7 +126,12 @@ public final class ImageMosaic {
 
     public static List<ClipboardBlock> convert(
             BufferedImage source, int w, int h, boolean erase, List<Material> palette) {
-        if (w < 1 || w > MAX_SIDE || h < 1 || h > MAX_SIDE || palette.isEmpty())
+        return convert(source, w, h, erase, palette, false);
+    }
+
+    public static List<ClipboardBlock> convert(
+            BufferedImage source, int w, int h, boolean erase, List<Material> palette, boolean little) {
+        if (w < 1 || w > MAX_SIDE || h < 1 || h > MAX_SIDE || (!little && palette.isEmpty()))
             throw new IllegalArgumentException("Invalid mosaic size or empty palette");
         var blocks = new ArrayList<ClipboardBlock>();
         var colors = new HashMap<Integer, Material>();
@@ -98,6 +142,11 @@ public final class ImageMosaic {
                 var offset = Vec3DInt.from(x, h - y - 1, 0);
                 if ((argb >>> 24) < 128) {
                     if (erase) blocks.add(new ClipboardBlock(offset, "minecraft:air", 0));
+                    continue;
+                }
+                if (little) {
+                    blocks.add(new ClipboardBlock(
+                            offset, TileMaterial.LITTLE_BLOCK, 0, Integer.MIN_VALUE | (argb & 0xffffff)));
                     continue;
                 }
                 var material = colors.computeIfAbsent(argb & 0xffffff, key -> closest(key, palette));

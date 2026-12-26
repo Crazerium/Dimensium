@@ -11,6 +11,7 @@ import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.DimensiumEditorMode;
 import github.thehighcruw.dimensium.editor.freecam.CameraTarget;
 import github.thehighcruw.dimensium.editor.history.ClientEditHistory;
+import github.thehighcruw.dimensium.editor.history.SourceGuard;
 import github.thehighcruw.dimensium.editor.overlay.GuiDimensiumOverlay;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.overlay.OverlayRenderer;
@@ -189,13 +190,20 @@ public final class EditorActions {
     }
 
     public static boolean copy() {
+        return copy(false);
+    }
+
+    private static boolean copy(boolean cutting) {
         if (!prepareCopySelection()) return false;
         SelectionState sel = SelectionState.INSTANCE;
         var result = sel.captureFromWorld(Minecraft.getMinecraft().theWorld);
         if (result != SelectionState.CaptureResult.SUCCESS) {
+            if (result == SelectionState.CaptureResult.UNLOADED
+                    && RemoteSelection.request(data -> RemoteSelection.copy(cutting, data))) return false;
             reportCaptureFailure(result);
             return false;
         }
+        RemoteSelection.cancel();
         ClipboardPlacementState.INSTANCE.cancel();
         StatusBar.INSTANCE.showMessage("dimensium.clipboard.copied", sel.clipboard.size());
         return true;
@@ -248,13 +256,14 @@ public final class EditorActions {
     }
 
     public static void cut() {
-        if (!copy()) return;
+        if (!copy(true)) return;
         SelectionState sel = SelectionState.INSTANCE;
         if (sel.tileCount > 0) {
             if (sel.tileArchive == null) {
                 long version = sel.renderVersion;
                 sel.onArchive = () -> {
-                    if (sel.renderVersion == version && DimensiumEditorMode.INSTANCE.isActive()) cutCaptured(sel);
+                    if (sel.renderVersion == version && DimensiumEditorMode.INSTANCE.isActive())
+                        cutCaptured(sel, false);
                 };
                 StatusBar.INSTANCE.showMessage("dimensium.clipboard.cut_tile");
                 return;
@@ -264,10 +273,10 @@ public final class EditorActions {
                 return;
             }
         }
-        cutCaptured(sel);
+        cutCaptured(sel, false);
     }
 
-    private static void cutCaptured(SelectionState sel) {
+    static void cutCaptured(SelectionState sel, boolean remote) {
         try {
             ClientEditHistory.INSTANCE.backupCut(sel);
         } catch (IOException e) {
@@ -282,7 +291,11 @@ public final class EditorActions {
             Vec3DInt pos = origin.plus(SelectionState.decodeClipboardKey(key));
             int snapshot = sel.clipboard.get(key).snapshot();
             removals.add(
-                    snapshot == 0 ? pos.toBlockOp(0, 0) : new int[] {pos.x(), pos.y(), pos.z(), 0, 0, snapshot, 49});
+                    remote
+                            ? SourceGuard.expect(pos.toBlockOp(0, 0), sel.clipboard.get(key))
+                            : snapshot == 0
+                                    ? pos.toBlockOp(0, 0)
+                                    : new int[] {pos.x(), pos.y(), pos.z(), 0, 0, snapshot, 49});
         }
         long version = sel.renderVersion;
         BlockSender.sendChunked(removals, I18n.format("dimensium.action.cut"), (tx, done) -> {

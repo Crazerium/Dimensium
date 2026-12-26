@@ -35,6 +35,24 @@ public final class TransformPivot {
         return Mat3DFloat.fromEulerDeg(rotation.x(), rotation.y(), rotation.z()).mul(local);
     }
 
+    private boolean picking;
+
+    public boolean picking() {
+        return picking && custom();
+    }
+
+    public void pick(Vec3DFloat delta, Vec3DFloat scale, Vec3DFloat angles, boolean worldScale) {
+        picking = false;
+        if (delta == null || scale.x() == 0 || scale.y() == 0 || scale.z() == 0) return;
+        var rot = Mat3DFloat.fromEulerDeg(angles.x(), angles.y(), angles.z());
+        var local = worldScale
+                ? rot.mulTranspose(delta.divide(scale))
+                : rot.mulTranspose(delta).divide(scale);
+        offset[0] = local.x();
+        offset[1] = local.y();
+        offset[2] = local.z();
+    }
+
     public boolean custom() {
         return mode == 2;
     }
@@ -73,6 +91,8 @@ public final class TransformPivot {
         };
         if (ImGui.combo(I18n.format("dimensium.pivot"), selected, names)) mode = selected.get();
         if (mode == 2) {
+            if (ImGui.button(I18n.format(picking ? "dimensium.pivot.stop" : "dimensium.pivot.pick")))
+                picking = !picking;
             ImGui.setNextItemWidth(Math.max(60, ImGui.getContentRegionAvailX() - ImGui.getFrameHeight() - 50));
             float[] display = new float[3];
             for (int i = 0; i < 3; i++) display[i] = offset[DimensiumConfig.mapAxis(i)];

@@ -8,6 +8,7 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.editor.tool.ToolRenderer;
 import github.thehighcruw.dimensium.editor.window.viewport.world.BrushPreviewRenderer;
+import github.thehighcruw.dimensium.editor.window.viewport.world.GizmoProjection;
 import github.thehighcruw.dimensium.shared.math.Mat3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
 import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
@@ -31,9 +32,12 @@ public class RulerToolRenderer implements ToolRenderer {
     }
 
     /** Placed lines remain visible independently of the cursor hit and selected tool. */
+    static final GizmoProjection PROJECTION = new GizmoProjection();
+
     public static void renderLines(Minecraft mc, Vec3DDouble camPos) {
         RulerToolState state = RulerToolState.INSTANCE;
         if (state.pinned.isEmpty() && state.points.size() < 2) return;
+        if (!state.pinned.isEmpty()) PROJECTION.capture(camPos);
         GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_CURRENT_BIT | GL11.GL_LINE_BIT | GL11.GL_DEPTH_BUFFER_BIT);
         GL11.glDisable(GL11.GL_DEPTH_TEST);
         GL11.glDepthMask(false);

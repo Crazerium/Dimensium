@@ -18,7 +18,8 @@ public class LassoSelectToolState {
     public final List<float[]> polygonPoints = new ArrayList<>();
 
     public boolean dragging = false;
-    public boolean polygon;
+    public boolean polygon, convex;
+    final ConvexDraft hull = new ConvexDraft();
     public boolean closed = true;
 
     private final java.util.Deque<float[]> redo = new java.util.ArrayDeque<>();
@@ -30,14 +31,20 @@ public class LassoSelectToolState {
     }
 
     public boolean editing() {
+        if (convex) return hull.hasStep(false) || hull.hasStep(true);
         return polygon && (!polygonPoints.isEmpty() || !redo.isEmpty());
     }
 
     public boolean hasStep(boolean forward) {
+        if (convex) return hull.hasStep(forward);
         return forward ? !redo.isEmpty() : !polygonPoints.isEmpty();
     }
 
     public void step(boolean forward) {
+        if (convex) {
+            hull.step(forward);
+            return;
+        }
         if (!hasStep(forward)) return;
         if (forward) polygonPoints.add(redo.pop());
         else redo.push(polygonPoints.remove(polygonPoints.size() - 1));
@@ -45,6 +52,7 @@ public class LassoSelectToolState {
     }
 
     public void cancel() {
+        hull.reset();
         redo.clear();
         dragging = false;
         polygonPoints.clear();

@@ -8,6 +8,7 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.handler.EditorActions;
+import github.thehighcruw.dimensium.editor.history.SelectionExport;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapePlacementState;
 import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
@@ -16,6 +17,7 @@ import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.window.imgui.ToggleableWindow;
 import github.thehighcruw.dimensium.editor.window.popup.ImageImportPopup;
 import github.thehighcruw.dimensium.editor.window.popup.SettingsModal;
+import github.thehighcruw.dimensium.editor.window.popup.SignPopup;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import imgui.ImGui;
 import imgui.flag.ImGuiWindowFlags;
@@ -165,6 +167,9 @@ public class OperationsWindow extends ToggleableWindow {
                     || MoveToolState.INSTANCE.active
                     || ShapePlacementState.INSTANCE.active);
             if (ImGui.button(I18n.format("dimensium.image.title"), w, 0)) ImageImportPopup.INSTANCE.open();
+            if (ImGui.button(I18n.format("dimensium.model.title"), w, 0)) ImageImportPopup.INSTANCE.open(true);
+            if (ImGui.button(I18n.format("dimensium.obj.title"), w, 0)) SelectionExport.start();
+            if (ImGui.button(I18n.format("dimensium.sign.title"), w, 0)) SignPopup.INSTANCE.open();
             ImGui.endDisabled();
             ImGui.beginDisabled(!hasSel || stack.active());
             SidebarAction.ANALYZE.button(w);

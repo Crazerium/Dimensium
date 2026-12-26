@@ -161,6 +161,8 @@ repositories {
 // isTransitive=false excludes imgui-java-app's bundled LWJGL3 (lwjgl3ify provides it at runtime).
 val imguiEmbed: Configuration by configurations.creating { isTransitive = false }
 configurations.implementation.get().extendsFrom(imguiEmbed)
+val svgEmbed: Configuration by configurations.creating { isTransitive = false }
+configurations.implementation.get().extendsFrom(svgEmbed)
 
 val cpdConfiguration = configurations.create("cpd") {
     @Suppress("DEPRECATION")
@@ -272,6 +274,7 @@ val downloadImguiMacosFat by tasks.registering(DownloadImguiFatTask::class) {
 // Embed imgui-java classes and natives into the mod jar.
 // Exclude the x86_64-only macOS dylib from the Maven artifact; inject the universal one instead.
 tasks.named<Jar>("jar") {
+    exclude("io/github/crazerium/blockreel/**")
     dependsOn(downloadImguiMacosFat)
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     from(imguiEmbed.map { f ->
@@ -281,10 +284,23 @@ tasks.named<Jar>("jar") {
     from(downloadImguiMacosFat.get().outputs.files) {
         into("io/imgui/java/native-bin")
     }
+    from(svgEmbed.map { zipTree(it) }) {
+        exclude("module-info.class", "META-INF/versions/**", "META-INF/MANIFEST.MF")
+    }
 }
+
+// Independently installable server-side animation mod, with its own RFG remap.
+tasks.register<Jar>("blockReelJar") {
+    archiveBaseName.set("blockreel")
+    archiveClassifier.set("dev")
+    from(sourceSets.main.get().output) { include("io/github/crazerium/blockreel/**") }
+}
+val reobfBlockReelJar = tasks.named("reobfBlockReelJar")
+tasks.named("assemble") { dependsOn(reobfBlockReelJar) }
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    svgEmbed("com.github.weisj:jsvg:1.6.1")
     // Path gizmos allocate projection buffers during construction. Tests never open a display.
     testRuntimeOnly("org.lwjgl.lwjgl:lwjgl:2.9.4-nightly-20150209") { isTransitive = false }
 

@@ -7,6 +7,8 @@ Reference pages for the Dimensium editor environment.
 
 | Page | Description |
 |---|---|
+| [Fork updates](/editor/fork-updates) | Version guide, special blocks, imports and editor workflows |
+| [Block Reel](/editor/block-reel) | Separate optional mod for frame playback |
 | [Navigation](/editor/navigation) | Camera controls, viewport modes, and keyboard shortcuts |
 | [Freecam](/editor/freecam) | The detached camera entity, controls, and reach |
 | [Clipboard](/editor/clipboard) | Copy/cut/paste workflow and placement state |

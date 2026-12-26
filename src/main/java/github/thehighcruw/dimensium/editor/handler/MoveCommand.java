@@ -11,6 +11,7 @@ import github.thehighcruw.dimensium.editor.overlay.GuiDimensiumOverlay;
 import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
 import github.thehighcruw.dimensium.editor.tool.selecting.StackDirection;
+import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.tool.state.PasteHistory;
 import github.thehighcruw.dimensium.editor.window.viewport.world.RotationGizmo;
 import github.thehighcruw.dimensium.shared.SelectionState;
@@ -66,7 +67,49 @@ public final class MoveCommand {
                                 + " _");
     }
 
+    private int dragAxis = -1;
+    private boolean inverse;
+    private boolean handles;
+
+    public boolean handles() {
+        return active || handles;
+    }
+
+    public int visibleAxis() {
+        return exclude || inverse ? -1 : axis;
+    }
+
+    public void mouse() {
+        int a = axis;
+        boolean inv = exclude, r = rotating, s = scaling;
+        reset();
+        if (!r && !s) {
+            dragAxis = a;
+            inverse = inv;
+        }
+        if (DimensiumConfig.keepTransformHandles) {
+            handles = true;
+            rotating = r;
+            scaling = s;
+            axis = a;
+        }
+    }
+
+    public void endMouse() {
+        if (!active) reset();
+    }
+
+    public Vec3DFloat constrain(Vec3DFloat current, Vec3DFloat desired, Vec3DFloat angles) {
+        if (dragAxis < 0) return desired;
+        var rotation = Mat3DFloat.fromEulerDeg(angles.x(), angles.y(), angles.z());
+        var delta = rotation.mulTranspose(desired.minus(current));
+        return current.plus(rotation.mul(delta.times(components(dragAxis, inverse, 1, 0))));
+    }
+
     public void reset() {
+        dragAxis = -1;
+        inverse = false;
+        handles = false;
         active = false;
         direction = null;
         initial = null;
@@ -96,6 +139,7 @@ public final class MoveCommand {
                     || (key != Keyboard.KEY_G && key != Keyboard.KEY_R && key != Keyboard.KEY_S)
                     || (key == Keyboard.KEY_S && !DimensiumConfig.scaleOverridesMotion)
                     || move.isAnyGizmoDragging()) return false;
+            reset();
             active = true;
             rotating = key == Keyboard.KEY_R;
             scaling = key == Keyboard.KEY_S;
@@ -110,8 +154,11 @@ public final class MoveCommand {
                 boolean typed = !input.isEmpty();
                 reset();
                 if (typed) move.recordPose();
-                if (move instanceof MoveToolState && DimensiumConfig.moveAutoConfirm && typed)
-                    GuiDimensiumOverlay.confirmMove();
+                boolean force = mods == Dimensium.MOD_CTRL;
+                if (move instanceof MoveToolState && (force || (DimensiumConfig.moveAutoConfirm && typed)))
+                    GuiDimensiumOverlay.confirmMove(force);
+                else if (force && move instanceof ClipboardPlacementState)
+                    GuiDimensiumOverlay.confirmClipboardPlacement(true);
             }
         } else {
             if (key == Keyboard.KEY_X || key == Keyboard.KEY_Y || key == Keyboard.KEY_Z) {

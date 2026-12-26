@@ -18,6 +18,7 @@ import github.thehighcruw.dimensium.editor.overlay.GuiDimensiumOverlay;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.overlay.MenuBar;
 import github.thehighcruw.dimensium.editor.overlay.OverlayRenderer;
+import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.overlay.ViewState;
 import github.thehighcruw.dimensium.editor.tool.ActiveDragState;
 import github.thehighcruw.dimensium.editor.tool.Tool;
@@ -32,6 +33,7 @@ import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
 import github.thehighcruw.dimensium.editor.tool.selecting.box.BoxSelectToolState;
 import github.thehighcruw.dimensium.editor.tool.selecting.lasso.LassoBrushInput;
 import github.thehighcruw.dimensium.editor.tool.selecting.lasso.LassoSelectToolState;
+import github.thehighcruw.dimensium.editor.tool.selecting.magic.ColourControls;
 import github.thehighcruw.dimensium.editor.tool.selecting.magic.MagicSelectToolState;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.tool.state.MirrorOrigin;
@@ -44,7 +46,9 @@ import github.thehighcruw.dimensium.editor.window.popup.CreateBlueprintPopup;
 import github.thehighcruw.dimensium.editor.window.popup.ImageImportPopup;
 import github.thehighcruw.dimensium.editor.window.popup.PaletteBrowser;
 import github.thehighcruw.dimensium.editor.window.popup.SettingsModal;
+import github.thehighcruw.dimensium.editor.window.popup.SignPopup;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportPanel;
+import github.thehighcruw.dimensium.shared.InputHandler;
 import github.thehighcruw.dimensium.shared.KeyConstants;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
@@ -77,6 +81,10 @@ public class KeyHandler {
         heldShortcut = 0;
         lastFocusTime = 0;
         focusDown = false;
+    }
+
+    public static boolean reservedMotion(int key, int mods) {
+        return mods == 0 && DimensiumConfig.reserveMovementKeys && movementKey(key);
     }
 
     private static boolean movementKey(int key) {
@@ -170,7 +178,7 @@ public class KeyHandler {
                 else model.clearDraft();
                 return true;
             }
-            if (clearing && tool == Tool.LASSO_SELECT && !LassoSelectToolState.INSTANCE.polygonPoints.isEmpty()) {
+            if (clearing && tool == Tool.LASSO_SELECT && LassoSelectToolState.INSTANCE.editing()) {
                 heldShortcut = key;
                 LassoSelectToolState.INSTANCE.cancel();
                 return true;
@@ -203,6 +211,62 @@ public class KeyHandler {
     }
 
     // The popup flags also cover the tick between open() and the next ImGui frame.
+    private static boolean confirm(int key, int mods, Tool selected) {
+        if (mods == Dimensium.MOD_CTRL && (key == Keyboard.KEY_RETURN || key == Keyboard.KEY_NUMPADENTER)) {
+            if (ClipboardPlacementState.INSTANCE.active) {
+                GuiDimensiumOverlay.confirmClipboardPlacement(true);
+                return true;
+            }
+            if (MoveToolState.INSTANCE.active) {
+                GuiDimensiumOverlay.confirmMove(true);
+                return true;
+            }
+        }
+
+        // Confirm — box selection gizmo phase, shape placement, clipboard paste, path, or modelling.
+        if (matches(key, mods, Dimensium.actionConfirm, Dimensium.actionConfirmMods)
+                || key == Keyboard.KEY_NUMPADENTER) {
+            if (ClipboardPlacementState.INSTANCE.active) {
+                GuiDimensiumOverlay.confirmClipboardPlacement();
+                return true;
+            }
+            if (selected == Tool.RULER && !RulerToolState.INSTANCE.points.isEmpty()) {
+                RulerToolState.INSTANCE.pin();
+                return true;
+            }
+            if (MoveSelectionState.INSTANCE.active) {
+                GuiDimensiumOverlay.confirmMoveSelection();
+                return true;
+            }
+            SelectionState bxConfSel = SelectionState.INSTANCE;
+            if (bxConfSel.boxConfirmed && selected == Tool.SELECT) {
+                GuiDimensiumOverlay.commitBoxSelection(bxConfSel, BoxSelectToolState.INSTANCE);
+                return true;
+            }
+            if (ShapePlacementState.INSTANCE.active) {
+                GuiDimensiumOverlay.confirmPlacement();
+                return true;
+            }
+            if (selected == Tool.PATH) {
+                GuiDimensiumOverlay.applyPath();
+                return true;
+            }
+            if (selected == Tool.MODELLING) {
+                GuiDimensiumOverlay.applyModelling();
+                return true;
+            }
+            if (selected == Tool.MODIFY) {
+                GuiDimensiumOverlay.confirmModify();
+                return true;
+            }
+            if (selected == Tool.MOVE) {
+                GuiDimensiumOverlay.confirmMove();
+                return true;
+            }
+        }
+        return false;
+    }
+
     static boolean isKeyboardCaptured() {
         return ImGuiManager.INSTANCE.editingText()
                 || (ImGuiManager.INSTANCE.wantCaptureKeyboard()
@@ -212,6 +276,7 @@ public class KeyHandler {
                 || ConflictPopup.INSTANCE.isOpen()
                 || SettingsModal.INSTANCE.isOpen()
                 || ImageImportPopup.INSTANCE.isOpen()
+                || SignPopup.INSTANCE.isOpen()
                 || PaletteBrowser.INSTANCE.isOpen()
                 || BlueprintBrowserPopup.INSTANCE.isOpen()
                 || CreateBlueprintPopup.INSTANCE.isOpen()
@@ -241,6 +306,13 @@ public class KeyHandler {
                 MagicSelectToolState.INSTANCE.finish(false);
                 return;
             }
+            if (ColourControls.INSTANCE.isOpen() && down && key == Keyboard.KEY_ESCAPE) {
+                ColourControls.INSTANCE.close();
+                return;
+            }
+            if (ColourControls.INSTANCE.isOpen()
+                    && (key == Keyboard.KEY_Z || key == Keyboard.KEY_Y)
+                    && InputHandler.isCtrlDown()) return;
             if (OverlayRenderer.picker.pickingWorld() && key == Keyboard.KEY_ESCAPE && down) {
                 OverlayRenderer.picker.finishPick(false);
                 return;
@@ -397,6 +469,7 @@ public class KeyHandler {
                 return;
             }
 
+            if (reservedMotion(key, mods)) return;
             if (movement.movingFirst() && movementKey(key) && (mods & Dimensium.MOD_CTRL) != 0) return;
             if (Keyboard.isRepeatEvent() && mods != 0) return;
             if (handleClear(editor.getSelectedTool(), key, mods)) return;
@@ -409,47 +482,7 @@ public class KeyHandler {
                                             && (mods & ~(Dimensium.MOD_SHIFT | Dimensium.MOD_CTRL))
                                                     == Dimensium.actionConfirmMods))) return;
 
-            // Confirm — box selection gizmo phase, shape placement, clipboard paste, path, or modelling.
-            if (matches(key, mods, Dimensium.actionConfirm, Dimensium.actionConfirmMods)
-                    || key == Keyboard.KEY_NUMPADENTER) {
-                if (ClipboardPlacementState.INSTANCE.active) {
-                    GuiDimensiumOverlay.confirmClipboardPlacement();
-                    return;
-                }
-                if (editor.getSelectedTool() == Tool.RULER && !RulerToolState.INSTANCE.points.isEmpty()) {
-                    RulerToolState.INSTANCE.pin();
-                    return;
-                }
-                if (MoveSelectionState.INSTANCE.active) {
-                    GuiDimensiumOverlay.confirmMoveSelection();
-                    return;
-                }
-                SelectionState bxConfSel = SelectionState.INSTANCE;
-                if (bxConfSel.boxConfirmed && DimensiumEditorMode.INSTANCE.getSelectedTool() == Tool.SELECT) {
-                    GuiDimensiumOverlay.commitBoxSelection(bxConfSel, BoxSelectToolState.INSTANCE);
-                    return;
-                }
-                if (ShapePlacementState.INSTANCE.active) {
-                    GuiDimensiumOverlay.confirmPlacement();
-                    return;
-                }
-                if (DimensiumEditorMode.INSTANCE.getSelectedTool() == Tool.PATH) {
-                    GuiDimensiumOverlay.applyPath();
-                    return;
-                }
-                if (DimensiumEditorMode.INSTANCE.getSelectedTool() == Tool.MODELLING) {
-                    GuiDimensiumOverlay.applyModelling();
-                    return;
-                }
-                if (DimensiumEditorMode.INSTANCE.getSelectedTool() == Tool.MODIFY) {
-                    GuiDimensiumOverlay.confirmModify();
-                    return;
-                }
-                if (DimensiumEditorMode.INSTANCE.getSelectedTool() == Tool.MOVE) {
-                    GuiDimensiumOverlay.confirmMove();
-                    return;
-                }
-            }
+            if (confirm(key, mods, editor.getSelectedTool())) return;
 
             // An auto-repeating Escape must not close the editor after cancelling a preview.
             if (key == Keyboard.KEY_ESCAPE && Keyboard.isRepeatEvent()) return;
@@ -466,6 +499,10 @@ public class KeyHandler {
                     RulerToolState.INSTANCE.removeLast();
                     return;
                 }
+            }
+            if (key == Keyboard.KEY_ESCAPE && RemoteSelection.cancel()) {
+                StatusBar.INSTANCE.showMessage("dimensium.work.cancelled");
+                return;
             }
             if (key == Keyboard.KEY_ESCAPE && EditorWork.active()) {
                 EditorWork.cancel();

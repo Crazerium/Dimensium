@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.tool.manipulating.elevation;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.editor.clipboard.BlockPatterns;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.tool.ToolSection;
 import github.thehighcruw.dimensium.editor.tool.manipulating.elevation.ElevationToolState.ElevationApply;
@@ -24,6 +25,8 @@ public class ElevationSection implements ToolSection {
 
     private static final float HEIGHTMAP_PREVIEW_SIZE = 48f;
 
+    private boolean terrainFill, terrainPalette, failed;
+    private final int[] width = {64}, depth = {64}, height = {16};
     private final ElevationToolState state;
     private final ImInt modeIdx = new ImInt();
     private final ImInt flattenDirIdx = new ImInt();
@@ -156,6 +159,17 @@ public class ElevationSection implements ToolSection {
             HeightmapBrowserPopup.INSTANCE.open(heightmap -> state.activeHeightmap = heightmap);
         }
         ImGui.endGroup();
+        if (state.activeHeightmap == null) return;
+        EditorSlider.sliderInt("X##terrain", width, 1, 512);
+        EditorSlider.sliderInt("Z##terrain", depth, 1, 512);
+        EditorSlider.sliderInt("Y##terrain", height, 1, 256);
+        if (ImGui.checkbox(I18n.format("dimensium.terrain.fill"), terrainFill)) terrainFill = !terrainFill;
+        if (ImGui.checkbox(I18n.format("dimensium.ui.painter.palette"), terrainPalette))
+            terrainPalette = !terrainPalette;
+        if (ImGui.button(I18n.format("dimensium.model.preview")))
+            failed = !BlockPatterns.terrain(
+                    state.activeHeightmap, width[0], depth[0], height[0], terrainFill, terrainPalette);
+        if (failed) ImGui.textWrapped(I18n.format("dimensium.pattern.limit"));
     }
 
     private void ensureHeightmapPreviewTexture() {

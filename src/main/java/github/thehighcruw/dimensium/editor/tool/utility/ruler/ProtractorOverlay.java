@@ -5,8 +5,10 @@
 package github.thehighcruw.dimensium.editor.tool.utility.ruler;
 
 import github.thehighcruw.dimensium.DimensiumEditorMode;
+import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.tool.Tool;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportRegistry;
+import github.thehighcruw.dimensium.shared.util.RenderUtils;
 import imgui.ImGui;
 
 /** Screen-space measurements stored relative to the active viewport. */
@@ -42,6 +44,27 @@ public final class ProtractorOverlay {
         return false;
     }
 
+    private static String title(RulerToolState.Guide g) {
+        String type = I18n.format(g.mode.label);
+        return g.name.isEmpty() ? type + " " + g.id : g.name + " (" + type + ")";
+    }
+
+    private static void worldHint(RulerToolState.Guide g, float mx, float my) {
+        if (g.points.isEmpty()) return;
+        var p = g.points.get(0).toDouble().plus(.5);
+        boolean circle = g.mode == RulerToolState.Mode.CIRCLE;
+        if (!circle)
+            p = p.plus(g.points.get(g.points.size() - 1).toDouble().plus(.5)).times(.5);
+        var screen = RulerToolRenderer.PROJECTION.project(p);
+        if (screen == null) return;
+        double scale = RenderUtils.scaleFactor();
+        if (Math.hypot(mx - screen.x() * scale, my - screen.y() * scale) > 16) return;
+        String size = circle
+                ? String.format("%.1f × %.1f", 2 * g.radii[0], 2 * g.radii[1])
+                : String.format("%.2f", RulerToolState.distance(g.points));
+        ImGui.setTooltip(title(g) + String.format("\nXYZ  %.1f  %.1f  %.1f\n", p.x(), p.y(), p.z()) + size);
+    }
+
     public static void render(float mouseX, float mouseY) {
         var state = RulerToolState.INSTANCE;
         if (held != null && (!state.pinned.contains(held) || held.locked || !org.lwjgl.input.Mouse.isButtonDown(0)))
@@ -53,7 +76,10 @@ public final class ProtractorOverlay {
         float left = view.contentX, top = view.contentY, w = view.contentW, h = view.contentH;
         draw.pushClipRect(left, top, left + w, top + h);
         for (var g : state.pinned) {
-            if (g.mode != RulerToolState.Mode.PROTRACTOR) continue;
+            if (g.mode != RulerToolState.Mode.PROTRACTOR) {
+                worldHint(g, mouseX, mouseY);
+                continue;
+            }
             if (g == held && pivot) {
                 g.screenX = Math.max(0, Math.min(1, (mouseX - left) / w));
                 g.screenY = Math.max(0, Math.min(1, (mouseY - top) / h));
@@ -88,8 +114,8 @@ public final class ProtractorOverlay {
                 lastX = px;
                 lastY = py;
             }
-            if (Math.hypot(mouseX - x, mouseY - y) < 12 && !g.name.isEmpty())
-                draw.addText(x + 10, y + 10, color, g.name);
+            if (Math.hypot(mouseX - x, mouseY - y) < 12)
+                draw.addText(x + 10, y + 10, color, title(g) + " · " + Math.round(radius * 2) + " px");
         }
         draw.popClipRect();
     }

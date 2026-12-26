@@ -7,6 +7,7 @@ package github.thehighcruw.dimensium.network;
 import com.gtnewhorizon.gtnhlib.network.base.IPacket;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.editor.handler.RemoteSelection;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import github.thehighcruw.dimensium.tool.BuilderToolState;
@@ -105,6 +106,10 @@ public class PacketCaptureResponse implements IPacket {
         Vec3DInt clipDims = pendingDims.remove(txId);
         if (allBlocks == null || originCoord == null || clipDims == null) return null;
 
+        if (txId < 0) {
+            RemoteSelection.complete(txId, originCoord, clipDims, allBlocks);
+            return null;
+        }
         BuilderToolState bts = BuilderToolState.INSTANCE;
         if (bts.phase != Phase.CAPTURING) return null; // user cancelled
 

@@ -7,6 +7,7 @@ package github.thehighcruw.dimensium.editor.blueprint;
 import com.github.bsideup.jabel.Desugar;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardBlock;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardUtils;
+import github.thehighcruw.dimensium.editor.history.TileVisuals;
 import github.thehighcruw.dimensium.network.PacketTileArchive;
 import github.thehighcruw.dimensium.network.PacketTileCapture;
 import github.thehighcruw.dimensium.shared.SelectionState;
@@ -36,6 +37,7 @@ public record Blueprint(
 
     public static void clearHandles() {
         handles.clear();
+        TileVisuals.INSTANCE.clear();
     }
 
     public int firstHandle() {
@@ -48,6 +50,7 @@ public record Blueprint(
         if (tileArchive == null || tileArchive.length == 0) return -1;
         int first = PacketTileCapture.reserve(count);
         PacketTileArchive.upload(first, count, tileArchive);
+        TileVisuals.INSTANCE.load(first, count, tileArchive);
         handles.put(tileArchive, first);
         return first;
     }

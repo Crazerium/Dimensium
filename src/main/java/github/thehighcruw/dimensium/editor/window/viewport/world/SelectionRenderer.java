@@ -41,6 +41,7 @@ import github.thehighcruw.dimensium.editor.tool.manipulating.smooth.SmoothBrushI
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMask;
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMaskRegistry;
 import github.thehighcruw.dimensium.editor.tool.painting.gradient.GradientToolState;
+import github.thehighcruw.dimensium.editor.tool.painting.painter.PainterBrush;
 import github.thehighcruw.dimensium.editor.tool.selecting.BooleanOp;
 import github.thehighcruw.dimensium.editor.tool.selecting.MoveSelectionState;
 import github.thehighcruw.dimensium.editor.tool.selecting.SelectedBlockState;
@@ -152,7 +153,7 @@ public class SelectionRenderer {
         PROJ_BUF.clear();
         GL11.glGetFloat(GL11.GL_PROJECTION_MATRIX, PROJ_BUF);
         float m0 = PROJ_BUF.get(0), m5 = PROJ_BUF.get(5);
-        if (m0 > 0 && m5 > 0) {
+        if (m0 > 0 && m5 > 0 && !FreecamState.INSTANCE.orthographic) {
             FreecamState.INSTANCE.projTanHX = 1.0f / m0;
             FreecamState.INSTANCE.projTanHY = 1.0f / m5;
         }
@@ -202,12 +203,16 @@ public class SelectionRenderer {
                     var fill = FillBrushInput.INSTANCE.hoverPreview(mc, RenderUtils.raycastAtCursor());
                     if (fill != null) renderProposalPreview(mc, camPos, fill);
                     else ToolRegistry.toolRenderer(_previewTool).renderWorldPreview(mc, camPos);
-                } else if ((_previewTool == Tool.SMOOTH || _previewTool == Tool.SCULPT_DRAW)
+                } else if ((_previewTool == Tool.SMOOTH
+                                || _previewTool == Tool.SCULPT_DRAW
+                                || _previewTool == Tool.PAINTER)
                         && ChangeProposal.getActiveDrag() == null
                         && !ClipboardPlacementState.INSTANCE.active) {
-                    ChangeProposal hover = _previewTool == Tool.SCULPT_DRAW
-                            ? SculptBrush.preview(mc.theWorld, RenderUtils.raycastAtCursor())
-                            : SmoothBrushInput.INSTANCE.hoverPreview(mc, RenderUtils.raycastAtCursor());
+                    ChangeProposal hover = _previewTool == Tool.PAINTER
+                            ? PainterBrush.preview(mc.theWorld, RenderUtils.raycastAtCursor())
+                            : _previewTool == Tool.SCULPT_DRAW
+                                    ? SculptBrush.preview(mc.theWorld, RenderUtils.raycastAtCursor())
+                                    : SmoothBrushInput.INSTANCE.hoverPreview(mc, RenderUtils.raycastAtCursor());
                     if (hover != null && !hover.proposed.isEmpty()) renderProposalPreview(mc, camPos, hover);
                     else if (_previewTool != Tool.SCULPT_DRAW)
                         ToolRegistry.toolRenderer(_previewTool).renderWorldPreview(mc, camPos);
@@ -702,7 +707,7 @@ public class SelectionRenderer {
         if (ms.preview != null) {
             renderProposalPreview(mc, camPos, ms.preview);
         }
-        if (ViewState.INSTANCE.showSelection) {
+        if (ViewState.INSTANCE.showSelection && !ms.hideSource) {
             float movePulse = 0.5f + 0.5f * (float) Math.sin(System.currentTimeMillis() / 400.0);
             GL11.glPushMatrix();
             try {
@@ -721,23 +726,30 @@ public class SelectionRenderer {
         }
         if (MirrorOrigin.editing() == null && (!cameraMoving || gizmoDragging)) {
             Vec3DDouble gizmoPos = ms.gizmoPos();
-            if (ms.command.active()) {
-                if (ms.command.scaling) ms.getScalingGizmo().render(gizmoPos, camPos, ms.rot);
+            ms.corners.render(ms, camPos);
+            if (ms.command.handles()) {
+                if (ms.command.scaling) ms.getScalingGizmo().render(gizmoPos, camPos, ms.scalingAxes());
                 else if (ms.command.rotating)
-                    ms.getRotationGizmo().render(gizmoPos, camPos, ms.rotationAxes(), ms.command.axis);
-                else ms.getAxisTranslationGizmo().render(gizmoPos, camPos, ms.translationRotation(), ms.command.axis);
+                    ms.getRotationGizmo().render(gizmoPos, camPos, ms.rotationAxes(), ms.command.visibleAxis());
+                else {
+                    ms.viewPlaneGizmo.render(gizmoPos, camPos);
+                    ms.getAxisTranslationGizmo()
+                            .render(gizmoPos, camPos, ms.translationRotation(), ms.command.visibleAxis());
+                }
             } else {
                 ms.viewPlaneGizmo.render(gizmoPos, camPos);
                 ms.getPlaneTranslationGizmo().render(gizmoPos, camPos, ms.translationRotation());
                 ms.getAxisTranslationGizmo().render(gizmoPos, camPos, ms.translationRotation());
-                ms.getScalingGizmo().render(gizmoPos, camPos, ms.rot);
+                ms.getScalingGizmo().render(gizmoPos, camPos, ms.scalingAxes());
                 ms.getRotationGizmo().render(gizmoPos, camPos, ms.rotationAxes());
             }
         }
     }
 
     private void renderSelection(Minecraft mc, SelectionState sel, Vec3DDouble camPos) {
-        if (sel.hasSelection() && ViewState.INSTANCE.showSelection) {
+        if (sel.hasSelection()
+                && ViewState.INSTANCE.showSelection
+                && !(MoveToolState.INSTANCE.active && MoveToolState.INSTANCE.hideSource)) {
             float pulse = 0.5f + 0.5f * (float) Math.sin(System.currentTimeMillis() / 500.0);
             int count = sel.size();
 
@@ -1268,6 +1280,7 @@ public class SelectionRenderer {
         Tessellator t = Tessellator.instance;
         var placement = ClipboardPlacementState.INSTANCE;
         boolean moving = drag == MoveToolState.INSTANCE.preview;
+        boolean largeImport = drag == placement.preview && proposed.size() > 4096;
         boolean outlineOnly =
                 drag == placement.preview ? placement.outlineOnly : moving && ViewState.INSTANCE.outlineOnly;
         if (!outlineOnly) {
@@ -1297,18 +1310,21 @@ public class SelectionRenderer {
             GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
             GL11.glDepthMask(false);
 
-            // Additive orange glow over removals — exterior faces only.
-            GL11.glColor4f(1.0f, 0.30f, 0.0f, 0.05f + 0.07f * pulse);
-            GhostRenderer.drawExteriorFacesSingleColor(t, proposed, bm -> bm[0] == 0, origin);
+            if (!largeImport) {
+                // Additive orange glow over removals — exterior faces only.
+                GL11.glColor4f(1.0f, 0.30f, 0.0f, 0.05f + 0.07f * pulse);
+                GhostRenderer.drawExteriorFacesSingleColor(t, proposed, bm -> bm[0] == 0, origin);
 
-            // Additive blue glow over all additions — exterior faces only.
-            GL11.glColor4f(0.40f, 0.75f, 1.0f, 0.05f + 0.07f * pulse);
-            GhostRenderer.drawExteriorFacesSingleColor(t, proposed, bm -> bm[0] != 0, origin);
+                // Additive blue glow over all additions — exterior faces only.
+                GL11.glColor4f(0.40f, 0.75f, 1.0f, 0.05f + 0.07f * pulse);
+                GhostRenderer.drawExteriorFacesSingleColor(t, proposed, bm -> bm[0] != 0, origin);
+            }
         }
         RenderUtils.unsetGhostRendering();
 
         // Pass 3: silhouette wireframe around the exterior of the proposed shape.
-        if (!moving || ViewState.INSTANCE.showSelection) drawProposalWireframe(drag, t, camPos, origin, pulse, false);
+        if ((!largeImport || outlineOnly) && (!moving || ViewState.INSTANCE.showSelection))
+            drawProposalWireframe(drag, t, camPos, origin, pulse, false);
 
         GL11.glPopMatrix();
     }

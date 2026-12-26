@@ -6,14 +6,12 @@ package github.thehighcruw.dimensium.editor.tool.selecting.freehand;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
-import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.freecam.FreecamState;
 import github.thehighcruw.dimensium.editor.tool.BrushInput;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushState;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushUtil;
 import github.thehighcruw.dimensium.editor.tool.creating.freehand.FreehandToolState;
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMaskRegistry;
-import github.thehighcruw.dimensium.editor.tool.selecting.BooleanOp;
 import github.thehighcruw.dimensium.shared.InputHandler;
 import github.thehighcruw.dimensium.shared.KeyConstants;
 import github.thehighcruw.dimensium.shared.SelectionState;
@@ -53,7 +51,7 @@ public class FreehandSelectBrushInput implements BrushInput {
             }
         } else {
             lastPos = null;
-            SelectionState.INSTANCE.endStroke();
+            SelectionState.INSTANCE.releaseStroke(InputHandler.isCtrlDown(), null);
         }
         return true;
     }
@@ -71,7 +69,6 @@ public class FreehandSelectBrushInput implements BrushInput {
     }
 
     private static void applyBrush(MovingObjectPosition mop) {
-        if (DimensiumConfig.groupFreehand) SelectionState.INSTANCE.beginStroke();
         BrushState bs = BrushState.INSTANCE;
         boolean includeAir = FreehandToolState.INSTANCE.includeAir;
         Vec3DInt center = Vec3DInt.from(mop.blockX, mop.blockY, mop.blockZ);
@@ -84,8 +81,7 @@ public class FreehandSelectBrushInput implements BrushInput {
                 blocks.add(SelectionState.pack(wc));
             }
         });
-        SelectionState.INSTANCE.applyOp(
-                ToolMaskRegistry.INSTANCE.filterSelection(blocks),
-                InputHandler.isCtrlDown() ? BooleanOp.SUBTRACT : BooleanOp.ADD);
+        SelectionState.INSTANCE.paintSelection(
+                ToolMaskRegistry.INSTANCE.filterSelection(blocks), InputHandler.isCtrlDown());
     }
 }

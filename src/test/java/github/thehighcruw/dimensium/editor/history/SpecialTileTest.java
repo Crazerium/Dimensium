@@ -1,0 +1,158 @@
+/*
+ * Copyright (c) 2026 TheHighcruw
+ * SPDX-License-Identifier: MIT
+ */
+package github.thehighcruw.dimensium.editor.history;
+
+import static org.junit.Assert.*;
+
+import github.thehighcruw.dimensium.shared.math.Mat3DFloat;
+import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
+import java.util.Arrays;
+import java.util.Collections;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
+import org.junit.Test;
+
+public class SpecialTileTest {
+
+    private static final Mat3DFloat TURN = Mat3DFloat.fromEulerDeg(0, 90, 0);
+
+    @Test
+    public void rgbImageMaterialSurvivesTagSerialization() {
+        var tag = TileMaterial.colorTag(0xf012a0ff);
+        assertTrue(LittleTileLinks.supported(tag));
+        var visual = TileVisuals.decode(TileMaterial.LITTLE_BLOCK, TileSnapshots.LITTLE, tag);
+        assertEquals(0x12a0ff, visual.parts().get(0).rgb());
+        assertEquals(16, visual.parts().get(0).maxZ());
+    }
+
+    @Test
+    public void additionalDecorationsRequireAnExactNameAndOnlyVisualFields() {
+        assertFalse(DecorativeTiles.listed("*", "decor:column"));
+        assertFalse(DecorativeTiles.listed("decor:column", "decor:column2"));
+        assertTrue(DecorativeTiles.listed("decor:other, decor:column", "decor:column"));
+        var tag = new NBTTagCompound();
+        tag.setString("id", "column");
+        tag.setInteger("x", 77);
+        tag.setString("texture", "decor:example");
+        tag.setInteger("colour", 15);
+        var data = DecorativeTiles.extract(tag);
+        assertFalse(data.hasKey("x"));
+        assertFalse(data.hasKey("id"));
+        assertEquals(15, data.getInteger("colour"));
+        tag.setString("owner", "somebody");
+        assertNull(DecorativeTiles.extract(tag));
+        tag.removeTag("owner");
+        tag.setTag("pattern", new NBTTagList());
+        assertNull(DecorativeTiles.extract(tag));
+    }
+
+    @Test
+    public void onlyExactRgbCubesCanUseCompactUndo() {
+        var tag = TileMaterial.colorTag(0);
+        assertEquals(0, TileMaterial.compactColor(tag));
+        var part = tag.getCompoundTag("t0");
+        part.setByte("cVecx", (byte) 0);
+        assertEquals(0, TileMaterial.compactColor(tag));
+        part.setBoolean("disableCollision", true);
+        assertEquals(-1, TileMaterial.compactColor(tag));
+        part.removeTag("disableCollision");
+        part.setInteger("bBox0maxX", 15);
+        assertEquals(-1, TileMaterial.compactColor(tag));
+        assertEquals(0xffffff, TileMaterial.compactColor(TileMaterial.colorTag(0xffffff)));
+    }
+
+    @Test
+    public void projectRedAndMicroblocksRotateTogether() {
+        var tag = new NBTTagCompound();
+        var parts = new NBTTagList();
+        tag.setTag("parts", parts);
+        for (String id : new String[] {
+            "mcr_edge", "mcr_face", "mcr_hllw", "mcr_cnr", "mcr_post", "pr_redwire", "pr_sgate", "pr_finsulated"
+        }) {
+            var part = new NBTTagCompound();
+            part.setString("id", id);
+            part.setString("material", "minecraft:stone");
+            part.setByte("shape", (byte) 32);
+            part.setByte("side", (byte) 5);
+            part.setByte("orient", (byte) 3);
+            parts.appendTag(part);
+        }
+        var original = tag.copy();
+        var turn = new TileTransform(TileTransform.encode(TURN, Vec3DFloat.ONE));
+        assertTrue(MultipartTiles.remap(tag, turn));
+        assertEquals(2, parts.getCompoundTagAt(5).getByte("side"));
+        assertEquals(33, parts.getCompoundTagAt(0).getByte("shape"));
+        for (int i = 1; i < 4; i++) assertTrue(MultipartTiles.remap(tag, turn));
+        assertEquals(original, tag);
+        for (int i = 0; i < 3; i++) {
+            var flip = new TileTransform(1 << i);
+            assertTrue(MultipartTiles.remap(tag, flip));
+            assertTrue(MultipartTiles.remap(tag, flip));
+            assertEquals(original, tag);
+        }
+        parts.getCompoundTagAt(3).setString("id", "unknown:component");
+        assertFalse(MultipartTiles.remap(tag, turn));
+    }
+
+    @Test
+    public void nearestPreservesEveryExactOrientationAndRequiresExplicitResampling() {
+        for (int rx = 0; rx < 360; rx += 90)
+            for (int ry = 0; ry < 360; ry += 90)
+                for (int rz = 0; rz < 360; rz += 90) {
+                    var r = Mat3DFloat.fromEulerDeg(rx, ry, rz);
+                    for (float x : new float[] {-1, 1}) {
+                        int exact = TileTransform.encode(r, Vec3DFloat.from(x, 1, 1));
+                        assertEquals(exact, TileTransform.nearest(r, Vec3DFloat.from(x * 2, 3, 1)));
+                    }
+                }
+        assertEquals(
+                TileTransform.encode(TURN, Vec3DFloat.ONE),
+                TileTransform.nearest(Mat3DFloat.fromEulerDeg(0, 70, 0), Vec3DFloat.ONE));
+        var source = Collections.singleton(42);
+        var ops = Arrays.asList(new int[] {0, 0, 0, 10, 0, 42}, new int[] {0, 0, 1, 10, 0, 42});
+        assertFalse(TileTransform.validHandles(source, ops, false, false));
+        assertTrue(TileTransform.validHandles(source, ops, false, true));
+        assertFalse(TileTransform.validHandles(Collections.singleton(21), ops, false, true));
+        assertFalse(TileTransform.validHandles(source, Collections.emptyList(), false, true));
+    }
+
+    @Test
+    public void archivePreviewKeepsSmallBoxesAndColorWithoutMutatingData() throws Exception {
+        var root = new NBTTagCompound();
+        root.setInteger("version", 1);
+        var entries = new NBTTagList();
+        root.setTag("tiles", entries);
+        var entry = new NBTTagCompound();
+        entries.appendTag(entry);
+        entry.setString("block", "test:tiles");
+        entry.setString("type", TileSnapshots.LITTLE);
+        var data = new NBTTagCompound();
+        entry.setTag("data", data);
+        data.setInteger("tilesCount", 1);
+        var part = new NBTTagCompound();
+        part.setString("tID", "BlockTileColored");
+        part.setString("block", "minecraft:stone");
+        part.setInteger("bSize", 1);
+        part.setInteger("color", 0xf4c320);
+        part.setInteger("bBox0maxX", 4);
+        part.setInteger("bBox0maxY", 16);
+        part.setInteger("bBox0maxZ", 8);
+        data.setTag("t0", part);
+        byte[] archive = TileArchive.seal(root, new byte[32]);
+        assertTrue(TileVisuals.read(archive, 2).isEmpty());
+        var visual = TileVisuals.read(archive, 1).get(1);
+        assertEquals(0, visual.parts().get(0).x());
+        assertEquals(12, visual.transform(1).parts().get(0).x());
+        var turned = visual.transform(TileTransform.encode(TURN, Vec3DFloat.ONE))
+                .parts()
+                .get(0);
+        assertEquals(12, turned.z());
+        assertEquals(8, turned.maxX());
+        assertEquals(0xf4c320, turned.rgb());
+        assertEquals(0, visual.parts().get(0).x());
+        part.setInteger("bBox0maxX", 500);
+        assertNull(TileVisuals.decode("test:tiles", TileSnapshots.LITTLE, data));
+    }
+}

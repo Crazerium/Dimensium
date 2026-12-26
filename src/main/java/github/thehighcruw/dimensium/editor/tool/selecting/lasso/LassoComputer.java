@@ -72,6 +72,10 @@ public final class LassoComputer {
         FreecamState fs = FreecamState.INSTANCE;
         double tanHX = fs.projTanHX;
         double tanHY = fs.projTanHY;
+        if (fs.orthographic) {
+            tanHX = fs.halfHeight * sw / (double) sh;
+            tanHY = fs.halfHeight;
+        }
 
         // Determine viewport content center for the NDC → cursor mapping.
         // Mirrors the inverse of ViewportState.cursorToNdcX/Y, matching how
@@ -116,8 +120,9 @@ public final class LassoComputer {
 
                     // Inverse of cursorToNdcX/Y: ndcX = -right/(fwd*tanHX),
                     // cursorX = ndcCenterX - ndcX * sw/2
-                    double ndcX = right / (fwd * tanHX);
-                    double ndcY = up / (fwd * tanHY);
+                    double depthScale = fs.orthographic ? 1 : fwd;
+                    double ndcX = right / (depthScale * tanHX);
+                    double ndcY = up / (depthScale * tanHY);
                     float sx = (float) (ndcCenterX - ndcX * sw * 0.5);
                     float sy = (float) (ndcCenterY - ndcY * sh * 0.5);
 

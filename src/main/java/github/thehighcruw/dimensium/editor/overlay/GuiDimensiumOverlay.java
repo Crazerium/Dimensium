@@ -111,6 +111,28 @@ public final class GuiDimensiumOverlay {
             if (button == KeyConstants.LMB) StackPlacement.INSTANCE.beginDrag(mouseX, mouseY);
             return;
         }
+        var clipboard = ClipboardPlacementState.INSTANCE;
+        var moving = MoveToolState.INSTANCE;
+        var pivot = clipboard.active ? clipboard.pivot : moving.pivot;
+        if ((clipboard.active || moving.active) && pivot.picking()) {
+            var hit = raycastFromMouse(mouseX, mouseY, scaledW, scaledH);
+            var center = clipboard.active ? clipboard.center() : moving.gizmoPos();
+            var d = button == KeyConstants.LMB
+                            && hit != null
+                            && hit.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK
+                    ? Vec3DInt.from(hit.blockX, hit.blockY, hit.blockZ)
+                            .toDouble()
+                            .plus(.5)
+                            .minus(center)
+                            .toFloat()
+                    : null;
+            pivot.pick(
+                    d,
+                    clipboard.active ? clipboard.scale : moving.scale,
+                    clipboard.active ? clipboard.rot : moving.rot,
+                    !clipboard.active && moving.worldScale);
+            return;
+        }
         if (button == 2) {
             MovingObjectPosition mop = raycastFromMouse(
                     (int) FreecamState.INSTANCE.cursorX, (int) FreecamState.INSTANCE.cursorY, scaledW, scaledH);
@@ -119,7 +141,7 @@ public final class GuiDimensiumOverlay {
                 RecentBlockHistory.add(picked);
                 SelectedBlockState.INSTANCE.selectedBlock = picked;
                 SelectedBlockState.INSTANCE.selectedIsAir = false;
-                PainterToolState.INSTANCE.usePalette = false;
+                PainterToolState.INSTANCE.selectPalette(false);
             }
             return;
         }
@@ -218,7 +240,14 @@ public final class GuiDimensiumOverlay {
     }
 
     public static void handleRelease(int button) {
-        if (button == KeyConstants.RMB || button == KeyConstants.LMB) SelectionState.INSTANCE.endStroke();
+        if (button == KeyConstants.RMB || button == KeyConstants.LMB) {
+            boolean subtract = InputHandler.isCtrlDown() || BoxSelectToolState.INSTANCE.leftSubtract;
+            SelectionState.INSTANCE.releaseStroke(
+                    subtract,
+                    BoxSelectToolState.INSTANCE.effective(
+                            subtract,
+                            Keyboard.isKeyDown(Keyboard.KEY_LSHIFT) || Keyboard.isKeyDown(Keyboard.KEY_RSHIFT)));
+        }
         boolean leftSubtract = button == KeyConstants.LMB && BoxSelectToolState.INSTANCE.leftSubtract;
         if (leftSubtract) {
             BoxSelectToolState.INSTANCE.leftSubtract = false;
@@ -265,6 +294,7 @@ public final class GuiDimensiumOverlay {
             if (!cps.active && ms.active) {
                 boolean moved = ms.isAnyGizmoDragging();
                 if (ms.snapToGround && ms.isAnyGizmoDragging()) ms.dropToGround(Minecraft.getMinecraft().theWorld);
+                if (ms.corners.dragging()) ms.corners.end();
                 if (ms.viewPlaneGizmo.isDragging()) ms.viewPlaneGizmo.endDrag();
                 if (ms.getAxisTranslationGizmo().isDragging())
                     ms.getAxisTranslationGizmo().endDrag();
@@ -371,11 +401,15 @@ public final class GuiDimensiumOverlay {
     }
 
     public static void confirmMove() {
+        confirmMove(false);
+    }
+
+    public static void confirmMove(boolean approximate) {
         MoveToolState ms = MoveToolState.INSTANCE;
         SelectionState sel = SelectionState.INSTANCE;
         if (!ms.active || !sel.hasSelection() || ms.capturedSelVersion != sel.renderVersion) return;
         ms.rebuildIfNeeded();
-        if (!ms.validMove(Minecraft.getMinecraft().theWorld)) {
+        if (!ms.validMove(Minecraft.getMinecraft().theWorld, approximate || DimensiumConfig.approximateTiles)) {
             StatusBar.INSTANCE.showMessage("dimensium.move.invalid");
             return;
         }
@@ -509,6 +543,10 @@ public final class GuiDimensiumOverlay {
     }
 
     public static void confirmClipboardPlacement() {
+        confirmClipboardPlacement(false);
+    }
+
+    public static void confirmClipboardPlacement(boolean approximate) {
         ClipboardPlacementState cps = ClipboardPlacementState.INSTANCE;
         if (!cps.active) return;
         if (cps.mirrorInvalid) {
@@ -520,7 +558,7 @@ public final class GuiDimensiumOverlay {
             return;
         }
         List<int[]> placing = cps.toOps();
-        if (!cps.validTilePlacement(placing)) {
+        if (!cps.validTilePlacement(placing, approximate || DimensiumConfig.approximateTiles)) {
             StatusBar.INSTANCE.showMessage("dimensium.clipboard.special_transform");
             return;
         }

@@ -3,7 +3,9 @@ layout: docs
 title: Painter
 ---
 
-Painter replaces existing blocks under the brush. Pick one active block, or load a palette from Painter or the right-hand Palette window. Loading a palette automatically enables **Paint with palette**. The weight sliders control the relative frequency of each block. Overlapping strokes keep the same material at a given position while the palette is unchanged.
+Painter replaces existing blocks under the brush. Pick one active block or load a palette from Painter or the right-hand Palette window. Weights control how often each material occurs. Overlapping strokes keep the same material at a given position while the palette is unchanged.
+
+Use the RGB picker to match a color to a block. You can restrict the match to your palette. Painter and Magic Select share recent colors. The picker can sample a block while the color window stays open. Use **Ctrl+Z** and **Ctrl+Y** inside that window to undo and redo color changes.
 
 ## Controls
 

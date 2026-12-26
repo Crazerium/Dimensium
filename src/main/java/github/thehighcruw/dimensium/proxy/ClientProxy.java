@@ -41,6 +41,8 @@ import github.thehighcruw.dimensium.editor.window.SmoothSelectionWindow;
 import github.thehighcruw.dimensium.editor.window.ToolMaskEditorWindow;
 import github.thehighcruw.dimensium.editor.window.ToolMaskListWindow;
 import github.thehighcruw.dimensium.editor.window.TypeReplaceSelectionWindow;
+import github.thehighcruw.dimensium.editor.window.WorldVisibility;
+import github.thehighcruw.dimensium.editor.window.popup.BlueprintShelf;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportPanel;
 import github.thehighcruw.dimensium.editor.window.viewport.world.SelectionRenderer;
 import github.thehighcruw.dimensium.shared.BlockColorCache;
@@ -64,6 +66,7 @@ public class ClientProxy implements IProxy {
     @Override
     public void init() {
         MinecraftForge.EVENT_BUS.register(SelectionRenderer.INSTANCE);
+        MinecraftForge.EVENT_BUS.register(WorldVisibility.INSTANCE);
         MinecraftForge.EVENT_BUS.register(new OverlayRenderer());
         MinecraftForge.EVENT_BUS.register(new InputHandler());
         MinecraftForge.EVENT_BUS.register(new ReplaceModeRenderer());
@@ -111,6 +114,7 @@ public class ClientProxy implements IProxy {
         if (DimensiumConfig.windowHistoryOpen) HistoryWindow.INSTANCE.setOpen(true);
         if (DimensiumConfig.windowToolMaskListOpen) ToolMaskListWindow.INSTANCE.open();
         if (DimensiumConfig.windowToolMaskEditorOpen) ToolMaskEditorWindow.INSTANCE.open();
+        if (!DimensiumConfig.shelfOpen) BlueprintShelf.INSTANCE.setOpen(false);
         if (DimensiumConfig.windowPaletteOpen) PaletteWindow.INSTANCE.setOpen(true);
         if (DimensiumConfig.windowPaletteEditorOpen) PaletteEditorWindow.INSTANCE.open();
         if (DimensiumConfig.windowAnalyzeOpen) AnalyzeWindow.INSTANCE.open();

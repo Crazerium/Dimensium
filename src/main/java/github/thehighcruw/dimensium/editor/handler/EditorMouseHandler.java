@@ -81,7 +81,7 @@ public class EditorMouseHandler {
             if (event.buttonstate
                     && (event.button == KeyConstants.LMB || event.button == KeyConstants.RMB)
                     && ViewportPanel.INSTANCE.isHovered()) {
-                transform.reset();
+                transform.mouse();
                 if (paste.active) paste.recordPose();
                 else target.recordPose();
                 // Pass LMB through so a visible handle can take over the drag.
@@ -208,6 +208,7 @@ public class EditorMouseHandler {
                     fs.rmbDragging = false;
                 }
                 GuiDimensiumOverlay.handleRelease(event.button);
+                if (event.button == KeyConstants.LMB || event.button == KeyConstants.RMB) transform.endMouse();
             }
             event.setCanceled(true);
             return true;

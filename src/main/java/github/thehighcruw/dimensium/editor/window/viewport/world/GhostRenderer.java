@@ -300,7 +300,8 @@ public class GhostRenderer {
             for (Vec3DInt pos : positions) {
                 Block block = world.getBlock(pos.x(), pos.y(), pos.z());
                 if (block != null && block != Blocks.air) {
-                    rb.renderBlockByRenderType(block, pos.x(), pos.y(), pos.z());
+                    if (world instanceof PreviewBlockAccess access) access.render(rb, block, pos);
+                    else rb.renderBlockByRenderType(block, pos.x(), pos.y(), pos.z());
                 }
             }
             t.draw();

@@ -17,11 +17,13 @@ import github.thehighcruw.dimensium.editor.tool.selecting.magic.MagicSelectToolS
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.window.BrushLimits;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
+import github.thehighcruw.dimensium.shared.BlockSender;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import github.thehighcruw.dimensium.shared.util.RenderUtils;
 import github.thehighcruw.dimensium.shared.util.WorldUtils;
+import github.thehighcruw.dimensium.tool.ChangeProposal;
 import imgui.ImGui;
 import imgui.flag.ImGuiCol;
 import imgui.flag.ImGuiStyleVar;
@@ -81,16 +83,25 @@ public final class StatusBar {
 
         renderedHeight = ImGui.getWindowHeight();
 
-        if (EditorWork.active() || ClientEditHistory.INSTANCE.busy()) {
+        int pending = BlockSender.pendingCount();
+        var drag = ChangeProposal.getActiveDrag();
+        boolean staged = drag != null && !drag.proposed.isEmpty();
+        if (EditorWork.active() || ClientEditHistory.INSTANCE.busy() || pending > 0 || staged) {
             String progress = EditorWork.active()
                     ? I18n.format("dimensium.work.preparing") + "  " + EditorWork.progress()
-                    : ClientEditHistory.INSTANCE.progressText();
+                    : ClientEditHistory.INSTANCE.busy()
+                            ? ClientEditHistory.INSTANCE.progressText()
+                            : pending > 0
+                                    ? I18n.format("dimensium.work.waiting", pending)
+                                    : I18n.format("dimensium.work.staged", drag.proposed.size());
             ImGui.setCursorPosX(Math.max(padW, sw - padW - ImGui.calcTextSizeX(progress)));
             ImGui.textColored(1f, 0.8f, 0.3f, 1f, progress);
         } else if (message != null && System.nanoTime() < messageUntil) {
             ImGui.textColored(1f, 0.8f, 0.4f, 1f, message);
         } else {
-            renderContents(scale);
+            if (ClientEditHistory.INSTANCE.showCompletion())
+                ImGui.textDisabled(ClientEditHistory.INSTANCE.progressText());
+            else renderContents(scale);
         }
 
         ImGui.end();

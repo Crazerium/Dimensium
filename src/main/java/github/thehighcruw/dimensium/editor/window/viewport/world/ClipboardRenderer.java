@@ -223,7 +223,7 @@ public class ClipboardRenderer {
                 Vec3DInt pos = SelectionState.decodeClipboardKey(entry.getKey());
                 SelectionState.BlockData bd = entry.getValue();
                 if (bd != null && bd.block() != Blocks.air) {
-                    rb.renderBlockByRenderType(bd.block(), pos.x(), pos.y(), pos.z());
+                    bAccess.render(rb, bd.block(), pos);
                 }
             }
 

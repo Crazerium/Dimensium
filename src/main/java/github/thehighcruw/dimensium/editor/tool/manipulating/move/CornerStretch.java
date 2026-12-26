@@ -1,0 +1,99 @@
+/*
+ * Copyright (c) 2026 TheHighcruw
+ * SPDX-License-Identifier: MIT
+ */
+package github.thehighcruw.dimensium.editor.tool.manipulating.move;
+
+import github.thehighcruw.dimensium.editor.window.viewport.world.ViewPlaneGizmo;
+import github.thehighcruw.dimensium.shared.math.Mat3DFloat;
+import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
+import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
+import github.thehighcruw.dimensium.shared.math.Vec3DInt;
+import net.minecraft.entity.EntityLivingBase;
+
+/** Scale a bounding box in its local frame while keeping the opposite corner stationary. */
+public final class CornerStretch {
+
+    public boolean enabled;
+    private final ViewPlaneGizmo[] handles = new ViewPlaneGizmo[8];
+    private final Vec3DDouble[] corners = new Vec3DDouble[8];
+    private Vec3DFloat dimensions, baseScale, baseDelta;
+    private Mat3DFloat axes;
+    private int held = -1;
+
+    public CornerStretch() {
+        for (int i = 0; i < 8; i++) handles[i] = new ViewPlaneGizmo();
+    }
+
+    public boolean dragging() {
+        return held >= 0;
+    }
+
+    public void end() {
+        for (var handle : handles) handle.reset();
+        held = -1;
+    }
+
+    void bounds(Vec3DFloat center, Mat3DFloat rotation, Vec3DFloat offset, Vec3DFloat halfSize, Vec3DFloat size) {
+        if (!dragging()) {
+            axes = rotation;
+            dimensions = size;
+        }
+        for (int i = 0; i < 8; i++)
+            corners[i] = center.plus(rotation.mul(offset.plus(halfSize.times(sign(i)))))
+                    .toDouble();
+    }
+
+    private static Vec3DFloat sign(int i) {
+        return Vec3DFloat.from((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1);
+    }
+
+    private boolean available(MoveToolState move) {
+        return enabled && !move.worldScale && !move.command.handles() && corners[0] != null;
+    }
+
+    public void render(MoveToolState move, Vec3DDouble camera) {
+        if (!available(move)) return;
+        for (int i = 0; i < 8; i++) handles[i].render(corners[i], camera);
+    }
+
+    public boolean begin(MoveToolState move, int x, int y, EntityLivingBase eye) {
+        if (!available(move)) return false;
+        int closest = -1;
+        double distance = Double.POSITIVE_INFINITY;
+        var origin = Vec3DDouble.from(eye.posX, eye.posY + eye.getEyeHeight(), eye.posZ);
+        for (int i = 0; i < 8; i++) {
+            handles[i].updateHover(x, y, eye, corners[i]);
+            double d = corners[i].minus(origin).lengthSq();
+            if (handles[i].hovered && d < distance) {
+                closest = i;
+                distance = d;
+            }
+        }
+        if (closest < 0) return false;
+        held = closest;
+        baseScale = move.scale;
+        baseDelta = move.delta;
+        handles[held].startDrag(x, y, eye, corners[held], Vec3DDouble.ZERO);
+        return true;
+    }
+
+    static Vec3DFloat resize(Vec3DFloat size, Vec3DFloat change, int corner) {
+        return size.plus(change.times(sign(corner))).round().max(Vec3DInt.ONE).toFloat();
+    }
+
+    public void update(MoveToolState move, int x, int y) {
+        if (!dragging()) return;
+        var change = handles[held].updateDrag(x, y);
+        if (change == null) return;
+        var prev = dimensions.times(baseScale.abs()).round().max(Vec3DInt.ONE).toFloat();
+        var next = resize(prev, axes.mulTranspose(change.toFloat()), held);
+        if (next.max() > 4096 || next.x() * next.y() * next.z() > 16777216) return;
+        var s = next.divide(dimensions);
+        move.scale = Vec3DFloat.from(
+                Math.copySign(s.x(), baseScale.x()),
+                Math.copySign(s.y(), baseScale.y()),
+                Math.copySign(s.z(), baseScale.z()));
+        move.delta = baseDelta.plus(axes.mul(next.minus(prev).times(sign(held)).times(.5f)));
+    }
+}

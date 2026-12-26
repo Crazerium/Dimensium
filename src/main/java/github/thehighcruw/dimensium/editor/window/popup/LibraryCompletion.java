@@ -1,0 +1,76 @@
+/*
+ * Copyright (c) 2026 TheHighcruw
+ * SPDX-License-Identifier: MIT
+ */
+package github.thehighcruw.dimensium.editor.window.popup;
+
+import imgui.ImGui;
+import imgui.ImGuiInputTextCallbackData;
+import imgui.callback.ImGuiInputTextCallback;
+import imgui.flag.ImGuiInputTextFlags;
+import imgui.flag.ImGuiKey;
+import imgui.type.ImString;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+
+final class LibraryCompletion extends ImGuiInputTextCallback {
+
+    private final List<String> options = new ArrayList<>();
+    private boolean multi;
+    private int index;
+    private int capacity;
+    private String previous = "";
+    private Collection<String> candidates;
+
+    boolean input(String id, String hint, ImString value, Collection<String> choices, boolean tags, boolean submit) {
+        multi = tags;
+        capacity = value.getBufferSize();
+        candidates = choices;
+        int flags = ImGuiInputTextFlags.CallbackCompletion | ImGuiInputTextFlags.CallbackHistory;
+        if (submit) flags |= ImGuiInputTextFlags.EnterReturnsTrue;
+        boolean changed = ImGui.inputTextWithHint(id, hint, value, flags, this);
+        if (ImGui.isItemActive()) {
+            update(value.get());
+            if (!options.isEmpty()) {
+                ImGui.beginTooltip();
+                for (int i = Math.max(0, index - 2); i < Math.min(index + 3, options.size()); i++) {
+                    if (i == index)
+                        ImGui.textUnformatted("Tab  " + options.get(i) + " [" + (i + 1) + "/" + options.size() + "]");
+                    else ImGui.textDisabled(options.get(i));
+                }
+                ImGui.endTooltip();
+            }
+        }
+        return changed;
+    }
+
+    private int update(String current) {
+        if (!previous.equals(current)) index = 0;
+        previous = current;
+        int start = multi ? current.lastIndexOf(',') + 1 : 0;
+        String term = current.substring(start).trim();
+        options.clear();
+        if (!term.isEmpty())
+            for (String option : candidates) {
+                if (option.length() > term.length() && option.regionMatches(true, 0, term, 0, term.length()))
+                    options.add(option);
+            }
+        if (index >= options.size()) index = 0;
+        return start;
+    }
+
+    @Override
+    public void accept(ImGuiInputTextCallbackData data) {
+        if (ImGui.getIO().getKeyCtrl()) return;
+        String current = data.getBuf();
+        int start = update(current);
+        if (options.isEmpty()) return;
+        if (data.getEventFlag() == ImGuiInputTextFlags.CallbackCompletion) {
+            String result = current.substring(0, start) + (start == 0 ? "" : " ") + options.get(index);
+            if (result.getBytes(java.nio.charset.StandardCharsets.UTF_8).length >= capacity) return;
+            data.deleteChars(0, data.getBufTextLen());
+            data.insertChars(0, result);
+        } else index = Math.floorMod(index + (data.getEventKey() == ImGuiKey.UpArrow ? -1 : 1), options.size());
+    }
+}

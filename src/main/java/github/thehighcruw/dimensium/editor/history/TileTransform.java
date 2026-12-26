@@ -6,6 +6,9 @@ package github.thehighcruw.dimensium.editor.history;
 
 import github.thehighcruw.dimensium.shared.math.Mat3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import net.minecraft.nbt.NBTTagCompound;
 
 /** Signed axis permutations. Coordinates inside a block have 16 subdivisions in LittleTiles 1.7. */
@@ -42,6 +45,41 @@ public final class TileTransform {
             if (axis == 3) return p * 8 + flags;
         }
         return 48;
+    }
+
+    /** Closest signed cube rotation for data which has only discrete orientation states. */
+    public static int nearest(Mat3DFloat rotation, Vec3DFloat scale) {
+        Mat3DFloat m = rotation == null ? Mat3DFloat.IDENTITY : rotation;
+        float[][] rows = {{m.r00(), m.r01(), m.r02()}, {m.r10(), m.r11(), m.r12()}, {m.r20(), m.r21(), m.r22()}};
+        float[] signs = {Math.signum(scale.x()), Math.signum(scale.y()), Math.signum(scale.z())};
+        boolean mirror = signs[0] * signs[1] * signs[2] < 0;
+        int best = 0;
+        float score = Float.NEGATIVE_INFINITY;
+        for (int code = 0; code < 48; code++) {
+            TileTransform candidate = new TileTransform(code);
+            if (candidate.reflected() != mirror) continue;
+            float dot = 0;
+            for (int i = 0; i < 3; i++) {
+                int j = candidate.axes[i];
+                dot += rows[i][j] * signs[j] * (candidate.negative(i) ? -1 : 1);
+            }
+            if (dot > score) {
+                score = dot;
+                best = code;
+            }
+        }
+        return best;
+    }
+
+    /** Resampling may duplicate a captured cell but must never silently discard one on a move. */
+    public static boolean validHandles(Set<Integer> source, List<int[]> ops, boolean exact, boolean approximate) {
+        Set<Integer> seen = new HashSet<>();
+        for (int[] op : ops) {
+            if (op.length < 6 || (op.length > 6 && TileMaterial.generated(op[6]))) continue;
+            if (!source.contains(op[5]) || (op.length > 6 && (op[6] < 0 || op[6] >= 48))) return false;
+            if (!seen.add(op[5]) && !approximate) return false;
+        }
+        return seen.size() == source.size() && (source.isEmpty() || exact || approximate);
     }
 
     public static int[] operation(int[] op, int code) {

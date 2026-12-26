@@ -16,6 +16,7 @@ import github.thehighcruw.dimensium.editor.freecam.FreecamEntity;
 import github.thehighcruw.dimensium.editor.freecam.FreecamState;
 import github.thehighcruw.dimensium.editor.freecam.FreecamUtils;
 import github.thehighcruw.dimensium.editor.history.ClientEditHistory;
+import github.thehighcruw.dimensium.editor.history.SelectionExport;
 import github.thehighcruw.dimensium.editor.overlay.GuiDimensiumOverlay;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.overlay.MenuBar;
@@ -40,6 +41,7 @@ import github.thehighcruw.dimensium.editor.tool.selecting.MoveSelectionState;
 import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.tool.state.MirrorOrigin;
+import github.thehighcruw.dimensium.editor.window.WorldVisibility;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportPanel;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportRegistry;
@@ -138,6 +140,7 @@ public class TickHandler {
     @SubscribeEvent
     public void onRenderTick(TickEvent.RenderTickEvent event) {
         CartRenderGuard.end();
+        WorldVisibility.INSTANCE.after(Minecraft.getMinecraft());
         if (event.phase != TickEvent.Phase.START) return;
 
         FreecamState fs = FreecamState.INSTANCE;
@@ -151,6 +154,7 @@ public class TickHandler {
             return;
         if (fs.active) {
             mc.gameSettings.hideGUI = true;
+            WorldVisibility.INSTANCE.before(mc);
             CartRenderGuard.begin(mc);
         }
 
@@ -172,6 +176,7 @@ public class TickHandler {
         fs.cursorX = Math.max(0, Math.min(sw - 1, fs.cursorX + rawDX / sf));
         fs.cursorY = Math.max(0, Math.min(sh - 1, fs.cursorY - rawDY / sf));
 
+        SelectionExport.poll();
         if (EditorWork.active()) {
             if (ChangeProposal.getActiveDrag() != null
                     && DimensiumEditorMode.INSTANCE.getSelectedTool() != Tool.DISTORT) {
@@ -472,7 +477,9 @@ public class TickHandler {
                     ChangeProposal.cancel();
                     StatusBar.INSTANCE.showMessage("dimensium.mirror.invalid");
                 }
-                List<int[]> ops = ChangeProposal.flush();
+                List<int[]> ops = tool == Tool.ROUGHEN && ChangeProposal.prepareLargeStroke(toolActionName(tool))
+                        ? java.util.Collections.emptyList()
+                        : ChangeProposal.flush();
                 PerfTrace.pop();
                 PerfTrace.push("sendChunked ops=" + ops.size());
                 if (!ops.isEmpty()) {
@@ -539,7 +546,10 @@ public class TickHandler {
                     AnchorSnap.toFloat(anchor.x(), snap),
                     AnchorSnap.toFloat(anchor.y(), snap),
                     AnchorSnap.toFloat(anchor.z(), snap));
-            cps.translate(pos, Minecraft.getMinecraft().theWorld, cps.snapToGround);
+            cps.translate(
+                    cps.command.constrain(cps.anchorF, pos, cps.translationRotation()),
+                    Minecraft.getMinecraft().theWorld,
+                    cps.snapToGround);
         } else if (cps.getRotationGizmo().isDragging()) {
             Vec3DFloat next =
                     AnchorSnap.applyRotGizmo(cps.getRotationGizmo(), cps.rotDragBase, mx, my, cps.worldRotation);
@@ -611,7 +621,8 @@ public class TickHandler {
 
         MoveToolState ms = MoveToolState.INSTANCE;
         if (ms.active) {
-            if (ms.getAxisTranslationGizmo().isDragging()
+            if (ms.corners.dragging()) ms.corners.update(ms, mx, my);
+            else if (ms.getAxisTranslationGizmo().isDragging()
                     || ms.getPlaneTranslationGizmo().isDragging()
                     || ms.viewPlaneGizmo.isDragging()) {
                 Vec3DDouble anchor = ms.getAxisTranslationGizmo().isDragging()
@@ -624,7 +635,7 @@ public class TickHandler {
                             AnchorSnap.toFloat(anchor.x(), snap),
                             AnchorSnap.toFloat(anchor.y(), snap),
                             AnchorSnap.toFloat(anchor.z(), snap));
-                    ms.delta = snapped.minus(ms.cm);
+                    ms.delta = ms.command.constrain(ms.delta, snapped.minus(ms.cm), ms.translationRotation());
                     if (ms.snapToGround) ms.dropToGround(Minecraft.getMinecraft().theWorld);
                 }
             } else if (ms.getRotationGizmo().isDragging()) {

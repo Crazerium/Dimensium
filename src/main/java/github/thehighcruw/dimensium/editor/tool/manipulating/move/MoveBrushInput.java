@@ -6,14 +6,19 @@ package github.thehighcruw.dimensium.editor.tool.manipulating.move;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.DimensiumConfig;
+import github.thehighcruw.dimensium.DimensiumEditorMode;
 import github.thehighcruw.dimensium.editor.freecam.FreecamState;
 import github.thehighcruw.dimensium.editor.overlay.GuiDimensiumOverlay;
 import github.thehighcruw.dimensium.editor.tool.BrushInput;
+import github.thehighcruw.dimensium.editor.tool.BrushInputRegistry;
+import github.thehighcruw.dimensium.editor.tool.Tool;
 import github.thehighcruw.dimensium.editor.window.viewport.world.PlaneTranslationGizmo;
 import github.thehighcruw.dimensium.editor.window.viewport.world.RotationGizmo;
 import github.thehighcruw.dimensium.editor.window.viewport.world.ScalingGizmo;
 import github.thehighcruw.dimensium.editor.window.viewport.world.TranslationGizmo;
 import github.thehighcruw.dimensium.shared.KeyConstants;
+import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
 import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
 import net.minecraft.client.Minecraft;
@@ -30,13 +35,20 @@ public class MoveBrushInput implements BrushInput {
     @Override
     public void onMouseClick(int button, Minecraft mc, MovingObjectPosition ignored) {
         MoveToolState ms = MoveToolState.INSTANCE;
-        if (!ms.active) return;
+        if (!ms.active) {
+            if (button == KeyConstants.RMB && DimensiumConfig.moveBox && !SelectionState.INSTANCE.hasSelection()) {
+                DimensiumEditorMode.INSTANCE.selectTool(Tool.SELECT);
+                BrushInputRegistry.get(Tool.SELECT).onMouseClick(button, mc, ignored);
+            }
+            return;
+        }
         EntityLivingBase eye = mc.renderViewEntity;
         if (eye == null) return;
         FreecamState fs = FreecamState.INSTANCE;
         int mouseX = (int) fs.cursorX, mouseY = (int) fs.cursorY;
 
         if (button == KeyConstants.LMB) {
+            if (ms.corners.begin(ms, mouseX, mouseY, eye)) return;
             Vec3DDouble gizmoPos = ms.gizmoPos();
             Vec3DFloat rot = ms.rot;
             if (ms.viewPlaneGizmo.hovered && ms.getAxisTranslationGizmo().hoveredAxis == TranslationGizmo.Axis.NONE) {
@@ -53,7 +65,7 @@ public class MoveBrushInput implements BrushInput {
                 float currentScale = axis == ScalingGizmo.Axis.X
                         ? ms.scale.x()
                         : axis == ScalingGizmo.Axis.Y ? ms.scale.y() : ms.scale.z();
-                ms.getScalingGizmo().startDrag(mouseX, mouseY, gizmoPos, currentScale, rot);
+                ms.getScalingGizmo().startDrag(mouseX, mouseY, gizmoPos, currentScale, ms.scalingAxes());
             }
         } else if (button == KeyConstants.RMB) {
             GuiDimensiumOverlay.confirmMove();

@@ -24,6 +24,7 @@ import github.thehighcruw.dimensium.editor.tool.selecting.MoveSelectionState;
 import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
 import github.thehighcruw.dimensium.editor.tool.selecting.box.BoxSelectToolState;
 import github.thehighcruw.dimensium.editor.tool.selecting.lasso.LassoSelectToolRenderer;
+import github.thehighcruw.dimensium.editor.tool.selecting.magic.ColourControls;
 import github.thehighcruw.dimensium.editor.tool.selecting.magic.MagicSelectToolState;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.tool.state.EditorFiles;
@@ -53,10 +54,12 @@ import github.thehighcruw.dimensium.editor.window.ToolMaskListWindow;
 import github.thehighcruw.dimensium.editor.window.ToolOptionsWindow;
 import github.thehighcruw.dimensium.editor.window.ToolWindow;
 import github.thehighcruw.dimensium.editor.window.TypeReplaceSelectionWindow;
+import github.thehighcruw.dimensium.editor.window.WorldVisibility;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.panel.PanelDraw;
 import github.thehighcruw.dimensium.editor.window.popup.BlockPickerPopup;
 import github.thehighcruw.dimensium.editor.window.popup.BlueprintBrowserPopup;
+import github.thehighcruw.dimensium.editor.window.popup.BlueprintShelf;
 import github.thehighcruw.dimensium.editor.window.popup.ConflictPopup;
 import github.thehighcruw.dimensium.editor.window.popup.CreateBlueprintPopup;
 import github.thehighcruw.dimensium.editor.window.popup.HeightmapBrowserPopup;
@@ -64,6 +67,7 @@ import github.thehighcruw.dimensium.editor.window.popup.ImageImportPopup;
 import github.thehighcruw.dimensium.editor.window.popup.PaletteBrowser;
 import github.thehighcruw.dimensium.editor.window.popup.PipelineLibraryPopup;
 import github.thehighcruw.dimensium.editor.window.popup.SettingsModal;
+import github.thehighcruw.dimensium.editor.window.popup.SignPopup;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportCapture;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportPanel;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportRegistry;
@@ -262,16 +266,34 @@ public class OverlayRenderer {
                 if (!cps.active && ms.active && !ms.isAnyGizmoDragging() && mc.renderViewEntity != null) {
                     EntityLivingBase eye = mc.renderViewEntity;
                     Vec3DDouble gizmoPos = ms.gizmoPos();
-                    if (ms.command.active() && ms.command.scaling) {
+                    if (ms.command.handles() && ms.command.rotating) {
+                        ms.viewPlaneGizmo.hovered = false;
+                        ms.getAxisTranslationGizmo().hoveredAxis = TranslationGizmo.Axis.NONE;
+                        ms.getPlaneTranslationGizmo().hoveredPlane = PlaneTranslationGizmo.Plane.NONE;
+                        ms.getScalingGizmo().hoveredAxis = ScalingGizmo.Axis.NONE;
+                        ms.getRotationGizmo().updateHover(mx, my, eye, gizmoPos, ms.rotationAxes());
+                    } else if (ms.command.handles() && ms.command.scaling) {
                         ms.viewPlaneGizmo.hovered = false;
                         ms.getAxisTranslationGizmo().hoveredAxis = TranslationGizmo.Axis.NONE;
                         ms.getPlaneTranslationGizmo().hoveredPlane = PlaneTranslationGizmo.Plane.NONE;
                         ms.getRotationGizmo().hoveredAxis = RotationGizmo.Axis.NONE;
-                        ms.getScalingGizmo().updateHover(mx, my, eye, gizmoPos, ms.rot);
+                        ms.getScalingGizmo().updateHover(mx, my, eye, gizmoPos, ms.scalingAxes());
                     } else {
                         ms.viewPlaneGizmo.updateHover(mx, my, eye, gizmoPos);
                         handleGizmoHoverWithScale(
-                                ms, mx, my, eye, gizmoPos, ms.rot, ms.translationRotation(), ms.rotationAxes());
+                                ms,
+                                mx,
+                                my,
+                                eye,
+                                gizmoPos,
+                                ms.scalingAxes(),
+                                ms.translationRotation(),
+                                ms.rotationAxes());
+                        if (ms.command.handles()) {
+                            ms.getPlaneTranslationGizmo().hoveredPlane = PlaneTranslationGizmo.Plane.NONE;
+                            ms.getScalingGizmo().hoveredAxis = ScalingGizmo.Axis.NONE;
+                            ms.getRotationGizmo().hoveredAxis = RotationGizmo.Axis.NONE;
+                        }
                         ms.getAxisTranslationGizmo().resolveOverlap(ms.viewPlaneGizmo);
                     }
                 }
@@ -374,7 +396,9 @@ public class OverlayRenderer {
                 CreateBlueprintPopup.INSTANCE.renderImGui();
                 BlueprintBrowserPopup.INSTANCE.renderImGui();
                 PaletteBrowser.INSTANCE.renderImGui();
+                ColourControls.INSTANCE.render();
                 ImageImportPopup.INSTANCE.render();
+                SignPopup.INSTANCE.render();
                 PipelineLibraryPopup.INSTANCE.renderImGui();
                 HeightmapBrowserPopup.INSTANCE.renderImGui();
                 SettingsModal.INSTANCE.renderImGui();
@@ -394,6 +418,8 @@ public class OverlayRenderer {
                 ToolMaskListWindow.INSTANCE.renderImGui();
                 ToolMaskEditorWindow.INSTANCE.renderImGui();
                 PaletteWindow.INSTANCE.renderImGui();
+                BlueprintShelf.INSTANCE.renderImGui();
+                WorldVisibility.INSTANCE.renderImGui();
                 PaletteEditorWindow.INSTANCE.renderImGui();
                 PipelineManageWindow.INSTANCE.renderImGui();
                 PipelineEditorWindow.INSTANCE.renderImGui();
@@ -421,8 +447,7 @@ public class OverlayRenderer {
                                     .plus(cps.pivot
                                             .worldOffset(cps.scale, cps.rot)
                                             .toDouble())
-                            : ms.gizmoPos()
-                                    .plus(ms.pivot.worldOffset(ms.scale, ms.rot).toDouble());
+                            : ms.gizmoPos().plus(ms.pivotOffset().toDouble());
                     var axis = cps.active ? cps.getAxisTranslationGizmo() : ms.getAxisTranslationGizmo();
                     var pixel = axis.getProjection().project(origin);
                     if (pixel != null) {

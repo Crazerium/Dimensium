@@ -46,6 +46,19 @@ public class MoveSection implements ToolSection {
                 move.resize(mirror);
                 move.recordPose();
             }
+            if (ImGui.checkbox(I18n.format("dimensium.move.world_scale"), move.worldScale)) {
+                move.worldScale = !move.worldScale;
+                move.invalidateGhost();
+            }
+            ImGui.beginDisabled(move.worldScale);
+            if (ImGui.checkbox(I18n.format("dimensium.move.corners"), move.corners.enabled))
+                move.corners.enabled = !move.corners.enabled;
+            ImGui.endDisabled();
+            if (ImGui.checkbox(I18n.format("dimensium.move.hide"), move.hideSource)) {
+                move.hideSource = !move.hideSource;
+                move.updateMask();
+                move.invalidateGhost();
+            }
             ImBoolean axes = new ImBoolean(move.worldAxes);
             if (ImGui.checkbox(I18n.format("dimensium.preview.world_axes"), axes)) move.worldAxes = axes.get();
             ImBoolean rotate = new ImBoolean(move.worldRotation);

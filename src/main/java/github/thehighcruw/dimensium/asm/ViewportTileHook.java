@@ -38,8 +38,8 @@ public final class ViewportTileHook {
     private ViewportTileHook() {}
 
     public static void afterProjectionSetup() {
-        // Capture the untiled projection tangents every frame so FreecamState stays current
-        // regardless of whether the tile is applied.
+        if (!DimensiumEditorMode.INSTANCE.isActive()) return;
+        // Read the original projection only for editor frames.
         PROJ_BUFFER.clear();
         GL11.glGetFloat(GL11.GL_PROJECTION_MATRIX, PROJ_BUFFER);
         float m0 = PROJ_BUFFER.get(0);
@@ -49,8 +49,6 @@ public final class ViewportTileHook {
             FreecamState.INSTANCE.projTanHY = 1f / m5;
         }
 
-        if (!DimensiumEditorMode.INSTANCE.isActive()) return;
-
         ViewportState vp = ViewportRegistry.INSTANCE.active();
         if (vp == null || vp.contentW < 10f || vp.contentH < 10f) return;
 
@@ -58,6 +56,14 @@ public final class ViewportTileHook {
         int displayW = mc.displayWidth;
         int displayH = mc.displayHeight;
 
+        FreecamState fs = FreecamState.INSTANCE;
+        if (fs.orthographic && fs.active) {
+            double y = fs.halfHeight, x = y * displayW / displayH;
+            GL11.glLoadIdentity();
+            GL11.glOrtho(-x, x, -y, y, .05, Math.max(512, mc.gameSettings.renderDistanceChunks * 32));
+            PROJ_BUFFER.clear();
+            GL11.glGetFloat(GL11.GL_PROJECTION_MATRIX, PROJ_BUFFER);
+        }
         float scaleX = (float) displayW / vp.contentW;
         float scaleY = (float) displayH / vp.contentH;
 

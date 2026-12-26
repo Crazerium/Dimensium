@@ -1,4 +1,4 @@
 Manifest-Version: 1.0
-FMLCorePlugin:
+FMLCorePlugin: github.thehighcruw.dimensium.asm.DimensiumCorePlugin
 FMLCorePluginContainsFMLMod: true
 

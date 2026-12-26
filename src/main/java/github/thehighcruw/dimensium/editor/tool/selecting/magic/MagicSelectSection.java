@@ -51,9 +51,7 @@ public class MagicSelectSection implements ToolSection {
         }
 
         if (state.magicCompareType == MagicCompareType.COLOR) {
-            ImGui.colorEdit3("##sampleColor", state.color, imgui.flag.ImGuiColorEditFlags.DisplayHex);
-            if (ImGui.button(I18n.format("dimensium.magic_compare.pick"))) state.picking = true;
-            if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.picker.pick_hint"));
+            ColourControls.INSTANCE.controls();
             EditorSlider.sliderInt(I18n.format("dimensium.magic_compare.range"), state.tolerance, 0, 255);
         } else state.finish(false);
 

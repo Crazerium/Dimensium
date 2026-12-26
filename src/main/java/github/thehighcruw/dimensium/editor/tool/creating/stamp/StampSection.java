@@ -101,8 +101,13 @@ public class StampSection implements ToolSection {
         ImGui.text(I18n.format("dimensium.ui.section.stamp.options"));
         ImGui.separator();
 
+        int[] radius = {BrushState.INSTANCE.brushRadius};
+        if (EditorSlider.sliderInt(I18n.format("dimensium.stamp.radius"), radius, 1, 64))
+            BrushState.INSTANCE.brushRadius = radius[0];
+        var seed = new imgui.type.ImInt((int) state.toolSeed);
+        if (ImGui.inputInt("Seed##scatter", seed)) state.toolSeed = seed.get();
         if (ImGui.button(I18n.format("dimensium.stamp.reseed") + "##ts")) {
-            state.toolSeed = ThreadLocalRandom.current().nextLong();
+            state.toolSeed = ThreadLocalRandom.current().nextInt();
         }
 
         baseChance[0] = state.baseChance;
