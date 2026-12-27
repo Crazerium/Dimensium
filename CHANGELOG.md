@@ -4,6 +4,9 @@ All notable changes to Dimensium will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com). Run `scripts/release.sh <version>` to cut a release.
 
 ## [Unreleased]
+### Editor changes for 0.21.0
+- Fix a startup crash with LiquidLogged 0.2.6. Move now filters the block returned by the chunk renderer so other mods can still intercept the original lookup.
+
 ### Editor changes for 0.20.0
 - Keep inventory links to locally saved tile materials across synchronisation and restarts. Use native pick results for machine subtypes and support empty ArchitectureCraft sawbenches.
 - Resend available signed snapshots once when the server reports missing data. Review the preview and confirm again to apply the edit.

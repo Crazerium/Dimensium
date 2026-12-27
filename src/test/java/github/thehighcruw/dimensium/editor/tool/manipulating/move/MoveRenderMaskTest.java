@@ -9,9 +9,13 @@ import static org.junit.Assert.*;
 import github.thehighcruw.dimensium.asm.EntityRendererTransformer;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
+import java.lang.reflect.Proxy;
 import java.util.HashSet;
+import java.util.concurrent.atomic.AtomicInteger;
+import net.minecraft.world.IBlockAccess;
 import org.junit.Test;
 import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 
@@ -91,15 +95,65 @@ public class MoveRenderMaskTest {
             ClassNode patched = new ClassNode();
             new ClassReader(changed).accept(patched, 0);
             int hooks = 0;
+            int targets = 0;
             for (var method : patched.methods)
                 for (var instruction : method.instructions.toArray()) {
-                    if (instruction instanceof MethodInsnNode call && call.owner.endsWith("/MoveRenderMask")) {
+                    if (!(instruction instanceof MethodInsnNode call)) continue;
+                    // LiquidLogged 0.2.6 requires this exact @WrapOperation target to survive.
+                    if (method.name.equals("updateRenderer")
+                            && call.getOpcode() == Opcodes.INVOKEVIRTUAL
+                            && call.owner.equals("net/minecraft/world/ChunkCache")
+                            && call.name.equals("getBlock")
+                            && call.desc.equals("(III)Lnet/minecraft/block/Block;")) targets++;
+                    if (call.owner.endsWith("/MoveRenderMask")) {
                         assertEquals("updateRenderer", method.name);
+                        assertEquals("filter", call.name);
+                        assertEquals(1, targets);
                         hooks++;
                     }
                 }
-            assertTrue(hooks > 0);
+            assertEquals(1, targets);
+            assertEquals(1, hooks);
             assertSame(changed, transformer.transform(type, type, changed));
         }
+    }
+
+    public static final class TestMesher {
+
+        public static Object sample(IBlockAccess world, int x, int y, int z) {
+            return world.getBlock(x + 1, y * 2, z - 1);
+        }
+    }
+
+    @Test
+    public void angelicaReadsComputedCoordinatesOnceAndKeepsTheOriginalResult() throws Exception {
+        String target = "com.gtnewhorizons.angelica.rendering.celeritas.AngelicaChunkBuilderMeshingTask";
+        var transformer = new EntityRendererTransformer();
+        byte[] bytes;
+        try (var stream = getClass().getResourceAsStream("MoveRenderMaskTest$TestMesher.class")) {
+            byte[] original = org.apache.commons.io.IOUtils.toByteArray(stream);
+            bytes = transformer.transform(target, target, original);
+            assertNotSame(original, bytes);
+            assertSame(bytes, transformer.transform(target, target, bytes));
+        }
+        var loader = new ClassLoader(getClass().getClassLoader()) {
+
+            Class<?> loadMesher() {
+                return defineClass(null, bytes, 0, bytes.length);
+            }
+        };
+        var reads = new AtomicInteger();
+        Object world = Proxy.newProxyInstance(
+                getClass().getClassLoader(), new Class<?>[] {IBlockAccess.class}, (proxy, method, args) -> {
+                    assertEquals("getBlock", method.getName());
+                    assertArrayEquals(new Object[] {-17, 72, 5}, args);
+                    reads.incrementAndGet();
+                    return null;
+                });
+        var sample = loader.loadMesher().getMethod("sample", IBlockAccess.class, int.class, int.class, int.class);
+        assertNull(sample.invoke(null, world, -18, 36, 6));
+        assertEquals(1, reads.get());
+        Object result = new Object();
+        assertSame(result, MoveRenderMask.filter(result, -17, 72, 5));
     }
 }

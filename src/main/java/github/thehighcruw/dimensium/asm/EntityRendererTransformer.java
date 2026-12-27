@@ -10,8 +10,11 @@ import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.InsnList;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.TypeInsnNode;
+import org.objectweb.asm.tree.VarInsnNode;
 
 /**
  * Injects {@link ViewportTileHook#afterProjectionSetup()} immediately after every
@@ -35,6 +38,7 @@ public class EntityRendererTransformer implements IClassTransformer {
     private static final String HOOK_OWNER = "github/thehighcruw/dimensium/asm/ViewportTileHook";
     private static final String HOOK_METHOD = "afterProjectionSetup";
     private static final String HOOK_DESC = "()V";
+    private static final String MOVE_MASK = "github/thehighcruw/dimensium/editor/tool/manipulating/move/MoveRenderMask";
 
     @Override
     public byte[] transform(String name, String transformedName, byte[] bytes) {
@@ -80,7 +84,7 @@ public class EntityRendererTransformer implements IClassTransformer {
         return writer.toByteArray();
     }
 
-    /** Redirect only the chunk mesher. World, pathfinding and editor raycasts still see real blocks. */
+    /** Filter the mesher's result. LiquidLogged wraps the original ChunkCache.getBlock call. */
     private static byte[] maskMesh(byte[] bytes, boolean angelica) {
         ClassNode node = new ClassNode();
         new ClassReader(bytes).accept(node, 0);
@@ -90,8 +94,10 @@ public class EntityRendererTransformer implements IClassTransformer {
                     && !method.name.equals("updateRenderer")
                     && !method.name.equals("func_147892_a")
                     && !(method.name.equals("a") && method.desc.equals("(Lsv;)V"))) continue;
+            int xyz = method.maxLocals;
             for (var instruction : method.instructions.toArray()) {
                 if (!(instruction instanceof MethodInsnNode call)) continue;
+                if (call.getOpcode() != Opcodes.INVOKEVIRTUAL && call.getOpcode() != Opcodes.INVOKEINTERFACE) continue;
                 boolean notch = (call.owner.equals("ahr") || call.owner.equals("ahl"))
                         && call.name.equals("a")
                         && call.desc.equals("(III)Laji;");
@@ -99,20 +105,23 @@ public class EntityRendererTransformer implements IClassTransformer {
                                 || call.owner.equals("net/minecraft/world/IBlockAccess"))
                         && (call.name.equals("getBlock") || call.name.equals("func_147439_a"))
                         && call.desc.equals("(III)Lnet/minecraft/block/Block;");
-                if (!notch && !mapped) continue;
-                // Keep the original result type and frame layout before and after Forge remapping.
-                method.instructions.insert(
-                        call,
-                        new org.objectweb.asm.tree.TypeInsnNode(
-                                Opcodes.CHECKCAST, notch ? "aji" : "net/minecraft/block/Block"));
-                method.instructions.set(
-                        call,
-                        new MethodInsnNode(
-                                Opcodes.INVOKESTATIC,
-                                "github/thehighcruw/dimensium/editor/tool/manipulating/move/MoveRenderMask",
-                                "read",
-                                "(Ljava/lang/Object;III)Ljava/lang/Object;",
-                                false));
+                if ((!notch && !mapped) || alreadyFiltered(call)) continue;
+
+                // Coordinates can be expressions in Angelica. Save their evaluated values once.
+                // Both calls use four stack slots, so the original maxStack and frames still apply.
+                method.maxLocals = xyz + 3;
+                var before = new InsnList();
+                for (int i = 2; i >= 0; i--) before.add(new VarInsnNode(Opcodes.ISTORE, xyz + i));
+                var after = new InsnList();
+                for (int i = 0; i < 3; i++) {
+                    before.add(new VarInsnNode(Opcodes.ILOAD, xyz + i));
+                    after.add(new VarInsnNode(Opcodes.ILOAD, xyz + i));
+                }
+                method.instructions.insertBefore(call, before);
+                after.add(new MethodInsnNode(
+                        Opcodes.INVOKESTATIC, MOVE_MASK, "filter", "(Ljava/lang/Object;III)Ljava/lang/Object;", false));
+                after.add(new TypeInsnNode(Opcodes.CHECKCAST, notch ? "aji" : "net/minecraft/block/Block"));
+                method.instructions.insert(call, after);
                 patched = true;
             }
         }
@@ -120,6 +129,15 @@ public class EntityRendererTransformer implements IClassTransformer {
         ClassWriter writer = new ClassWriter(0);
         node.accept(writer);
         return writer.toByteArray();
+    }
+
+    private static boolean alreadyFiltered(MethodInsnNode read) {
+        AbstractInsnNode next = read.getNext();
+        for (int i = 0; i < 3; i++) {
+            if (next == null || next.getOpcode() != Opcodes.ILOAD) return false;
+            next = next.getNext();
+        }
+        return next instanceof MethodInsnNode call && MOVE_MASK.equals(call.owner) && call.name.equals("filter");
     }
 
     /** Keep the original argument stack. Only wrap the world-space call, leaving inventory renderers alone. */
@@ -149,9 +167,7 @@ public class EntityRendererTransformer implements IClassTransformer {
                         call,
                         new MethodInsnNode(
                                 Opcodes.INVOKESTATIC,
-                                tile
-                                        ? "github/thehighcruw/dimensium/editor/tool/manipulating/move/MoveRenderMask"
-                                        : "github/thehighcruw/dimensium/editor/handler/CartRenderGuard",
+                                tile ? MOVE_MASK : "github/thehighcruw/dimensium/editor/handler/CartRenderGuard",
                                 "render",
                                 "(Ljava/lang/Object;Ljava/lang/Object;" + args,
                                 false));

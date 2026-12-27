@@ -10,7 +10,6 @@ import java.util.HashSet;
 import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.init.Blocks;
-import net.minecraft.world.IBlockAccess;
 
 /** Immutable after publication, including on Angelica mesh workers. No world writes. */
 public final class MoveRenderMask {
@@ -58,10 +57,9 @@ public final class MoveRenderMask {
                 .renderTileEntityAt(tile, x, y, z, partial);
     }
 
-    public static Object read(Object access, int x, int y, int z) {
+    public static Object filter(Object block, int x, int y, int z) {
         var mask = current;
-        if (mask != null && mask.hidden(x, y, z)) return Blocks.air;
-        return ((IBlockAccess) access).getBlock(x, y, z);
+        return mask != null && mask.hidden(x, y, z) ? Blocks.air : block;
     }
 
     static void publish(Set<Long> source) {
