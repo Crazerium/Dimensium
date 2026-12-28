@@ -65,6 +65,7 @@ public final class BlueprintShelf extends ToggleableWindow {
             if (ready != null && !ClipboardPlacementState.INSTANCE.active && loadDropped(ready)) EditorActions.paste();
             refresh();
             renderSearch();
+            BlueprintBrowserPopup.INSTANCE.prepareThumbnails();
             renderTree();
             transfers.renderActions(this::load);
         }
@@ -155,17 +156,46 @@ public final class BlueprintShelf extends ToggleableWindow {
                     (closed.contains(key) ? "> " : "v ") + (key.isEmpty() ? "/" : key) + " (" + files.size() + ")")) {
                 if (!closed.remove(key)) closed.add(key);
             }
-            if (!closed.contains(key)) for (File file : files) renderRow(file);
+            if (!closed.contains(key)) renderGrid(files);
             ImGui.popID();
         }
         ImGui.endChild();
     }
 
-    private void renderRow(File file) {
-        String name = file.getName();
-        if (ImGui.selectable("    " + name.substring(0, name.lastIndexOf('.')), selected.contains(file))) {
-            transfers.select(file, InputHandler.isCtrlDown());
-            if (ImGui.isMouseDoubleClicked(0)) load();
+    private void renderGrid(List<File> files) {
+        float width = ImGui.getContentRegionAvailX();
+        int count = BlueprintTransfers.columns(width);
+        float size = BlueprintTransfers.cellSize(width, count);
+        for (int i = 0; i < files.size(); i++) {
+            if (i % count != 0) ImGui.sameLine(0, BlueprintTransfers.GAP);
+            var file = files.get(i);
+            float x = ImGui.getCursorScreenPosX(), y = ImGui.getCursorScreenPosY();
+            ImGui.invisibleButton("##shelf" + i, size, size);
+            if (!ImGui.isItemVisible()) continue;
+            var draw = ImGui.getWindowDrawList();
+            draw.addRectFilled(x, y, x + size, y + size, 0xff272534);
+            int texture = BlueprintBrowserPopup.INSTANCE.thumbnail(file);
+            if (texture != -1) draw.addImage(texture, x + 2, y + 2, x + size - 2, y + size - 2);
+            else {
+                draw.pushClipRect(x + 2, y, x + size - 2, y + size, true);
+                draw.addText(x + 4, y + size / 2 - ImGui.getTextLineHeight() / 2, 0xffcccccc, file.getName());
+                draw.popClipRect();
+            }
+            if (ImGui.isItemHovered()) ImGui.setTooltip(file.getName());
+            if (ImGui.isItemClicked()) {
+                transfers.select(file, InputHandler.isCtrlDown());
+                if (ImGui.isMouseDoubleClicked(0)) load();
+            }
+            if (selected.contains(file) || ImGui.isItemHovered())
+                draw.addRect(
+                        x + 1,
+                        y + 1,
+                        x + size - 1,
+                        y + size - 1,
+                        selected.contains(file) ? 0xffff984c : 0xffcccccc,
+                        0,
+                        0,
+                        2);
         }
     }
 

@@ -76,6 +76,14 @@ public class BlueprintBrowserPopup {
     private String renameError;
     private boolean focusRename;
 
+    int thumbnail(File file) {
+        return thumbCache.get(file);
+    }
+
+    void prepareThumbnails() {
+        if (!open) generated.tick();
+    }
+
     private final BlueprintThumbnails generated = new BlueprintThumbnails();
     private final BlueprintThumbnailCache thumbCache = new BlueprintThumbnailCache();
     private final List<File> staleThumbnails = new ArrayList<>();
@@ -88,8 +96,6 @@ public class BlueprintBrowserPopup {
     private static final float POPUP_W = 760f;
     private static final float POPUP_H = 540f;
     private static final float PAD = 8f;
-    private static final float CELL = 120f;
-    private static final int COLS = (int) ((POPUP_W - PAD * 2) / CELL);
     private final BlueprintTransfers transfers = new BlueprintTransfers();
     private boolean selecting;
 
@@ -221,7 +227,10 @@ public class BlueprintBrowserPopup {
                 ImGui.textDisabled(msg);
             }
         } else {
-            float cellHeight = CELL + ImGui.getTextLineHeight();
+            float width = ImGui.getContentRegionAvailX();
+            int columns = BlueprintTransfers.columns(width);
+            float cell = BlueprintTransfers.cellSize(width, columns);
+            float cellHeight = cell + ImGui.getTextLineHeight();
             String previous = null;
             boolean expanded = true;
             int column = 0;
@@ -246,34 +255,34 @@ public class BlueprintBrowserPopup {
                     } else if (!expanded) expanded = ImGui.collapsingHeader(group + "##bpFolder");
                 }
                 if (!expanded) continue;
-                int col = column++ % COLS;
-                if (col != 0) ImGui.sameLine(0, 2);
+                int col = column++ % columns;
+                if (col != 0) ImGui.sameLine(0, BlueprintTransfers.GAP);
 
                 ImVec2 pos = new ImVec2();
                 ImGui.getCursorScreenPos(pos);
 
-                ImGui.invisibleButton("##bb_cell_" + i, CELL, cellHeight);
+                ImGui.invisibleButton("##bb_cell_" + i, cell, cellHeight);
                 boolean clicked = ImGui.isItemClicked();
                 boolean hovered = ImGui.isItemHovered();
 
                 ImGui.getWindowDrawList()
                         .addRectFilled(
-                                pos.x, pos.y, pos.x + CELL - 2, pos.y + CELL - 2, hovered ? 0xFF444433 : 0xFF332222);
+                                pos.x, pos.y, pos.x + cell - 2, pos.y + cell - 2, hovered ? 0xFF444433 : 0xFF332222);
 
                 int texId = thumbCache.get(file);
                 if (texId != -1) {
-                    ImGui.getWindowDrawList().addImage(texId, pos.x + 1, pos.y + 1, pos.x + CELL - 3, pos.y + CELL - 3);
+                    ImGui.getWindowDrawList().addImage(texId, pos.x + 1, pos.y + 1, pos.x + cell - 3, pos.y + cell - 3);
                 } else {
                     String spin = String.valueOf(spinner());
                     ImGui.getWindowDrawList()
-                            .addText(pos.x + CELL * 0.5f - 4, pos.y + CELL * 0.5f - 8, 0xFF888877, spin);
+                            .addText(pos.x + cell * 0.5f - 4, pos.y + cell * 0.5f - 8, 0xFF888877, spin);
                 }
 
                 String label = meta.name();
                 ImGuiManager.INSTANCE.requestGlyphs(label);
                 ImGui.getWindowDrawList()
-                        .pushClipRect(pos.x + 2, pos.y + CELL, pos.x + CELL - 2, pos.y + cellHeight, true);
-                ImGui.getWindowDrawList().addText(pos.x + 2, pos.y + CELL, hovered ? 0xFFFFEEDD : 0xFFAA9988, label);
+                        .pushClipRect(pos.x + 2, pos.y + cell, pos.x + cell - 2, pos.y + cellHeight, true);
+                ImGui.getWindowDrawList().addText(pos.x + 2, pos.y + cell, hovered ? 0xFFFFEEDD : 0xFFAA9988, label);
                 ImGui.getWindowDrawList().popClipRect();
 
                 if (clicked && (selecting || InputHandler.isCtrlDown())) {
@@ -287,7 +296,7 @@ public class BlueprintBrowserPopup {
                 }
                 if (transfers.selected.contains(file)) {
                     ImGui.getWindowDrawList()
-                            .addRect(pos.x, pos.y, pos.x + CELL - 2, pos.y + cellHeight - 1, 0xff40cef9);
+                            .addRect(pos.x, pos.y, pos.x + cell - 2, pos.y + cellHeight - 1, 0xff40cef9);
                     ImGui.getWindowDrawList().addRectFilled(pos.x + 3, pos.y + 3, pos.x + 13, pos.y + 13, 0xff40cef9);
                 }
 
@@ -315,7 +324,7 @@ public class BlueprintBrowserPopup {
                     }
                     ImGui.endPopup();
                 }
-                if (hovered && ImGui.calcTextSizeX(label) > CELL - 4) {
+                if (hovered && ImGui.calcTextSizeX(label) > cell - 4) {
                     ImGui.beginTooltip();
                     ImGui.pushTextWrapPos(ImGui.getFontSize() * 22f);
                     ImGui.textUnformatted(label);
@@ -549,7 +558,7 @@ public class BlueprintBrowserPopup {
             LOGGER.warn("Failed to delete blueprint file: {}", file);
             return;
         }
-        if (sidecar.exists() && !sidecar.delete()) {
+        if (!BlueprintIO.previewFile(file).equals(file) && sidecar.exists() && !sidecar.delete()) {
             LOGGER.warn("Failed to delete blueprint sidecar: {}", sidecar);
         }
         staleThumbnails.add(file);

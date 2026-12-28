@@ -15,6 +15,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
 import net.minecraft.block.Block;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
@@ -117,8 +118,14 @@ public final class TileVisuals {
 
     private final Map<Long, Visual> rotated = new LinkedHashMap<>();
     private int rotatedBoxes;
+    private final AtomicLong revision = new AtomicLong();
+
+    public long revision() {
+        return revision.get();
+    }
 
     public void clear() {
+        revision.incrementAndGet();
         rotated.clear();
         rotatedBoxes = 0;
         handles.clear();
@@ -160,6 +167,7 @@ public final class TileVisuals {
     private void put(int key, Visual visual) {
         if (visual == null || key <= 0) return;
         var old = handles.put(key, visual);
+        revision.incrementAndGet();
         if (old != null) {
             boxes -= old.parts.size();
             rotated.clear();

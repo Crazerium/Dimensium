@@ -979,6 +979,15 @@ public class SettingsModal {
             DimensiumConfig.cancelOperatorShortcut = !DimensiumConfig.cancelOperatorShortcut;
             saveConfig();
         }
+        if (ImGui.checkbox(I18n.format("dimensium.settings.forceErase"), DimensiumConfig.forceErase)) {
+            DimensiumConfig.forceErase = !DimensiumConfig.forceErase;
+            saveConfig();
+        }
+        if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.settings.forceErase.hint"));
+        if (ImGui.checkbox(I18n.format("dimensium.settings.enableMiEx"), DimensiumConfig.enableMiEx)) {
+            DimensiumConfig.enableMiEx = !DimensiumConfig.enableMiEx;
+            saveConfig();
+        }
         if (pShowPressedKeys.get()) {
             String[] corners = {
                 I18n.format("dimensium.keys.br"),

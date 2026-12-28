@@ -27,4 +27,17 @@ public class BlueprintTransfersTest {
         view.select(b, true);
         assertTrue(view.selected.isEmpty());
     }
+
+    @Test
+    public void gridShrinksToOneColumnAndStaysWithinThumbnailLimits() {
+        assertEquals(1, BlueprintTransfers.columns(120));
+        assertEquals(2, BlueprintTransfers.columns(164));
+        assertTrue(BlueprintTransfers.columns(3000) > 12);
+        for (int width = 80; width <= 3000; width++) {
+            int count = BlueprintTransfers.columns(width);
+            float size = BlueprintTransfers.cellSize(width, count);
+            assertTrue(size >= 80 && size <= 160);
+            assertTrue(size * count + (count - 1) * BlueprintTransfers.GAP <= width + .01);
+        }
+    }
 }

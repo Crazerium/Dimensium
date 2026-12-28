@@ -4,6 +4,12 @@ All notable changes to Dimensium will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com). Run `scripts/release.sh <version>` to cut a release.
 
 ## [Unreleased]
+### Editor changes for 0.22.0
+- Keep the viewport and cursor aligned when resizing panels. Draw ArchitectureCraft previews from geometry and cache large mixed paste previews.
+- Keep paste controls on failed edits, inspect preview blocks in the status bar and offer partial placement for older blueprints with missing block data.
+- Add forced Delete for creative operators, responsive blueprint grids, export paths and single-file PNG blueprints.
+- Export OBJ with face UVs, available block textures and alpha masks. Move the experimental MiEx export into General settings and include an installable resource pack ZIP.
+
 ### Editor changes for 0.21.0
 - Fix a startup crash with LiquidLogged 0.2.6. Move now filters the block returned by the chunk renderer so other mods can still intercept the original lookup.
 

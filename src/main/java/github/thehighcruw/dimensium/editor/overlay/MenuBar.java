@@ -7,6 +7,7 @@ package github.thehighcruw.dimensium.editor.overlay;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.Dimensium;
+import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.DimensiumEditorMode;
 import github.thehighcruw.dimensium.editor.handler.EditorActions;
 import github.thehighcruw.dimensium.editor.history.SelectionExport;
@@ -373,7 +374,8 @@ public final class MenuBar {
         if (ImGui.menuItem(I18n.format("dimensium.image.title"))) ImageImportPopup.INSTANCE.open();
         if (ImGui.menuItem(I18n.format("dimensium.model.title"))) ImageImportPopup.INSTANCE.open(true);
         if (ImGui.menuItem(I18n.format("dimensium.obj.title"))) SelectionExport.start();
-        if (ImGui.menuItem(I18n.format("dimensium.miex.title"))) SelectionExport.start(true);
+        if (DimensiumConfig.enableMiEx && ImGui.menuItem(I18n.format("dimensium.miex.title")))
+            SelectionExport.start(true);
         if (ImGui.menuItem(I18n.format("dimensium.sign.title"))) SignPopup.INSTANCE.open();
         ImGui.endDisabled();
         SidebarAction.ANALYZE.menuItem();

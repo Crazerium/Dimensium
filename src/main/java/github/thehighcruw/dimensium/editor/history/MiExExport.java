@@ -183,6 +183,24 @@ final class MiExExport {
             CompressedStreamTools.writeCompressed(level, out);
         }
         writePack(folder);
+        var pack = folder.resolve("Dimensium-MiEx");
+        try (var zip = new java.util.zip.ZipOutputStream(Files.newOutputStream(folder.resolve("Dimensium-MiEx.zip")));
+                var entries = Files.walk(pack)) {
+            for (var path : entries.filter(Files::isRegularFile).sorted().toArray(Path[]::new)) {
+                zip.putNextEntry(new java.util.zip.ZipEntry(
+                        pack.relativize(path).toString().replace('\\', '/')));
+                Files.copy(path, zip);
+                zip.closeEntry();
+            }
+        }
+        Files.write(
+                folder.resolve("README-MiEx.txt"),
+                Arrays.asList(
+                        "In the MiEx resource pack installer, select Dimensium-MiEx.zip.",
+                        "Type a new name such as Dimensium into Install To Resource Pack.",
+                        "Leaving the placeholder in this field causes Invalid resource pack name!",
+                        "Enable that resource pack and open the world folder containing level.dat.",
+                        "This world is for rendering only. Use selection.obj for the textured Blender export."));
     }
 
     private static void nibble(byte[] data, int index, int value) {

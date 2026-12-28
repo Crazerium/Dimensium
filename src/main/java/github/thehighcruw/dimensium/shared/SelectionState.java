@@ -157,6 +157,18 @@ public class SelectionState {
      */
     public int clipboardVersion = 0;
 
+    private int incompleteVersion = -1;
+    private int missingBlocks;
+
+    public void markMissingBlocks(int count) {
+        incompleteVersion = clipboardVersion;
+        missingBlocks = count;
+    }
+
+    public int missingClipboardBlocks() {
+        return clipboardVersion == incompleteVersion ? missingBlocks : 0;
+    }
+
     public int firstTile, tileCount;
     public byte[] tileArchive;
     public PacketTileArchive.Receiver tileReceiver = new PacketTileArchive.Receiver();

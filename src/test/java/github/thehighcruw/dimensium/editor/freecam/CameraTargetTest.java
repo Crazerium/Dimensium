@@ -7,10 +7,12 @@ package github.thehighcruw.dimensium.editor.freecam;
 import static org.junit.Assert.*;
 
 import github.thehighcruw.dimensium.editor.tool.selecting.BooleanOp;
+import github.thehighcruw.dimensium.editor.window.viewport.ViewportState;
 import github.thehighcruw.dimensium.shared.BoundingBox;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
+import github.thehighcruw.dimensium.tool.ChangeProposal;
 import java.util.Collections;
 import org.junit.Test;
 
@@ -83,5 +85,26 @@ public class CameraTargetTest {
                 255,
                 CameraTarget.inFront(eye, FreecamUtils.cameraBasis(0, -90)[0], 500)
                         .y());
+    }
+
+    @Test
+    public void previewRayHitsNearestCellWithoutWrappingHeightOrSeeingThroughWalls() {
+        var p = ChangeProposal.forPreview();
+        p.proposed.put(ChangeProposal.packKey(-3, 12, 5), new int[] {1, 2});
+        p.proposed.put(ChangeProposal.packKey(-1, 12, 5), new int[] {0, 0});
+        var start = Vec3DDouble.from(0.5, 12.25, 5.5);
+        var dir = Vec3DDouble.from(-1, 0, 0);
+        assertEquals(Vec3DInt.from(-3, 12, 5), CameraTarget.tracePreview(p, start, dir, 3));
+        assertNull(CameraTarget.tracePreview(p, start, dir, 2));
+        assertNull(CameraTarget.tracePreview(p, start.plus(Vec3DDouble.from(0, 256, 0)), dir, 3));
+        assertNull(CameraTarget.tracePreview(p, start, Vec3DDouble.ZERO, 4));
+    }
+
+    @Test
+    public void asymmetricViewportKeepsOnePixelScaleAndFlipsAroundPanelCenter() {
+        assertEquals(0, ViewportState.cursorNdc(810, 400, 820, 1920, false), 1e-8);
+        assertEquals(-.1, ViewportState.cursorNdc(906, 400, 820, 1920, false), 1e-8);
+        assertEquals(.1, ViewportState.cursorNdc(906, 400, 820, 1920, true), 1e-8);
+        assertEquals(-.1, ViewportState.cursorNdc(1096, 200, 1600, 1920, false), 1e-8);
     }
 }

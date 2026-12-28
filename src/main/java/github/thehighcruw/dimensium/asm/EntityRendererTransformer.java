@@ -20,9 +20,7 @@ import org.objectweb.asm.tree.VarInsnNode;
  * Injects {@link ViewportTileHook#afterProjectionSetup()} immediately after every
  * {@code Project.gluPerspective} call in {@code EntityRenderer.setupCameraTransform}.
  *
- * The hook captures the untiled projection tangents for raycasting and then replaces
- * the projection matrix with an off-axis tile transform so that the full framebuffer
- * covers only the viewport panel's angular extent — giving supersampled quality.
+ * The hook stores the perspective for cursor rays and supports orthographic views.
  */
 public class EntityRendererTransformer implements IClassTransformer {
 

@@ -41,6 +41,9 @@ public final class TileSnapshots {
     // An undo may remove an energized lamp only while the same tile placed by this
     // session still exists. Unloaded tiles and replacement blocks lose this privilege.
     private final Map<TileEntity, NBTTagCompound> placedLamps = new java.util.WeakHashMap<>();
+    public static final int FORCE_ERASE = 53;
+    private static final String ERASED = "erase-only/";
+    private boolean canForce;
     private boolean trusted;
     private GameProfile actor;
     private int nextHistoryKey = -1;
@@ -50,9 +53,8 @@ public final class TileSnapshots {
     public static TileSnapshots forPlayer(EntityPlayerMP player) {
         TileSnapshots session = sessions.computeIfAbsent(player.getUniqueID(), ignored -> new TileSnapshots());
         session.actor = player.getGameProfile();
-        session.trusted = DimensiumConfig.trustedTileNbt
-                && player.capabilities.isCreativeMode
-                && player.canCommandSenderUseCommand(2, "dimensium");
+        session.canForce = player.capabilities.isCreativeMode && player.canCommandSenderUseCommand(2, "dimensium");
+        session.trusted = DimensiumConfig.trustedTileNbt && session.canForce;
         return session;
     }
 
@@ -402,6 +404,37 @@ public final class TileSnapshots {
         };
     }
 
+    static boolean forceErase(int[] row) {
+        return row.length == 7 && row[3] == 0 && row[4] == 0 && row[5] == 0 && row[6] == FORCE_ERASE;
+    }
+
+    // This is a server-only Undo record. It never becomes a transferable material.
+    private boolean backupForErase(World world, int key, Vec3DInt pos, Batch batch) {
+        var tile = world.getTileEntity(pos.x(), pos.y(), pos.z());
+        if (!canForce
+                || key >= 0
+                || tile == null
+                || supported(tile)
+                || tile instanceof net.minecraft.inventory.IInventory
+                || tile instanceof net.minecraftforge.fluids.IFluidHandler) return false;
+        String type = tile.getClass().getName();
+        if (type.startsWith("appeng.") || type.startsWith("gregtech.") || type.startsWith("li.cil.oc.")) return false;
+        var tag = new NBTTagCompound();
+        tile.writeToNBT(tag);
+        if (tag.getString("id").isEmpty()) return false;
+        State state = new State(
+                tile.getBlockType(),
+                tile.getBlockMetadata(),
+                ERASED + world.provider.dimensionId + "/" + type,
+                tag,
+                pos);
+        if (!saved.put(key, state)) return false;
+        weight += state.bytes();
+        batch.machines.add(pos);
+        batch.erasing.put(pos, tile);
+        return true;
+    }
+
     static final class Batch {
 
         private boolean replay;
@@ -411,7 +444,13 @@ public final class TileSnapshots {
         // Keep Existing must survive stripping the packet guards and reordering a linked batch.
         final java.util.BitSet needsAir = new java.util.BitSet();
 
+        final Map<Vec3DInt, TileEntity> erasing = new HashMap<>();
+
         boolean canPlace(World world, int index, int[] op) {
+            if (!erasing.isEmpty()) {
+                var expected = erasing.get(Vec3DInt.from(op[0], op[1], op[2]));
+                if (expected != null && expected != world.getTileEntity(op[0], op[1], op[2])) return false;
+            }
             return !needsAir.get(index) || world.getBlock(op[0], op[1], op[2]) == net.minecraft.init.Blocks.air;
         }
 
@@ -670,13 +709,30 @@ public final class TileSnapshots {
                     op = SourceGuard.placement(op);
                     ops.set(i, op);
                 }
+                boolean forced = forceErase(op);
+                if (forced) {
+                    if (!canForce || expectedTile != 0) return null;
+                    op = java.util.Arrays.copyOf(op, 5);
+                    ops.set(i, op);
+                }
                 boolean checkedCut = op.length > 6 && op[6] == 49 && op[3] == 0;
                 if (op.length > 6 && TileMaterial.generated(op[6])) {
                     if (!TileMaterial.valid(target, op[4], op[6], op[5])) return null;
                 } else if (op.length > 5 && !checkedCut) {
                     State state = snapshotForEdit(op[5]);
-                    if (state == null || state.block != target || state.meta != op[4] || !batch.add(op, state, false))
-                        return null;
+                    if (state == null || state.block != target || state.meta != op[4]) return null;
+                    if (state.type.startsWith(ERASED)) {
+                        Vec3DInt here = Vec3DInt.from(x, y, z);
+                        if (!batch.replay
+                                || !canForce
+                                || op.length != 6
+                                || op[5] >= 0
+                                || !state.pos.equals(here)
+                                || !state.type.startsWith(ERASED + world.provider.dimensionId + "/")
+                                || world.getBlock(x, y, z) != net.minecraft.init.Blocks.air) return null;
+                        batch.needsAir.set(i);
+                        batch.machines.add(here);
+                    } else if (!batch.add(op, state, false)) return null;
                 } else if (target.hasTileEntity(op[4] & 15)) {
                     Dimensium.logger.warn(
                             "Edit rejected at {},{},{} for {} meta {}. Missing target tile data",
@@ -704,6 +760,11 @@ public final class TileSnapshots {
                     }
                     int key = nextHistoryKey--;
                     if (!capture(world, key, x, y, z, batch.replay, true)) {
+                        if (forced && backupForErase(world, key, Vec3DInt.from(x, y, z), batch)) {
+                            ops.set(i, failedOperation);
+                            before[i] = new int[] {x, y, z, id, meta, key};
+                            continue;
+                        }
                         var tile = world.getTileEntity(x, y, z);
                         Dimensium.logger.warn(
                                 "Edit rejected at {},{},{} on {} meta {}. Cannot preserve tile {} ({} snapshots, {} bytes)",
@@ -853,6 +914,18 @@ public final class TileSnapshots {
             return;
         }
         TileEntity tile = world.getTileEntity(op[0], op[1], op[2]);
+        if (state.type.startsWith(ERASED)) {
+            if (tile == null
+                    || !state.type.equals(ERASED + world.provider.dimensionId
+                            + "/"
+                            + tile.getClass().getName())
+                    || !state.pos.equals(Vec3DInt.from(op[0], op[1], op[2])))
+                throw new IllegalStateException("Unexpected erase history target");
+            tile.readFromNBT(tag);
+            tile.markDirty();
+            world.markBlockForUpdate(op[0], op[1], op[2]);
+            return;
+        }
         String actual = tile == null ? "" : GridSnapshot.tileClass(tile.getClass());
         boolean machine = state.type.startsWith(MachineSnapshot.PREFIX);
         String descriptor = machine ? state.type.substring(MachineSnapshot.PREFIX.length()) : "";

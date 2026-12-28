@@ -27,6 +27,15 @@ title: Fork updates
 | 0.18.0 | Native angled LittleTiles parts, configurable NBT directions, ProjectRed pipes and lights, additional GT and AE2 devices and remote Stack mask sampling. |
 | 0.19.0 | Destination masks beyond view distance, Move and box controls, single stamps, blueprint pack selection, signed clipboard retries and mask drag-and-drop. |
 | 0.20.0 | Persistent inventory links for tile materials, snapshot recovery, improved LittleTiles placement, ArchitectureCraft geometry and multiple Block Reel routes. |
+| 0.21.0 | LiquidLogged startup compatibility. |
+| 0.22.0 | Viewport alignment, ArchitectureCraft previews, paste recovery, PNG blueprints and textured OBJ export. |
+
+## Changes in 0.22.0
+
+- Resize side panels while selecting blocks. The viewport crops the framebuffer once at native resolution. Hover a paste preview to inspect its block, metadata and coordinates. Large unmasked previews reuse cached geometry. A rejected paste keeps your pose and local undo history.
+- Use **Shift+Delete** or **Shift+click Delete** for unsupported tiles such as aura nodes. Creative operators can enable **Always use forced Delete** in General settings. This option needs a server with the same feature. The fallback keeps an undo snapshot tied to the original position and session. Inventory, fluid and network protections still apply.
+- Both blueprint grids resize with the available width. See [Blueprints](/editor/blueprints) for single-file PNG saves and partial paste. The browser shows the output path after ZIP export.
+- Choose **Export selection to OBJ** and import `selection.obj` in Blender. Keep `selection.mtl` and `textures/` alongside it. The exporter saves available block sprites, including crossed plants, and uses a static frame for animations. Custom renderers may fall back to coloured geometry. The export contains selected blocks only.
 
 ## Changes in 0.20.0
 
@@ -139,9 +148,11 @@ In Move, enable corner stretching and **Deform individual corners**. Drag a corn
 
 ## Export selection to MiEx
 
+In **Settings → General**, enable **Show experimental MiEx export**. This option is off by default.
+
 Load the selected chunks and choose **Export selection to MiEx** from Operations or the editor menu. The result is a new directory under `dimensium/exports`. The selection uses relative X and Z and retains world Y. The export only contains selected blocks. Inventories, machine state, commands and entities are omitted.
 
-1. In MiEx make the generated `Dimensium-MiEx` directory available as a resource pack. Enable it above the base pack.
+1. In the MiEx installer select `Dimensium-MiEx.zip` and enter a destination name such as `Dimensium` in **Install To Resource Pack**. Leaving the placeholder triggers “Invalid resource pack name!”. Enable the installed pack above the base pack.
 2. Open the generated `world` directory in MiEx. Use this directory only for rendering. Opening it in Minecraft can regenerate chunks or reinterpret the compact IDs.
 3. Check `variants.json` for the correspondence between a model and its original registry name, ID and metadata. Modded blocks use generated colors and box geometry. LittleTiles exports individual parts. MiEx approximates cutouts and supported ArchitectureCraft meshes on a 32³ grid. OBJ preserves the triangles. Shapes without native faces can use collision boxes. Geometry without usable bounds falls back to cubes. The resource pack maps modded biomes into free legacy slots in `translation/minecraft/java/biome_ids.json`. Columns without a free slot use plains. `extended-biomes.json` preserves the original IDs of extended biomes as `[relative X, relative Z, original biome ID]`. For Blender the same export includes OBJ and MTL.
 

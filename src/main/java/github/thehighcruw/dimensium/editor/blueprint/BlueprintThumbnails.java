@@ -102,7 +102,7 @@ public final class BlueprintThumbnails {
             var entry = entries.get(index++);
             File file = entry.getKey();
             if (!fits(entry.getValue().clipDim(), limit)
-                    || BlueprintIO.sidecarFor(file).exists()) continue;
+                    || BlueprintIO.previewFile(file).exists()) continue;
             if (colors == null) colors = BlockColorCache.INSTANCE.snapshot();
             var snapshot = colors;
             pending = CompletableFuture.runAsync(() -> load(file, limit, snapshot));

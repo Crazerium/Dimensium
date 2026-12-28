@@ -13,7 +13,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.AtomicMoveNotSupportedException;
@@ -37,7 +36,7 @@ import net.minecraft.nbt.NBTTagList;
 import net.minecraft.nbt.NBTTagString;
 
 /**
- * Serialises blueprints in a two-section format (v2):
+ * Serialises the two DMBP sections in both standalone and PNG files.
  *
  * [4 bytes magic 0x444D4250]
  * [4 bytes: header section byte length]
@@ -45,7 +44,8 @@ import net.minecraft.nbt.NBTTagString;
  * [remaining: gzip-compressed NBT — palette (string list) + offsets int[x,y,z,paletteIdx,meta]]
  *
  * v1 files (numeric block IDs, no palette) are migrated to registry names on read using the
- * current session's block registry. Thumbnail PNGs are stored as sidecar files (&lt;file&gt;.dblueprint.png).
+ * current session's block registry. v3 includes a signed tile archive and references.
+ * New previews contain DMBP in a private PNG chunk. Legacy thumbnails remain separate.
  */
 public class BlueprintIO {
 
@@ -61,8 +61,12 @@ public class BlueprintIO {
     }
 
     public static void save(Blueprint bp, File dir) throws IOException {
-        File file = blueprintFile(dir, bp.name().isEmpty() ? "blueprint" : bp.name());
-        Path thumbnail = sidecarFor(file).toPath();
+        String name = bp.name().isEmpty() ? "blueprint" : bp.name();
+        boolean embedded = BlueprintPng.usable(bp.thumbnailPng());
+        File file = blueprintFile(dir, name, embedded);
+        Path thumbnail = sidecarFor(blueprintFile(dir, name, false)).toPath();
+        File other = blueprintFile(dir, name, !embedded);
+        if (other.exists()) throw new FileAlreadyExistsException(other.toString());
         if (Files.exists(thumbnail)) throw new FileAlreadyExistsException(thumbnail.toString());
 
         // Publish only a complete file. Neither a duplicate name nor a sanitization collision
@@ -72,11 +76,12 @@ public class BlueprintIO {
             try (OutputStream out = Files.newOutputStream(temp)) {
                 write(bp, out);
             }
+            if (embedded) BlueprintPng.wrap(temp, bp.thumbnailPng());
             Files.move(temp, file.toPath());
         } finally {
             Files.deleteIfExists(temp);
         }
-        if (bp.thumbnailPng() != null) {
+        if (!embedded && bp.thumbnailPng() != null) {
             Files.write(thumbnail, bp.thumbnailPng(), StandardOpenOption.CREATE_NEW);
         }
     }
@@ -190,7 +195,7 @@ public class BlueprintIO {
         String name = newName.trim();
         if (name.isEmpty()) throw new IllegalArgumentException("Blueprint name is empty");
         File dir = source.getAbsoluteFile().getParentFile();
-        File target = blueprintFile(dir, name);
+        File target = blueprintFile(dir, name, BlueprintPng.embedded(source));
         updateHeader(source, target, header -> header.setString("name", name));
         return target;
     }
@@ -201,19 +206,28 @@ public class BlueprintIO {
         Path thumbnail = sidecarFor(source).toPath();
         Path newThumbnail = sidecarFor(target).toPath();
         boolean sameFile = original.equals(destination);
-        if (!sameFile && (Files.exists(destination) || Files.exists(newThumbnail))) {
-            throw new FileAlreadyExistsException(destination.toString());
+        if (!sameFile) {
+            String extension = BlueprintPng.embedded(target) ? BlueprintPng.EXTENSION : ".dblueprint";
+            String stem = target.getName().substring(0, target.getName().length() - extension.length());
+            var alternative = destination.resolveSibling(
+                    stem + (BlueprintPng.embedded(target) ? ".dblueprint" : BlueprintPng.EXTENSION));
+            if (Files.exists(alternative)
+                    || Files.exists(destination.resolveSibling(stem + ".dblueprint.png"))
+                    || Files.exists(destination)) {
+                throw new FileAlreadyExistsException(destination.toString());
+            }
         }
 
         Path temp = Files.createTempFile(original.getParent(), "metadata-", ".tmp");
         try {
-            try (DataInputStream in = new DataInputStream(Files.newInputStream(original));
+            try (DataInputStream in = BlueprintPng.open(source, true);
                     DataOutputStream out = new DataOutputStream(Files.newOutputStream(temp))) {
                 NBTTagCompound header = readHeaderTag(in);
                 update.accept(header);
                 writeHeader(header, out);
                 ByteStreams.copy(in, out);
             }
+            if (BlueprintPng.embedded(source)) BlueprintPng.wrap(temp, BlueprintPng.thumbnail(source));
             if (sameFile) {
                 // Changing spaces to underscores, or case on Windows, can leave the file path unchanged.
                 try {
@@ -225,7 +239,7 @@ public class BlueprintIO {
                 Files.move(temp, destination);
                 boolean movedThumbnail = false;
                 try {
-                    if (Files.exists(thumbnail)) {
+                    if (!BlueprintPng.embedded(source) && Files.exists(thumbnail)) {
                         Files.move(thumbnail, newThumbnail);
                         movedThumbnail = true;
                     }
@@ -243,14 +257,14 @@ public class BlueprintIO {
 
     /** Reads only name/tags/dims. O(header size), not O(block count). */
     static String storedFolder(File file) throws IOException {
-        try (DataInputStream in = new DataInputStream(new FileInputStream(file))) {
+        try (DataInputStream in = BlueprintPng.open(file, false)) {
             return readHeaderTag(in).getString("folder");
         }
     }
 
     public static Blueprint loadHeader(File file) throws IOException {
-        try (DataInputStream in = new DataInputStream(new FileInputStream(file))) {
-            return readHeader(in);
+        try (DataInputStream in = BlueprintPng.open(file, false)) {
+            return fromHeaderTag(readHeaderTag(in));
         }
     }
 
@@ -260,7 +274,7 @@ public class BlueprintIO {
     }
 
     public static Blueprint load(File file, int limit) throws IOException {
-        try (DataInputStream in = new DataInputStream(new FileInputStream(file))) {
+        try (DataInputStream in = BlueprintPng.open(file, true)) {
             NBTTagCompound headerTag = readHeaderTag(in);
             Blueprint header = fromHeaderTag(headerTag);
             int version = headerTag.getInteger("version");
@@ -300,8 +314,10 @@ public class BlueprintIO {
         }
     }
 
-    private static Blueprint readHeader(DataInputStream in) throws IOException {
-        return fromHeaderTag(readHeaderTag(in));
+    static void checkImport(File file) throws IOException {
+        try (DataInputStream in = BlueprintPng.open(file, true)) {
+            readHeaderTag(in);
+        }
     }
 
     private static NBTTagCompound readHeaderTag(DataInputStream in) throws IOException {
@@ -312,6 +328,18 @@ public class BlueprintIO {
         byte[] headerBytes = new byte[headerLen];
         readFully(in, headerBytes);
         return CompressedStreamTools.read(new DataInputStream(new ByteArrayInputStream(headerBytes)));
+    }
+
+    public static boolean isBlueprint(String name) {
+        return name.endsWith(".dblueprint") || name.endsWith(BlueprintPng.EXTENSION);
+    }
+
+    public static File previewFile(File file) {
+        return BlueprintPng.embedded(file) ? file : sidecarFor(file);
+    }
+
+    public static byte[] previewBytes(File file) throws IOException {
+        return BlueprintPng.embedded(file) ? BlueprintPng.thumbnail(file) : Files.readAllBytes(file.toPath());
     }
 
     public static File sidecarFor(File blueprintFile) {
@@ -331,7 +359,7 @@ public class BlueprintIO {
         for (File f : children) {
             if (Files.isSymbolicLink(f.toPath())) continue;
             if (f.isDirectory() && !f.getName().startsWith(".unpack-")) scanRecursive(f, result);
-            else if (f.getName().endsWith(".dblueprint")) result.add(f);
+            else if (isBlueprint(f.getName())) result.add(f);
         }
     }
 
@@ -402,8 +430,8 @@ public class BlueprintIO {
         }
     }
 
-    private static File blueprintFile(File dir, String name) {
+    private static File blueprintFile(File dir, String name, boolean embedded) {
         String stem = name.replaceAll("[^\\p{L}\\p{M}\\p{N}_.\\- ]", "_").trim().replace(' ', '_');
-        return new File(dir, stem + ".dblueprint");
+        return new File(dir, stem + (embedded ? BlueprintPng.EXTENSION : ".dblueprint"));
     }
 }

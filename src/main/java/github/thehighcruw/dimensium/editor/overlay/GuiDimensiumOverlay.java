@@ -440,7 +440,7 @@ public final class GuiDimensiumOverlay {
         ms.submittedVersion = version;
         boolean clear = DimensiumConfig.clearAfterMove;
         boolean keepMoving = DimensiumConfig.keepMoving;
-        BlockSender.sendMove(moveOps, I18n.format("dimensium.action.move"), success -> {
+        BlockSender.sendPlacement(moveOps, I18n.format("dimensium.action.move"), success -> {
             if (ms.submittedVersion == version) ms.submittedVersion = -1;
             if (success && sel.renderVersion == version) {
                 if (clear) sel.clearSelection();
@@ -575,7 +575,13 @@ public final class GuiDimensiumOverlay {
 
     public static void confirmClipboardPlacement(boolean approximate) {
         ClipboardPlacementState cps = ClipboardPlacementState.INSTANCE;
-        if (!cps.active) return;
+        if (!cps.active || cps.submitting()) return;
+        if (cps.missingTiles > 0 && (!cps.allowPartial || cps.offsets.isEmpty())) {
+            StatusBar.INSTANCE.showMessage(
+                    cps.offsets.isEmpty() ? "dimensium.clipboard.empty" : "dimensium.clipboard.missingTiles",
+                    cps.missingTiles);
+            return;
+        }
         if (cps.mirrorInvalid) {
             StatusBar.INSTANCE.showMessage("dimensium.mirror.invalid");
             return;
@@ -596,12 +602,14 @@ public final class GuiDimensiumOverlay {
                 StatusBar.INSTANCE.showMessage("dimensium.work.filtered");
                 return;
             }
-            BlockSender.sendChunkedLazy(
-                    () -> filtered,
-                    I18n.format("dimensium.action.paste"),
-                    DimensiumConfig.selectOnPaste ? BlockSender.selectAfter(false) : null);
+            if (!cps.beginSubmit(preview)) return;
+            var select = DimensiumConfig.selectOnPaste ? BlockSender.selectAfter(false) : null;
+            BlockSender.sendPlacement(filtered, I18n.format("dimensium.action.paste"), success -> {
+                if (!cps.finishSubmit(preview, success)) return;
+                if (select != null) select.accept(0, filtered);
+                cps.cancel();
+            });
             StatusBar.INSTANCE.showMessage("dimensium.clipboard.queued");
-            cps.cancel();
         });
     }
 

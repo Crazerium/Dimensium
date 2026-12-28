@@ -40,8 +40,22 @@ final class BlueprintTransfers {
         return ready;
     }
 
+    static final float GAP = 4f;
+
+    static int columns(float width) {
+        int desired = (int) Math.ceil((width + GAP) / (160 + GAP));
+        return Math.max(1, Math.min(desired, (int) ((width + GAP) / (80 + GAP))));
+    }
+
+    static float cellSize(float width, int count) {
+        return Math.max(80, Math.min(160, (width + GAP) / count - GAP));
+    }
+
     float height() {
-        return (drop == null ? 3.3f : 4.7f) * ImGui.getFrameHeightWithSpacing();
+        float base = (drop == null ? 3.3f : 4.7f) * ImGui.getFrameHeightWithSpacing();
+        if (message.isEmpty()) return base;
+        float width = Math.max(80, ImGui.getContentRegionAvailX());
+        return base + (float) Math.ceil(ImGui.calcTextSizeX(message) / width) * ImGui.getTextLineHeight();
     }
 
     void select(File file, boolean additive) {
@@ -94,7 +108,7 @@ final class BlueprintTransfers {
             ImGui.endCombo();
         }
         ImGui.endDisabled();
-        ImGui.textDisabled(busy ? "..." : message);
+        ImGui.textWrapped(busy ? "..." : message);
     }
 
     private void acceptDrop(File file) {
@@ -126,7 +140,7 @@ final class BlueprintTransfers {
                 () -> {
                     try {
                         message = archive == null
-                                ? BlueprintPack.export(root, files)
+                                ? ".minecraft/dimensium/blueprints/export/" + BlueprintPack.export(root, files)
                                 : BlueprintPack.unpack(root, archive.toPath());
                         if (archive != null) BlueprintRegistry.INSTANCE.forceReload();
                     } catch (Exception e) {

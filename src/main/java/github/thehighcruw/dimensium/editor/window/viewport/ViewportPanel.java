@@ -127,9 +127,9 @@ public final class ViewportPanel {
                             vp.contentH = imgH;
                             // Sample a viewport-sized window centered at the texture's midpoint (= camera forward).
                             // This recenters the world render on the viewport regardless of panel widths,
-                            // and clips to the viewport bounds. Round to integer texels to avoid GL_NEAREST jitter.
-                            float texW = Math.round(imgW);
-                            float texH = Math.round(imgH);
+                            // and clips to the viewport bounds. Keep exactly one source pixel per screen pixel.
+                            float texW = imgW;
+                            float texH = imgH;
                             float u0 = (sw / 2f - texW / 2f) / sw;
                             float u1 = (sw / 2f + texW / 2f) / sw;
                             float v0 = (sh / 2f + texH / 2f) / sh; // GL origin bottom-left; top of image = higher v

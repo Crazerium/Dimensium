@@ -27,7 +27,7 @@ public final class BlueprintPack {
         if (name.length() > 512
                 || name.contains("\\")
                 || name.contains(":")
-                || !(name.endsWith(".dblueprint") || name.endsWith(".dblueprint.png")))
+                || !(BlueprintIO.isBlueprint(name) || name.endsWith(".dblueprint.png")))
             throw new IOException("Invalid entry");
         for (String part : name.split("/")) {
             if (part.isEmpty() || part.endsWith(".") || part.endsWith(" ") || part.indexOf(0) >= 0)
@@ -59,7 +59,7 @@ public final class BlueprintPack {
             try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(archive))) {
                 for (File file : selected) {
                     for (File entry : new File[] {file, BlueprintIO.sidecarFor(file)}) {
-                        if (entry != file && !entry.isFile()) continue;
+                        if (entry != file && (BlueprintPng.embedded(file) || !entry.isFile())) continue;
                         if (++count > MAX_FILES) throw new IOException("Too many files");
                         Path source = entry.toPath().toRealPath();
                         if (!source.startsWith(root)) throw new IOException("Invalid file");
@@ -97,7 +97,7 @@ public final class BlueprintPack {
             }
         }
         String name = file.getFileName().toString();
-        if (!name.endsWith(".dblueprint")) throw new IOException("Expected .dblueprint");
+        if (!BlueprintIO.isBlueprint(name)) throw new IOException("Expected .dblueprint or .dbp.png");
         Path stage = Files.createTempDirectory(incoming, ".unpack-");
         try {
             Path temp = checked(stage, name);
@@ -108,7 +108,8 @@ public final class BlueprintPack {
             Files.createDirectories(placed.getParent());
             if (!placed.equals(temp)) Files.move(temp, placed);
             var thumbnail = BlueprintIO.sidecarFor(file.toFile()).toPath();
-            if (Files.isRegularFile(thumbnail, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+            if (!BlueprintPng.embedded(file.toFile())
+                    && Files.isRegularFile(thumbnail, java.nio.file.LinkOption.NOFOLLOW_LINKS)
                     && Files.size(thumbnail) <= LIMIT - Files.size(placed))
                 Files.copy(thumbnail, BlueprintIO.sidecarFor(placed.toFile()).toPath());
             Path folder = root.resolve(stage.getFileName().toString().replace(".unpack-", "drop-"));
@@ -126,7 +127,8 @@ public final class BlueprintPack {
             throw new IOException("Invalid folder");
         Path stage = Files.createTempDirectory(folder, ".unpack-");
         try {
-            try (ZipInputStream zip = new ZipInputStream(Files.newInputStream(archive))) {
+            try (ZipInputStream zip =
+                    new ZipInputStream(Files.newInputStream(archive), java.nio.charset.Charset.forName("IBM866"))) {
                 extract(stage, zip);
             }
             Path target = root.resolve(stage.getFileName().toString().replace(".unpack-", "pack-"));
@@ -162,8 +164,8 @@ public final class BlueprintPack {
             try (OutputStream output = Files.newOutputStream(path, StandardOpenOption.CREATE_NEW)) {
                 remaining = transfer(zip, output, remaining);
             }
-            if (entry.getName().endsWith(".dblueprint")) {
-                BlueprintIO.loadHeader(path.toFile());
+            if (BlueprintIO.isBlueprint(entry.getName())) {
+                BlueprintIO.checkImport(path.toFile());
                 present = true;
             }
         }

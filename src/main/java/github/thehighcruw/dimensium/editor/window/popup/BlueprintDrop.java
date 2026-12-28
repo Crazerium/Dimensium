@@ -5,6 +5,7 @@
 package github.thehighcruw.dimensium.editor.window.popup;
 
 import github.thehighcruw.dimensium.Dimensium;
+import github.thehighcruw.dimensium.editor.blueprint.BlueprintIO;
 import java.io.File;
 import java.lang.invoke.LambdaMetafactory;
 import java.lang.invoke.MethodHandleProxies;
@@ -54,7 +55,7 @@ final class BlueprintDrop {
     }
 
     static boolean accepts(String file) {
-        return file != null && (file.endsWith(".dblueprint") || file.endsWith(".zip"));
+        return file != null && (BlueprintIO.isBlueprint(file) || file.endsWith(".zip"));
     }
 
     private static boolean offer(java.awt.datatransfer.Transferable data)

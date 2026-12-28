@@ -132,6 +132,7 @@ public class OperationsWindow extends ToggleableWindow {
             if (ImGui.button(I18n.format("dimensium.ui.op.delete"), w, 0)) {
                 EditorActions.erase();
             }
+            if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.settings.forceErase.hint"));
             SettingsModal.INSTANCE.bindingHint("dimensium.settings.keybind.erase");
             ImGui.separator();
             if (ImGui.button(I18n.format("dimensium.ui.op.fill"), w, 0)) EditorActions.fillActive();
@@ -168,7 +169,8 @@ public class OperationsWindow extends ToggleableWindow {
             if (ImGui.button(I18n.format("dimensium.image.title"), w, 0)) ImageImportPopup.INSTANCE.open();
             if (ImGui.button(I18n.format("dimensium.model.title"), w, 0)) ImageImportPopup.INSTANCE.open(true);
             if (ImGui.button(I18n.format("dimensium.obj.title"), w, 0)) SelectionExport.start();
-            if (ImGui.button(I18n.format("dimensium.miex.title"), w, 0)) SelectionExport.start(true);
+            if (DimensiumConfig.enableMiEx && ImGui.button(I18n.format("dimensium.miex.title"), w, 0))
+                SelectionExport.start(true);
             if (ImGui.button(I18n.format("dimensium.sign.title"), w, 0)) SignPopup.INSTANCE.open();
             ImGui.endDisabled();
             ImGui.beginDisabled(!hasSel || stack.active());

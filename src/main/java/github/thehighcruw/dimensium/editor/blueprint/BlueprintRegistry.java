@@ -113,7 +113,7 @@ public class BlueprintRegistry {
         for (File f : children) {
             if (java.nio.file.Files.isSymbolicLink(f.toPath()) || f.getName().startsWith(".unpack-")) continue;
             if (f.isDirectory()) revision += dirMtime(f);
-            else if (f.getName().endsWith(".dblueprint")) revision += 31 * f.lastModified() + f.length();
+            else if (BlueprintIO.isBlueprint(f.getName())) revision += 31 * f.lastModified() + f.length();
         }
         return revision;
     }

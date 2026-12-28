@@ -23,6 +23,7 @@ import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
 import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import github.thehighcruw.dimensium.shared.util.RenderUtils;
+import github.thehighcruw.dimensium.tool.ChangeProposal;
 import net.minecraft.client.Minecraft;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.util.MovingObjectPosition;
@@ -81,6 +82,64 @@ public final class CameraTarget {
         Vec3DInt result =
                 Vec3DInt.floor(rayStart(eye, origin, ray).plus(rayAxis(eye, ray).times(distance)));
         return result.withAxis(1, Math.max(0, Math.min(255, result.y())));
+    }
+
+    /** Walk only cells intersected by the cursor, up to the first visible world surface. */
+    public static Vec3DInt previewHit(ChangeProposal preview, MovingObjectPosition worldHit) {
+        var mc = Minecraft.getMinecraft();
+        var eye = mc.renderViewEntity;
+        if (eye == null || !ViewportPanel.INSTANCE.isHovered()) return null;
+        var fs = FreecamState.INSTANCE;
+        var direction =
+                cursorDirection(eye, fs.cursorX, fs.cursorY, RenderUtils.scaledWidth(), RenderUtils.scaledHeight());
+        var origin = rayStart(eye, Vec3DDouble.from(eye.posX, eye.posY + eye.getEyeHeight(), eye.posZ), direction);
+        var axis = rayAxis(eye, direction);
+        double distance = DimensiumConfig.raycastDistance;
+        if (worldHit != null && worldHit.hitVec != null) {
+            var p = worldHit.hitVec;
+            distance = Math.min(
+                    distance,
+                    Vec3DDouble.from(p.xCoord, p.yCoord, p.zCoord).minus(origin).length() + 1e-5);
+        }
+        return tracePreview(
+                preview,
+                origin.plus(axis.times(DimensiumConfig.raycastNearClip)),
+                axis,
+                distance - DimensiumConfig.raycastNearClip);
+    }
+
+    private static double boundary(double origin, int cell, double direction) {
+        if (direction == 0) return Double.POSITIVE_INFINITY;
+        return (cell + (direction > 0 ? 1 : 0) - origin) / direction;
+    }
+
+    static Vec3DInt tracePreview(ChangeProposal proposal, Vec3DDouble start, Vec3DDouble axis, double distance) {
+        var cell = Vec3DInt.floor(start);
+        int x = cell.x(), y = cell.y(), z = cell.z();
+        double dx = axis.x(), dy = axis.y(), dz = axis.z();
+        double tx = boundary(start.x(), x, dx), ty = boundary(start.y(), y, dy), tz = boundary(start.z(), z, dz);
+        double stepX = Math.abs(1 / dx), stepY = Math.abs(1 / dy), stepZ = Math.abs(1 / dz);
+        for (double t = 0; t <= distance; ) {
+            if (y >= 0 && y <= 255) {
+                int[] data = proposal.proposed.get(ChangeProposal.packKey(x, y, z));
+                if (data != null && data[0] != 0) return Vec3DInt.from(x, y, z);
+            }
+            t = Math.min(tx, Math.min(ty, tz));
+            if (!Double.isFinite(t)) break;
+            if (tx <= t) {
+                x += dx > 0 ? 1 : -1;
+                tx += stepX;
+            }
+            if (ty <= t) {
+                y += dy > 0 ? 1 : -1;
+                ty += stepY;
+            }
+            if (tz <= t) {
+                z += dz > 0 ? 1 : -1;
+                tz += stepZ;
+            }
+        }
+        return null;
     }
 
     public static MovingObjectPosition raycast(EntityLivingBase eye, Vec3DDouble ray) {

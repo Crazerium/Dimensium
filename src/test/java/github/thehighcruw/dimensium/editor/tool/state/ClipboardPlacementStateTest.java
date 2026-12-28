@@ -10,6 +10,7 @@ import github.thehighcruw.dimensium.editor.clipboard.ClipboardBlock;
 import github.thehighcruw.dimensium.editor.history.TileMaterial;
 import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
+import github.thehighcruw.dimensium.tool.ChangeProposal;
 import org.junit.Test;
 
 public class ClipboardPlacementStateTest {
@@ -72,5 +73,33 @@ public class ClipboardPlacementStateTest {
                     new int[] {1, 1, 1, 14, 0, payload, TileMaterial.SHAPE},
                     TileMaterial.operation(block.offset(), material));
         }
+    }
+
+    @Test
+    public void failedOrLatePasteKeepsTheCurrentGizmoAndAllowsRetry() {
+        var state = new ClipboardPlacementState();
+        state.active = true;
+        var sent = ChangeProposal.forPreview();
+        state.preview = sent;
+        state.recordPose();
+        state.anchorF = Vec3DFloat.from(15, 43, -20);
+        state.rot = Vec3DFloat.from(0, 45, 0);
+        state.recordPose();
+        assertTrue(state.beginSubmit(sent));
+        assertFalse(state.beginSubmit(sent));
+        assertFalse(state.finishSubmit(sent, false));
+        assertTrue(state.active);
+        assertEquals(1, state.steps());
+        assertEquals(Vec3DFloat.from(15, 43, -20), state.anchorF);
+        assertEquals(Vec3DFloat.from(0, 45, 0), state.rot);
+        assertTrue(state.beginSubmit(sent));
+        var newer = ChangeProposal.forPreview();
+        state.preview = newer;
+        assertFalse(state.finishSubmit(sent, true));
+        assertTrue(state.beginSubmit(newer));
+        assertFalse(state.finishSubmit(sent, true));
+        assertTrue(state.submitting());
+        assertTrue(state.finishSubmit(newer, true));
+        assertFalse(state.submitting());
     }
 }

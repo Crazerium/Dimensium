@@ -9,6 +9,7 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.DimensiumEditorMode;
+import github.thehighcruw.dimensium.editor.freecam.CameraTarget;
 import github.thehighcruw.dimensium.editor.handler.EditorWork;
 import github.thehighcruw.dimensium.editor.history.ClientEditHistory;
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMask;
@@ -205,13 +206,22 @@ public final class StatusBar {
         var world = Minecraft.getMinecraft().theWorld;
         if (world == null) return;
         var hit = RenderUtils.raycastAtCursor();
-        if (hit == null || hit.typeOfHit != net.minecraft.util.MovingObjectPosition.MovingObjectType.BLOCK) return;
-        Block block = world.getBlock(hit.blockX, hit.blockY, hit.blockZ);
+        var paste = ClipboardPlacementState.INSTANCE;
+        var pos = paste.active && paste.showPreview && paste.preview != null
+                ? CameraTarget.previewHit(paste.preview, hit)
+                : null;
+        if (pos == null
+                && (hit == null || hit.typeOfHit != net.minecraft.util.MovingObjectPosition.MovingObjectType.BLOCK))
+            return;
+        var data = pos == null ? null : paste.preview.proposed.get(ChangeProposal.packKey(pos));
+        Block block = data == null ? world.getBlock(hit.blockX, hit.blockY, hit.blockZ) : Block.getBlockById(data[0]);
         if (block == null || block == Blocks.air) return;
         String id = Block.blockRegistry.getNameForObject(block);
         String label = id;
         try {
-            var stack = WorldUtils.blockStackFromMop(world, hit);
+            var stack = data == null
+                    ? WorldUtils.blockStackFromMop(world, hit)
+                    : new net.minecraft.item.ItemStack(block, 1, data[1]);
             label = stack != null ? stack.getDisplayName() : block.getLocalizedName();
         } catch (RuntimeException ignored) {
             // Some modded blocks don't have a usable item for their world metadata.
@@ -225,7 +235,8 @@ public final class StatusBar {
             ImGui.textDisabled("(" + (owner == null ? mod : owner.getName()) + ")");
         }
         ImGui.sameLine();
-        ImGui.text(hit.blockX + ", " + hit.blockY + ", " + hit.blockZ);
+        if (pos != null) ImGui.textUnformatted(id + ":" + data[1] + "  " + pos.x() + ", " + pos.y() + ", " + pos.z());
+        else ImGui.text(hit.blockX + ", " + hit.blockY + ", " + hit.blockZ);
     }
 
     private static void divider(float sep) {

@@ -6,6 +6,8 @@ package github.thehighcruw.dimensium.editor.window.viewport.world;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.editor.blueprint.ArchitectureThumbnail;
+import github.thehighcruw.dimensium.editor.history.TileMaterial;
 import github.thehighcruw.dimensium.editor.history.TileVisuals;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import java.util.HashMap;
@@ -22,56 +24,31 @@ import net.minecraft.world.IBlockAccess;
 @SideOnly(Side.CLIENT)
 public abstract class PreviewBlockAccess implements IBlockAccess {
 
-    private final Map<Vec3DInt, TileEntity> shapes = new HashMap<>();
+    private final Map<NBTTagCompound, java.util.List<TileVisuals.Box>> shapes = new HashMap<>();
 
     abstract TileVisuals.Visual visual(int x, int y, int z);
 
     @Override
     public final TileEntity getTileEntity(int x, int y, int z) {
-        Block block = getBlock(x, y, z);
-        if (!"gcewing.architecture.common.block.BlockShape"
-                .equals(block.getClass().getName())) return null;
-        return shapes.computeIfAbsent(Vec3DInt.from(x, y, z), pos -> {
-            var data = visual(x, y, z);
-            if (data == null
-                    || data.shape() == null
-                    || !data.block().equals(Block.blockRegistry.getNameForObject(block))) return null;
-            try {
-                TileEntity tile = block.createTileEntity(null, getBlockMetadata(x, y, z));
-                if (tile == null
-                        || !"gcewing.architecture.common.tile.TileShape"
-                                .equals(tile.getClass().getName())) return null;
-                var tag = (NBTTagCompound) data.shape().copy();
-                tag.setInteger("x", x);
-                tag.setInteger("y", y);
-                tag.setInteger("z", z);
-                tile.readFromNBT(tag);
-                return tile;
-            } catch (RuntimeException ignored) {
-                return null;
-            }
-        });
+        // A detached TileShape has no World. ArchitectureCraft dereferences it even for bounds.
+        return null;
     }
 
     public final void render(RenderBlocks renderer, Block block, Vec3DInt pos) {
         int x = pos.x(), y = pos.y(), z = pos.z();
         var data = visual(x, y, z);
         if (data == null || !data.block().equals(Block.blockRegistry.getNameForObject(block))) {
-            renderer.renderBlockByRenderType(block, x, y, z);
+            if (!TileMaterial.shape(block)) renderer.renderBlockByRenderType(block, x, y, z);
             return;
         }
-        if (data.shape() != null) {
-            if (getTileEntity(x, y, z) != null && renderer.renderBlockByRenderType(block, x, y, z)) return;
-            var shape = data.shape();
-            draw(
-                    renderer,
-                    x,
-                    y,
-                    z,
-                    new TileVisuals.Box(
-                            0, 0, 0, 16, 16, 16, shape.getString("BaseName"), shape.getInteger("BaseData"), -1));
-        } else for (var box : data.parts()) draw(renderer, x, y, z, box);
-        renderer.setRenderBounds(0, 0, 0, 1, 1, 1);
+        var parts = data.shape() == null
+                ? data.parts()
+                : shapes.computeIfAbsent(data.shape(), ArchitectureThumbnail::boxes);
+        try {
+            for (var box : parts) draw(renderer, x, y, z, box);
+        } finally {
+            renderer.setRenderBounds(0, 0, 0, 1, 1, 1);
+        }
     }
 
     boolean hiddenFace(int x, int y, int z, int side) {

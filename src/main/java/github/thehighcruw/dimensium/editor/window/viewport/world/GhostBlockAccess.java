@@ -117,6 +117,6 @@ class GhostBlockAccess extends PreviewBlockAccess {
     public boolean isSideSolid(int x, int y, int z, ForgeDirection side, boolean def) {
         Block b = getBlock(x, y, z);
         if (b == Blocks.air) return false;
-        return b.isSideSolid(this, x, y, z, side);
+        return !TileMaterial.shape(b) && b.isSideSolid(this, x, y, z, side);
     }
 }

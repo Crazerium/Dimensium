@@ -9,6 +9,7 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.editor.history.SourceGuard;
 import github.thehighcruw.dimensium.editor.history.TileMaterial;
+import github.thehighcruw.dimensium.editor.history.TileSnapshots;
 import github.thehighcruw.dimensium.shared.BlockColorCache;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
@@ -36,10 +37,14 @@ public class SelectionOps {
     private record FallingBlock(Vec3DInt pos, int blockId, int meta) {}
 
     public static List<int[]> selectionToAirOps(SelectionState sel) {
+        return selectionToAirOps(sel, false);
+    }
+
+    public static List<int[]> selectionToAirOps(SelectionState sel, boolean force) {
         List<int[]> ops = new ArrayList<>(sel.size());
         for (long key : sel.getSelectedBlocks()) {
             Vec3DInt c = SelectionState.unpack(key);
-            ops.add(c.toBlockOp(0, 0));
+            ops.add(force ? new int[] {c.x(), c.y(), c.z(), 0, 0, 0, TileSnapshots.FORCE_ERASE} : c.toBlockOp(0, 0));
         }
         return ops;
     }

@@ -95,4 +95,16 @@ public class TileSnapshotsTest {
             TileVisuals.INSTANCE.clear();
         }
     }
+
+    @Test
+    public void forceEraseIsOnlyAnExplicitAirOperation() {
+        org.junit.Assert.assertTrue(TileSnapshots.forceErase(new int[] {1, 2, 3, 0, 0, 0, 53}));
+        for (int[] op : new int[][] {
+            {1, 2, 3, 0, 0},
+            {1, 2, 3, 5, 0, 0, 53},
+            {1, 2, 3, 0, 0, 1, 53},
+            {1, 2, 3, 0, 0, 0, 49},
+            {1, 2, 3, 0, 0, 0, 53, 1}
+        }) org.junit.Assert.assertFalse(TileSnapshots.forceErase(op));
+    }
 }

@@ -4,6 +4,7 @@
  */
 package github.thehighcruw.dimensium.editor.window.viewport.world;
 
+import github.thehighcruw.dimensium.editor.history.TileMaterial;
 import github.thehighcruw.dimensium.editor.history.TileVisuals;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
@@ -81,6 +82,6 @@ public class ClipboardBlockAccess extends PreviewBlockAccess {
     public boolean isSideSolid(int x, int y, int z, ForgeDirection side, boolean def) {
         SelectionState.BlockData bd = at(x, y, z);
         if (bd == null || bd.block() == Blocks.air) return false;
-        return bd.block().isSideSolid(this, x, y, z, side);
+        return !TileMaterial.shape(bd.block()) && bd.block().isSideSolid(this, x, y, z, side);
     }
 }

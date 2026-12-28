@@ -75,6 +75,12 @@ public class DimensiumConfig {
     @Config.Comment("Stay in Move after a successful operation. When disabled, return to Box Select.")
     public static boolean keepMoving = true;
 
+    @Config.Comment("Show the experimental MiEx export in Operations.")
+    public static boolean enableMiEx;
+
+    @Config.Comment("Use Shift+Delete fallback for ordinary Delete. Creative operators only.")
+    public static boolean forceErase;
+
     public static boolean rmbConfirmPaste = true;
     public static boolean cancelOperatorShortcut;
     public static boolean hideOnScreenshot;

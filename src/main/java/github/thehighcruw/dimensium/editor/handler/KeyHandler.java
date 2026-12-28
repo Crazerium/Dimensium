@@ -663,6 +663,7 @@ public class KeyHandler {
 
             // Erase — also accepts Backspace as an alias.
             if (matches(key, mods, Dimensium.actionErase, Dimensium.actionEraseMods)
+                    || matches(key, mods, Dimensium.actionErase, Dimensium.actionEraseMods | Dimensium.MOD_SHIFT)
                     || (mods == 0
                             && key == Keyboard.KEY_X
                             && sel.hasSelection()

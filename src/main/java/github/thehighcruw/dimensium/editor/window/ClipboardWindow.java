@@ -111,6 +111,11 @@ public class ClipboardWindow extends ToggleableWindow {
 
             ClipboardPlacementState preview = ClipboardPlacementState.INSTANCE;
             if (preview.active) {
+                if (preview.missingTiles > 0) {
+                    ImGui.textWrapped(I18n.format("dimensium.clipboard.missingTiles", preview.missingTiles));
+                    if (ImGui.checkbox(I18n.format("dimensium.clipboard.partial"), preview.allowPartial))
+                        preview.allowPartial = !preview.allowPartial;
+                }
                 var mirror = preview.pivot.controls(preview.scale);
                 if (!mirror.equals(preview.scale)) {
                     preview.resize(mirror);

@@ -7,6 +7,7 @@ package github.thehighcruw.dimensium.editor.window.viewport.world;
 import com.github.bsideup.jabel.Desugar;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.editor.overlay.ViewState;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportRegistry;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportState;
 import github.thehighcruw.dimensium.shared.math.Vec2DDouble;
@@ -124,7 +125,10 @@ public final class GizmoProjection {
         int displayH = mc.displayHeight;
         ViewportState viewportState = ViewportRegistry.INSTANCE.active();
         if (viewportState != null && viewportState.contentW > 1 && viewportState.contentH > 1) {
-            double guiX = (viewportState.contentX + winX - displayW / 2.0 + viewportState.contentW / 2.0) / scaleFactor;
+            double dx = winX - displayW / 2.0;
+            double guiX =
+                    (viewportState.contentX + viewportState.contentW / 2.0 + (ViewState.INSTANCE.flipCanvas ? -dx : dx))
+                            / scaleFactor;
             double guiY = (viewportState.contentY + viewportState.contentH / 2.0 + displayH / 2.0 - winY) / scaleFactor;
             return Vec2DDouble.from(guiX, guiY);
         }
@@ -149,8 +153,15 @@ public final class GizmoProjection {
         float winX, winY;
         ViewportState viewportState = ViewportRegistry.INSTANCE.active();
         if (viewportState != null && viewportState.contentW > 1 && viewportState.contentH > 1) {
-            winX = (float)
-                    ((mouseX * scaleFactor - viewportState.contentX) + displayW / 2.0 - viewportState.contentW / 2.0);
+            winX = (float) ((1
+                            - ViewportState.cursorNdc(
+                                    mouseX * scaleFactor,
+                                    viewportState.contentX,
+                                    viewportState.contentW,
+                                    displayW,
+                                    ViewState.INSTANCE.flipCanvas))
+                    * displayW
+                    / 2.0);
             winY = (float)
                     (viewportState.contentY + viewportState.contentH / 2.0 + displayH / 2.0 - mouseY * scaleFactor);
         } else {

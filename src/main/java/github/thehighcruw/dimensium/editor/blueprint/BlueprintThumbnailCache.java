@@ -11,7 +11,6 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.nio.ByteBuffer;
-import java.nio.file.Files;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
@@ -81,7 +80,7 @@ public class BlueprintThumbnailCache {
         if (!pending.add(blueprintFile)) return -1;
 
         DECODE_POOL.submit(() -> {
-            DecodedImage img = decode(BlueprintIO.sidecarFor(blueprintFile));
+            DecodedImage img = decode(BlueprintIO.previewFile(blueprintFile));
             if (img != null) ready.put(blueprintFile, img);
             pending.remove(blueprintFile);
         });
@@ -99,7 +98,7 @@ public class BlueprintThumbnailCache {
     private static DecodedImage decode(File sidecar) {
         if (!sidecar.exists()) return null;
         try {
-            byte[] bytes = Files.readAllBytes(sidecar.toPath());
+            byte[] bytes = BlueprintIO.previewBytes(sidecar);
             BufferedImage img = ImageIO.read(new ByteArrayInputStream(bytes));
             if (img == null) return null;
             int w = img.getWidth(), h = img.getHeight();

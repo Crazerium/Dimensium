@@ -84,6 +84,27 @@ public class ClipboardPlacementState
     /** Discrete block preview rebuilt whenever anchor or rotation changes. */
     public ChangeProposal preview = null;
 
+    public int missingTiles;
+    public boolean allowPartial;
+    private ChangeProposal pending;
+
+    public boolean submitting() {
+        return pending != null;
+    }
+
+    public boolean beginSubmit(ChangeProposal requested) {
+        if (!active || requested == null || requested != preview || submitting()) return false;
+        pending = requested;
+        return true;
+    }
+
+    /** A late packet must never close another preview or discard a newer pose. */
+    public boolean finishSubmit(ChangeProposal sent, boolean success) {
+        if (pending == null || pending != sent) return false;
+        pending = null;
+        return success && active && preview == sent;
+    }
+
     private boolean outsideWorld;
     public boolean mirrorInvalid;
     private int bottomOffset;
@@ -210,6 +231,7 @@ public class ClipboardPlacementState
     public void start(SelectionState sel, Vec3DInt pos, World world) {
         if (sel.clipboard == null) return;
         startBlocks(ClipboardUtils.toOffsets(sel.clipboard), sel.clipDim, pos, world, false);
+        missingTiles += sel.missingClipboardBlocks();
     }
 
     static boolean validImportSize(Vec3DFloat size, boolean image, boolean volume, Vec3DInt original) {
@@ -229,6 +251,9 @@ public class ClipboardPlacementState
     }
 
     private void startBlocks(List<ClipboardBlock> blocks, Vec3DInt size, Vec3DInt pos, World world, boolean image) {
+        pending = null;
+        allowPartial = false;
+        missingTiles = 0;
         imagePreview = image;
         volumePreview = false;
         showPreview = true;
@@ -241,7 +266,23 @@ public class ClipboardPlacementState
         rot = Vec3DFloat.ZERO;
         scale = Vec3DFloat.ONE;
         clipDim = size;
+        // Version 2 blueprints can name tile blocks without carrying any placement data.
+        // Never fabricate a tile, overwrite its destination with air or mutate the original clipboard.
         offsets = blocks;
+        List<ClipboardBlock> supported = null;
+        for (int i = 0; i < blocks.size(); i++) {
+            var row = blocks.get(i);
+            if (row.kind() == 0 && row.snapshot() == 0) {
+                Block b = Block.getBlockFromName(row.registryName());
+                if (b == null || b.hasTileEntity(row.meta() & 15)) {
+                    if (supported == null) supported = new ArrayList<>(blocks.subList(0, i));
+                    missingTiles++;
+                    continue;
+                }
+            }
+            if (supported != null) supported.add(row);
+        }
+        if (supported != null) offsets = supported;
         viewPlaneGizmo.reset();
         gizmo.reset();
         planeGizmo.reset();
@@ -258,6 +299,9 @@ public class ClipboardPlacementState
         volumePreview = false;
         MirrorOrigin.PASTE.clear();
         active = false;
+        pending = null;
+        missingTiles = 0;
+        allowPartial = false;
         command.reset();
         history.clear();
         offsets = null;

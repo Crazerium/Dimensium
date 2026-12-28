@@ -65,6 +65,7 @@ public final class SelectionExport {
         long revision = sel.renderVersion;
         var coords = sel.getSelectedBlocks().iterator();
         List<TileVisuals.Box> boxes = new ArrayList<>();
+        var textures = new ObjTextures();
         var region = miex ? new MiExExport() : null;
         var shapeCache = new java.util.HashMap<net.minecraft.nbt.NBTTagCompound, List<TileVisuals.Box>>();
         BlockColorCache.INSTANCE.init();
@@ -104,6 +105,12 @@ public final class SelectionExport {
                                     0,
                                     rgb,
                                     b.mesh()));
+                            if (b.rgb() < 0)
+                                textures.capture(
+                                        boxes.get(boxes.size() - 1),
+                                        Block.getBlockFromName(b.material()),
+                                        b.meta(),
+                                        false);
                         }
                     }
                     if (boxes.size() == start) {
@@ -112,6 +119,7 @@ public final class SelectionExport {
                             collisionShape(world, block, at, x, y, z, rgb, boxes);
                         if (boxes.size() == start)
                             boxes.add(new TileVisuals.Box(x, y, z, x + 16, y + 16, z + 16, "", 0, rgb));
+                        for (int i = start; i < boxes.size(); i++) textures.capture(boxes.get(i), block, meta, true);
                     }
                     if (region != null) {
                         var biome = world.getBiomeGenForCoords(at.x(), at.z());
@@ -155,7 +163,8 @@ public final class SelectionExport {
                             try (var obj = Files.newBufferedWriter(folder.resolve("selection.obj"));
                                     var mtl = Files.newBufferedWriter(folder.resolve("selection.mtl"));
                                     var ids = Files.newBufferedWriter(folder.resolve("block-ids.json"))) {
-                                write(boxes, obj, mtl);
+                                textures.write(folder, mtl);
+                                write(boxes, obj, mtl, textures);
                                 new Gson().toJson(names, ids);
                             }
                             if (region != null) region.write(folder);
@@ -219,6 +228,15 @@ public final class SelectionExport {
     }
 
     static void write(List<TileVisuals.Box> boxes, Writer obj, Writer mtl) throws IOException {
+        write(boxes, obj, mtl, new ObjTextures());
+    }
+
+    private static final int[] SIDES = {4, 5, 0, 1, 2, 3};
+    private static final int[][] CROSSED = {{0, 5, 7, 2}, {4, 1, 3, 6}};
+
+    static void write(List<TileVisuals.Box> boxes, Writer obj, Writer mtl, ObjTextures textures) throws IOException {
+        int vt = 1;
+        String previous = "";
         obj.write("mtllib selection.mtl\n");
         var materials = new HashSet<Integer>();
         int base = 1;
@@ -234,11 +252,21 @@ public final class SelectionExport {
                         + ((rgb & 255) / 255f)
                         + "\n");
             }
-            obj.write("usemtl c" + rgb + "\n");
+
             if (box.mesh() != null && !box.mesh().triangles().isEmpty()) {
                 for (var face : box.mesh().triangles()) {
+                    int texture = textures.face(box, face.side());
+                    String material = texture == 0 ? "c" + rgb : "t" + texture;
+                    if (!previous.equals(material)) obj.write("usemtl " + material + "\n");
+                    previous = material;
+                    StringBuilder indices = new StringBuilder("f");
                     for (int i = 0; i < 3; i++) {
                         var p = face.vertex(i);
+                        indices.append(' ').append(base + i);
+                        if (texture != 0) {
+                            obj.write("vt " + p.u(face.side()) + " " + (1 - p.v(face.side())) + "\n");
+                            indices.append('/').append(vt++);
+                        }
                         obj.write("v " + (Math.floorDiv(box.x(), 16) + p.x())
                                 + " "
                                 + (Math.floorDiv(box.y(), 16) + p.y())
@@ -246,7 +274,7 @@ public final class SelectionExport {
                                 + (Math.floorDiv(box.z(), 16) + p.z())
                                 + "\n");
                     }
-                    obj.write("f " + base + " " + (base + 1) + " " + (base + 2) + "\n");
+                    obj.write(indices + "\n");
                     base += 3;
                 }
                 continue;
@@ -257,9 +285,27 @@ public final class SelectionExport {
                 double z = ((i & 4) == 0 ? box.z() : box.maxZ()) / 16.0;
                 obj.write("v " + x + " " + y + " " + z + "\n");
             }
-            for (int[] f : FACES)
-                obj.write(
-                        "f " + (base + f[0]) + " " + (base + f[1]) + " " + (base + f[2]) + " " + (base + f[3]) + "\n");
+            boolean plant = textures.plant(box);
+            int[][] faces = plant ? CROSSED : FACES;
+            for (int j = 0; j < faces.length; j++) {
+                int side = plant ? 3 : SIDES[j];
+                int texture = textures.face(box, side);
+                String material = texture == 0 ? "c" + rgb : "t" + texture;
+                if (!previous.equals(material)) obj.write("usemtl " + material + "\n");
+                previous = material;
+                var indices = new StringBuilder("f");
+                for (int index : faces[j]) {
+                    indices.append(' ').append(base + index);
+                    if (texture == 0) continue;
+                    var p = new LittleMesh.Vertex(
+                            ((index & 1) == 0 ? box.x() & 15 : (box.maxX() - 1 & 15) + 1) / 16.0,
+                            ((index & 2) == 0 ? box.y() & 15 : (box.maxY() - 1 & 15) + 1) / 16.0,
+                            ((index & 4) == 0 ? box.z() & 15 : (box.maxZ() - 1 & 15) + 1) / 16.0);
+                    obj.write("vt " + p.u(side) + " " + (1 - p.v(side)) + "\n");
+                    indices.append('/').append(vt++);
+                }
+                obj.write(indices + "\n");
+            }
             base += 8;
         }
     }

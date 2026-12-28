@@ -78,6 +78,11 @@ public class SelectionExportTest {
                         854,
                         "Test");
             export.write(temp);
+            try (var zip =
+                    new java.util.zip.ZipFile(temp.resolve("Dimensium-MiEx.zip").toFile())) {
+                assertTrue(zip.getEntry("pack.mcmeta") != null);
+                assertTrue(zip.getEntry("translation/minecraft/java/block_ids.json") != null);
+            }
             var region = new net.minecraft.world.chunk.storage.RegionFile(
                     temp.resolve("world/region/r.0.0.mca").toFile());
             try (var in = region.getChunkDataInputStream(0, 0)) {
@@ -140,5 +145,37 @@ public class SelectionExportTest {
         var mesh = LittleMesh.surface(faces);
         assertEquals(8, mesh.triangles().size());
         assertEquals(mesh, LittleMesh.surface(faces));
+    }
+
+    @Test
+    public void crossedPlantsExportUvCoordinatesAndAlphaMasks() throws Exception {
+        var textures = new ObjTextures();
+        var box = new TileVisuals.Box(0, 0, 0, 16, 16, 16, "", 0, 0xffff00);
+        var image = new java.awt.image.BufferedImage(2, 2, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        image.setRGB(0, 0, 0xff123456);
+        int id = textures.add(image);
+        textures.assign(box, new int[] {id, id, id, id, id, id}, true);
+        var temp = java.nio.file.Files.createTempDirectory("obj");
+        try {
+            var obj = new StringWriter();
+            var mtl = new StringWriter();
+            textures.write(temp, mtl);
+            SelectionExport.write(java.util.Collections.singletonList(box), obj, mtl, textures);
+            assertTrue(mtl.toString().contains("map_Kd textures/t1.png"));
+            assertTrue(mtl.toString().contains("map_d textures/t1_alpha.png"));
+            assertEquals(
+                    0xff123456,
+                    javax.imageio.ImageIO.read(temp.resolve("textures/t1.png").toFile())
+                            .getRGB(0, 0));
+            assertEquals(2, obj.toString().split("\nf ").length - 1);
+            assertTrue(obj.toString().contains("f 1/1 6/2 8/3 3/4"));
+            assertTrue(obj.toString().contains("f 5/5 2/6 4/7 7/8"));
+        } finally {
+            try (var paths = java.nio.file.Files.walk(temp)) {
+                for (var path :
+                        paths.sorted(java.util.Comparator.reverseOrder()).toArray(java.nio.file.Path[]::new))
+                    java.nio.file.Files.deleteIfExists(path);
+            }
+        }
     }
 }

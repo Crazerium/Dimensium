@@ -36,7 +36,11 @@ The Stamp tool scatters blueprint instances with a brush. After loading a bluepr
 
 ## Storage
 
-Blueprints are stored in `.minecraft/dimensium/blueprints/`. Share the `.dblueprint` file with other players. The optional thumbnail is stored alongside it as `.dblueprint.png`.
+Blueprints are stored in `.minecraft/dimensium/blueprints/`. When the editor captures a preview it saves one `.dbp.png` file. A file manager can display the image, and Dimensium reads the structure from a private PNG chunk. Share the original file or a ZIP. Image editors and chat services that re-encode images can strip the structure. Older Dimensium versions cannot import this format.
+
+The editor still reads standalone `.dblueprint` files and their optional `.dblueprint.png` thumbnails. Saves without a preview use the standalone format. Opening an older file leaves it untouched.
+
+For an older blueprint missing required block data, review the omitted count and preview in **Clipboard**. Enable **Allow partial paste** to place only the available blocks. The editor leaves the omitted positions alone. A missing tile archive cannot be reconstructed from a block ID.
 
 The registry watches the directory and reloads headers on a background thread when the directory changes, so adding or removing files on disk is reflected without restarting the game.
 

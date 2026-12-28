@@ -258,4 +258,50 @@ public class BlueprintIOTest {
         org.junit.Assert.assertNull(mesh.finish());
         org.junit.Assert.assertThrows(IllegalArgumentException.class, mesh::end);
     }
+
+    @Test
+    public void embeddedPreviewIsReadableAsPngAndSurvivesEditsAndBothImports() throws Exception {
+        var root = folder.newFolder("library");
+        var image = new java.awt.image.BufferedImage(3, 2, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        image.setRGB(1, 1, 0xff123456);
+        var bytes = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(image, "png", bytes);
+        var bp = new Blueprint(
+                "Тест",
+                Collections.emptyList(),
+                Vec3DInt.ONE,
+                Collections.singletonList(new ClipboardBlock(Vec3DInt.ZERO, "mod:tile", 0, 1)),
+                bytes.toByteArray(),
+                new byte[] {1, 2, 3});
+        BlueprintIO.save(bp, root);
+        File file = new File(root, "Тест.dbp.png");
+        assertEquals(1, root.list().length);
+        assertEquals(0xff123456, javax.imageio.ImageIO.read(file).getRGB(1, 1));
+        assertThrows(FileAlreadyExistsException.class, () -> BlueprintIO.save(blueprint("Тест", 0), root));
+        var legacy = new File(root, "old.dblueprint");
+        BlueprintIO.save(blueprint("old", 0), root);
+        assertThrows(FileAlreadyExistsException.class, () -> BlueprintIO.rename(legacy, "Тест"));
+        assertThrows(FileAlreadyExistsException.class, () -> BlueprintIO.rename(file, "old"));
+        assertTrue(BlueprintIO.sidecarFor(legacy).delete());
+        assertTrue(legacy.delete());
+        var renamed = BlueprintIO.rename(file, "Дом");
+        var moved = BlueprintIO.organize(renamed, root, "Папка", Collections.singletonList("зелёный"));
+        assertArrayEquals(bytes.toByteArray(), BlueprintIO.previewBytes(moved));
+        assertEquals(Collections.singletonList(moved.getCanonicalFile()), BlueprintIO.scanBlueprints(root));
+        assertEquals("Дом", BlueprintIO.loadHeader(moved).name());
+        var copy = BlueprintPack.importDrop(root.toPath(), moved.toPath());
+        var zip = BlueprintPack.export(root.toPath(), Collections.singletonList(moved));
+        var pack = BlueprintPack.importDrop(
+                root.toPath(), root.toPath().resolve("export").resolve(zip));
+        for (var path : Arrays.asList(copy, pack.resolve("Папка/Дом.dbp.png"))) {
+            var result = BlueprintIO.load(path.toFile());
+            assertEquals(Collections.singletonList("зелёный"), result.tags());
+            assertArrayEquals(bp.tileArchive(), result.tileArchive());
+            assertEquals(bp.offsets(), result.offsets());
+        }
+        byte[] damaged = Files.readAllBytes(copy);
+        damaged[damaged.length - 16] ^= 1;
+        Files.write(copy, damaged);
+        assertThrows(java.io.IOException.class, () -> BlueprintIO.load(copy.toFile()));
+    }
 }

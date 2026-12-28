@@ -24,7 +24,7 @@ public final class ViewportState {
     int texId = -1;
     int texW, texH;
 
-    // Content rect of this viewport's image area in scaled GUI pixels, updated each frame by ViewportPanel.
+    // Content rect of this viewport's image area in physical pixels, updated each frame by ViewportPanel.
     public float contentX = 0, contentY = 0, contentW = 1, contentH = 1;
 
     /**
@@ -33,10 +33,9 @@ public final class ViewportState {
      */
     public double cursorToNdcX(double cursorX, int scaledW) {
         int sf = guiScaleFactor();
-        double physCursorX = cursorX * sf;
-        double physW = scaledW * sf;
-        if (ViewState.INSTANCE.flipCanvas) physCursorX = (physW - 1) - physCursorX;
-        return -(physCursorX - (contentX + contentW * 0.5)) / (physW * 0.5);
+        int width = Minecraft.getMinecraft().displayWidth;
+        return cursorNdc(
+                cursorX * sf, contentX, contentW, width > 0 ? width : scaledW * sf, ViewState.INSTANCE.flipCanvas);
     }
 
     /**
@@ -45,9 +44,13 @@ public final class ViewportState {
      */
     public double cursorToNdcY(double cursorY, int scaledH) {
         int sf = guiScaleFactor();
-        double physCursorY = cursorY * sf;
-        double physH = scaledH * sf;
-        return -(physCursorY - (contentY + contentH * 0.5)) / (physH * 0.5);
+        int height = Minecraft.getMinecraft().displayHeight;
+        return cursorNdc(cursorY * sf, contentY, contentH, height > 0 ? height : scaledH * sf, false);
+    }
+
+    public static double cursorNdc(double physical, double start, double extent, int display, boolean flipped) {
+        double delta = physical - (start + extent * .5);
+        return (flipped ? 2 : -2) * delta / Math.max(1, display);
     }
 
     private static int guiScaleFactor() {

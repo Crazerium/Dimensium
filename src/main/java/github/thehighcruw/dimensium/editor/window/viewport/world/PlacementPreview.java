@@ -5,6 +5,7 @@
 package github.thehighcruw.dimensium.editor.window.viewport.world;
 
 import github.thehighcruw.dimensium.editor.history.TileMaterial;
+import github.thehighcruw.dimensium.editor.history.TileVisuals;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import github.thehighcruw.dimensium.tool.ChangeProposal;
 import java.util.ArrayList;
@@ -14,13 +15,14 @@ import org.lwjgl.opengl.GL11;
 
 /**
  * Cache one stable, unmasked clipboard preview. Its proposal is replaced on each transform.
- * Only plain cubes and generated RGB cubes have bounded geometry and no live tile dependencies.
+ * Cull interior cells only for solid cubes. Keep all positions for a mixed, bounded preview.
  */
 final class PlacementPreview {
 
     private ChangeProposal current;
     private int list;
     private boolean eligible;
+    private long revision;
 
     void retain(ChangeProposal preview) {
         if (current == null || current == preview) return;
@@ -33,7 +35,18 @@ final class PlacementPreview {
     private static final int MAX_SURFACE = 131072;
 
     static boolean cacheable(ChangeProposal proposal) {
-        return solid(proposal) && surface(proposal, Vec3DInt.ZERO) != null;
+        return geometry(proposal, Vec3DInt.ZERO) != null;
+    }
+
+    static List<Vec3DInt> geometry(ChangeProposal proposal, Vec3DInt origin) {
+        if (solid(proposal)) return surface(proposal, origin);
+        if (proposal.proposed.size() > MAX_SURFACE) return null;
+        var positions = new ArrayList<Vec3DInt>(proposal.proposed.size());
+        for (var entry : proposal.proposed.entrySet()) {
+            if (entry.getValue()[0] == 0) return null;
+            positions.add(ChangeProposal.unpackKey(entry.getKey()).minus(origin));
+        }
+        return positions;
     }
 
     private static boolean solid(ChangeProposal proposal) {
@@ -69,15 +82,16 @@ final class PlacementPreview {
     }
 
     boolean draw(ChangeProposal preview, Vec3DInt origin, java.util.function.Consumer<List<Vec3DInt>> render) {
-        if (current != preview) {
-            retain(preview);
+        long version = TileVisuals.INSTANCE.revision();
+        if (current != preview || revision != version) {
+            retain(null);
             current = preview;
-            eligible = solid(preview);
-            return false;
+            revision = version;
+            eligible = true;
         }
         if (!eligible) return false;
         if (list == 0) {
-            var positions = surface(preview, origin);
+            var positions = geometry(preview, origin);
             if (positions == null) {
                 eligible = false;
                 return false;

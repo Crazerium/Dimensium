@@ -39,6 +39,7 @@ import java.util.List;
 import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.World;
+import org.lwjgl.input.Keyboard;
 
 @SideOnly(Side.CLIENT)
 public final class EditorActions {
@@ -250,7 +251,14 @@ public final class EditorActions {
         if (!sel.hasSelection()) return;
         long version = sel.renderVersion;
         BlockSender.sendFiltered(
-                SelectionOps.selectionToAirOps(sel), false, I18n.format("dimensium.action.erase"), (tx, done) -> {
+                SelectionOps.selectionToAirOps(
+                        sel,
+                        DimensiumConfig.forceErase
+                                || Keyboard.isKeyDown(Keyboard.KEY_LSHIFT)
+                                || Keyboard.isKeyDown(Keyboard.KEY_RSHIFT)),
+                false,
+                I18n.format("dimensium.action.erase"),
+                (tx, done) -> {
                     if (sel.renderVersion == version) sel.clearSelection();
                 });
     }
@@ -313,7 +321,9 @@ public final class EditorActions {
         SelectionState sel = SelectionState.INSTANCE;
         if (sel.clipboard == null || sel.clipboard.isEmpty()) return;
         placement.start(sel, CameraTarget.pastePosition(sel.clipDim), Minecraft.getMinecraft().theWorld);
-        StatusBar.INSTANCE.showMessage("dimensium.clipboard.place");
+        if (placement.missingTiles > 0)
+            StatusBar.INSTANCE.showMessage("dimensium.clipboard.missingTiles", placement.missingTiles);
+        else StatusBar.INSTANCE.showMessage("dimensium.clipboard.place");
     }
 
     public static void drain() {

@@ -134,11 +134,13 @@ public record Blueprint(
         int count = tileCount();
         int first = firstHandle();
         if (first < 0) return false;
+        int missing = 0;
         Map<Long, SelectionState.BlockData> clipboard = new HashMap<>(offsets.size());
         for (ClipboardBlock o : offsets) {
             Block block = Block.getBlockFromName(o.registryName());
             if (block == null || block == Blocks.air) {
                 if (count > 0) return false;
+                if (!"minecraft:air".equals(o.registryName())) missing++;
                 continue;
             }
             int key = o.snapshot() == 0 ? 0 : first + o.snapshot() - 1;
@@ -149,6 +151,7 @@ public record Blueprint(
         sel.clipboard = clipboard;
         sel.clipDim = clipDim;
         sel.clipboardVersion++;
+        sel.markMissingBlocks(missing);
         return true;
     }
 }

@@ -59,7 +59,7 @@ public class BlockSender {
 
         final Map<Integer, java.util.function.BiConsumer<Integer, List<int[]>>> onApplied = new ConcurrentHashMap<>();
         final Map<Integer, List<int[]>> awaitingCompletion = new ConcurrentHashMap<>();
-        final Map<Integer, java.util.function.Consumer<Boolean>> moves = new ConcurrentHashMap<>();
+        final Map<Integer, java.util.function.Consumer<Boolean>> placements = new ConcurrentHashMap<>();
         final Map<Integer, Runnable> replayed = new ConcurrentHashMap<>();
         final Map<Integer, List<int[]>> pendingAfterOps = new ConcurrentHashMap<>();
         // History only keeps placements. Retain the guarded source rows until preflight
@@ -141,7 +141,7 @@ public class BlockSender {
 
     public static List<int[]> takeAfterOps(int txId) {
         List<int[]> ops = session.finishPreflight(txId);
-        if (ops != null && (session.onApplied.containsKey(txId) || session.moves.containsKey(txId)))
+        if (ops != null && (session.onApplied.containsKey(txId) || session.placements.containsKey(txId)))
             session.awaitingCompletion.put(txId, ops);
         return ops;
     }
@@ -252,19 +252,19 @@ public class BlockSender {
         };
     }
 
-    /** A masked Move must be accepted in full, including the source removals. */
-    public static void sendMove(List<int[]> ops, String action, java.util.function.Consumer<Boolean> finished) {
+    /** Report success only after the server has applied every row of a Move or Paste. */
+    public static void sendPlacement(List<int[]> ops, String action, java.util.function.Consumer<Boolean> finished) {
         int txId = TRANSACTION_ID_GEN.incrementAndGet();
         Session target = session;
-        target.moves.put(txId, finished);
+        target.placements.put(txId, finished);
         SEND_EXECUTOR.submit(() -> target.stageChunks(ops, action, txId, false));
     }
 
     public static void applied(int txId, int count) {
         var callback = session.onApplied.remove(txId);
         var ops = session.awaitingCompletion.remove(txId);
-        var move = session.moves.remove(txId);
-        if (move != null) move.accept(ops != null && count == ops.size());
+        var placement = session.placements.remove(txId);
+        if (placement != null) placement.accept(ops != null && count == ops.size());
         else if (callback != null && ops != null && count == ops.size()) callback.accept(txId, ops);
     }
 

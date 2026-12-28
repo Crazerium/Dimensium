@@ -14,17 +14,17 @@ import org.junit.Test;
 public class PlacementPreviewTest {
 
     @Test
-    public void cacheOnlyUsesBoundedGeometryWithoutSnapshotsOrRemovals() {
+    public void cacheKeepsMixedCellsButRejectsRemovalsAndOversizeSurfaces() {
         var preview = ChangeProposal.forPreview();
         var rgb = new int[] {1, 0, 0x123456, TileMaterial.RGB};
         for (long i = 0; i < 65536; i++) preview.proposed.put(i, rgb);
         assertTrue(PlacementPreview.cacheable(preview));
         preview.proposed.put(0L, new int[] {1, 0, 25});
-        assertFalse(PlacementPreview.cacheable(preview));
+        assertTrue(PlacementPreview.cacheable(preview));
         preview.proposed.put(0L, new int[] {0, 0});
         assertFalse(PlacementPreview.cacheable(preview));
         preview.proposed.put(0L, new int[] {1, 0, 12, TileMaterial.SHAPE});
-        assertFalse(PlacementPreview.cacheable(preview));
+        assertTrue(PlacementPreview.cacheable(preview));
         for (long i = 0; i <= 131072; i++) preview.proposed.put(i, rgb);
         assertFalse(PlacementPreview.cacheable(preview));
     }
