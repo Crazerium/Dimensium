@@ -1,0 +1,105 @@
+/*
+ * Copyright (c) 2026 TheHighcruw
+ * SPDX-License-Identifier: MIT
+ */
+package github.thehighcruw.dimensium.editor.history;
+
+import github.thehighcruw.dimensium.editor.handler.EditorWork;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.util.concurrent.CompletableFuture;
+
+/** Single producer and one outstanding disk batch. No world reads or GL calls on worker threads. */
+final class ObjStream {
+
+    private final Path root;
+    private final SelectionExport.Cursor cursor = new SelectionExport.Cursor();
+    private final ObjTextures textures;
+    private CompletableFuture<Void> tail = CompletableFuture.completedFuture(null);
+    private Path folder;
+    private boolean started;
+
+    ObjStream(Path root, ObjTextures textures) {
+        this.root = root;
+        this.textures = textures;
+    }
+
+    boolean ready() {
+        var part = textures.batch;
+        if (part.boxes.size() < 1024 && part.polygons.size() < 4096) return true;
+        if (!tail.isDone()) return false;
+        if (tail.isCompletedExceptionally()) {
+            EditorWork.cancel();
+            return false;
+        }
+        submit();
+        return true;
+    }
+
+    boolean empty() {
+        return !started && textures.batch.boxes.isEmpty() && textures.batch.polygons.isEmpty();
+    }
+
+    private void submit() {
+        var part = textures.batch;
+        textures.batch = new ObjBatch();
+        started = true;
+        tail = tail.thenRunAsync(() -> {
+            try {
+                if (folder == null) folder = Files.createTempDirectory(Files.createDirectories(root), "selection-");
+                try (var obj = Files.newBufferedWriter(
+                                folder.resolve("selection.obj.part"),
+                                StandardOpenOption.CREATE,
+                                StandardOpenOption.APPEND);
+                        var mtl = Files.newBufferedWriter(
+                                folder.resolve("selection.mtl.part"),
+                                StandardOpenOption.CREATE,
+                                StandardOpenOption.APPEND)) {
+                    SelectionExport.writeBatch(part.boxes, obj, mtl, part, cursor);
+                    part.polygons(obj, cursor);
+                }
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        });
+    }
+
+    CompletableFuture<Path> finish(java.util.Map<Integer, String> names, MiExExport region, ObjEntities entities) {
+        submit();
+        return tail.thenApplyAsync(unused -> {
+            try {
+                try (var mtl = Files.newBufferedWriter(
+                                folder.resolve("selection.mtl.part"), StandardOpenOption.APPEND);
+                        var ids = Files.newBufferedWriter(folder.resolve("block-ids.json"))) {
+                    mtl.write("newmtl untextured\nKd 0.7 0.7 0.7\n");
+                    textures.write(folder, mtl);
+                    new com.google.gson.Gson().toJson(names, ids);
+                }
+                entities.write(folder);
+                if (region != null) region.write(folder);
+                Files.move(folder.resolve("selection.mtl.part"), folder.resolve("selection.mtl"));
+                Files.move(folder.resolve("selection.obj.part"), folder.resolve("selection.obj"));
+                return folder;
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        });
+    }
+
+    void abort() {
+        tail.whenCompleteAsync((unused, error) -> {
+            if (error != null) github.thehighcruw.dimensium.Dimensium.logger.warn("OBJ batch failed", error);
+            if (folder == null) return;
+            try {
+                Files.deleteIfExists(folder.resolve("selection.obj.part"));
+                Files.deleteIfExists(folder.resolve("selection.mtl.part"));
+                Files.deleteIfExists(folder);
+            } catch (IOException ex) {
+                github.thehighcruw.dimensium.Dimensium.logger.warn("Cannot clear incomplete OBJ", ex);
+            }
+        });
+    }
+}

@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.handler;
 
 import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.DimensiumEditorMode;
+import github.thehighcruw.dimensium.editor.clipboard.ClipboardReport;
 import github.thehighcruw.dimensium.editor.history.TileArchive;
 import github.thehighcruw.dimensium.editor.history.TileVisuals;
 import github.thehighcruw.dimensium.editor.overlay.StatusBar;
@@ -201,6 +202,14 @@ public final class RemoteSelection {
 
     public static boolean request(
             boolean allowEmpty, MaskNode mask, Consumer<Map<Long, SelectionState.BlockData>> receive) {
+        return request(allowEmpty, mask, receive, null);
+    }
+
+    private static boolean request(
+            boolean allowEmpty,
+            MaskNode mask,
+            Consumer<Map<Long, SelectionState.BlockData>> receive,
+            ClipboardReport partial) {
         var sel = SelectionState.INSTANCE;
         if (!sel.hasSelection()
                 || sel.size() > 4194304
@@ -212,6 +221,8 @@ public final class RemoteSelection {
         }
         var job = new RemoteSelection(receive);
         job.allowEmpty = allowEmpty;
+        job.partial = partial;
+        job.copying = partial != null;
         if (mask != null) {
             job.mask = mask;
             job.sampling = true;
@@ -258,13 +269,15 @@ public final class RemoteSelection {
         corner = slices.keySet().iterator().next();
         id = --sequence;
         requested = slices.remove(corner);
-        PacketHandler.CHANNEL.sendToServer(PacketCaptureRequest.slice(
+        var slice = PacketCaptureRequest.slice(
                 id,
                 corner,
                 requested,
                 sampling ? 0 : first + captured,
                 sampling ? 0 : TileArchive.MAX_TILES - captured,
-                !sampling && DimensiumConfig.trustedTileNbt));
+                !sampling && DimensiumConfig.trustedTileNbt);
+        slice.partial = partial != null;
+        PacketHandler.CHANNEL.sendToServer(slice);
         StatusBar.INSTANCE.showMessage("dimensium.remote.progress", total - slices.size(), total);
     }
 
@@ -278,7 +291,22 @@ public final class RemoteSelection {
         if (job == null || !job.waiting || job.first != first || job.captured != count) return false;
         var data = job.receiver.receive(packet);
         if (data != null) {
-            if (data.length == 0) job.fail("dimensium.work.tile_archive");
+            if (data.length == 0 && job.partial != null && job.current()) {
+                // An incomplete linked group cannot be split out of a signed archive.
+                job.blocks.entrySet().removeIf(e -> {
+                    var b = e.getValue();
+                    if (b.snapshot() == 0) return false;
+                    job.partial.add(
+                            Block.blockRegistry.getNameForObject(b.block()),
+                            b.meta(),
+                            SelectionState.unpack(e.getKey()).minus(job.selection.min()),
+                            false);
+                    return true;
+                });
+                job.captured = 0;
+                if (job.blocks.isEmpty()) job.fail("dimensium.work.tile_archive");
+                else job.finish(null);
+            } else if (data.length == 0) job.fail("dimensium.work.tile_archive");
             else job.finish(data);
         }
         return true;
@@ -293,6 +321,21 @@ public final class RemoteSelection {
     }
 
     private boolean copying;
+    private ClipboardReport partial;
+
+    public static boolean copyAvailable() {
+        var report = new ClipboardReport();
+        return request(
+                false,
+                null,
+                blocks -> {
+                    copy(false, blocks);
+                    SelectionState.INSTANCE.markMissingBlocks(report);
+                    StatusBar.INSTANCE.showMessage(
+                            "dimensium.clipboard.available_result", blocks.size(), report.missing());
+                },
+                report);
+    }
 
     public static boolean requestCopy(boolean cut) {
         var previous = pending;
@@ -349,6 +392,25 @@ public final class RemoteSelection {
             var p = Vec3DInt.from(row[0], row[1], row[2]);
             Block block = Block.getBlockById(row[3]);
             int handle = row.length > 5 ? row[5] : 0;
+            if (request.partial != null) {
+                var local = p.minus(origin);
+                if ((local.x() | local.z()) >>> 4 != 0
+                        || local.y() >>> 8 != 0
+                        || block == null
+                        || !request.requested.get(local.toIndex(SIZE))) {
+                    request.fail("dimensium.remote.failed");
+                    return;
+                }
+                request.requested.clear(local.toIndex(SIZE));
+                if (handle == -1) {
+                    request.partial.add(
+                            Block.blockRegistry.getNameForObject(block),
+                            row[4],
+                            p.minus(request.selection.min()),
+                            false);
+                    continue;
+                }
+            }
             if (request.mask != null) {
                 var local = p.minus(origin);
                 if ((local.x() | local.z()) >>> 4 != 0

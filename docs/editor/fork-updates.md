@@ -29,6 +29,15 @@ title: Fork updates
 | 0.20.0 | Persistent inventory links for tile materials, snapshot recovery, improved LittleTiles placement, ArchitectureCraft geometry and multiple Block Reel routes. |
 | 0.21.0 | LiquidLogged startup compatibility. |
 | 0.22.0 | Viewport alignment, ArchitectureCraft previews, paste recovery, PNG blueprints and textured OBJ export. |
+| 0.23.0 | Partial Copy and fixture recovery, section-based previews, part inspection and streaming OBJ export. |
+
+## Changes in 0.23.0
+
+- See [Blueprints](/editor/blueprints) for the partial Copy workflow and the list of recoverable fixtures. New copies keep lamp configuration without duplicating energy or transferring lighting coordinates.
+- Moving a paste preview reuses sections when their relative geometry is unchanged. Large previews build visible sections over several frames. A destination mask also filters hover results. Point through openings in LittleTiles or ArchitectureCraft geometry to inspect the part behind them.
+- Choose **Export selection to OBJ** for Blender. The exporter writes batches under `dimensium/exports`. Keep `selection.obj`, `selection.mtl` and `textures/` together. The 100,000-cell or part cap applies only to experimental MiEx export. Large OBJ files can require considerable disk space.
+- After importing the OBJ, open the exported `animate.py` in Blender's Text Editor and run it to enable sprite animations. Run it again after reopening the file. The script uses the frame order and durations in `animations.json`. Static imports use the first frame. The files are included only when animations are present.
+- OBJ includes available sprite colours, connected textures exposed by the active renderer, supported block quads, paintings, items and living models. Custom renderers can fall back to approximate geometry or colours. Unsupported entities get point markers and entries in `entities.json`. Player models, entity NBT, live networks and machine contents are excluded.
 
 ## Changes in 0.22.0
 

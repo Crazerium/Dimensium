@@ -4,6 +4,11 @@ All notable changes to Dimensium will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com). Run `scripts/release.sh <version>` to cut a release.
 
 ## [Unreleased]
+### Editor changes for 0.23.0
+- Add opt-in partial Copy with a per-block report and a separate confirmation before Paste. Recover empty fixtures in older blueprints and preserve portable settings for FloodLights, Ender IO and Galacticraft lamps.
+- Reuse large paste meshes when moving, build visible sections incrementally and skip empty space during transforms. Hover individual LittleTiles and ArchitectureCraft parts through the current destination mask.
+- Stream OBJ exports beyond 100,000 parts. Include entity models or markers, block renderer geometry, tinted sprites and optional Blender animation support.
+
 ### Editor changes for 0.22.0
 - Keep the viewport and cursor aligned when resizing panels. Draw ArchitectureCraft previews from geometry and cache large mixed paste previews.
 - Keep paste controls on failed edits, inspect preview blocks in the status bar and offer partial placement for older blueprints with missing block data.

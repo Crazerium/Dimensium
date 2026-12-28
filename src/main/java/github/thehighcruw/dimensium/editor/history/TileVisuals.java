@@ -8,6 +8,7 @@ import com.github.bsideup.jabel.Desugar;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.Dimensium;
+import github.thehighcruw.dimensium.editor.blueprint.ArchitectureThumbnail;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -118,6 +119,16 @@ public final class TileVisuals {
 
     private final Map<Long, Visual> rotated = new LinkedHashMap<>();
     private int rotatedBoxes;
+    private final Map<NBTTagCompound, List<Box>> shapeGeometry = new LinkedHashMap<>();
+
+    public List<Box> geometry(Visual visual) {
+        var shape = visual.shape();
+        if (shape == null) return visual.parts();
+        if (shapeGeometry.size() >= 512 && !shapeGeometry.containsKey(shape))
+            shapeGeometry.remove(shapeGeometry.keySet().iterator().next());
+        return shapeGeometry.computeIfAbsent(shape, ArchitectureThumbnail::boxes);
+    }
+
     private final AtomicLong revision = new AtomicLong();
 
     public long revision() {
@@ -125,6 +136,7 @@ public final class TileVisuals {
     }
 
     public void clear() {
+        shapeGeometry.clear();
         revision.incrementAndGet();
         rotated.clear();
         rotatedBoxes = 0;
@@ -154,8 +166,17 @@ public final class TileVisuals {
         return visual;
     }
 
-    public static Visual material(Block target, int code, int value) {
+    public static Visual material(Block target, int code, int value, int meta) {
         String name = Block.blockRegistry.getNameForObject(target);
+        if (code == TileMaterial.EMPTY_FIXTURE) {
+            String type = TileMaterial.defaultTile(target.getClass().getName());
+            if (LampFixture.directional(type)) {
+                int side = LampFixture.ARC.equals(type) ? meta ^ 1 : LampFixture.ELECTRIC.equals(type) ? 1 : 3;
+                if (value > 0 && value < 48 && side >= 0 && side < 6) side = new TileTransform(value).facing(side);
+                return lamp(name, !TileSnapshots.FLOOD.equals(type), side);
+            }
+            return null;
+        }
         if (code == TileMaterial.RGB)
             return new Visual(
                     name,
@@ -187,10 +208,13 @@ public final class TileVisuals {
 
     static Visual describe(TileEntity tile) {
         String type = tile.getClass().getName();
-        if (!TileSnapshots.LITTLE.equals(type) && !TileSnapshots.ARCH.equals(type)) return null;
+        if (!TileSnapshots.LITTLE.equals(type) && !TileSnapshots.ARCH.equals(type) && !LampFixture.directional(type))
+            return null;
         try {
             var tag = TileSnapshots.extract(tile, false);
-            if (tag != null) return decode(Block.blockRegistry.getNameForObject(tile.getBlockType()), type, tag);
+            if (tag != null)
+                return decode(
+                        Block.blockRegistry.getNameForObject(tile.getBlockType()), type, tag, tile.getBlockMetadata());
         } catch (RuntimeException e) {
             Dimensium.logger.debug("Could not preview {}", type, e);
         }
@@ -221,8 +245,11 @@ public final class TileVisuals {
             Map<Integer, Visual> result = new HashMap<>();
             for (int i = 0; i < count; i++) {
                 var entry = entries.getCompoundTagAt(i);
-                Visual decoded =
-                        decode(entry.getString("block"), entry.getString("type"), entry.getCompoundTag("data"));
+                Visual decoded = decode(
+                        entry.getString("block"),
+                        entry.getString("type"),
+                        entry.getCompoundTag("data"),
+                        entry.getInteger("meta"));
                 if (decoded != null) result.put(i + 1, decoded);
             }
             return result;
@@ -231,7 +258,48 @@ public final class TileVisuals {
         }
     }
 
+    // A detached lamp cannot run its renderer or create beam helpers. Show its housing and lens only.
+    static Visual lamp(String block, boolean small, int direction) {
+        int inset = small ? 4 : 1;
+        int back = small ? 2 : 0;
+        int front = small ? 9 : 14;
+        var parts = new ArrayList<Box>();
+        for (int i = 0; i < 2; i++) {
+            int start = i == 0 ? back : front;
+            int end = i == 0 ? front : front + 1;
+            int lo = inset + i, hi = 16 - lo;
+            if ((direction & 1) == 0) {
+                int a = 16 - end;
+                end = 16 - start;
+                start = a;
+            }
+            String material = i == 0 ? "minecraft:iron_block" : "minecraft:glowstone";
+            parts.add(
+                    switch (direction) {
+                        case 0, 1 -> new Box(lo, start, lo, hi, end, hi, material, 0, -1);
+                        case 4, 5 -> new Box(start, lo, lo, end, hi, hi, material, 0, -1);
+                        default -> new Box(lo, lo, start, hi, hi, end, material, 0, -1);
+                    });
+        }
+        return new Visual(block, parts, null);
+    }
+
     static Visual decode(String block, String type, NBTTagCompound data) {
+        return decode(block, type, data, 0);
+    }
+
+    private static Visual decode(String block, String type, NBTTagCompound data, int meta) {
+        if (LampFixture.ARC.equals(type)) return meta >= 0 && meta < 6 ? lamp(block, true, meta ^ 1) : null;
+        if (LampFixture.ELECTRIC.equals(type)) {
+            int face = data.getShort("face");
+            return face >= 0 && face < 6 ? lamp(block, true, face ^ 1) : null;
+        }
+        if (TileSnapshots.FLOOD.equals(type) || TileSnapshots.SMALL_FLOOD.equals(type)) {
+            int direction = data.getByte("teDirection");
+            return direction >= 0 && direction < 6
+                    ? lamp(block, TileSnapshots.SMALL_FLOOD.equals(type), direction)
+                    : null;
+        }
         if (TileSnapshots.ARCH.equals(type)) {
             if (!data.hasKey("Shape", 99)
                     || !data.hasKey("BaseName", 8)

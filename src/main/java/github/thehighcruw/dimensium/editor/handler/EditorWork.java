@@ -30,13 +30,21 @@ public final class EditorWork {
     private static volatile EditorWork current;
     private static final long SLICE_NS = 3_000_000L;
     private final BooleanSupplier valid;
+    private final BooleanSupplier ready;
     private final IntConsumer visit;
     private final Runnable finish;
     private final Runnable abort;
     private final int total;
     private int processed;
 
-    private EditorWork(int total, BooleanSupplier valid, IntConsumer visit, Runnable finish, Runnable abort) {
+    private EditorWork(
+            int total,
+            BooleanSupplier valid,
+            BooleanSupplier ready,
+            IntConsumer visit,
+            Runnable finish,
+            Runnable abort) {
+        this.ready = ready;
         this.total = total;
         this.valid = valid;
         this.visit = visit;
@@ -49,8 +57,19 @@ public final class EditorWork {
     }
 
     public static void start(int total, BooleanSupplier valid, IntConsumer visit, Runnable finish, Runnable abort) {
+        startPaced(total, valid, null, visit, finish, abort);
+    }
+
+    /** A producer can yield its slice while a previous batch is still being written. */
+    public static void startPaced(
+            int total,
+            BooleanSupplier valid,
+            BooleanSupplier ready,
+            IntConsumer visit,
+            Runnable finish,
+            Runnable abort) {
         if (active() || total <= 0) return;
-        current = new EditorWork(total, valid, visit, finish, abort);
+        current = new EditorWork(total, valid, ready, visit, finish, abort);
         advance();
     }
 
@@ -79,7 +98,8 @@ public final class EditorWork {
         }
         long start = System.nanoTime();
         do {
-            int end = Math.min(task.total, task.processed + 256);
+            if (task.ready != null && !task.ready.getAsBoolean()) return;
+            int end = Math.min(task.total, task.processed + (task.ready == null ? 256 : 8));
             while (task.processed < end && current == task) task.visit.accept(task.processed++);
             if (task.processed == task.total) {
                 if (current != task) return;

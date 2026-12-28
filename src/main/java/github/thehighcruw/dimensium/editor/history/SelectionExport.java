@@ -4,7 +4,6 @@
  */
 package github.thehighcruw.dimensium.editor.history;
 
-import com.google.gson.Gson;
 import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.editor.blueprint.ArchitectureThumbnail;
 import github.thehighcruw.dimensium.editor.handler.EditorActions;
@@ -15,7 +14,6 @@ import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import java.io.IOException;
 import java.io.Writer;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -31,7 +29,7 @@ import net.minecraft.world.World;
 /** Snapshot on the game thread. The writer never touches a world, registry or renderer. */
 public final class SelectionExport {
 
-    private static final int LIMIT = 100000;
+    private static final int MIEX_LIMIT = 100000;
     private static CompletableFuture<Path> writing;
     private static final int[][] FACES = {
         {0, 4, 6, 2}, {1, 3, 7, 5}, {0, 1, 5, 4}, {2, 6, 7, 3}, {0, 2, 3, 1}, {4, 5, 7, 6}
@@ -55,8 +53,8 @@ public final class SelectionExport {
             StatusBar.INSTANCE.showMessage("dimensium.status.no_selection");
             return;
         }
-        if (sel.size() > LIMIT) {
-            StatusBar.INSTANCE.showMessage("dimensium.obj.limit", LIMIT);
+        if (miex && sel.size() > MIEX_LIMIT) {
+            StatusBar.INSTANCE.showMessage("dimensium.obj.limit", MIEX_LIMIT);
             return;
         }
         var mc = Minecraft.getMinecraft();
@@ -64,15 +62,20 @@ public final class SelectionExport {
         var origin = sel.min();
         long revision = sel.renderVersion;
         var coords = sel.getSelectedBlocks().iterator();
-        List<TileVisuals.Box> boxes = new ArrayList<>();
         var textures = new ObjTextures();
+        var stream = new ObjStream(mc.mcDataDir.toPath().resolve("dimensium/exports"), textures);
+        var entities = new ObjEntities();
+        var renderer = new ObjBlockRenderer(world, textures);
+        int[] partsCount = {0};
         var region = miex ? new MiExExport() : null;
         var shapeCache = new java.util.HashMap<net.minecraft.nbt.NBTTagCompound, List<TileVisuals.Box>>();
         BlockColorCache.INSTANCE.init();
-        EditorWork.start(
+        EditorWork.startPaced(
                 sel.size(),
                 () -> world == mc.theWorld && sel.renderVersion == revision,
+                stream::ready,
                 index -> {
+                    var boxes = textures.batch.boxes;
                     var at = SelectionState.unpack(coords.next());
                     if (!world.blockExists(at.x(), at.y(), at.z())) {
                         EditorWork.cancel();
@@ -80,11 +83,13 @@ public final class SelectionExport {
                         return;
                     }
                     Block block = world.getBlock(at.x(), at.y(), at.z());
-                    if (Block.getIdFromBlock(block) == 0) return;
+                    if (Block.getIdFromBlock(block) == 0
+                            || TileMaterial.auxiliaryLight(Block.blockRegistry.getNameForObject(block))) return;
                     int meta = world.getBlockMetadata(at.x(), at.y(), at.z());
                     var relative = at.minus(origin);
                     int x = relative.x() * 16, y = relative.y() * 16, z = relative.z() * 16;
                     var tile = block.hasTileEntity(meta) ? world.getTileEntity(at.x(), at.y(), at.z()) : null;
+                    boolean nativeModel = false;
                     var visual = tile == null ? null : TileVisuals.describe(tile);
                     int start = boxes.size();
                     if (visual != null) {
@@ -105,21 +110,22 @@ public final class SelectionExport {
                                     0,
                                     rgb,
                                     b.mesh()));
-                            if (b.rgb() < 0)
-                                textures.capture(
-                                        boxes.get(boxes.size() - 1),
-                                        Block.getBlockFromName(b.material()),
-                                        b.meta(),
-                                        false);
+                            textures.capture(
+                                    boxes.get(boxes.size() - 1),
+                                    Block.getBlockFromName(b.material()),
+                                    b.meta(),
+                                    b.rgb());
                         }
                     }
                     if (boxes.size() == start) {
+                        nativeModel = renderer.capture(block, at, relative);
+                        if (nativeModel && region == null) return;
                         int rgb = color(block, meta);
                         if (!block.isOpaqueCube() || !block.renderAsNormalBlock())
                             collisionShape(world, block, at, x, y, z, rgb, boxes);
                         if (boxes.size() == start)
                             boxes.add(new TileVisuals.Box(x, y, z, x + 16, y + 16, z + 16, "", 0, rgb));
-                        for (int i = start; i < boxes.size(); i++) textures.capture(boxes.get(i), block, meta, true);
+                        if (!nativeModel) renderer.material(block, meta, at, boxes, start);
                     }
                     if (region != null) {
                         var biome = world.getBiomeGenForCoords(at.x(), at.z());
@@ -137,14 +143,18 @@ public final class SelectionExport {
                                 z,
                                 biome.biomeID,
                                 biome.biomeName);
+                        partsCount[0] += boxes.size() - start;
+                        if (boxes.size() > start && nativeModel)
+                            boxes.subList(start, boxes.size()).clear();
                     }
-                    if (boxes.size() > LIMIT) {
+                    if (partsCount[0] > MIEX_LIMIT) {
                         EditorWork.cancel();
-                        StatusBar.INSTANCE.showMessage("dimensium.obj.limit", LIMIT);
+                        StatusBar.INSTANCE.showMessage("dimensium.obj.limit", MIEX_LIMIT);
                     }
                 },
                 () -> {
-                    if (boxes.isEmpty()) {
+                    entities.capture(world, sel, origin, textures);
+                    if (stream.empty()) {
                         StatusBar.INSTANCE.showMessage("dimensium.clipboard.empty");
                         return;
                     }
@@ -153,28 +163,14 @@ public final class SelectionExport {
                         if (entry instanceof Block b)
                             names.put(Block.getIdFromBlock(b), Block.blockRegistry.getNameForObject(b));
                     }
-                    Path root = mc.mcDataDir.toPath().resolve("dimensium/exports");
                     StatusBar.INSTANCE.showMessage("dimensium.obj.busy");
                     portable = miex;
-                    writing = CompletableFuture.supplyAsync(() -> {
-                        try {
-                            Files.createDirectories(root);
-                            Path folder = Files.createTempDirectory(root, "selection-");
-                            try (var obj = Files.newBufferedWriter(folder.resolve("selection.obj"));
-                                    var mtl = Files.newBufferedWriter(folder.resolve("selection.mtl"));
-                                    var ids = Files.newBufferedWriter(folder.resolve("block-ids.json"))) {
-                                textures.write(folder, mtl);
-                                write(boxes, obj, mtl, textures);
-                                new Gson().toJson(names, ids);
-                            }
-                            if (region != null) region.write(folder);
-                            return folder;
-                        } catch (IOException e) {
-                            throw new java.io.UncheckedIOException(e);
-                        }
-                    });
+                    writing = stream.finish(names, region, entities);
                 },
-                () -> StatusBar.INSTANCE.showMessage("dimensium.work.cancelled"));
+                () -> {
+                    stream.abort();
+                    StatusBar.INSTANCE.showMessage("dimensium.work.cancelled");
+                });
     }
 
     private static void collisionShape(
@@ -235,11 +231,26 @@ public final class SelectionExport {
     private static final int[][] CROSSED = {{0, 5, 7, 2}, {4, 1, 3, 6}};
 
     static void write(List<TileVisuals.Box> boxes, Writer obj, Writer mtl, ObjTextures textures) throws IOException {
-        int vt = 1;
-        String previous = "";
-        obj.write("mtllib selection.mtl\n");
-        var materials = new HashSet<Integer>();
-        int base = 1;
+        writeBatch(boxes, obj, mtl, textures.batch, new Cursor());
+    }
+
+    static final class Cursor {
+
+        int vt = 1, base = 1;
+        String previous = "", object = "blocks";
+        boolean header;
+        final HashSet<Integer> materials = new HashSet<>();
+    }
+
+    static void writeBatch(List<TileVisuals.Box> boxes, Writer obj, Writer mtl, ObjBatch textures, Cursor cursor)
+            throws IOException {
+        int vt = cursor.vt, base = cursor.base;
+        String previous = cursor.previous;
+        if (!cursor.header) {
+            obj.write("mtllib selection.mtl\no blocks\n");
+            cursor.header = true;
+        }
+        var materials = cursor.materials;
         for (var box : boxes) {
             int rgb = box.rgb();
             if (materials.add(rgb)) {
@@ -285,7 +296,7 @@ public final class SelectionExport {
                 double z = ((i & 4) == 0 ? box.z() : box.maxZ()) / 16.0;
                 obj.write("v " + x + " " + y + " " + z + "\n");
             }
-            boolean plant = textures.plant(box);
+            boolean plant = textures.plants.contains(box);
             int[][] faces = plant ? CROSSED : FACES;
             for (int j = 0; j < faces.length; j++) {
                 int side = plant ? 3 : SIDES[j];
@@ -308,5 +319,8 @@ public final class SelectionExport {
             }
             base += 8;
         }
+        cursor.base = base;
+        cursor.vt = vt;
+        cursor.previous = previous;
     }
 }

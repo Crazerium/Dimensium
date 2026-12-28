@@ -8,11 +8,14 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.blueprint.Blueprint;
+import github.thehighcruw.dimensium.editor.clipboard.ClipboardReport;
 import github.thehighcruw.dimensium.editor.handler.EditorActions;
+import github.thehighcruw.dimensium.editor.handler.RemoteSelection;
 import github.thehighcruw.dimensium.editor.history.ClientEditHistory;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
+import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
 import github.thehighcruw.dimensium.editor.window.imgui.ToggleableWindow;
 import github.thehighcruw.dimensium.editor.window.popup.BlueprintBrowserPopup;
 import github.thehighcruw.dimensium.editor.window.popup.CreateBlueprintPopup;
@@ -88,6 +91,10 @@ public class ClipboardWindow extends ToggleableWindow {
                 EditorActions.copy();
             }
             SettingsModal.INSTANCE.bindingHint("dimensium.settings.keybind.copy");
+            if (ImGui.button(I18n.format("dimensium.clipboard.available"), w, 0)
+                    && EditorActions.prepareCopySelection()
+                    && !RemoteSelection.copyAvailable()) StatusBar.INSTANCE.showMessage("dimensium.remote.failed");
+            if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.clipboard.available_hint"));
             ImGui.endDisabled();
 
             ImGui.separator();
@@ -110,6 +117,11 @@ public class ClipboardWindow extends ToggleableWindow {
             ImGui.separator();
 
             ClipboardPlacementState preview = ClipboardPlacementState.INSTANCE;
+            var report = preview.active ? preview.report : sel.clipboardReport();
+            if (report.missing() + report.reset() > 0) {
+                ImGui.textWrapped(I18n.format("dimensium.clipboard.summary", report.missing(), report.reset()));
+                if (ImGui.collapsingHeader(I18n.format("dimensium.clipboard.report"))) details(report);
+            }
             if (preview.active) {
                 if (preview.missingTiles > 0) {
                     ImGui.textWrapped(I18n.format("dimensium.clipboard.missingTiles", preview.missingTiles));
@@ -179,5 +191,31 @@ public class ClipboardWindow extends ToggleableWindow {
 
         ImGui.end();
         if (!pOpen.get()) setOpen(false);
+    }
+
+    private final java.util.Map<String, int[]> pages = new java.util.HashMap<>();
+
+    private void details(ClipboardReport report) {
+        for (boolean defaults : new boolean[] {false, true}) {
+            for (var group : report.groups(defaults).entrySet()) {
+                var positions = group.getValue();
+                String name = (defaults ? "+ " : "- ") + group.getKey();
+                if (!ImGui.treeNode(name + " × " + positions.size())) continue;
+                int start = 0;
+                if (positions.size() > 12) {
+                    int count = (positions.size() + 11) / 12;
+                    int[] page = pages.computeIfAbsent(name, k -> new int[] {1});
+                    page[0] = Math.max(1, Math.min(count, page[0]));
+                    ImGui.setNextItemWidth(-1);
+                    EditorSlider.sliderInt("##reportPage", page, 1, count, "%d / " + count);
+                    start = (page[0] - 1) * 12;
+                }
+                for (int i = start; i < Math.min(positions.size(), start + 12); i++) {
+                    var p = positions.get(i);
+                    ImGui.textUnformatted(p.x() + ", " + p.y() + ", " + p.z());
+                }
+                ImGui.treePop();
+            }
+        }
     }
 }

@@ -31,7 +31,7 @@ import net.minecraft.world.World;
 public class ChangeProposal {
 
     /** Position key → [blockId, meta]. Later writes to the same position overwrite earlier ones. */
-    public final Map<Long, int[]> proposed = new HashMap<>();
+    public final Map<Long, int[]> proposed;
 
     /** Mask snapshot taken at drag-start. Null means no mask is active. */
     private final ToolMask dragMask;
@@ -54,7 +54,24 @@ public class ChangeProposal {
     }
 
     private ChangeProposal(ToolMask mask) {
+        this(mask, new HashMap<>());
+    }
+
+    private ChangeProposal(ToolMask mask, Map<Long, int[]> map) {
         this.dragMask = mask;
+        proposed = map;
+    }
+
+    public ChangeProposal translated(Vec3DInt delta) {
+        return new ChangeProposal(dragMask, new TranslatedCells(proposed, delta.x(), delta.y(), delta.z()));
+    }
+
+    public Vec3DInt translationOffset() {
+        return proposed instanceof TranslatedCells moved ? Vec3DInt.from(moved.dx, moved.dy, moved.dz) : Vec3DInt.ZERO;
+    }
+
+    public Object geometryKey() {
+        return proposed instanceof TranslatedCells moved ? moved.source : proposed;
     }
 
     /** Silhouette edge mask cache. Recomputed when proposed.size() changes. */

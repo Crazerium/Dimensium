@@ -40,7 +40,11 @@ Blueprints are stored in `.minecraft/dimensium/blueprints/`. When the editor cap
 
 The editor still reads standalone `.dblueprint` files and their optional `.dblueprint.png` thumbnails. Saves without a preview use the standalone format. Opening an older file leaves it untouched.
 
-For an older blueprint missing required block data, review the omitted count and preview in **Clipboard**. Enable **Allow partial paste** to place only the available blocks. The editor leaves the omitted positions alone. A missing tile archive cannot be reconstructed from a block ID.
+For an older blueprint missing required block data, check **Clipboard → Details by block, relative XYZ**. Coordinates start at the original clipboard corner. The list groups positions by registry name and metadata. A minus sign means the block is omitted. A plus sign means the server can create an empty fixture with default settings. Review the preview, then check **Allow omissions and default fixtures** to confirm. The editor leaves omitted positions alone.
+
+The default fixtures are electric and small FloodLights, Ender IO electric lights, Galacticraft arc lamps, OpenSecurity alarms, tiny potatoes and empty ArchitectureCraft sawbenches. Temporary beam blocks are omitted. A block ID cannot recover a missing little-tile shape, machine type, inventory or network state. Make a fresh copy from the source world to preserve supported data.
+
+For an existing world selection, **Clipboard → Copy available blocks** requests supported blocks from the server. This is a separate action from Copy, Cut and Move. If a linked group prevents the server from saving the tile archive, the report includes all omitted tiles. If nothing can be copied, the previous clipboard stays intact. Use the same mod version on the client and server.
 
 The registry watches the directory and reloads headers on a background thread when the directory changes, so adding or removing files on disk is reflected without restarting the game.
 

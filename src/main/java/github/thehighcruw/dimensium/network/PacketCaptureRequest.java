@@ -22,6 +22,10 @@ public class PacketCaptureRequest implements IPacket {
     public java.util.BitSet cells;
     public int first, remaining;
     public boolean trusted;
+    public boolean partial;
+    // Keep the trust byte strictly boolean. An older peer must reject the unfamiliar
+    // handle budget instead of interpreting partial capture as a request for trusted NBT.
+    private static final int PARTIAL_FLAG = 1 << 30;
 
     public PacketCaptureRequest() {}
 
@@ -55,7 +59,10 @@ public class PacketCaptureRequest implements IPacket {
         PacketUtils.writeCoords(buf, min);
         PacketUtils.writeCoords(buf, max);
         if (cells != null) {
-            buf.writeInt(first).writeInt(remaining).writeBoolean(trusted).writeBytes(cells.toByteArray());
+            buf.writeInt(first)
+                    .writeInt(partial ? remaining | PARTIAL_FLAG : remaining)
+                    .writeBoolean(trusted)
+                    .writeBytes(cells.toByteArray());
         }
     }
 
@@ -76,9 +83,11 @@ public class PacketCaptureRequest implements IPacket {
                 throw new IOException("Invalid capture slice");
             first = buf.readInt();
             remaining = buf.readInt();
+            partial = (remaining & PARTIAL_FLAG) != 0;
+            remaining &= ~PARTIAL_FLAG;
             trusted = buf.readBoolean();
             if (first < 0
-                    || first == 0 && (remaining != 0 || trusted)
+                    || first == 0 && (remaining != 0 || trusted || partial)
                     || remaining < 0
                     || remaining > TileArchive.MAX_TILES
                     || first > Integer.MAX_VALUE - remaining) throw new IOException("Invalid capture handles");

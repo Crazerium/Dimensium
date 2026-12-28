@@ -207,21 +207,32 @@ public final class StatusBar {
         if (world == null) return;
         var hit = RenderUtils.raycastAtCursor();
         var paste = ClipboardPlacementState.INSTANCE;
-        var pos = paste.active && paste.showPreview && paste.preview != null
+        var previewHit = paste.active && paste.showPreview && paste.preview != null
                 ? CameraTarget.previewHit(paste.preview, hit)
                 : null;
+        var pos = previewHit == null ? null : previewHit.position();
         if (pos == null
                 && (hit == null || hit.typeOfHit != net.minecraft.util.MovingObjectPosition.MovingObjectType.BLOCK))
             return;
         var data = pos == null ? null : paste.preview.proposed.get(ChangeProposal.packKey(pos));
         Block block = data == null ? world.getBlock(hit.blockX, hit.blockY, hit.blockZ) : Block.getBlockById(data[0]);
         if (block == null || block == Blocks.air) return;
+        var part = previewHit == null ? null : previewHit.part();
+        int meta = data == null ? 0 : data[1];
+        String host = Block.blockRegistry.getNameForObject(block);
+        if (part != null && part.material() != null && !part.material().isEmpty()) {
+            Block material = Block.getBlockFromName(part.material());
+            if (material != null && material != Blocks.air) {
+                block = material;
+                meta = part.meta();
+            }
+        }
         String id = Block.blockRegistry.getNameForObject(block);
         String label = id;
         try {
             var stack = data == null
                     ? WorldUtils.blockStackFromMop(world, hit)
-                    : new net.minecraft.item.ItemStack(block, 1, data[1]);
+                    : new net.minecraft.item.ItemStack(block, 1, meta);
             label = stack != null ? stack.getDisplayName() : block.getLocalizedName();
         } catch (RuntimeException ignored) {
             // Some modded blocks don't have a usable item for their world metadata.
@@ -235,8 +246,11 @@ public final class StatusBar {
             ImGui.textDisabled("(" + (owner == null ? mod : owner.getName()) + ")");
         }
         ImGui.sameLine();
-        if (pos != null) ImGui.textUnformatted(id + ":" + data[1] + "  " + pos.x() + ", " + pos.y() + ", " + pos.z());
-        else ImGui.text(hit.blockX + ", " + hit.blockY + ", " + hit.blockZ);
+        if (pos != null) {
+            String detail = part != null && part.rgb() >= 0 ? String.format(" #%06X", part.rgb() & 0xffffff) : "";
+            if (part != null && !java.util.Objects.equals(host, id)) detail += " [" + host + "]";
+            ImGui.textUnformatted(id + ":" + meta + detail + "  " + pos.x() + ", " + pos.y() + ", " + pos.z());
+        } else ImGui.text(hit.blockX + ", " + hit.blockY + ", " + hit.blockZ);
     }
 
     private static void divider(float sep) {

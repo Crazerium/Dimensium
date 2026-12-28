@@ -16,6 +16,7 @@ import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportPanel;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportRegistry;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportState;
+import github.thehighcruw.dimensium.editor.window.viewport.world.SelectionRenderer;
 import github.thehighcruw.dimensium.shared.BoundingBox;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Mat3DFloat;
@@ -85,7 +86,7 @@ public final class CameraTarget {
     }
 
     /** Walk only cells intersected by the cursor, up to the first visible world surface. */
-    public static Vec3DInt previewHit(ChangeProposal preview, MovingObjectPosition worldHit) {
+    public static PreviewRay.Hit previewHit(ChangeProposal preview, MovingObjectPosition worldHit) {
         var mc = Minecraft.getMinecraft();
         var eye = mc.renderViewEntity;
         if (eye == null || !ViewportPanel.INSTANCE.isHovered()) return null;
@@ -101,8 +102,8 @@ public final class CameraTarget {
                     distance,
                     Vec3DDouble.from(p.xCoord, p.yCoord, p.zCoord).minus(origin).length() + 1e-5);
         }
-        return tracePreview(
-                preview,
+        return traceParts(
+                SelectionRenderer.displayedPaste(preview),
                 origin.plus(axis.times(DimensiumConfig.raycastNearClip)),
                 axis,
                 distance - DimensiumConfig.raycastNearClip);
@@ -114,6 +115,12 @@ public final class CameraTarget {
     }
 
     static Vec3DInt tracePreview(ChangeProposal proposal, Vec3DDouble start, Vec3DDouble axis, double distance) {
+        var hit = traceParts(proposal, start, axis, distance);
+        return hit == null ? null : hit.position();
+    }
+
+    private static PreviewRay.Hit traceParts(
+            ChangeProposal proposal, Vec3DDouble start, Vec3DDouble axis, double distance) {
         var cell = Vec3DInt.floor(start);
         int x = cell.x(), y = cell.y(), z = cell.z();
         double dx = axis.x(), dy = axis.y(), dz = axis.z();
@@ -122,7 +129,15 @@ public final class CameraTarget {
         for (double t = 0; t <= distance; ) {
             if (y >= 0 && y <= 255) {
                 int[] data = proposal.proposed.get(ChangeProposal.packKey(x, y, z));
-                if (data != null && data[0] != 0) return Vec3DInt.from(x, y, z);
+                if (data != null && data[0] != 0) {
+                    var hit = PreviewRay.intersect(
+                            data,
+                            Vec3DInt.from(x, y, z),
+                            start,
+                            axis,
+                            Math.min(distance, Math.min(tx, Math.min(ty, tz))));
+                    if (hit != null) return hit;
+                }
             }
             t = Math.min(tx, Math.min(ty, tz));
             if (!Double.isFinite(t)) break;

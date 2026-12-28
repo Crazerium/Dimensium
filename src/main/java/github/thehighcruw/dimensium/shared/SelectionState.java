@@ -7,6 +7,7 @@ package github.thehighcruw.dimensium.shared;
 import com.github.bsideup.jabel.Desugar;
 import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.DimensiumConfig;
+import github.thehighcruw.dimensium.editor.clipboard.ClipboardReport;
 import github.thehighcruw.dimensium.editor.history.TileArchive;
 import github.thehighcruw.dimensium.editor.history.TileSnapshots;
 import github.thehighcruw.dimensium.editor.history.TileTransform;
@@ -158,15 +159,19 @@ public class SelectionState {
     public int clipboardVersion = 0;
 
     private int incompleteVersion = -1;
-    private int missingBlocks;
+    private ClipboardReport skipped = new ClipboardReport();
 
-    public void markMissingBlocks(int count) {
+    public void markMissingBlocks(ClipboardReport report) {
         incompleteVersion = clipboardVersion;
-        missingBlocks = count;
+        skipped = report;
     }
 
-    public int missingClipboardBlocks() {
-        return clipboardVersion == incompleteVersion ? missingBlocks : 0;
+    public ClipboardReport clipboardReport() {
+        if (clipboardVersion != incompleteVersion) {
+            skipped = new ClipboardReport();
+            incompleteVersion = clipboardVersion;
+        }
+        return skipped;
     }
 
     public int firstTile, tileCount;
@@ -483,7 +488,11 @@ public class SelectionState {
     // ── Clipboard ─────────────────────────────────────────────────────────────
 
     public static long clipboardKey(int x, int y, int z) {
-        return ((long) x << 20) | ((long) y << 10) | (z & 1023) | ((long) (z >>> 10) << 40);
+        return ((long) x << 20)
+                | ((long) (y & 1023) << 10)
+                | (z & 1023)
+                | ((long) ((z >>> 10) & 1023) << 40)
+                | ((long) (y >>> 10) << 50);
     }
 
     public static long clipboardKey(Vec3DInt v) {
@@ -492,7 +501,9 @@ public class SelectionState {
 
     public static Vec3DInt decodeClipboardKey(long key) {
         return Vec3DInt.from(
-                (int) (key >> 20) & 0xFFFFF, (int) (key >> 10) & 0x3FF, ((int) key & 0x3FF) | (int) (key >>> 40) << 10);
+                (int) (key >> 20) & 0xFFFFF,
+                ((int) (key >> 10) & 0x3FF) | (int) (key >>> 50) << 10,
+                ((int) key & 0x3FF) | ((int) (key >>> 40) & 0x3FF) << 10);
     }
 
     /**

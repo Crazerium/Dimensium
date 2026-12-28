@@ -16,13 +16,50 @@ public final class TileMaterial {
 
     public static final int RGB = 50;
     public static final int SHAPE = 51;
+    public static final int EMPTY_FIXTURE = 54;
+
+    public static boolean auxiliaryLight(String name) {
+        return "FloodLights:tilePhantomLight".equals(name) || "GalacticraftCore:tile.brightAir".equals(name);
+    }
+
+    /** Only block classes whose normal, empty tile can be safely placed without an archive. */
+    static String defaultTile(String type) {
+        return switch (type) {
+            case LampFixture.ARC_BLOCK -> LampFixture.ARC;
+            case "crazypants.enderio.machine.light.BlockElectricLight" -> LampFixture.ELECTRIC;
+            case "pcl.opensecurity.blocks.BlockAlarm" -> TileSnapshots.ALARM;
+            case "de.keridos.floodlights.block.BlockElectricFloodlight" -> TileSnapshots.FLOOD;
+            case "de.keridos.floodlights.block.BlockSmallElectricFloodlight" -> TileSnapshots.SMALL_FLOOD;
+            case "gcewing.architecture.common.block.BlockSawbench" -> TileSnapshots.SAWBENCH;
+            case "vazkii.botania.common.block.decor.BlockTinyPotato" -> TileSnapshots.POTATO;
+            default -> null;
+        };
+    }
+
+    public static boolean recoverable(Block block, int meta) {
+        return block != null
+                && meta >= 0
+                && meta < 16
+                && defaultTile(block.getClass().getName()) != null
+                && (!LampFixture.ARC_BLOCK.equals(block.getClass().getName()) || meta < 6)
+                && block.hasTileEntity(meta);
+    }
+
     public static final String LITTLE_BLOCK = "littletiles:BlockLittleTiles";
     private static final String ARCH_BLOCK = "gcewing.architecture.common.block.BlockShape";
 
     private TileMaterial() {}
 
+    public static int[] orientFixture(int[] data, int code) {
+        var block = Block.getBlockById(data[0]);
+        if (code == 0
+                || block == null
+                || !LampFixture.directional(defaultTile(block.getClass().getName()))) return data;
+        return new int[] {data[0], data[1], TileTransform.orthogonal(code), EMPTY_FIXTURE};
+    }
+
     public static boolean generated(int code) {
-        return code == RGB || code == SHAPE;
+        return code == RGB || code == SHAPE || code == EMPTY_FIXTURE;
     }
 
     public static boolean shape(Block block) {
@@ -78,6 +115,13 @@ public final class TileMaterial {
     }
 
     static boolean valid(Block block, int meta, int code, int value) {
+        if (code == EMPTY_FIXTURE)
+            return recoverable(block, meta)
+                    && (value == 0
+                            || value > 0
+                                    && value < 48
+                                    && LampFixture.directional(
+                                            defaultTile(block.getClass().getName())));
         if (meta != 0 || !block.hasTileEntity(0)) return false;
         if (code == RGB)
             return (value & 0xff000000) == 0

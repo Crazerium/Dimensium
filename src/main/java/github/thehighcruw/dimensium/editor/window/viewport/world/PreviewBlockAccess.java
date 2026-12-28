@@ -6,25 +6,19 @@ package github.thehighcruw.dimensium.editor.window.viewport.world;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
-import github.thehighcruw.dimensium.editor.blueprint.ArchitectureThumbnail;
 import github.thehighcruw.dimensium.editor.history.TileMaterial;
 import github.thehighcruw.dimensium.editor.history.TileVisuals;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
-import java.util.HashMap;
-import java.util.Map;
 import net.minecraft.block.Block;
 import net.minecraft.client.renderer.RenderBlocks;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.init.Blocks;
-import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.IBlockAccess;
 
 /** Detached render data. Shape tiles are never attached to the live world. */
 @SideOnly(Side.CLIENT)
 public abstract class PreviewBlockAccess implements IBlockAccess {
-
-    private final Map<NBTTagCompound, java.util.List<TileVisuals.Box>> shapes = new HashMap<>();
 
     abstract TileVisuals.Visual visual(int x, int y, int z);
 
@@ -41,9 +35,7 @@ public abstract class PreviewBlockAccess implements IBlockAccess {
             if (!TileMaterial.shape(block)) renderer.renderBlockByRenderType(block, x, y, z);
             return;
         }
-        var parts = data.shape() == null
-                ? data.parts()
-                : shapes.computeIfAbsent(data.shape(), ArchitectureThumbnail::boxes);
+        var parts = TileVisuals.INSTANCE.geometry(data);
         try {
             for (var box : parts) draw(renderer, x, y, z, box);
         } finally {

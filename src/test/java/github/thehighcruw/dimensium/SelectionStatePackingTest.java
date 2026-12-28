@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium;
 
 import static org.junit.Assert.*;
 
+import github.thehighcruw.dimensium.editor.clipboard.ClipboardReport;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import org.junit.Test;
@@ -138,5 +139,25 @@ public class SelectionStatePackingTest {
     public void clipboardKeyDistinctForDifferentPositions() {
         assertNotEquals(SelectionState.clipboardKey(1, 0, 0), SelectionState.clipboardKey(0, 1, 0));
         assertNotEquals(SelectionState.clipboardKey(0, 1, 0), SelectionState.clipboardKey(0, 0, 1));
+    }
+
+    @Test
+    public void reportPreservesOriginalCoordinatesAndResetsOnNewClipboard() {
+        var old = new ClipboardReport();
+        old.add("absent:block", 2, Vec3DInt.ONE, false);
+        var report = new ClipboardReport();
+        report.add("FloodLights:electricFloodlight", 0, Vec3DInt.ZERO, true);
+        report.merge(old);
+        old.add("absent:block", 2, Vec3DInt.ZERO, false);
+        assertEquals(1, report.missing());
+        assertEquals(1, report.reset());
+        assertEquals(
+                java.util.Collections.singletonList(Vec3DInt.ONE),
+                report.groups(false).get("absent:block:2"));
+        var state = new SelectionState();
+        state.markMissingBlocks(report);
+        assertEquals(1, state.clipboardReport().missing());
+        state.clipboardVersion++;
+        assertEquals(0, state.clipboardReport().missing());
     }
 }

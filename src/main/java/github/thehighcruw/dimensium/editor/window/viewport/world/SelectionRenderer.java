@@ -121,6 +121,10 @@ public class SelectionRenderer {
 
     private static final PlacementPreview PLACEMENT = new PlacementPreview();
 
+    public static ChangeProposal displayedPaste(ChangeProposal input) {
+        return PLACEMENT.displayed(input);
+    }
+
     @SubscribeEvent
     public void onTextureReload(net.minecraftforge.client.event.TextureStitchEvent.Post event) {
         PLACEMENT.retain(null);
@@ -1304,8 +1308,12 @@ public class SelectionRenderer {
         if (drag == null || drag.proposed.isEmpty()) return;
 
         ToolMask previewMask = ToolMaskRegistry.INSTANCE.getActiveMask();
-        Map<Long, int[]> proposed =
-                (previewMask != null && previewMask.getRole().appliesToDestination())
+        var visible = drag == ClipboardPlacementState.INSTANCE.preview
+                ? PLACEMENT.visible(drag, mc.theWorld, previewMask)
+                : drag;
+        Map<Long, int[]> proposed = drag == ClipboardPlacementState.INSTANCE.preview
+                ? visible.proposed
+                : (previewMask != null && previewMask.getRole().appliesToDestination())
                         ? buildMaskedProposal(drag.proposed, mc, previewMask)
                         : drag.proposed;
         if (proposed.isEmpty()) return;
@@ -1317,19 +1325,16 @@ public class SelectionRenderer {
         boolean outlineOnly =
                 drag == placement.preview ? placement.outlineOnly : moving && ViewState.INSTANCE.outlineOnly;
         boolean wire = (!largeImport || outlineOnly) && (!moving || ViewState.INSTANCE.showSelection);
-        if (wire || !largeImport) rebuildProposalWireIfNeeded(drag);
-        Vec3DInt origin = largeImport && !wire ? placement.anchor : drag.wireOrigin;
+        if (wire || !largeImport) rebuildProposalWireIfNeeded(visible);
+        Vec3DInt origin = largeImport && !wire ? placement.anchor : visible.wireOrigin;
         beginProposalRender(mc, camPos, origin);
         Tessellator t = Tessellator.instance;
         if (!outlineOnly) {
             GL11.glColor4f(1, 1, 1, 1);
+            var access = largeImport ? new GhostBlockAccess(proposed, origin) : null;
             boolean cached = largeImport
-                    && proposed == drag.proposed
                     && PLACEMENT.draw(
-                            drag,
-                            origin,
-                            positions -> GhostRenderer.renderBlocksPass(
-                                    t, new GhostBlockAccess(proposed, origin), positions));
+                            visible, origin, positions -> GhostRenderer.renderBlocksPass(t, access, positions));
             if (!cached) {
                 // Pass 0: removals — orange tint over existing blocks, exterior faces only.
                 GL11.glDisable(GL11.GL_TEXTURE_2D);
@@ -1364,7 +1369,7 @@ public class SelectionRenderer {
         RenderUtils.unsetGhostRendering();
 
         // Pass 3: silhouette wireframe around the exterior of the proposed shape.
-        if (wire) drawProposalWireframe(drag, t, camPos, origin, pulse, false);
+        if (wire) drawProposalWireframe(visible, t, camPos, origin, pulse, false);
 
         GL11.glPopMatrix();
     }

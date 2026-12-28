@@ -7,7 +7,9 @@ package github.thehighcruw.dimensium.network;
 import static org.junit.Assert.*;
 
 import github.thehighcruw.dimensium.editor.history.SourceGuard;
+import github.thehighcruw.dimensium.editor.history.TileMaterial;
 import github.thehighcruw.dimensium.editor.history.TileSnapshots;
+import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import io.netty.buffer.Unpooled;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -98,5 +100,34 @@ public class TileArchivePacketTest {
         SnapshotRecovery.remember(123, 3, data);
         SnapshotRecovery.clear();
         assertNull(SnapshotRecovery.take(124));
+    }
+
+    @Test
+    public void partialCaptureIsIndependentOfNbtPermissionAndKeepsHandleOrder() throws Exception {
+        var cells = new java.util.BitSet();
+        cells.set(65535);
+        for (boolean trusted : new boolean[] {false, true}) {
+            var req = PacketCaptureRequest.slice(-1, Vec3DInt.ZERO, cells, 32, 40, trusted);
+            req.partial = true;
+            PacketBuffer buf = new PacketBuffer(Unpooled.buffer());
+            try {
+                req.encode(buf);
+                var actual = new PacketCaptureRequest();
+                actual.decode(buf);
+                assertTrue(actual.partial);
+                assertEquals(trusted, actual.trusted);
+                assertEquals(cells, actual.cells);
+                var ops = Arrays.asList(
+                        new int[] {0, 1, 2, 4, 0, 32},
+                        new int[] {0, 1, 3, 45, 0, -1},
+                        new int[] {0, 1, 4, 4, 1, 33},
+                        new int[] {0, 1, 5, 50, 0, 0, TileMaterial.EMPTY_FIXTURE});
+                PacketBlockList.encodeBlocks(buf, ops);
+                var result = PacketBlockList.decodeBlocks(buf);
+                for (int i = 0; i < ops.size(); i++) assertArrayEquals(ops.get(i), result.get(i));
+            } finally {
+                buf.release();
+            }
+        }
     }
 }

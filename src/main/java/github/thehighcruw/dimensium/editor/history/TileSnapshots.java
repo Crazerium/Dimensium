@@ -27,13 +27,14 @@ public final class TileSnapshots {
 
     static final String LITTLE = "com.creativemd.littletiles.common.tileentity.TileEntityLittleTiles";
     static final String ARCH = "gcewing.architecture.common.tile.TileShape";
-    private static final String POTATO = "vazkii.botania.common.block.tile.TileTinyPotato";
-    private static final String SAWBENCH = "gcewing.architecture.common.tile.TileSawbench";
+    static final String POTATO = "vazkii.botania.common.block.tile.TileTinyPotato";
+    static final String SAWBENCH = "gcewing.architecture.common.tile.TileSawbench";
     private static final String PR_LAMP = "mrtjp.projectred.illumination.TileLamp";
-    private static final String ALARM = "pcl.opensecurity.tileentity.TileEntityAlarm";
+    static final String ALARM = "pcl.opensecurity.tileentity.TileEntityAlarm";
     private static final String DATA = "pcl.opensecurity.tileentity.TileEntityDataBlock";
     private static final String CARPENTER = "com.carpentersblocks.tileentity.TEBase";
-    private static final String FLOOD = "de.keridos.floodlights.tileentity.TileEntityElectricFloodlight";
+    static final String SMALL_FLOOD = "de.keridos.floodlights.tileentity.TileEntitySmallFloodlight";
+    static final String FLOOD = "de.keridos.floodlights.tileentity.TileEntityElectricFloodlight";
     private static final String PIPE = GregTechParts.PIPE;
     private static final Map<UUID, TileSnapshots> sessions = new HashMap<>();
     private final SnapshotStore saved = new SnapshotStore();
@@ -74,6 +75,9 @@ public final class TileSnapshots {
             return LITTLE.equals(name)
                     || ARCH.equals(name)
                     || FLOOD.equals(name)
+                    || SMALL_FLOOD.equals(name)
+                    || LampFixture.ARC.equals(name)
+                    || LampFixture.ELECTRIC.equals(name)
                     || POTATO.equals(name)
                     || SAWBENCH.equals(name)
                     || PR_LAMP.equals(name)
@@ -146,7 +150,11 @@ public final class TileSnapshots {
                                 "Name2",
                                 "Data2")
                         : null;
-            case FLOOD:
+            case LampFixture.ARC:
+                return LampFixture.arc(tag, tile.getBlockMetadata());
+            case LampFixture.ELECTRIC:
+                return LampFixture.electric(tag, replacing);
+            case FLOOD, SMALL_FLOOD:
                 // Only duplicate the fixture, never owner, inventory, stored energy or active light sources.
                 return fixture(tag, replacing);
             case PIPE:
@@ -190,7 +198,7 @@ public final class TileSnapshots {
                                 || tag.getBoolean("wasActive")
                                 || !tag.getString("owner").isEmpty()
                                 || !tag.getString("CustomName").isEmpty()))) return null;
-        return fields(tag, "teDirection", "teState", "inverted", "color");
+        return fields(tag, "teDirection", "teState", "inverted", "color", "teRotationState");
     }
 
     static boolean matchesLamp(NBTTagCompound current, NBTTagCompound placed) {
@@ -349,12 +357,20 @@ public final class TileSnapshots {
             if (data == null
                     && replay
                     && tile != null
-                    && FLOOD.equals(tile.getClass().getName())) {
+                    && (FLOOD.equals(tile.getClass().getName())
+                            || SMALL_FLOOD.equals(tile.getClass().getName())
+                            || LampFixture.ELECTRIC.equals(tile.getClass().getName()))) {
                 // This full backup is only used to roll back a failed replay. It is
                 // discarded in replay's finally block and never copied to a blueprint.
                 NBTTagCompound backup = new NBTTagCompound();
                 tile.writeToNBT(backup);
-                if (matchesLamp(backup, placedLamps.get(tile))) data = backup;
+                var placed = placedLamps.get(tile);
+                if (LampFixture.ELECTRIC.equals(tile.getClass().getName())) {
+                    if (placed != null && placed.equals(LampFixture.electric(backup, false))) {
+                        data = LampFixture.electric(backup, false);
+                        data.setInteger("storedEnergyRF", backup.getInteger("storedEnergyRF"));
+                    }
+                } else if (matchesLamp(backup, placed)) data = backup;
             }
             String override = null;
             if (raw && trusted && tile != null) {
@@ -398,8 +414,20 @@ public final class TileSnapshots {
     /** Each queued edit owns its transformed data. Undo always uses the unmodified snapshot. */
     private static boolean nativeAdapter(String type) {
         return switch (type) {
-            case LITTLE, ARCH, SAWBENCH, POTATO, ALARM, DATA, PR_LAMP, CARPENTER, FLOOD, PIPE, MultipartTiles.TYPE ->
-                true;
+            case LITTLE,
+                    ARCH,
+                    SAWBENCH,
+                    POTATO,
+                    ALARM,
+                    DATA,
+                    PR_LAMP,
+                    CARPENTER,
+                    FLOOD,
+                    SMALL_FLOOD,
+                    LampFixture.ARC,
+                    LampFixture.ELECTRIC,
+                    PIPE,
+                    MultipartTiles.TYPE -> true;
             default -> false;
         };
     }
@@ -455,6 +483,8 @@ public final class TileSnapshots {
         }
 
         final Map<int[], NBTTagCompound> transformed = new java.util.IdentityHashMap<>();
+        final Map<int[], Integer> mounts = new java.util.IdentityHashMap<>();
+        final java.util.Set<Vec3DInt> lightSources = new java.util.HashSet<>();
         final LittleTileLinks sources = new LittleTileLinks(), destinations = new LittleTileLinks();
 
         final java.util.Set<Vec3DInt> machines = new java.util.HashSet<>();
@@ -601,8 +631,8 @@ public final class TileSnapshots {
                 transformed.put(op, copy);
                 return true;
             }
-            // A Data Block's /lua/datablock is a built-in ROM. Recreate the environment even
-            // when replacing the same block so the copy cannot inherit a live OC address.
+            if (before && LampFixture.directional(state.type)) lightSources.add(Vec3DInt.from(op[0], op[1], op[2]));
+            // Recreate Data Blocks even on replacement so a copy cannot inherit a live OC address.
             if (DATA.equals(state.type)) machines.add(Vec3DInt.from(op[0], op[1], op[2]));
             NBTTagCompound tag = state.data;
             if (MultipartTiles.TYPE.equals(state.type)) {
@@ -636,7 +666,9 @@ public final class TileSnapshots {
                     case POTATO, ALARM, DATA, PR_LAMP, CARPENTER -> {
                         /* no tile orientation */
                     }
-                    case FLOOD -> tag.setByte("teDirection", (byte) transform.facing(tag.getByte("teDirection")));
+                    case LampFixture.ARC -> mounts.put(op, LampFixture.rotateArc(tag, state.meta, transform));
+                    case LampFixture.ELECTRIC, FLOOD, SMALL_FLOOD ->
+                        LampFixture.rotateDirection(state.type, tag, transform);
                     case PIPE -> tag.setByte("mConnections", (byte) transform.sides(tag.getByte("mConnections")));
                     default -> {
                         if (!state.type.startsWith(TrustedTile.PREFIX)
@@ -718,6 +750,14 @@ public final class TileSnapshots {
                 boolean checkedCut = op.length > 6 && op[6] == 49 && op[3] == 0;
                 if (op.length > 6 && TileMaterial.generated(op[6])) {
                     if (!TileMaterial.valid(target, op[4], op[6], op[5])) return null;
+                    if (op[6] == TileMaterial.EMPTY_FIXTURE) {
+                        if (op.length != 7) return null;
+                        if (op[5] != 0
+                                && LampFixture.ARC_BLOCK.equals(
+                                        target.getClass().getName()))
+                            batch.mounts.put(op, new TileTransform(op[5]).facing(op[4]));
+                        batch.machines.add(Vec3DInt.from(x, y, z));
+                    }
                 } else if (op.length > 5 && !checkedCut) {
                     State state = snapshotForEdit(op[5]);
                     if (state == null || state.block != target || state.meta != op[4]) return null;
@@ -894,6 +934,28 @@ public final class TileSnapshots {
 
     void restore(World world, int[] op, Batch batch) {
         State state;
+        if (op.length == 7 && op[6] == TileMaterial.EMPTY_FIXTURE) {
+            var tile = world.getTileEntity(op[0], op[1], op[2]);
+            String expected = TileMaterial.defaultTile(
+                    Block.getBlockById(op[3]).getClass().getName());
+            if (tile == null || !tile.getClass().getName().equals(expected))
+                throw new IllegalStateException("Wrong default tile");
+            if (LampFixture.directional(expected)) {
+                var defaults = new NBTTagCompound();
+                tile.writeToNBT(defaults);
+                if (op[5] != 0) {
+                    var transform = new TileTransform(op[5]);
+                    if (LampFixture.ARC.equals(expected)) LampFixture.rotateArc(defaults, op[4], transform);
+                    else LampFixture.rotateDirection(expected, defaults, transform);
+                    tile.readFromNBT(defaults);
+                }
+                if (LampFixture.ELECTRIC.equals(expected)) placedLamps.put(tile, LampFixture.electric(defaults, false));
+                else if (!LampFixture.ARC.equals(expected)) placedLamps.put(tile, fixture(defaults, false));
+            }
+            tile.markDirty();
+            world.markBlockForUpdate(op[0], op[1], op[2]);
+            return;
+        }
         if (op.length > 6 && TileMaterial.generated(op[6])) {
             boolean rgb = op[6] == TileMaterial.RGB;
             state = new State(
@@ -972,7 +1034,8 @@ public final class TileSnapshots {
                 batch.neighbors.machine(Vec3DInt.from(op[0], op[1], op[2]));
             }
         }
-        if (FLOOD.equals(state.type)) placedLamps.put(tile, fixture(tag, false));
+        if (FLOOD.equals(state.type) || SMALL_FLOOD.equals(state.type)) placedLamps.put(tile, fixture(tag, false));
+        if (LampFixture.ELECTRIC.equals(state.type)) placedLamps.put(tile, LampFixture.electric(tag, false));
         if (LITTLE.equals(state.type) && !LittleTileLinks.matchesTileCount(tile, tag.getInteger("tilesCount"))) {
             throw new IllegalStateException("LittleTiles could not restore all microblocks");
         }

@@ -8,8 +8,13 @@ import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
+import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
+import java.awt.image.BufferedImage;
 import java.io.StringWriter;
+import java.nio.file.Files;
+import net.minecraft.client.resources.data.AnimationFrame;
+import net.minecraft.client.resources.data.AnimationMetadataSection;
 import net.minecraft.util.AxisAlignedBB;
 import org.junit.Test;
 
@@ -177,5 +182,75 @@ public class SelectionExportTest {
                     java.nio.file.Files.deleteIfExists(path);
             }
         }
+    }
+
+    @Test
+    public void streamPreservesIndicesAcrossNativeFacesAndBoxes() throws Exception {
+        var cursor = new SelectionExport.Cursor();
+        var first = new ObjBatch();
+        var obj = new StringWriter();
+        var mtl = new StringWriter();
+        first.polygons.add(new ObjBatch.Polygon("blocks", 1, new float[20]));
+        SelectionExport.writeBatch(first.boxes, obj, mtl, first, cursor);
+        first.polygons(obj, cursor);
+        var second = new ObjBatch();
+        var box = new TileVisuals.Box(0, 0, 0, 16, 16, 16, "", 0, 1);
+        second.boxes.add(box);
+        second.faces.put(box, new int[] {1, 1, 1, 1, 1, 1});
+        SelectionExport.writeBatch(second.boxes, obj, mtl, second, cursor);
+        assertTrue(obj.toString().contains("f 1/1 2/2 3/3 4/4"));
+        assertTrue(obj.toString().contains("f 5/5 9/6 11/7 7/8"));
+        assertEquals(13, cursor.base);
+        assertEquals(29, cursor.vt);
+        assertEquals(1, obj.toString().split("mtllib").length - 1);
+    }
+
+    @Test
+    public void spriteOrderDurationTintAndBlenderScriptAreExported() throws Exception {
+        var temp = Files.createTempDirectory("animation");
+        try {
+            var textures = new ObjTextures();
+            var image = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
+            image.setRGB(0, 0, 0x80ffffff);
+            var opaque = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
+            opaque.setRGB(0, 0, 0xffffffff);
+            assertEquals(0, textures.animate(new int[0], null));
+            int[] ids = {textures.add(opaque), textures.add(image)};
+            var meta = new AnimationMetadataSection(
+                    java.util.Arrays.asList(new AnimationFrame(1, 3), new AnimationFrame(0, 2)), 1, 1, 1);
+            int first = textures.animate(ids, meta);
+            assertEquals(2, first);
+            int tinted = textures.tint(first, 0x204080);
+            textures.write(temp, new StringWriter());
+            String data = new String(
+                    Files.readAllBytes(temp.resolve("animations.json")), java.nio.charset.StandardCharsets.UTF_8);
+            assertTrue(data.contains("\"t2\":[[2,3],[1,2]]"));
+            assertTrue(Files.isRegularFile(temp.resolve("animate.py")));
+            assertEquals(
+                    0xffffff,
+                    javax.imageio.ImageIO.read(temp.resolve("textures/t1_alpha.png")
+                                            .toFile())
+                                    .getRGB(0, 0)
+                            & 0xffffff);
+            assertEquals(
+                    0x80204080,
+                    javax.imageio.ImageIO.read(
+                                    temp.resolve("textures/t" + tinted + ".png").toFile())
+                            .getRGB(0, 0));
+        } finally {
+            try (var paths = Files.walk(temp)) {
+                for (var file :
+                        paths.sorted(java.util.Comparator.reverseOrder()).toArray(java.nio.file.Path[]::new))
+                    Files.deleteIfExists(file);
+            }
+        }
+    }
+
+    @Test
+    public void entityPartUsesModelRotationOrder() {
+        var p = ObjEntities.turn(Vec3DDouble.from(0, 1, 0), Math.PI / 2, Math.PI / 2, 0);
+        assertEquals(1, p.x(), 1e-7);
+        assertEquals(0, p.y(), 1e-7);
+        assertEquals(0, p.z(), 1e-7);
     }
 }

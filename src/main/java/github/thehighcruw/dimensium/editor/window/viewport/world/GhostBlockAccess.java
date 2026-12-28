@@ -81,7 +81,7 @@ class GhostBlockAccess extends PreviewBlockAccess {
     TileVisuals.Visual visual(int x, int y, int z) {
         var entry = at(x, y, z);
         if (entry != null && entry.length >= 4 && TileMaterial.generated(entry[3]))
-            return TileVisuals.material(getBlock(x, y, z), entry[3], entry[2]);
+            return TileVisuals.material(getBlock(x, y, z), entry[3], entry[2], entry[1]);
         return entry == null || entry.length < 3
                 ? null
                 : TileVisuals.INSTANCE.find(entry[2], entry.length > 3 ? entry[3] : 0);

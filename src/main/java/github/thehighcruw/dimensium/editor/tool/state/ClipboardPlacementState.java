@@ -5,8 +5,10 @@
 package github.thehighcruw.dimensium.editor.tool.state;
 
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardBlock;
+import github.thehighcruw.dimensium.editor.clipboard.ClipboardReport;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardUtils;
 import github.thehighcruw.dimensium.editor.handler.MoveCommand;
+import github.thehighcruw.dimensium.editor.history.TileMaterial;
 import github.thehighcruw.dimensium.editor.history.TilePlacement;
 import github.thehighcruw.dimensium.editor.history.TileTransform;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
@@ -85,6 +87,7 @@ public class ClipboardPlacementState
     public ChangeProposal preview = null;
 
     public int missingTiles;
+    public ClipboardReport report = new ClipboardReport();
     public boolean allowPartial;
     private ChangeProposal pending;
 
@@ -107,7 +110,8 @@ public class ClipboardPlacementState
 
     private boolean outsideWorld;
     public boolean mirrorInvalid;
-    private int bottomOffset;
+    private int bottomOffset, topOffset;
+    private Map<Long, int[]> clipLookup;
     public boolean worldAxes;
     public boolean worldRotation;
 
@@ -175,7 +179,17 @@ public class ClipboardPlacementState
             anchor = anchor.plus(Vec3DInt.from(0, shift, 0));
             anchorF = Vec3DFloat.from(position.x(), anchor.y(), position.z());
         }
-        if (!previous.equals(anchor)) rebuildPreview();
+        if (!previous.equals(anchor)) {
+            if (preview != null
+                    && !outsideWorld
+                    && !mirrorInvalid
+                    && !MirrorOrigin.PASTE.enabled()
+                    && !preview.proposed.isEmpty()
+                    && anchor.y() + bottomOffset >= 0
+                    && anchor.y() + topOffset <= 255) {
+                preview = preview.translated(anchor.minus(previous));
+            } else rebuildPreview();
+        }
     }
 
     public void dropToGround(World world) {
@@ -231,7 +245,8 @@ public class ClipboardPlacementState
     public void start(SelectionState sel, Vec3DInt pos, World world) {
         if (sel.clipboard == null) return;
         startBlocks(ClipboardUtils.toOffsets(sel.clipboard), sel.clipDim, pos, world, false);
-        missingTiles += sel.missingClipboardBlocks();
+        report.merge(sel.clipboardReport());
+        missingTiles = report.missing() + report.reset();
     }
 
     static boolean validImportSize(Vec3DFloat size, boolean image, boolean volume, Vec3DInt original) {
@@ -254,6 +269,7 @@ public class ClipboardPlacementState
         pending = null;
         allowPartial = false;
         missingTiles = 0;
+        report = new ClipboardReport();
         imagePreview = image;
         volumePreview = false;
         showPreview = true;
@@ -268,14 +284,20 @@ public class ClipboardPlacementState
         clipDim = size;
         // Version 2 blueprints can name tile blocks without carrying any placement data.
         // Never fabricate a tile, overwrite its destination with air or mutate the original clipboard.
+        clipLookup = null;
         offsets = blocks;
         List<ClipboardBlock> supported = null;
         for (int i = 0; i < blocks.size(); i++) {
             var row = blocks.get(i);
             if (row.kind() == 0 && row.snapshot() == 0) {
                 Block b = Block.getBlockFromName(row.registryName());
-                if (b == null || b.hasTileEntity(row.meta() & 15)) {
+                if (b == null || b.hasTileEntity(row.meta() & 15) || TileMaterial.auxiliaryLight(row.registryName())) {
                     if (supported == null) supported = new ArrayList<>(blocks.subList(0, i));
+                    boolean empty = TileMaterial.recoverable(b, row.meta());
+                    report.add(row.registryName(), row.meta(), row.offset(), empty);
+                    if (empty)
+                        supported.add(new ClipboardBlock(
+                                row.offset(), row.registryName(), row.meta(), 0, TileMaterial.EMPTY_FIXTURE));
                     missingTiles++;
                     continue;
                 }
@@ -301,10 +323,12 @@ public class ClipboardPlacementState
         active = false;
         pending = null;
         missingTiles = 0;
+        report = new ClipboardReport();
         allowPartial = false;
         command.reset();
         history.clear();
         offsets = null;
+        clipLookup = null;
         preview = null;
         scale = Vec3DFloat.ONE;
         viewPlaneGizmo.reset();
@@ -319,6 +343,7 @@ public class ClipboardPlacementState
         mirrorInvalid = false;
         outsideWorld = false;
         bottomOffset = Integer.MAX_VALUE;
+        topOffset = Integer.MIN_VALUE;
         if (offsets == null) {
             preview = null;
             return;
@@ -338,11 +363,13 @@ public class ClipboardPlacementState
         }
 
         // Build a lookup from clipboard local-space integer position to block data.
-        Map<Long, int[]> clipLookup = new HashMap<>(offsets.size());
-        for (ClipboardBlock o : offsets) {
-            Block block = Block.getBlockFromName(o.registryName());
-            if (block == null) continue;
-            clipLookup.put(ChangeProposal.packKey(o.offset()), o.blockData(Block.getIdFromBlock(block)));
+        if (clipLookup == null) {
+            clipLookup = new HashMap<>(offsets.size());
+            for (ClipboardBlock o : offsets) {
+                Block block = Block.getBlockFromName(o.registryName());
+                if (block == null) continue;
+                clipLookup.put(SelectionState.clipboardKey(o.offset()), o.blockData(Block.getIdFromBlock(block)));
+            }
         }
 
         Mat3DFloat R = rot.equals(Vec3DFloat.ZERO) ? null : ShapeMath.buildRotationMatrix(rot.x(), rot.y(), rot.z());
@@ -353,95 +380,22 @@ public class ClipboardPlacementState
 
         int code = TileTransform.placement(R, scale);
         var singles = new TilePlacement(code, scale);
-        if (R == null) {
-            // No rotation: direct source iteration is gap-free.
-            for (int sx = 0; sx < scaledW; sx++) {
-                for (int sy = 0; sy < scaledH; sy++) {
-                    for (int sz = 0; sz < scaledD; sz++) {
-                        int cx = TransformPivot.sourceIndex(sx, scale.x(), clipDim.x());
-                        int cy = TransformPivot.sourceIndex(sy, scale.y(), clipDim.y());
-                        int cz = TransformPivot.sourceIndex(sz, scale.z(), clipDim.z());
-                        int[] blockData = clipLookup.get(ChangeProposal.packKey(cx, cy, cz));
-                        if (blockData == null || blockData.length == 3 && singles.unique(blockData[2])) continue;
-                        addBlock(p, anchor.plus(Vec3DInt.from(sx, sy, sz)), blockData);
-                    }
-                }
+        new PasteSampling(clipDim, scale, scaledCenter, R).sample(offsets, (x, y, z, key) -> {
+            int[] data = clipLookup.get(key);
+            if (data == null || data.length == 3 && singles.unique(data[2])) return;
+            if (data.length == 4 && data[3] == TileMaterial.EMPTY_FIXTURE)
+                data = TileMaterial.orientFixture(data, code);
+            if (R != null && data.length == 2) {
+                int meta = BlockMetaRotator.rotateOrKeep(Block.getBlockById(data[0]), data[1], R);
+                if (meta != data[1]) data = new int[] {data[0], meta};
             }
-        } else {
-            // Rotation active: use inverse mapping to avoid gaps caused by rotation moving
-            // adjacent source cells more than one block apart in world space.
-            Mat3DFloat Rinv = R.transpose();
-            float dMinX = Float.MAX_VALUE, dMinY = Float.MAX_VALUE, dMinZ = Float.MAX_VALUE;
-            float dMaxX = -Float.MAX_VALUE, dMaxY = -Float.MAX_VALUE, dMaxZ = -Float.MAX_VALUE;
-            for (int xi = 0; xi <= 1; xi++) {
-                for (int yi = 0; yi <= 1; yi++) {
-                    for (int zi = 0; zi <= 1; zi++) {
-                        Vec3DFloat corner = Vec3DFloat.from(xi * scaledW, yi * scaledH, zi * scaledD)
-                                .minus(scaledCenter);
-                        Vec3DFloat world = anchor.toFloat().plus(R.mul(corner).plus(scaledCenter));
-                        if (world.x() < dMinX) dMinX = world.x();
-                        if (world.x() > dMaxX) dMaxX = world.x();
-                        if (world.y() < dMinY) dMinY = world.y();
-                        if (world.y() > dMaxY) dMaxY = world.y();
-                        if (world.z() < dMinZ) dMinZ = world.z();
-                        if (world.z() > dMaxZ) dMaxZ = world.z();
-                    }
-                }
-            }
-            int wMinX = (int) Math.floor(dMinX);
-            int wMinY = (int) Math.floor(dMinY);
-            int wMinZ = (int) Math.floor(dMinZ);
-            int wMaxX = (int) Math.ceil(dMaxX);
-            int wMaxY = (int) Math.ceil(dMaxY);
-            int wMaxZ = (int) Math.ceil(dMaxZ);
-
-            // Unpack matrix and vector components once to avoid per-iteration object allocation.
-            float ri00 = Rinv.r00(), ri01 = Rinv.r01(), ri02 = Rinv.r02();
-            float ri10 = Rinv.r10(), ri11 = Rinv.r11(), ri12 = Rinv.r12();
-            float ri20 = Rinv.r20(), ri21 = Rinv.r21(), ri22 = Rinv.r22();
-            // worldCenter - anchor - scaledCenter, hoisted outside the loop
-            float baseX = anchor.x() + scaledCenter.x();
-            float baseY = anchor.y() + scaledCenter.y();
-            float baseZ = anchor.z() + scaledCenter.z();
-            float scx = scaledCenter.x(), scy = scaledCenter.y(), scz = scaledCenter.z();
-            float scaleX = scale.x(), scaleY = scale.y(), scaleZ = scale.z();
-            int clipDimX = clipDim.x(), clipDimY = clipDim.y(), clipDimZ = clipDim.z();
-
-            for (int wx = wMinX; wx < wMaxX; wx++) {
-                for (int wy = wMinY; wy < wMaxY; wy++) {
-                    for (int wz = wMinZ; wz < wMaxZ; wz++) {
-                        // Back-project: Rinv * (worldCenter - anchor - scaledCenter) + scaledCenter
-                        float ox = wx + 0.5f - baseX;
-                        float oy = wy + 0.5f - baseY;
-                        float oz = wz + 0.5f - baseZ;
-                        float lox = ri00 * ox + ri01 * oy + ri02 * oz + scx;
-                        float loy = ri10 * ox + ri11 * oy + ri12 * oz + scy;
-                        float loz = ri20 * ox + ri21 * oy + ri22 * oz + scz;
-                        int sx = (int) Math.floor(lox);
-                        int sy = (int) Math.floor(loy);
-                        int sz = (int) Math.floor(loz);
-                        if (sx < 0 || sy < 0 || sz < 0 || sx >= scaledW || sy >= scaledH || sz >= scaledD) continue;
-                        int cx = TransformPivot.sourceIndex(sx, scaleX, clipDimX);
-                        int cy = TransformPivot.sourceIndex(sy, scaleY, clipDimY);
-                        int cz = TransformPivot.sourceIndex(sz, scaleZ, clipDimZ);
-                        int[] blockData = clipLookup.get(ChangeProposal.packKey(cx, cy, cz));
-                        if (blockData == null || blockData.length == 3 && singles.unique(blockData[2])) continue;
-                        Block blk = Block.getBlockById(blockData[0]);
-                        int rotatedMeta = blockData.length > 2
-                                ? blockData[1]
-                                : BlockMetaRotator.rotateOrKeep(blk, blockData[1], R);
-                        int[] placedData =
-                                rotatedMeta == blockData[1] ? blockData : new int[] {blockData[0], rotatedMeta};
-                        addBlock(p, Vec3DInt.from(wx, wy, wz), placedData);
-                    }
-                }
-            }
-        }
+            addBlock(p, Vec3DInt.from(anchor.x() + x, anchor.y() + y, anchor.z() + z), data);
+        });
         var centers = new ArrayList<Vec3DFloat>();
         var tiles = new ArrayList<int[]>();
         for (var item : offsets) {
             if (!singles.unique(item.handle())) continue;
-            var data = clipLookup.get(ChangeProposal.packKey(item.offset()));
+            var data = clipLookup.get(SelectionState.clipboardKey(item.offset()));
             if (data == null) continue;
             var local = item.offset()
                     .toFloat()
@@ -470,6 +424,7 @@ public class ClipboardPlacementState
 
     private void addBlock(ChangeProposal proposal, Vec3DInt pos, int[] data) {
         bottomOffset = Math.min(bottomOffset, pos.y() - anchor.y());
+        topOffset = Math.max(topOffset, pos.y() - anchor.y());
         // ChangeProposal packs Y into eight bits. Reject overflow before it can wrap to the other end of the world.
         if (pos.y() < 0 || pos.y() > 255) {
             outsideWorld = true;

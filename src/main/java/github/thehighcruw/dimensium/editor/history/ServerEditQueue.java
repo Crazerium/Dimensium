@@ -448,7 +448,15 @@ public class ServerEditQueue {
             Vec3DInt pos = Vec3DInt.from(op[0], op[1], op[2]);
             Block block = Block.getBlockById(op[3]);
             batch.neighbors.record(pos, Block.getBlockById(priorId), block);
-            if (batch.machines.contains(pos) && world.getTileEntity(pos.x(), pos.y(), pos.z()) != null) {
+            if (batch.lightSources.contains(pos)
+                    && LampFixture.directional(TileMaterial.defaultTile(
+                            world.getBlock(op[0], op[1], op[2]).getClass().getName()))) {
+                // Even a replacement by an identical lamp must run breakBlock and invalidate
+                // its old temporary light nodes before the new tile is initialized.
+                WorldUtils.setBlock(world, pos, Blocks.air, 0, 2);
+                if (WorldUtils.getBlock(world, pos) != Blocks.air)
+                    throw new IllegalStateException("Light could not be detached");
+            } else if (batch.machines.contains(pos) && world.getTileEntity(pos.x(), pos.y(), pos.z()) != null) {
                 // The old TE was captured before the first write. Detach it before breakBlock can spill
                 // inventory on the floor, then force a fresh instance even for equal block and metadata.
                 world.removeTileEntity(pos.x(), pos.y(), pos.z());
@@ -456,8 +464,9 @@ public class ServerEditQueue {
                 if (WorldUtils.getBlock(world, pos) != Blocks.air)
                     throw new IllegalStateException("Machine could not be detached");
             }
-            if (fast) EditHistory.applyBlockFast(world, pos, block, op[4]);
-            else EditHistory.applyBlock(world, pos, block, op[4]);
+            int meta = batch.mounts.isEmpty() ? op[4] : batch.mounts.getOrDefault(op, op[4]);
+            if (fast) EditHistory.applyBlockFast(world, pos, block, meta);
+            else EditHistory.applyBlock(world, pos, block, meta);
             if (op.length > 5 && op[3] != 0) tiles.restore(world, op, batch);
             if (!fast) world.markBlockForUpdate(op[0], op[1], op[2]);
             return true;

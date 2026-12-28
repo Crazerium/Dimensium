@@ -1,0 +1,146 @@
+/*
+ * Copyright (c) 2026 TheHighcruw
+ * SPDX-License-Identifier: MIT
+ */
+package github.thehighcruw.dimensium.editor.history;
+
+import com.gtnewhorizon.gtnhlib.client.renderer.TessellatorManager;
+import cpw.mods.fml.relauncher.ReflectionHelper;
+import github.thehighcruw.dimensium.shared.math.Vec3DInt;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import net.minecraft.block.Block;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.RenderBlocks;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.renderer.texture.TextureMap;
+import net.minecraft.init.Blocks;
+import net.minecraft.world.World;
+
+/** Use the client's connected-texture hooks and capture ISBRH geometry only in a private GTNHLib tessellator. */
+final class ObjBlockRenderer {
+
+    private final ObjTextures textures;
+    private final World world;
+    private final RenderBlocks icons;
+    private Map<Integer, List<TextureAtlasSprite>> atlas;
+
+    ObjBlockRenderer(World world, ObjTextures textures) {
+        this.world = world;
+        this.textures = textures;
+        icons = new RenderBlocks(world);
+    }
+
+    void material(Block block, int meta, Vec3DInt at, List<TileVisuals.Box> boxes, int start) {
+        int[] sides = new int[6];
+        int tint = 0xffffff;
+        boolean crossed = false;
+        try {
+            crossed = block.getRenderType() == 1;
+            tint = block.colorMultiplier(world, at.x(), at.y(), at.z());
+        } catch (RuntimeException | LinkageError ignored) {
+            /* uncoloured fallback */
+        }
+        for (int side = 0; side < 6; side++) {
+            try {
+                var icon = icons.getBlockIcon(block, world, at.x(), at.y(), at.z(), side);
+                int color = block == Blocks.grass && side != 1 ? 0xffffff : tint;
+                sides[side] = textures.sprite(icon, color);
+                if (sides[side] == 0) sides[side] = textures.sprite(block.getIcon(side, meta), color);
+            } catch (RuntimeException | LinkageError ignored) {
+                /* retain colour */
+            }
+        }
+        for (int i = start; i < boxes.size(); i++) textures.assign(boxes.get(i), sides, crossed);
+    }
+
+    private static int bin(float u, float v) {
+        return ((int) (128 * u) << 16) | (int) (128 * v);
+    }
+
+    private TextureAtlasSprite find(float u, float v) {
+        if (atlas == null) {
+            atlas = new HashMap<>();
+            var map = (TextureMap)
+                    Minecraft.getMinecraft().getTextureManager().getTexture(TextureMap.locationBlocksTexture);
+            Map<?, ?> sprites =
+                    ReflectionHelper.getPrivateValue(TextureMap.class, map, "mapUploadedSprites", "field_94252_e");
+            for (var item : sprites.values()) {
+                if (!(item instanceof TextureAtlasSprite sprite)) continue;
+                for (int i = (int) (sprite.getMinU() * 128); i <= (int) (sprite.getMaxU() * 128); i++)
+                    for (int j = (int) (sprite.getMinV() * 128); j <= (int) (sprite.getMaxV() * 128); j++)
+                        atlas.computeIfAbsent((i << 16) | j, k -> new ArrayList<>())
+                                .add(sprite);
+            }
+        }
+        var bin = atlas.get(bin(u, v));
+        if (bin != null)
+            for (var s : bin)
+                if (s.getMinU() <= u && s.getMaxU() >= u && s.getMinV() <= v && s.getMaxV() >= v) return s;
+        return null;
+    }
+
+    boolean capture(Block block, Vec3DInt at, Vec3DInt relative) {
+        boolean captured = false;
+        var out = textures.batch.polygons;
+        int mark = out.size();
+        try {
+            int type = block.getRenderType();
+            if (type <= 0
+                    || type == 1
+                    || TessellatorManager.isCurrentlyCapturing()
+                    || !TessellatorManager.isOnMainThread()) return false;
+            var renderer = new RenderBlocks(world);
+            renderer.renderAllFaces = true;
+            var tess = TessellatorManager.startCapturingAndGet();
+            try {
+                boolean ok;
+                List<com.gtnewhorizon.gtnhlib.client.renderer.cel.model.quad.ModelQuadViewMutable> quads;
+                try {
+                    tess.startDrawingQuads();
+                    tess.setTranslation(-at.x(), -at.y(), -at.z());
+                    tess.setColorOpaque_I(0xffffff);
+                    ok = renderer.renderBlockByRenderType(block, at.x(), at.y(), at.z());
+                } finally {
+                    quads = TessellatorManager.stopCapturingToPooledQuads();
+                }
+                if (!ok || quads.isEmpty() || quads.size() > 8192) return false;
+                for (var q : quads) {
+                    float u = 0, v = 0;
+                    for (int i = 0; i < 4; i++) {
+                        u += q.getTexU(i);
+                        v += q.getTexV(i);
+                    }
+                    var sprite = find(u * .25f, v * .25f);
+                    if (sprite == null) return false;
+                    int color = q.getColor(0);
+                    int rgb = (color & 255) << 16 | (color & 0xff00) | (color >> 16 & 255);
+                    int texture = textures.sprite(sprite, color == 0 ? 0xffffff : rgb);
+                    if (texture == 0) return false;
+                    float[] data = new float[20];
+                    for (int i = 0; i < 4; i++) {
+                        float x = q.getX(i), y = q.getY(i), z = q.getZ(i);
+                        if (!Float.isFinite(x + y + z) || Math.abs(x) > 16 || Math.abs(y) > 16 || Math.abs(z) > 16)
+                            return false;
+                        data[i * 5] = relative.x() + x;
+                        data[i * 5 + 1] = relative.y() + y;
+                        data[i * 5 + 2] = relative.z() + z;
+                        data[i * 5 + 3] = (q.getTexU(i) - sprite.getMinU()) / (sprite.getMaxU() - sprite.getMinU());
+                        data[i * 5 + 4] = 1 - (q.getTexV(i) - sprite.getMinV()) / (sprite.getMaxV() - sprite.getMinV());
+                    }
+                    out.add(new ObjBatch.Polygon("blocks", texture, data));
+                }
+                captured = true;
+                return true;
+            } finally {
+                tess.clearQuads();
+            }
+        } catch (RuntimeException | LinkageError unsupported) {
+            return false;
+        } finally {
+            if (!captured && out.size() > mark) out.subList(mark, out.size()).clear();
+        }
+    }
+}

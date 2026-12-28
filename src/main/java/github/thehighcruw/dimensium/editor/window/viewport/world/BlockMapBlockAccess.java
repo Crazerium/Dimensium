@@ -59,7 +59,7 @@ class BlockMapBlockAccess extends PreviewBlockAccess {
         int[] row = data.get(packKey(x, y, z));
         if (row == null || row.length < 3) return null;
         if (row.length >= 4 && TileMaterial.generated(row[3]))
-            return TileVisuals.material(getBlock(x, y, z), row[3], row[2]);
+            return TileVisuals.material(getBlock(x, y, z), row[3], row[2], row[1]);
         return TileVisuals.INSTANCE.find(row[2], row.length > 3 ? row[3] : 0);
     }
 

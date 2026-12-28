@@ -6,6 +6,8 @@ package github.thehighcruw.dimensium.editor.freecam;
 
 import static org.junit.Assert.*;
 
+import github.thehighcruw.dimensium.editor.history.LittleMesh;
+import github.thehighcruw.dimensium.editor.history.TileVisuals;
 import github.thehighcruw.dimensium.editor.tool.selecting.BooleanOp;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportState;
 import github.thehighcruw.dimensium.shared.BoundingBox;
@@ -106,5 +108,30 @@ public class CameraTargetTest {
         assertEquals(-.1, ViewportState.cursorNdc(906, 400, 820, 1920, false), 1e-8);
         assertEquals(.1, ViewportState.cursorNdc(906, 400, 820, 1920, true), 1e-8);
         assertEquals(-.1, ViewportState.cursorNdc(1096, 200, 1600, 1920, false), 1e-8);
+    }
+
+    @Test
+    public void rayPassesThroughEmptySpaceAndFindsTheNearestMicroMaterial() {
+        var a = new TileVisuals.Box(0, 0, 0, 4, 4, 4, "a", 0, -1);
+        var b = new TileVisuals.Box(8, 0, 0, 12, 4, 4, "b", 0, -1);
+        var ray = Vec3DDouble.from(1, 0, 0);
+        var parts = java.util.Arrays.asList(b, a);
+        org.junit.Assert.assertSame(a, PreviewRay.closest(parts, Vec3DDouble.from(-1, .1, .1), ray, 2));
+        org.junit.Assert.assertSame(b, PreviewRay.closest(parts, Vec3DDouble.from(.3, .1, .1), ray, 2));
+        assertNull(PreviewRay.closest(parts, Vec3DDouble.from(-1, .8, .1), ray, 2));
+        assertNull(PreviewRay.closest(parts, Vec3DDouble.from(-1, .1, .1), ray, .9));
+    }
+
+    @Test
+    public void triangleCutDoesNotSelectTheEmptyHalfOfTheHost() {
+        var face = LittleMesh.Triangle.of(
+                new LittleMesh.Vertex(.5, 0, 0), new LittleMesh.Vertex(.5, 1, 0), new LittleMesh.Vertex(.5, 0, 1));
+        var shape = new TileVisuals.Box(
+                0, 0, 0, 16, 16, 16, "stone", 0, -1, LittleMesh.surface(java.util.Collections.singletonList(face)));
+        var parts = java.util.Collections.singletonList(shape);
+        var d = Vec3DDouble.from(1, 0, 0);
+        org.junit.Assert.assertSame(shape, PreviewRay.closest(parts, Vec3DDouble.from(-1, .2, .2), d, 2));
+        assertNull(PreviewRay.closest(parts, Vec3DDouble.from(-1, .8, .8), d, 2));
+        assertNull(PreviewRay.closest(parts, Vec3DDouble.from(-1, .2, .2), d, 1.4));
     }
 }

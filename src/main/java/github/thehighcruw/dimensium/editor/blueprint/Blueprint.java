@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.blueprint;
 
 import com.github.bsideup.jabel.Desugar;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardBlock;
+import github.thehighcruw.dimensium.editor.clipboard.ClipboardReport;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardUtils;
 import github.thehighcruw.dimensium.editor.history.TileVisuals;
 import github.thehighcruw.dimensium.network.PacketTileArchive;
@@ -71,9 +72,11 @@ public record Blueprint(
         rebound.replaceAll((key, data) -> data.snapshot() == 0
                 ? data
                 : new SelectionState.BlockData(data.block(), data.meta(), first + (data.snapshot() - previous)));
+        var report = sel.clipboardReport();
         sel.clipboard = rebound;
         sel.beginArchive(first, sel.tileCount, sel.tileArchive);
         sel.clipboardVersion++;
+        sel.markMissingBlocks(report);
         return true;
     }
 
@@ -134,13 +137,14 @@ public record Blueprint(
         int count = tileCount();
         int first = firstHandle();
         if (first < 0) return false;
-        int missing = 0;
+        var missing = new ClipboardReport();
         Map<Long, SelectionState.BlockData> clipboard = new HashMap<>(offsets.size());
         for (ClipboardBlock o : offsets) {
             Block block = Block.getBlockFromName(o.registryName());
             if (block == null || block == Blocks.air) {
-                if (count > 0) return false;
-                if (!"minecraft:air".equals(o.registryName())) missing++;
+                if (o.snapshot() != 0) return false;
+                if (!"minecraft:air".equals(o.registryName()))
+                    missing.add(o.registryName(), o.meta(), o.offset(), false);
                 continue;
             }
             int key = o.snapshot() == 0 ? 0 : first + o.snapshot() - 1;

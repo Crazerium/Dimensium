@@ -14,7 +14,7 @@ public class SectionNotificationTest {
 
     @Test
     public void extendedClipboardCoordinatesDoNotOverlapY() {
-        var pos = github.thehighcruw.dimensium.shared.math.Vec3DInt.from(4095, 255, 3980);
+        var pos = github.thehighcruw.dimensium.shared.math.Vec3DInt.from(4095, 2049, 3980);
         org.junit.Assert.assertEquals(
                 pos,
                 github.thehighcruw.dimensium.shared.SelectionState.decodeClipboardKey(

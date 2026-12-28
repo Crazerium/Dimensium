@@ -107,4 +107,85 @@ public class TileSnapshotsTest {
             {1, 2, 3, 0, 0, 0, 53, 1}
         }) org.junit.Assert.assertFalse(TileSnapshots.forceErase(op));
     }
+
+    @Test
+    public void emptyFixtureWhitelistExcludesMachinesAndRetainsSmallFloodlightRotation() {
+        assertEquals(
+                TileSnapshots.SMALL_FLOOD,
+                TileMaterial.defaultTile("de.keridos.floodlights.block.BlockSmallElectricFloodlight"));
+        assertEquals(
+                TileSnapshots.FLOOD, TileMaterial.defaultTile("de.keridos.floodlights.block.BlockElectricFloodlight"));
+        assertNull(TileMaterial.defaultTile("gregtech.common.blocks.GTBlockMachines"));
+        assertNull(TileMaterial.defaultTile("gcewing.architecture.common.block.BlockShape"));
+        assertNull(TileMaterial.defaultTile("de.keridos.floodlights.block.BlockPhantomLight"));
+        org.junit.Assert.assertTrue(TileMaterial.auxiliaryLight("GalacticraftCore:tile.brightAir"));
+        var tag = new NBTTagCompound();
+        tag.setByte("teDirection", (byte) 4);
+        tag.setBoolean("teRotationState", true);
+        org.junit.Assert.assertTrue(TileSnapshots.fixture(tag, false).getBoolean("teRotationState"));
+    }
+
+    @Test
+    public void smallAndLargeLampPreviewFollowDirectionWithoutLiveTiles() {
+        for (boolean small : new boolean[] {false, true})
+            for (int dir = 0; dir < 6; dir++) {
+                var tag = new NBTTagCompound();
+                tag.setByte("teDirection", (byte) dir);
+                var lamp = TileVisuals.decode("fixture", small ? TileSnapshots.SMALL_FLOOD : TileSnapshots.FLOOD, tag);
+                assertNotNull(lamp);
+                var lens = lamp.parts().get(1);
+                var body = lamp.parts().get(0);
+                switch (dir) {
+                    case 0:
+                        assertEquals(lens.maxY(), body.y());
+                        break;
+                    case 1:
+                        assertEquals(lens.y(), body.maxY());
+                        break;
+                    case 2:
+                        assertEquals(lens.maxZ(), body.z());
+                        break;
+                    case 3:
+                        assertEquals(lens.z(), body.maxZ());
+                        break;
+                    case 4:
+                        assertEquals(lens.maxX(), body.x());
+                        break;
+                    default:
+                        assertEquals(lens.x(), body.maxX());
+                }
+            }
+    }
+
+    @Test
+    public void portableLightsOmitWorldLinksAndEnergy() {
+        var tag = new NBTTagCompound();
+        tag.setShort("face", (short) 5);
+        tag.setBoolean("isInverted", true);
+        tag.setBoolean("requiresPower", true);
+        tag.setIntArray("lightNodes", new int[] {1, 2, 3});
+        tag.setInteger("storedEnergyRF", 123);
+        assertNull(LampFixture.electric(tag, true));
+        var clean = LampFixture.electric(tag, false);
+        assertFalse(clean.hasKey("lightNodes"));
+        assertFalse(clean.hasKey("storedEnergyRF"));
+        assertTrue(clean.getBoolean("isInverted"));
+        LampFixture.rotateDirection(LampFixture.ELECTRIC, clean, new TileTransform(1));
+        assertEquals(4, clean.getShort("face"));
+        tag.setInteger("Facing", 2);
+        tag.setTag("AirBlocks", new net.minecraft.nbt.NBTTagList());
+        assertFalse(LampFixture.arc(tag, 0).hasKey("AirBlocks"));
+        assertNull(LampFixture.arc(tag, 6));
+        for (int mount = 0; mount < 6; mount++)
+            for (int orientation = 0; orientation < 4; orientation++) {
+                for (int code = 0; code < 48; code++) {
+                    tag.setInteger("Facing", orientation);
+                    var turn = new TileTransform(code);
+                    int next = LampFixture.rotateArc(tag, mount, turn);
+                    assertEquals(turn.facing(mount), next);
+                    assertTrue(tag.getInteger("Facing") >= 0 && tag.getInteger("Facing") < 4);
+                    if (code == 0) assertEquals(orientation, tag.getInteger("Facing"));
+                }
+            }
+    }
 }

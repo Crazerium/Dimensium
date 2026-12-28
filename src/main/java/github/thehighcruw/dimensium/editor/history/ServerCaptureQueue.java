@@ -184,12 +184,20 @@ public class ServerCaptureQueue {
             } else if (blk != null && blk != Blocks.air) {
                 int meta = WorldUtils.getBlockMetadata(job.world, pos);
                 int id = Block.getIdFromBlock(blk);
-                if (job.request.cells != null && blk.hasTileEntity(meta)) {
+                if (job.request.partial && TileMaterial.auxiliaryLight(Block.blockRegistry.getNameForObject(blk))) {
+                    job.results.add(new int[] {pos.x(), pos.y(), pos.z(), id, meta, -1});
+                } else if (job.request.cells != null && blk.hasTileEntity(meta)) {
                     int handle = job.request.first + job.captured;
                     if (job.captured >= job.request.remaining
                             || !TileSnapshots.forPlayer(job.player)
                                     .captureRequested(
                                             job.world, handle, pos.x(), pos.y(), pos.z(), job.request.trusted)) {
+                        if (job.request.partial) {
+                            // A skipped cell does not consume an archive index.
+                            job.results.add(new int[] {pos.x(), pos.y(), pos.z(), id, meta, -1});
+                            read += 128;
+                            continue;
+                        }
                         job.failure = pos;
                         job.failed = true;
                         break;
