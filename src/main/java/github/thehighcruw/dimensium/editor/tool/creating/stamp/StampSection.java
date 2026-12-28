@@ -44,6 +44,8 @@ public class StampSection implements ToolSection {
         brushSection.render(false);
 
         ImGui.text(I18n.format("dimensium.ui.section.stamp.blueprints"));
+        if (ImGui.checkbox(I18n.format("dimensium.stamp.partial"), state.allowPartial))
+            state.allowPartial = !state.allowPartial;
         ImGui.separator();
 
         int removeIdx = -1;

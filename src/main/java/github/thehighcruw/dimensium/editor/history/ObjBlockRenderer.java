@@ -18,6 +18,7 @@ import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.renderer.texture.TextureMap;
 import net.minecraft.init.Blocks;
 import net.minecraft.world.World;
+import net.minecraftforge.client.ForgeHooksClient;
 
 /** Use the client's connected-texture hooks and capture ISBRH geometry only in a private GTNHLib tessellator. */
 final class ObjBlockRenderer {
@@ -82,8 +83,29 @@ final class ObjBlockRenderer {
         return null;
     }
 
+    private static final java.lang.reflect.Field WORLD_PASS = worldPass();
+
+    private static java.lang.reflect.Field worldPass() {
+        try {
+            var field = ForgeHooksClient.class.getDeclaredField("worldRenderPass");
+            field.setAccessible(true);
+            return field;
+        } catch (ReflectiveOperationException | RuntimeException missing) {
+            return null;
+        }
+    }
+
+    private static void worldPass(int pass) {
+        if (WORLD_PASS == null) return;
+        try {
+            WORLD_PASS.setInt(null, pass);
+        } catch (IllegalAccessException ignored) {
+        }
+    }
+
     boolean capture(Block block, Vec3DInt at, Vec3DInt relative) {
         int previous = net.minecraftforge.client.MinecraftForgeClient.getRenderPass();
+        int previousWorld = ForgeHooksClient.getWorldRenderPass();
         boolean any = false;
         try {
             int type = block.getRenderType();
@@ -95,19 +117,18 @@ final class ObjBlockRenderer {
             if (type == 0
                     && !layers
                     && block != Blocks.grass
-                    && !block.getClass()
-                            .getName()
-                            .toLowerCase(java.util.Locale.ROOT)
-                            .contains("chisel")) return false;
+                    && block.getClass().getName().startsWith("net.minecraft.")) return false;
             for (int pass = 0; pass <= 1; pass++) {
                 if (!block.canRenderInPass(pass)) continue;
-                net.minecraftforge.client.ForgeHooksClient.setRenderPass(pass);
+                ForgeHooksClient.setRenderPass(pass);
+                worldPass(pass);
                 any |= capturePass(block, at, relative);
             }
         } catch (RuntimeException | LinkageError unsupported) {
             // Keep valid layers already captured.
         } finally {
-            net.minecraftforge.client.ForgeHooksClient.setRenderPass(previous);
+            worldPass(previousWorld);
+            ForgeHooksClient.setRenderPass(previous);
         }
         return any;
     }
@@ -133,6 +154,7 @@ final class ObjBlockRenderer {
                     quads = TessellatorManager.stopCapturingToPooledQuads();
                 }
                 if (!ok || quads.isEmpty() || quads.size() > 8192) return false;
+                boolean hasTexture = false;
                 for (var q : quads) {
                     float u = 0, v = 0;
                     for (int i = 0; i < 4; i++) {
@@ -140,11 +162,23 @@ final class ObjBlockRenderer {
                         v += q.getTexV(i);
                     }
                     var sprite = find(u * .25f, v * .25f);
-                    if (sprite == null) return false;
-                    int color = q.getColor(0);
-                    int rgb = (color & 255) << 16 | (color & 0xff00) | (color >> 16 & 255);
-                    int texture = textures.sprite(sprite, color == 0 ? 0xffffff : rgb);
-                    if (texture == 0) return false;
+                    int red = 0, green = 0, blue = 0, mask = 0;
+                    for (int i = 0; i < 4; i++) {
+                        int color = q.getColor(i);
+                        mask |= color;
+                        red += color & 255;
+                        green += (color >>> 8) & 255;
+                        blue += (color >>> 16) & 255;
+                    }
+                    int rgb = mask == 0 ? 0xffffff : ((red / 4) << 16) | ((green / 4) << 8) | (blue / 4);
+                    int texture = 0;
+                    if (sprite != null && sprite.getMaxU() > sprite.getMinU() && sprite.getMaxV() > sprite.getMinV()) {
+                        try {
+                            texture = textures.sprite(sprite, rgb);
+                        } catch (RuntimeException | LinkageError missing) {
+                        }
+                    }
+                    hasTexture |= texture > 0;
                     float[] data = new float[20];
                     for (int i = 0; i < 4; i++) {
                         float x = q.getX(i), y = q.getY(i), z = q.getZ(i);
@@ -153,13 +187,16 @@ final class ObjBlockRenderer {
                         data[i * 5] = relative.x() + x;
                         data[i * 5 + 1] = relative.y() + y;
                         data[i * 5 + 2] = relative.z() + z;
-                        data[i * 5 + 3] = (q.getTexU(i) - sprite.getMinU()) / (sprite.getMaxU() - sprite.getMinU());
-                        data[i * 5 + 4] = 1 - (q.getTexV(i) - sprite.getMinV()) / (sprite.getMaxV() - sprite.getMinV());
+                        if (texture > 0) {
+                            data[i * 5 + 3] = (q.getTexU(i) - sprite.getMinU()) / (sprite.getMaxU() - sprite.getMinU());
+                            data[i * 5 + 4] =
+                                    1 - (q.getTexV(i) - sprite.getMinV()) / (sprite.getMaxV() - sprite.getMinV());
+                        }
                     }
                     out.add(new ObjBatch.Polygon("blocks", texture, data));
                 }
-                captured = true;
-                return true;
+                captured = hasTexture;
+                return captured;
             } finally {
                 tess.clearQuads();
             }

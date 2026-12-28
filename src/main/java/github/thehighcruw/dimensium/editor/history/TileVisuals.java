@@ -208,7 +208,37 @@ public final class TileVisuals {
     }
 
     public void capture(int key, TileEntity tile) {
-        put(key, describe(tile));
+        put(
+                key,
+                bounded(
+                        Block.blockRegistry.getNameForObject(tile.getBlockType()),
+                        tile.getBlockMetadata(),
+                        MultipartTiles.isMultipart(tile.getClass())
+                                ? MultipartTiles.TYPE
+                                : GridSnapshot.tileClass(tile.getClass()),
+                        TileBounds.capture(tile),
+                        describe(tile)));
+    }
+
+    static Visual bounded(String block, int meta, String type, byte[] bytes, Visual fallback) {
+        if (!TileBounds.valid(bytes) || fallback != null && !MultipartTiles.TYPE.equals(type)) return fallback;
+        boolean wire = MultipartTiles.TYPE.equals(type);
+        String material = wire
+                ? "minecraft:redstone_block"
+                : type.endsWith(GridSnapshot.CABLE) ? "minecraft:glass" : "minecraft:iron_block";
+        var boxes = new ArrayList<Box>(bytes.length / 6);
+        for (int i = 0; i < bytes.length; i += 6) {
+            var box = new Box(
+                    bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3], bytes[i + 4], bytes[i + 5], material, 0, -1);
+            if (wire && fallback != null)
+                for (var candidate : fallback.parts())
+                    if (java.util.Arrays.equals(candidate.bounds(), box.bounds())) {
+                        box = candidate;
+                        break;
+                    }
+            boxes.add(box);
+        }
+        return new Visual(block, boxes, null, false, false, meta);
     }
 
     static Visual describe(TileEntity tile) {
@@ -260,6 +290,12 @@ public final class TileVisuals {
                         entry.getString("type"),
                         entry.getCompoundTag("data"),
                         entry.getInteger("meta"));
+                decoded = bounded(
+                        entry.getString("block"),
+                        entry.getInteger("meta"),
+                        entry.getString("type"),
+                        entry.getByteArray("outline"),
+                        decoded);
                 if (decoded != null) result.put(i + 1, decoded);
             }
             return result;

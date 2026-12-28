@@ -145,6 +145,8 @@ public class SelectionRenderer {
         Minecraft client = Minecraft.getMinecraft();
         boolean active = DimensiumEditorMode.INSTANCE.isActive();
         MOVEMENT.retain(active ? MoveToolState.INSTANCE.preview : null);
+        if (!active || ClipboardPlacementState.INSTANCE.preview == null) PASTE_WIRE.clear();
+        if (!active || MoveToolState.INSTANCE.preview == null) MOVE_WIRE.clear();
         PLACEMENT.retain(active ? ClipboardPlacementState.INSTANCE.preview : null);
         if (active && OverlayRenderer.hideForScreenshot()) return;
         if (client.thePlayer == null
@@ -728,9 +730,13 @@ public class SelectionRenderer {
                 || !DimensiumEditorMode.INSTANCE.isActive()
                 || DimensiumEditorMode.INSTANCE.getSelectedTool() != Tool.MOVE
                 || !sel.hasSelection()
-                || ms.submittedVersion == sel.renderVersion
                 || ms.failedVersion == sel.renderVersion) {
             if (ms.active) ms.cancel();
+            return;
+        }
+        if (ms.submittedVersion == sel.renderVersion) {
+            if (ms.active && ms.preview != null && ViewState.INSTANCE.showSelection)
+                renderProposalPreview(mc, camPos, ms.preview);
             return;
         }
         if (!ms.active || ms.capturedSelVersion != sel.renderVersion) ms.activate(sel, mc.theWorld);
@@ -1339,7 +1345,7 @@ public class SelectionRenderer {
             GL11.glColor4f(1, 1, 1, 1);
             var access = largeImport ? new GhostBlockAccess(proposed, origin) : null;
             boolean cached = largeImport
-                    && cache.draw(visible, origin, moving ? null : placement.layout, positions -> {
+                    && cache.draw(visible, origin, moving ? move.layout : placement.layout, positions -> {
                         if (moving && !move.hideSource) {
                             GL11.glDisable(GL11.GL_TEXTURE_2D);
                             GL11.glColor4f(1, .4f, .1f, .7f);
@@ -1768,6 +1774,8 @@ public class SelectionRenderer {
      * between the two origins so that no large absolute coordinates accumulate in the
      * GL float matrix.
      */
+    private static final PreviewWire PASTE_WIRE = new PreviewWire(), MOVE_WIRE = new PreviewWire();
+
     private static void drawProposalWireframe(
             ChangeProposal proposal,
             Tessellator t,
@@ -1792,7 +1800,12 @@ public class SelectionRenderer {
         GL11.glTranslated(delta.x(), delta.y(), delta.z());
         Vec3DDouble localEye = camPos.minus(proposal.wireOrigin.toDouble());
         WorldLines.setEye(localEye);
-        float[] wire = GhostRenderer.buildSilhouetteVerts(proposal.cachedEdgeMask, localEye);
+        var cache = proposal == PLACEMENT.displayed(ClipboardPlacementState.INSTANCE.preview)
+                ? PASTE_WIRE
+                : proposal == MOVEMENT.displayed(MoveToolState.INSTANCE.preview) ? MOVE_WIRE : null;
+        float[] wire = cache != null && proposal.proposed.size() > 4096
+                ? cache.vertices(proposal.cachedEdgeMask, localEye)
+                : GhostRenderer.buildSilhouetteVerts(proposal.cachedEdgeMask, localEye);
         WorldLines.drawWireframeCache(t, wire, WorldLines.W_SILHOUETTE, !subtract);
         GL11.glPopMatrix();
         GL11.glDisable(GL11.GL_POLYGON_OFFSET_FILL);

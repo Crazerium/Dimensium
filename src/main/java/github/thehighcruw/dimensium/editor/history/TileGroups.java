@@ -136,10 +136,13 @@ public final class TileGroups {
 
         private final int first;
         private final int[] ids;
+        private final int[] sizes;
 
         private Index(int first, int[] ids) {
             this.first = first;
             this.ids = ids;
+            sizes = new int[ids.length];
+            for (int i : ids) sizes[i]++;
         }
 
         private long key(int[] row, int offset) {
@@ -147,6 +150,20 @@ public final class TileGroups {
             int i = row[offset] - first;
             if (i < 0 || i >= ids.length) return -1;
             return ((long) (row.length == offset + 3 ? row[offset + 2] : 0) << 32) | ids[i];
+        }
+
+        /** Discard a clipped instance even if overlapping stamps replaced its rows before filtering. */
+        public void keepComplete(List<int[]> rows) {
+            var seen = new HashMap<Long, java.util.Set<Integer>>();
+            for (int[] raw : rows) {
+                int[] op = SourceGuard.placement(raw);
+                long id = key(op, 5);
+                if (id >= 0 && sizes[(int) id] > 1)
+                    seen.computeIfAbsent(id, k -> new java.util.HashSet<>()).add(op[5]);
+            }
+            seen.entrySet()
+                    .removeIf(e -> e.getValue().size() == sizes[e.getKey().intValue()]);
+            if (!seen.isEmpty()) rows.removeIf(raw -> seen.containsKey(key(SourceGuard.placement(raw), 5)));
         }
 
         public void keepWhole(ChangeProposal original, ChangeProposal accepted) {

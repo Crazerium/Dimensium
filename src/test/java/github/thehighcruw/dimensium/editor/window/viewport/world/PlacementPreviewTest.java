@@ -9,6 +9,7 @@ import static org.junit.Assert.*;
 import github.thehighcruw.dimensium.editor.history.TileMaterial;
 import github.thehighcruw.dimensium.editor.tool.mask.MaskRole;
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMask;
+import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import github.thehighcruw.dimensium.tool.ChangeProposal;
 import net.minecraft.world.World;
@@ -148,5 +149,28 @@ public class PlacementPreviewTest {
         assertFalse(layout.matches(next.translated(by), first));
         assertTrue(layout.compared(p, first));
         assertFalse(layout.compared(next, first));
+    }
+
+    @Test
+    public void farSectionsKeepThinStructuresAndNegativeOrigins() {
+        var points = java.util.Arrays.asList(
+                Vec3DInt.from(-16, 40, -2), Vec3DInt.from(-15, 40, -1), Vec3DInt.from(-1, 40, -2));
+        int[] out = PreviewLod.boxes(PlacementPreview.split(points).get(0));
+        assertArrayEquals(new int[] {-16, 40, -2, -14, 41, 0, -1, 40, -2, 0, 41, -1}, out);
+    }
+
+    @Test
+    public void outlineMovesWithoutRebuildingAndChangesAtHalfPlanes() {
+        var p = ChangeProposal.forPreview();
+        p.proposed.put(ChangeProposal.packKey(10, 2, 1), new int[] {1, 0});
+        p.cachedEdgeMask = new java.util.HashMap<>();
+        p.wireCacheSize = 1;
+        p.wireOrigin = Vec3DInt.from(10, 2, 1);
+        var q = p.translated(Vec3DInt.from(-30, 1, 0));
+        assertSame(p.cachedEdgeMask, q.cachedEdgeMask);
+        assertEquals(Vec3DInt.from(-20, 3, 1), q.wireOrigin);
+        assertEquals(PreviewWire.key(Vec3DDouble.from(.1, -.2, 0)), PreviewWire.key(Vec3DDouble.from(.5, -.1, 0)));
+        assertFalse(
+                PreviewWire.key(Vec3DDouble.from(.5, -.1, 0)).equals(PreviewWire.key(Vec3DDouble.from(.51, -.1, 0))));
     }
 }

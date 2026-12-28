@@ -63,7 +63,13 @@ public class ChangeProposal {
     }
 
     public ChangeProposal translated(Vec3DInt delta) {
-        return new ChangeProposal(dragMask, new TranslatedCells(proposed, delta.x(), delta.y(), delta.z()));
+        var moved = new ChangeProposal(dragMask, new TranslatedCells(proposed, delta.x(), delta.y(), delta.z()));
+        if (wireCacheSize == proposed.size()) {
+            moved.wireOrigin = wireOrigin.plus(delta);
+            moved.cachedEdgeMask = cachedEdgeMask;
+            moved.wireCacheSize = wireCacheSize;
+        }
+        return moved;
     }
 
     public Vec3DInt translationOffset() {

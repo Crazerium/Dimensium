@@ -5,6 +5,7 @@
 package github.thehighcruw.dimensium.editor.tool.state;
 
 import github.thehighcruw.dimensium.Dimensium;
+import github.thehighcruw.dimensium.editor.blueprint.BlueprintMaterials;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardBlock;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardReport;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardUtils;
@@ -111,6 +112,7 @@ public class ClipboardPlacementState
     private boolean outsideWorld;
     public boolean mirrorInvalid;
     private int bottomOffset, topOffset;
+    private World pendingGround;
     private static final java.util.concurrent.ExecutorService BAKER =
             java.util.concurrent.Executors.newSingleThreadExecutor(task -> {
                 var worker = new Thread(task, "Dimensium-paste-geometry");
@@ -150,6 +152,7 @@ public class ClipboardPlacementState
     }
 
     private void stopBake() {
+        pendingGround = null;
         if (work != null) work.cancel(true);
         work = null;
         afterBake = null;
@@ -159,6 +162,8 @@ public class ClipboardPlacementState
         if (work == null || !work.isDone()) return;
         var ready = work;
         var confirm = afterBake;
+        var ground = pendingGround;
+        pendingGround = null;
         work = null;
         afterBake = null;
         try {
@@ -179,7 +184,41 @@ public class ClipboardPlacementState
             outsideWorld = true;
             return;
         }
+        if (ground != null) dropToGround(ground);
         if (confirm != null) confirm.run();
+    }
+
+    private final java.util.Map<String, List<Vec3DInt>> replacements = new java.util.HashMap<>();
+
+    public boolean replaced(String group) {
+        return replacements.containsKey(group);
+    }
+
+    public boolean replaceMissing(String group, net.minecraft.item.ItemStack stack) {
+        if (!active || submitting() || offsets == null) return false;
+        var positions = report.groups(false).get(group);
+        if (positions == null || positions.isEmpty()) return false;
+        if (replacements.remove(group) != null) {
+            var excluded = new java.util.HashSet<>(positions);
+            var next = new ArrayList<>(offsets);
+            next.removeIf(row -> excluded.contains(row.offset()));
+            offsets = next;
+        } else {
+            var data = TileMaterial.data(stack);
+            if (data == null || data.length != 2) return false;
+            var block = Block.getBlockById(data[0]);
+            if (block == null || block == net.minecraft.init.Blocks.air || block.hasTileEntity(data[1] & 15))
+                return false;
+            String name = Block.blockRegistry.getNameForObject(block);
+            var next = new ArrayList<>(offsets);
+            for (var p : positions) next.add(new ClipboardBlock(p, name, data[1]));
+            offsets = next;
+            replacements.put(group, positions);
+        }
+        source = null;
+        allowPartial = false;
+        rebuildPreview();
+        return true;
     }
 
     public boolean worldAxes;
@@ -244,7 +283,7 @@ public class ClipboardPlacementState
         Vec3DInt previous = anchor;
         anchorF = position;
         anchor = Vec3DInt.floor(position);
-        if (snap && bottomOffset != Integer.MAX_VALUE) {
+        if (snap && work == null && bottomOffset != Integer.MAX_VALUE) {
             int shift = GroundSnap.offset(world, center(), anchor.y() + bottomOffset, Collections.emptySet());
             anchor = anchor.plus(Vec3DInt.from(0, shift, 0));
             anchorF = Vec3DFloat.from(position.x(), anchor.y(), position.z());
@@ -262,6 +301,7 @@ public class ClipboardPlacementState
                 drawnAnchor = anchor;
             } else rebuildPreview();
         }
+        if (work != null && snap) pendingGround = world;
     }
 
     public void dropToGround(World world) {
@@ -321,6 +361,7 @@ public class ClipboardPlacementState
         archiveCount = sel.tileCount;
         firstHandle = sel.firstTile;
         report.merge(sel.clipboardReport());
+        refreshOmissions();
         missingTiles = report.missing() + report.reset();
     }
 
@@ -329,6 +370,20 @@ public class ClipboardPlacementState
         long cells = Math.round(size.x()) * (long) Math.round(size.y()) * Math.round(size.z());
         long limit = volume ? Math.max(1048576L, (long) original.x() * original.y() * original.z()) : 65536L;
         return size.max() <= (image ? 256 : 2048) && cells <= limit;
+    }
+
+    public void refreshOmissions() {
+        if (!active || offsets == null) return;
+        var kept = new ArrayList<ClipboardBlock>();
+        for (var o : offsets)
+            if (BlueprintMaterials.rejected(o.handle())) report.add(o.registryName(), o.meta(), o.offset(), false);
+            else kept.add(o);
+        if (kept.size() == offsets.size()) return;
+        allowPartial = false;
+        missingTiles = report.missing() + report.reset();
+        offsets = kept;
+        source = null;
+        rebuildPreview();
     }
 
     public void startVolume(List<ClipboardBlock> blocks, Vec3DInt size, Vec3DInt pos, World world) {
@@ -346,6 +401,7 @@ public class ClipboardPlacementState
         protectTiles = false;
         missingTiles = 0;
         report = new ClipboardReport();
+        replacements.clear();
         imagePreview = image;
         volumePreview = false;
         showPreview = true;
@@ -367,6 +423,10 @@ public class ClipboardPlacementState
         archive = null;
         layout = null;
         background = world != null;
+        bottomOffset = Integer.MAX_VALUE;
+        topOffset = Integer.MIN_VALUE;
+        outsideWorld = false;
+        mirrorInvalid = false;
         offsets = blocks;
         List<ClipboardBlock> supported = null;
         for (int i = 0; i < blocks.size(); i++) {
@@ -406,6 +466,7 @@ public class ClipboardPlacementState
         pending = null;
         missingTiles = 0;
         report = new ClipboardReport();
+        replacements.clear();
         allowPartial = false;
         protectTiles = false;
         command.reset();
@@ -436,9 +497,8 @@ public class ClipboardPlacementState
             source = new PasteBake.Source(offsets, clipDim);
         var request = new PasteBake(source, anchor, scale, rot);
         if (background
-                && preview != null
                 && (offsets.size() > 4096
-                        || preview.proposed.size() > 4096
+                        || preview != null && preview.proposed.size() > 4096
                         || offsets.size() * Math.abs(scale.x() * scale.y() * scale.z()) > 4096)) {
             var old = preview;
             var previous = drawnAnchor;

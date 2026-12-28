@@ -509,4 +509,31 @@ public class SpecialTileTest {
         assertNull(TileSnapshots.emptySawbench(tag));
         assertEquals(0, saved.getTagList("inventory", 10).tagCount());
     }
+
+    @Test
+    public void nativeSelectionBoundsSurviveArchiveAndRotation() throws Exception {
+        var box = net.minecraft.util.AxisAlignedBB.getBoundingBox(82.25, 42, -10.75, 82.75, 42.5, -10.25);
+        byte[] encoded = TileBounds.pack(Collections.singletonList(box), 82, 42, -11);
+        assertArrayEquals(new byte[] {4, 0, 4, 12, 8, 12}, encoded);
+        var entry = new NBTTagCompound();
+        entry.setString("block", "ae2:cable");
+        entry.setString("type", MachineSnapshot.PREFIX + GridSnapshot.CABLE);
+        entry.setByteArray("outline", encoded);
+        entry.setInteger("meta", 3);
+        var list = new NBTTagList();
+        list.appendTag(entry);
+        var root = new NBTTagCompound();
+        root.setInteger("version", 1);
+        root.setTag("tiles", list);
+        var visual = TileVisuals.read(TileArchive.seal(root, new byte[32]), 1).get(1);
+        assertEquals(3, visual.itemMeta());
+        assertArrayEquals(new int[] {4, 0, 4, 12, 8, 12}, visual.parts().get(0).bounds());
+        assertNotEquals(
+                visual.parts(),
+                visual.transform(TileTransform.encode(Mat3DFloat.fromEulerDeg(90, 0, 0), Vec3DFloat.ONE))
+                        .parts());
+        assertFalse(TileBounds.valid(new byte[] {0, 0, 0, 16, -1, 0}));
+        assertFalse(TileBounds.valid(new byte[128 * 6 + 6]));
+        assertNull(TileVisuals.bounded("invalid", 0, "pr", new byte[5], null));
+    }
 }

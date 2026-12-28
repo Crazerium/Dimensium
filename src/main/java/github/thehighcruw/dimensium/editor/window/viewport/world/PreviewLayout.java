@@ -30,13 +30,13 @@ public final class PreviewLayout {
     public PreviewLayout(ChangeProposal next, Vec3DInt at, ChangeProposal old, Vec3DInt base, Set<Integer> solids) {
         geometry = next.geometryKey();
         origin = at.minus(next.translationOffset());
-        previous = base.minus(old.translationOffset());
-        prior = new java.lang.ref.WeakReference<>(old.geometryKey());
+        previous = old == null ? base : base.minus(old.translationOffset());
+        prior = new java.lang.ref.WeakReference<>(old == null ? null : old.geometryKey());
         var positions = PlacementPreview.geometry(next, at, d -> solids.contains((d[0] << 16) | (d[1] & 65535)), true);
         check();
         sections = PlacementPreview.split(positions);
         check();
-        dirty = PlacementPreview.changed(old, base, next, at);
+        dirty = old == null ? java.util.Collections.emptySet() : PlacementPreview.changed(old, base, next, at);
     }
 
     boolean matches(ChangeProposal next, Vec3DInt at) {

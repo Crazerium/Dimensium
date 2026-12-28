@@ -75,6 +75,8 @@ final class SnapshotStore implements AutoCloseable {
             storage.writeInt(state.meta);
             storage.writeUTF(state.type);
             storage.writeLong(SelectionState.pack(state.pos));
+            storage.writeShort(state.outline.length);
+            storage.write(state.outline);
             CompressedStreamTools.write(state.data, storage);
             if (storage.length() > FILE_LIMIT) {
                 storage.setLength(offset);
@@ -96,9 +98,13 @@ final class SnapshotStore implements AutoCloseable {
             int meta = storage.readInt();
             String type = storage.readUTF();
             var pos = SelectionState.unpack(storage.readLong());
+            byte[] outline = new byte[storage.readUnsignedShort()];
+            storage.readFully(outline);
             var data = CompressedStreamTools.func_152456_a(
                     storage, new net.minecraft.nbt.NBTSizeTracker(TileArchive.READ_BUDGET));
-            return new TileSnapshots.State(block, meta, type, data, pos);
+            var state = new TileSnapshots.State(block, meta, type, data, pos);
+            state.outline = outline;
+            return state;
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

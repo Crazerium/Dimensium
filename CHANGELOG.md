@@ -4,6 +4,12 @@ All notable changes to Dimensium will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com). Run `scripts/release.sh <version>` to cut a release.
 
 ## [Unreleased]
+### Editor changes for 0.25.0
+- Recover independent records from verified blueprint archives. Review missing groups in Paste, replace a group with a plain block or explicitly allow omissions in Paste, Stamp and Path.
+- Roll back failed placements in reverse order and report conflicts. Preserve flower pots and Et Futurum signs and banners.
+- Prepare large Paste and Move previews in the background, simplify distant geometry and inspect captured cable and multipart bounds.
+- Export more Forge render layers, model parts and Wavefront meshes to OBJ. Keep excess textures in a temporary file during export.
+
 ### Editor changes for 0.24.0
 - Add explicit partial Cut and Move alongside Copy. Keep linked snapshots together, report skipped blocks and optionally protect existing tile entities on Paste. Preserve sign text and non-player skull orientation.
 - Reuse Move geometry during drags, rebuild changed preview sections and compute large Paste transforms in the background. Inspect stairs, panes, fences, slabs, GT pipes and multipart shapes through gaps.

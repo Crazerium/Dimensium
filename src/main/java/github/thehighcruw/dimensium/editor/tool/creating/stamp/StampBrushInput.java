@@ -7,7 +7,9 @@ package github.thehighcruw.dimensium.editor.tool.creating.stamp;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.DimensiumConfig;
+import github.thehighcruw.dimensium.editor.blueprint.BlueprintMaterials;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardBlock;
+import github.thehighcruw.dimensium.editor.handler.RemoteSelection;
 import github.thehighcruw.dimensium.editor.history.TileMaterial;
 import github.thehighcruw.dimensium.editor.history.TileTransform;
 import github.thehighcruw.dimensium.editor.overlay.StatusBar;
@@ -99,8 +101,31 @@ public final class StampBrushInput implements BrushInput {
                 && !DimensiumConfig.approximateTiles
                 && ops.stream().anyMatch(TileTransform::requiresApproval)) {
             StatusBar.INSTANCE.showMessage("dimensium.stamp.approximate");
-        } else if (!ops.isEmpty())
-            BlockSender.sendFiltered(ChangeProposal.fromBlockList(ops).toOps(), state.keepExisting, "Stamp", null);
+        } else if (!ops.isEmpty()) {
+            var all = ChangeProposal.fromBlockList(ops).toOps();
+            var entries = new ArrayList<>(state.blueprints);
+            boolean partial = state.allowPartial;
+            RemoteSelection.filterDestinations(all, state.keepExisting, rows -> {
+                if (partial)
+                    try {
+                        for (var entry : entries)
+                            if (!entry.isPipeline()) {
+                                var groups = entry.blueprint.placementGroups();
+                                if (groups != null) groups.keepComplete(rows);
+                            }
+                    } catch (java.io.IOException | IllegalArgumentException invalid) {
+                        StatusBar.INSTANCE.showMessage("dimensium.work.tile_archive");
+                        return;
+                    }
+                if (rows.isEmpty()) {
+                    StatusBar.INSTANCE.showMessage("dimensium.work.filtered");
+                    return;
+                }
+                BlockSender.sendPlacement(rows, "Stamp", ok -> {
+                    if (!ok) StatusBar.INSTANCE.showMessage("dimensium.stamp.missing");
+                });
+            });
+        }
         return true;
     }
 
@@ -133,6 +158,7 @@ public final class StampBrushInput implements BrushInput {
     private List<int[]> buildOps(List<StampInstance> instances, StampToolState state, boolean placing) {
         List<int[]> ops = new ArrayList<>();
         int group = 0;
+        var resolved = new java.util.IdentityHashMap<StampEntry, List<ClipboardBlock>>();
         for (StampInstance inst : instances) {
             group++;
             StampEntry entry = state.blueprints.get(inst.entryIdx);
@@ -185,14 +211,18 @@ public final class StampBrushInput implements BrushInput {
                 continue;
             }
 
-            List<ClipboardBlock> offsets = entry.blueprint.offsets();
+            List<ClipboardBlock> offsets = resolved.computeIfAbsent(
+                    entry, e -> BlueprintMaterials.resolve(e.blueprint.placementOffsets(), state.allowPartial));
+            if (offsets == null) {
+                if (placing) StatusBar.INSTANCE.showMessage("dimensium.stamp.missing");
+                return java.util.Collections.emptyList();
+            }
             Vec3DInt dim = entry.blueprint.clipDim();
 
             boolean rotated = inst.yaw != 0f;
             Mat3DFloat R = rotated ? ShapeMath.buildRotationMatrix(0f, inst.yaw, 0f) : null;
             Vec3DFloat center = dim.toFloat().divide(2f);
             int transform = -1;
-            int first = 0;
 
             for (ClipboardBlock o : offsets) {
                 int lx = o.offset().x(), ly = o.offset().y(), lz = o.offset().z();
@@ -217,14 +247,15 @@ public final class StampBrushInput implements BrushInput {
 
                 Block blk = Block.getBlockFromName(o.registryName());
                 if (blk == null) continue;
-                if (o.snapshot() != 0) {
+                if (o.handle() != 0 || o.kind() != 0) {
                     if (transform < 0)
                         transform = TileTransform.stamp(
                                 R, Vec3DFloat.from(inst.flipX ? -1 : 1, inst.flipY ? -1 : 1, inst.flipZ ? -1 : 1));
-                    if (first == 0) first = entry.blueprint.firstHandle();
-                    if (first <= 0) {
-                        if (placing) StatusBar.INSTANCE.showMessage("dimensium.work.tile_archive");
-                        return java.util.Collections.emptyList();
+                    if (o.kind() != 0) {
+                        ops.add(TileMaterial.operation(
+                                worldPos,
+                                TileMaterial.orientFixture(o.blockData(Block.getIdFromBlock(blk)), transform, blk)));
+                        continue;
                     }
                     ops.add(new int[] {
                         worldPos.x(),
@@ -232,7 +263,7 @@ public final class StampBrushInput implements BrushInput {
                         worldPos.z(),
                         Block.getIdFromBlock(blk),
                         o.meta(),
-                        first + o.snapshot() - 1,
+                        o.handle(),
                         transform,
                         group
                     });

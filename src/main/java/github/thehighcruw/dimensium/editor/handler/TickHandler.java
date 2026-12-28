@@ -294,6 +294,7 @@ public class TickHandler {
         }
         if (Minecraft.getMinecraft().theWorld != null) {
             ClipboardPlacementState.INSTANCE.poll();
+            MoveToolState.INSTANCE.poll();
             RemoteSelection.tick();
             TerrainClient.sendNext();
             BlockSender.flushSendQueue();

@@ -14,6 +14,7 @@ import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import github.thehighcruw.dimensium.shared.util.PerfTrace;
 import github.thehighcruw.dimensium.shared.util.WorldUtils;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -62,13 +63,35 @@ public class ServerEditQueue {
         List<int[]> ops;
         final boolean report;
         final boolean supportsProgress;
-        boolean cancelRequested;
+        boolean cancelRequested, placement;
+        PlacementUndo undo;
+        int originalSize;
+        final Map<int[], net.minecraft.tileentity.TileEntity> placedTiles = new java.util.IdentityHashMap<>();
+
+        void rememberTile(int[] row) {
+            if (!placement || row.length <= 5) return;
+            var tile = world.getTileEntity(row[0], row[1], row[2]);
+            if (tile != null) placedTiles.put(row, tile);
+        }
+
+        void finish(int count) {
+            if (undo == null) report(PacketEditProgress.DONE, count);
+            else
+                PacketHandler.CHANNEL.sendTo(
+                        new PacketEditProgress(
+                                txId,
+                                undo.conflict ? PacketEditProgress.ROLLBACK_CONFLICT : PacketEditProgress.ROLLED_BACK,
+                                undo.remaining,
+                                originalSize),
+                        player);
+        }
+
         int notified, notifyTicks, writeTicks;
         java.util.Iterator<Long> lighting;
         int lightIndex, litChunks;
 
         void reportUpdates() {
-            if (!report) return;
+            if (!report || undo != null) return;
             int done = litChunks + lightIndex + notified;
             int total = affectedChunks.size() + 2 * ops.size();
             PacketHandler.CHANNEL.sendTo(
@@ -92,13 +115,14 @@ public class ServerEditQueue {
         Map<Long, Deque<int[]>> pendingNotify = null;
 
         PendingEdit(
+                TileSnapshots tiles,
                 World world,
                 EntityPlayerMP player,
                 int txId,
                 String action,
                 List<int[]> ops,
                 boolean supportsProgress) {
-            this.tiles = TileSnapshots.forPlayer(player);
+            this.tiles = tiles;
             this.world = world;
             this.player = player;
             this.txId = txId;
@@ -121,9 +145,25 @@ public class ServerEditQueue {
             String action,
             List<int[]> ops,
             boolean supportsProgress) {
+        enqueue(playerId, world, player, txId, action, ops, supportsProgress, false);
+    }
+
+    public static void enqueue(
+            UUID playerId,
+            World world,
+            EntityPlayerMP player,
+            int txId,
+            String action,
+            List<int[]> ops,
+            boolean supportsProgress,
+            boolean placement) {
         if (ops.isEmpty()) return;
         Queue<PendingEdit> queue = queues.computeIfAbsent(playerId, k -> new LinkedList<>());
-        PendingEdit edit = new PendingEdit(world, player, txId, action, ops, supportsProgress);
+        PendingEdit edit =
+                new PendingEdit(TileSnapshots.forPlayer(player), world, player, txId, action, ops, supportsProgress);
+        edit.placement = placement && supportsProgress;
+        edit.originalSize = ops.size();
+        edit.batch.verifyWrites = edit.placement;
         queue.add(edit);
     }
 
@@ -140,6 +180,7 @@ public class ServerEditQueue {
                 && edit.player == player
                 && edit.world == player.worldObj
                 && edit.report
+                && edit.undo == null
                 && edit.txId == txId
                 && edit.capturedBefore
                 && edit.cursor < edit.ops.size()) {
@@ -169,17 +210,26 @@ public class ServerEditQueue {
                 if (!applyNext(edit)) break;
             }
             // Synchronous finalize: sky light + notifications all at once (undo/redo path, player-triggered).
+            if (edit.undo != null && edit.batch != null) while (!rollbackStep(edit, Long.MAX_VALUE)) {}
             if (edit.batch != null) edit.batch.neighbors.finish(edit.world);
             EditHistory.finalizeChunks(edit.world, edit.affectedChunks, edit.ops);
-            edit.report(PacketEditProgress.DONE, edit.cursor);
+            edit.finish(edit.cursor);
         }
     }
 
     /** Remove pending ops for a player without applying (on logout). */
     public static void clearPlayer(UUID playerId) {
         var q = queues.remove(playerId);
-        if (q != null)
-            for (var edit : q) if (edit.cursor > 0 && edit.batch != null) edit.batch.neighbors.finish(edit.world);
+        if (q == null) return;
+        for (var edit : q) {
+            if (edit.batch == null) continue;
+            if (edit.undo != null) {
+                // Session snapshots are closed immediately after logout. Finish recovery while they're still valid.
+                while (!rollbackStep(edit, Long.MAX_VALUE)) {}
+                edit.batch.neighbors.finish(edit.world);
+                EditHistory.finalizeChunks(edit.world, edit.affectedChunks, edit.ops);
+            } else if (edit.cursor > 0) edit.batch.neighbors.finish(edit.world);
+        }
     }
 
     @SubscribeEvent
@@ -204,6 +254,12 @@ public class ServerEditQueue {
                 // Small edits should reach the authoritative world and its watchers this tick.
                 if (edit.ops.size() <= BLOCKS_PER_TICK) {
                     boolean ok = applyImmediately(edit.world, edit.tiles, edit.ops, edit.before, edit.batch);
+                    if (!ok && edit.placement) {
+                        edit.undo = new PlacementUndo(0, 0, !edit.batch.restoreFailed);
+                        edit.finish(0);
+                        q.poll();
+                        continue;
+                    }
                     if (!ok) {
                         edit.report(PacketEditProgress.CANCELLED, 0);
                         reject(edit.player, edit.txId, edit.supportsProgress);
@@ -214,20 +270,34 @@ public class ServerEditQueue {
                 }
                 // A running machine can consume input between ticks. Apply its atomic group in the capture tick.
                 if (!edit.batch.machines.isEmpty() && !applyNext(edit)) {
-                    edit.report(PacketEditProgress.DONE, 0);
+                    edit.finish(0);
                     q.poll();
                     continue;
                 }
                 if (edit.cursor == edit.ops.size()) {
                     edit.batch.neighbors.finish(edit.world);
                     EditHistory.finalizeChunks(edit.world, edit.affectedChunks, edit.ops);
-                    edit.report(PacketEditProgress.DONE, edit.cursor);
+                    edit.finish(edit.cursor);
                     q.poll();
                 }
                 continue;
             }
 
             // Dense sections use a separate budget. Keep linked tiles in their atomic group.
+            if (edit.undo != null && edit.batch != null) {
+                if (!rollbackStep(edit, System.nanoTime() + 4000000L)) continue;
+                edit.batch.neighbors.finish(edit.world);
+                edit.batch = null;
+                edit.before = null;
+                if (edit.ops.isEmpty()) {
+                    edit.finish(0);
+                    q.poll();
+                } else {
+                    edit.lighting = edit.affectedChunks.iterator();
+                    edit.pendingNotify = new HashMap<>();
+                }
+                continue;
+            }
             if (edit.cancelRequested && edit.cursor == 0) {
                 edit.report(PacketEditProgress.CANCELLED, 0);
                 edit.report(PacketEditProgress.DONE, 0);
@@ -252,6 +322,10 @@ public class ServerEditQueue {
                     if (System.nanoTime() >= deadline) break;
                 }
                 PerfTrace.pop();
+                if (edit.undo != null) {
+                    PerfTrace.end(10);
+                    continue;
+                }
                 if (edit.cursor < edit.ops.size() && (edit.writeTicks++ % 5 == 0)) {
                     edit.report(PacketEditProgress.WRITING, edit.cursor);
                 }
@@ -289,7 +363,7 @@ public class ServerEditQueue {
                 PerfTrace.pop();
                 PerfTrace.end(10);
                 if (edit.pendingNotify.isEmpty()) {
-                    edit.report(PacketEditProgress.DONE, edit.notified);
+                    edit.finish(edit.notified);
                     q.poll();
                 } else if (++edit.notifyTicks % 5 == 0) {
                     edit.reportUpdates();
@@ -408,16 +482,17 @@ public class ServerEditQueue {
             if (ops.isEmpty()) return true;
         }
         // A single break can have changed source rows beyond the cursor as well.
-        if (last >= 0) clearStructures(world, ops.subList(0, last + 1), batch.destinations);
+        if (last >= 0 && !clearStructures(world, ops.subList(0, last + 1), batch.destinations))
+            batch.restoreFailed = true;
         for (int i = ops.size() - 1; i >= 0; i--) {
             int[] old = before[i];
             if (i <= last
                     || batch.crafting.restoreSource(old)
                     || (batch.sources.linked() && batch.sources.contains(Vec3DInt.from(old[0], old[1], old[2])))) {
-                write(world, tiles, old, ops.get(i)[3], false, batch);
+                if (!write(world, tiles, old, ops.get(i)[3], false, batch)) batch.restoreFailed = true;
             }
         }
-        batch.crafting.resume(world, true, tiles.cpuHistory);
+        if (!batch.crafting.resume(world, true, tiles.cpuHistory)) batch.restoreFailed = true;
         batch.neighbors.finish(world);
         return false;
     }
@@ -467,10 +542,12 @@ public class ServerEditQueue {
             int meta = batch.mounts.isEmpty() ? op[4] : batch.mounts.getOrDefault(op, op[4]);
             if (fast) EditHistory.applyBlockFast(world, pos, block, meta);
             else EditHistory.applyBlock(world, pos, block, meta);
+            if (batch.verifyWrites && !matches(world, op, meta))
+                throw new IllegalStateException("World rejected placement");
             if (op.length > 5 && op[3] != 0) tiles.restore(world, op, batch);
             if (!fast) world.markBlockForUpdate(op[0], op[1], op[2]);
             return true;
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | LinkageError e) {
             Dimensium.logger.error("Edit failed at {}, {}, {} for block {}", op[0], op[1], op[2], op[3], e);
             return false;
         }
@@ -511,10 +588,75 @@ public class ServerEditQueue {
     // One chunk lookup per dense run. Use the modded Chunk setter for lighting hooks and extended IDs.
     // A previous tick may have observed air here. Leave a newly occupied cell untouched
     // and retain only the completed prefix for undo. Never roll the new block back to air.
+    private static boolean matches(World world, int[] op, int meta) {
+        Block target = Block.getBlockById(op[3]);
+        return world.getBlock(op[0], op[1], op[2]) == target
+                && (target == Blocks.air
+                        || meta > 15
+                        || world.getBlockMetadata(op[0], op[1], op[2])
+                                == WorldUtils.adjustMetaForPlacement(target, meta));
+    }
+
+    private static boolean stillPlaced(PendingEdit edit, int index) {
+        var row = edit.ops.get(index);
+        if (!matches(edit.world, row, edit.batch.mounts.getOrDefault(row, row[4]))) return false;
+        var expected = edit.placedTiles.get(row);
+        return expected == edit.world.getTileEntity(row[0], row[1], row[2]);
+    }
+
+    private static boolean rollbackStep(PendingEdit edit, long deadline) {
+        var undo = edit.undo;
+        boolean done;
+        try {
+            done = undo.step(
+                    BLOCKS_PER_TICK,
+                    deadline,
+                    i -> stillPlaced(edit, i)
+                            && write(
+                                    edit.world,
+                                    edit.tiles,
+                                    edit.before[i],
+                                    edit.ops.get(i)[3],
+                                    false,
+                                    edit.batch),
+                    () -> {
+                        var group = new ArrayList<int[]>(undo.linked);
+                        for (int i = 0; i < undo.linked; i++) {
+                            if (!stillPlaced(edit, i)) return false;
+                            group.add(edit.before[i]);
+                        }
+                        return edit.tiles.replay(edit.world, group, null, true);
+                    });
+        } catch (RuntimeException | LinkageError failure) {
+            Dimensium.logger.error("Placement rollback failed at {}", undo.remaining, failure);
+            undo.conflict = true;
+            return true;
+        }
+        if (!done && deadline != Long.MAX_VALUE && edit.writeTicks++ % 5 == 0)
+            PacketHandler.CHANNEL.sendTo(
+                    new PacketEditProgress(
+                            edit.txId, PacketEditProgress.REVERTING, undo.written - undo.remaining, undo.written),
+                    edit.player);
+        if (undo.conflict && done)
+            Dimensium.logger.warn(
+                    "Incomplete placement rollback for transaction {}, remaining prefix {}", edit.txId, undo.remaining);
+        return done;
+    }
+
+    private static void failed(PendingEdit edit, boolean restoredCell) {
+        if (edit.placement) {
+            edit.undo = new PlacementUndo(edit.cursor, edit.linkedCount, restoredCell);
+            edit.ops = edit.ops.subList(0, edit.cursor);
+            edit.cancelRequested = false;
+        } else {
+            edit.cancelRequested = true;
+            stopAtCursor(edit);
+        }
+    }
+
     private static boolean canContinue(PendingEdit edit, int[] op) {
         if (edit.batch.canPlace(edit.world, edit.cursor, op)) return true;
-        edit.cancelRequested = true;
-        stopAtCursor(edit);
+        failed(edit, true);
         return false;
     }
 
@@ -540,11 +682,9 @@ public class ServerEditQueue {
                                 || chunk.getBlockMetadata(op[0] & 15, op[1], op[2] & 15) != meta))
                     throw new IllegalStateException("Chunk rejected block");
                 edit.cursor++;
-            } catch (RuntimeException error) {
+            } catch (RuntimeException | LinkageError error) {
                 Dimensium.logger.error("Section write failed at {}", pos, error);
-                write(edit.world, edit.tiles, edit.before[i], op[3], false, edit.batch);
-                edit.cancelRequested = true;
-                stopAtCursor(edit);
+                failed(edit, write(edit.world, edit.tiles, edit.before[i], op[3], false, edit.batch));
                 chunk.setChunkModified();
                 return false;
             }
@@ -557,10 +697,10 @@ public class ServerEditQueue {
         if (edit.cursor == 0 && edit.linkedCount > 0) {
             List<int[]> linked = edit.ops.subList(0, edit.linkedCount);
             if (!applyImmediately(edit.world, edit.tiles, linked, edit.before, edit.batch)) {
-                edit.cancelRequested = true;
-                stopAtCursor(edit);
+                failed(edit, !edit.batch.restoreFailed);
                 return false;
             }
+            for (int[] row : linked) edit.rememberTile(row);
             for (int[] row : linked) edit.affectedChunks.add(WorldUtils.packChunkKey(row[0] >> 4, row[2] >> 4));
             edit.cursor = edit.linkedCount;
             return true;
@@ -570,11 +710,10 @@ public class ServerEditQueue {
         edit.affectedChunks.add(WorldUtils.packChunkKey(op[0] >> 4, op[2] >> 4));
         if (!write(edit.world, edit.tiles, op, edit.before[edit.cursor][3], true, edit.batch)) {
             // Previous ticks may already be visible. Retain the completed prefix in history.
-            write(edit.world, edit.tiles, edit.before[edit.cursor], op[3], false, edit.batch);
-            edit.cancelRequested = true;
-            stopAtCursor(edit);
+            failed(edit, write(edit.world, edit.tiles, edit.before[edit.cursor], op[3], false, edit.batch));
             return false;
         }
+        edit.rememberTile(op);
         edit.cursor++;
         return true;
     }

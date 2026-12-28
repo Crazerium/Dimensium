@@ -7,6 +7,7 @@ package github.thehighcruw.dimensium.network;
 import static org.junit.Assert.*;
 
 import github.thehighcruw.dimensium.editor.history.SourceGuard;
+import github.thehighcruw.dimensium.editor.history.TileArchive;
 import github.thehighcruw.dimensium.editor.history.TileMaterial;
 import github.thehighcruw.dimensium.editor.history.TileSnapshots;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
@@ -129,5 +130,35 @@ public class TileArchivePacketTest {
                 buf.release();
             }
         }
+    }
+
+    @Test
+    public void omissionsFitOnePacketAndKeepTheHighestHandle() throws Exception {
+        var omitted = new java.util.BitSet();
+        omitted.set(0);
+        omitted.set(TileArchive.MAX_TILES - 1);
+        var buf = new PacketBuffer(Unpooled.buffer());
+        new PacketOmittedTiles(42, TileArchive.MAX_TILES, omitted).encode(buf);
+        assertTrue(buf.readableBytes() < 32767);
+        var decoded = new PacketOmittedTiles();
+        decoded.decode(buf);
+        assertEquals(omitted, decoded.omitted);
+        buf.release();
+    }
+
+    @Test
+    public void rollbackFlagTravelsOnlyOnFinalPlacementChunk() throws Exception {
+        for (boolean last : new boolean[] {false, true})
+            for (boolean paste : new boolean[] {false, true}) {
+                var packet = new PacketBlockList(
+                        java.util.Collections.singletonList(new int[] {1, 2, 3, 1, 0}), "paste", 9, last, false);
+                packet.placement = paste;
+                var buf = new PacketBuffer(Unpooled.buffer());
+                packet.encode(buf);
+                var other = new PacketBlockList();
+                other.decode(buf);
+                assertEquals(last && paste, other.placement);
+                buf.release();
+            }
     }
 }

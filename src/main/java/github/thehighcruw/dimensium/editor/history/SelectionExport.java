@@ -170,6 +170,7 @@ public final class SelectionExport {
                 () -> {
                     entities.capture(world, sel, origin, textures);
                     if (stream.empty()) {
+                        stream.abort();
                         StatusBar.INSTANCE.showMessage("dimensium.clipboard.empty");
                         return;
                     }

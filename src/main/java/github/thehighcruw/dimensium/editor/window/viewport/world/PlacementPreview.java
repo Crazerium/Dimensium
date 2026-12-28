@@ -23,6 +23,7 @@ import org.lwjgl.opengl.GL11;
 /** Section lists are local to the anchor. Pure translations can reuse every compiled list. */
 final class PlacementPreview {
 
+    private final PreviewLod lod = new PreviewLod();
     private final PreviewFrustum frustum = new PreviewFrustum();
     private static final int MAX_LISTS = 2048;
     private static final int MAX_CACHED_CELLS = 524288;
@@ -43,6 +44,8 @@ final class PlacementPreview {
     static final class Section {
 
         final int x, y, z;
+        int[] coarse;
+        float depth;
         final List<Vec3DInt> positions = new ArrayList<>();
 
         Section(Vec3DInt p) {
@@ -75,6 +78,7 @@ final class PlacementPreview {
     private void clear() {
         for (int id : resident.values()) GL11.glDeleteLists(id, 1);
         resident.clear();
+        lod.clear();
         cells = 0;
         sections = null;
         geometry = null;
@@ -296,23 +300,35 @@ final class PlacementPreview {
         frustum.capture();
         long deadline = System.nanoTime() + 4000000L;
         boolean built = false;
-        for (var section : sections) {
-            if (!frustum.visible(section.x, section.y, section.z)) continue;
-            resident.get(section); // Mark visible sections as recent before allocating more lists.
+        var visible = new ArrayList<Section>();
+        int count = 0;
+        for (var s : sections)
+            if (frustum.visible(s.x, s.y, s.z)) {
+                s.depth = frustum.depth(s.x, s.y, s.z);
+                visible.add(s);
+                count += s.positions.size();
+            }
+        if (count > MAX_CACHED_CELLS || visible.size() > MAX_LISTS)
+            visible.sort(java.util.Comparator.comparingDouble(s -> s.depth));
+        var near = new ArrayList<Section>();
+        var far = new ArrayList<Section>();
+        int height = net.minecraft.client.Minecraft.getMinecraft().displayHeight;
+        int selected = 0;
+        for (var s : visible) {
+            if (frustum.distant(s.depth, height)
+                    || selected + s.positions.size() > MAX_CACHED_CELLS
+                    || near.size() >= MAX_LISTS) {
+                far.add(s);
+                continue;
+            }
+            selected += s.positions.size();
+            near.add(s);
+            resident.get(s);
         }
-        // Keep visible sections resident. Overflow is drawn directly to avoid cycling or starving a section.
-        int visibleCells = 0, visibleLists = 0;
-        for (var s : sections) {
-            if (!frustum.visible(s.x, s.y, s.z)) continue;
-            visibleCells += s.positions.size();
-            visibleLists++;
+        for (var s : near) {
             Integer loaded = resident.get(s);
             if (loaded != null) {
                 GL11.glCallList(loaded);
-                continue;
-            }
-            if (visibleCells > MAX_CACHED_CELLS || visibleLists > MAX_LISTS) {
-                render.accept(s.positions);
                 continue;
             }
             if (built && System.nanoTime() >= deadline) continue;
@@ -342,6 +358,7 @@ final class PlacementPreview {
             built = true;
             GL11.glCallList(id);
         }
+        lod.draw(far);
         return true;
     }
 }

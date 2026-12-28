@@ -16,6 +16,9 @@ import java.nio.file.Files;
 import net.minecraft.client.resources.data.AnimationFrame;
 import net.minecraft.client.resources.data.AnimationMetadataSection;
 import net.minecraft.util.AxisAlignedBB;
+import net.minecraftforge.client.model.obj.Face;
+import net.minecraftforge.client.model.obj.TextureCoordinate;
+import net.minecraftforge.client.model.obj.Vertex;
 import org.junit.Test;
 
 public class SelectionExportTest {
@@ -267,5 +270,57 @@ public class SelectionExportTest {
         SelectionExport.writeBatch(batch.boxes, out, new StringWriter(), batch, cursor);
         assertEquals(17, cursor.base);
         assertEquals(10, out.toString().split("\nf ").length - 1);
+    }
+
+    @Test
+    public void spilledAnimatedTexturesRemainTintableAndAddressable() throws Exception {
+        var root = java.nio.file.Files.createTempDirectory("obj-test");
+        try (var textures = new ObjTextures(4)) {
+            int[] ids = new int[3];
+            for (int i = 0; i < 3; i++) {
+                var image = new java.awt.image.BufferedImage(
+                        i == 0 ? 2 : 4101, 2, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                image.setRGB(image.getWidth() - 1, 1, 0xff00f0fe + i);
+                ids[i] = textures.add(image);
+            }
+            int first = textures.animate(ids, null);
+            int tinted = textures.tint(first, 0x00ff00);
+            assertEquals(4, tinted);
+            var mtl = new StringWriter();
+            textures.write(root, mtl);
+            assertTrue(mtl.toString().contains("textures/t6.png"));
+            assertEquals(
+                    0xff00f0ff,
+                    javax.imageio.ImageIO.read(root.resolve("textures/t2.png").toFile())
+                            .getRGB(4100, 1));
+            assertEquals(
+                    0xff00f100,
+                    javax.imageio.ImageIO.read(root.resolve("textures/t6.png").toFile())
+                            .getRGB(4100, 1));
+            assertTrue(java.nio.file.Files.exists(root.resolve("animations.json")));
+        } finally {
+            try (var files = java.nio.file.Files.walk(root)) {
+                for (var path :
+                        files.sorted(java.util.Comparator.reverseOrder()).toArray(java.nio.file.Path[]::new))
+                    java.nio.file.Files.delete(path);
+            }
+        }
+    }
+
+    @Test
+    public void forgeWavefrontTrianglesKeepTheirUvAndPosition() {
+        var face = new Face();
+        face.vertices = new Vertex[] {new Vertex(-.5f, 0, -.5f), new Vertex(.5f, 0, -.5f), new Vertex(.5f, 1, -.5f)};
+        face.textureCoordinates = new TextureCoordinate[] {
+            new TextureCoordinate(0, 1), new TextureCoordinate(1, 1), new TextureCoordinate(1, 0)
+        };
+        var description = new ObjEntities.Description(Vec3DInt.from(4, 7, 9), 0);
+        var triangle = ObjModels.polygon(face, description, 15);
+        assertEquals(15, triangle.texture);
+        assertArrayEquals(new float[] {4, 7, 9, 0, 0, 5, 7, 9, 1, 0, 5, 8, 9, 1, 1}, triangle.data, .0001f);
+        face.textureCoordinates = null;
+        assertEquals(0, ObjModels.polygon(face, description, 15).texture);
+        face.vertices[0].x = Float.NaN;
+        assertTrue(ObjModels.polygon(face, description, 15) == null);
     }
 }

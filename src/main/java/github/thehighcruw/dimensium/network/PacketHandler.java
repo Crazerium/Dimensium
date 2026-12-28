@@ -27,5 +27,6 @@ public class PacketHandler {
         CHANNEL.toServer(new PacketTileArchive.Upload());
         CHANNEL.toServer(new PacketTerrain());
         CHANNEL.toClient(new PacketTerrainStatus());
+        CHANNEL.toClient(new PacketOmittedTiles());
     }
 }

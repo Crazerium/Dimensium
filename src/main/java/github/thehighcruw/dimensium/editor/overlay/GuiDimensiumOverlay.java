@@ -12,8 +12,10 @@ import github.thehighcruw.dimensium.editor.handler.ExtrudeHelper;
 import github.thehighcruw.dimensium.editor.handler.RemoteSelection;
 import github.thehighcruw.dimensium.editor.handler.SelectionOps;
 import github.thehighcruw.dimensium.editor.history.ClientEditHistory;
+import github.thehighcruw.dimensium.editor.history.TileGroups;
 import github.thehighcruw.dimensium.editor.history.TileMaterial;
 import github.thehighcruw.dimensium.editor.history.TileTransform;
+import github.thehighcruw.dimensium.editor.history.TileVisuals;
 import github.thehighcruw.dimensium.editor.tool.BrushInput;
 import github.thehighcruw.dimensium.editor.tool.BrushInputRegistry;
 import github.thehighcruw.dimensium.editor.tool.Tool;
@@ -417,8 +419,12 @@ public final class GuiDimensiumOverlay {
     public static void confirmMove(boolean approximate) {
         MoveToolState ms = MoveToolState.INSTANCE;
         SelectionState sel = SelectionState.INSTANCE;
-        if (!ms.active || !sel.hasSelection() || ms.capturedSelVersion != sel.renderVersion) return;
+        if (!ms.active
+                || !sel.hasSelection()
+                || ms.capturedSelVersion != sel.renderVersion
+                || ms.submittedVersion == sel.renderVersion) return;
         ms.rebuildIfNeeded();
+        if (ms.whenReady(() -> confirmMove(approximate))) return;
         if (!ms.validMove(Minecraft.getMinecraft().theWorld, approximate || DimensiumConfig.approximateTiles)) {
             StatusBar.INSTANCE.showMessage("dimensium.move.invalid");
             return;
@@ -426,7 +432,11 @@ public final class GuiDimensiumOverlay {
         List<int[]> moveOps = ms.plannedMove();
         var preview = ms.preview;
         RemoteSelection.filterDestinations(moveOps, false, filtered -> {
-            if (!ms.active || ms.preview != preview || ms.capturedSelVersion != sel.renderVersion) return;
+            if (!ms.active
+                    || ms.preparing()
+                    || ms.submittedVersion == sel.renderVersion
+                    || ms.preview != preview
+                    || ms.capturedSelVersion != sel.renderVersion) return;
             if (filtered.size() != moveOps.size()) {
                 StatusBar.INSTANCE.showMessage("dimensium.move.masked");
                 return;
@@ -441,7 +451,10 @@ public final class GuiDimensiumOverlay {
         boolean clear = DimensiumConfig.clearAfterMove;
         boolean keepMoving = DimensiumConfig.keepMoving;
         BlockSender.sendPlacement(moveOps, I18n.format("dimensium.action.move"), success -> {
-            if (ms.submittedVersion == version) ms.submittedVersion = -1;
+            if (ms.submittedVersion == version) {
+                ms.submittedVersion = -1;
+                if (ms.active && ms.capturedSelVersion == version && success) ms.cancel();
+            }
             if (success && sel.renderVersion == version) {
                 if (clear) sel.clearSelection();
                 else {
@@ -459,7 +472,6 @@ public final class GuiDimensiumOverlay {
                 }
             }
         });
-        ms.cancel();
     }
 
     public static void confirmPlacement() {
@@ -602,6 +614,7 @@ public final class GuiDimensiumOverlay {
         int clipboardVersion = selection.clipboardVersion;
         RemoteSelection.filterDestinations(placing, false, protect, filtered -> {
             if (!cps.active
+                    || cps.missingTiles > 0 && !cps.allowPartial
                     || cps.preparing()
                     || cps.preview != preview
                     || protect != cps.protectTiles
@@ -681,14 +694,38 @@ public final class GuiDimensiumOverlay {
         Runnable restore = pts.restoreAction();
         boolean keep = pts.keepExisting;
         RemoteSelection.filterDestinations(ops, keep, filtered -> {
-            if (p != pts.preview || pts.keepExisting != keep) return;
+            if (p != pts.preview || pts.keepExisting != keep || pts.pendingStamp == p) return;
+            if (pts.allowPartial && pts.fillMode == PathToolState.PathFillMode.STAMP)
+                try {
+                    var sel = SelectionState.INSTANCE;
+                    var index = pts.stampBlueprint != null
+                            ? pts.stampBlueprint.placementGroups()
+                            : sel.tileCount > 0 && sel.tileArchive != null
+                                    ? new TileGroups(TileVisuals.entries(sel.tileArchive, sel.tileCount))
+                                            .index(sel.firstTile)
+                                    : null;
+                    if (index != null) index.keepComplete(filtered);
+                } catch (java.io.IOException | IllegalArgumentException invalid) {
+                    StatusBar.INSTANCE.showMessage("dimensium.work.tile_archive");
+                    return;
+                }
             if (filtered.isEmpty()) {
                 StatusBar.INSTANCE.showMessage("dimensium.work.filtered");
                 return;
             }
-            BlockSender.sendChunkedLazy(
-                    () -> filtered, pathAction, (tx, done) -> ClientEditHistory.INSTANCE.rememberPath(tx, restore));
-            pts.finishPath();
+            if (pts.fillMode == PathToolState.PathFillMode.STAMP) {
+                pts.pendingStamp = p;
+                BlockSender.sendPathPlacement(filtered, pathAction, (tx, done) -> {
+                    if (pts.pendingStamp == p) pts.pendingStamp = null;
+                    if (!done) return;
+                    ClientEditHistory.INSTANCE.rememberPath(tx, restore);
+                    if (p == pts.preview) pts.finishPath();
+                });
+            } else {
+                BlockSender.sendChunkedLazy(
+                        () -> filtered, pathAction, (tx, done) -> ClientEditHistory.INSTANCE.rememberPath(tx, restore));
+                pts.finishPath();
+            }
         });
     }
 

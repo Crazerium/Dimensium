@@ -157,6 +157,10 @@ public class PathSection implements ToolSection {
         }
 
         if (state.fillMode == PathFillMode.STAMP) {
+            if (ImGui.checkbox(I18n.format("dimensium.stamp.partial"), state.allowPartial)) {
+                state.allowPartial = !state.allowPartial;
+                state.invalidatePath();
+            }
             String stampLabel = state.stampBlueprint != null
                     ? state.stampBlueprint.name()
                     : I18n.format("dimensium.ui.path.stamp_clipboard");

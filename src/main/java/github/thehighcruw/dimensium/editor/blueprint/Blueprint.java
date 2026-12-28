@@ -37,8 +37,23 @@ public record Blueprint(
     // Each loaded archive is imported at most once per connection, even across many Stamp strokes.
     private static final Map<byte[], Integer> handles = new java.util.WeakHashMap<>();
 
+    private static final Map<byte[], TileGroups.Index> indexes = new java.util.WeakHashMap<>();
+
+    public TileGroups.Index placementGroups() throws java.io.IOException {
+        if (tileArchive == null) return null;
+        var found = indexes.get(tileArchive);
+        if (found != null) return found;
+        int first = firstHandle();
+        if (first <= 0) return null;
+        found = new TileGroups(TileVisuals.entries(tileArchive, tileCount())).index(first);
+        indexes.put(tileArchive, found);
+        return found;
+    }
+
     public static void clearHandles() {
+        indexes.clear();
         handles.clear();
+        BlueprintMaterials.clear();
         TileVisuals.INSTANCE.clear();
     }
 
@@ -53,6 +68,7 @@ public record Blueprint(
         if (!rebaseClipboard(sel, first)) return false;
         PacketTileArchive.upload(first, sel.tileCount, sel.tileArchive);
         TileVisuals.INSTANCE.load(first, sel.tileCount, sel.tileArchive);
+        indexes.remove(sel.tileArchive);
         handles.put(sel.tileArchive, first);
         return true;
     }
@@ -62,6 +78,7 @@ public record Blueprint(
             return false;
         var seen = new java.util.BitSet();
         for (var lost : sel.clipboardReport().omittedTiles()) {
+            if (lost.snapshot() == 0) continue;
             int i = lost.snapshot() - 1;
             if (i < 0 || i >= sel.tileCount || seen.get(i)) return false;
             seen.set(i);
@@ -131,7 +148,7 @@ public record Blueprint(
         SelectionState sel = SelectionState.INSTANCE;
         if (clipboard == sel.clipboard
                 && sel.tileCount == 0
-                && sel.clipboardReport().retainedArchive() != null) {
+                && !sel.clipboardReport().omittedTiles().isEmpty()) {
             offsets = new java.util.ArrayList<>(offsets);
             offsets.addAll(sel.clipboardReport().omittedTiles());
             return new Blueprint(
@@ -180,9 +197,10 @@ public record Blueprint(
         for (ClipboardBlock o : offsets) {
             Block block = Block.getBlockFromName(o.registryName());
             if (block == null || block == Blocks.air || o.snapshot() > 0 && absent.get(o.snapshot() - 1)) {
-                if (o.snapshot() != 0) missing.omittedTiles().add(o);
-                if (!"minecraft:air".equals(o.registryName()))
+                if (!"minecraft:air".equals(o.registryName())) {
+                    missing.omittedTiles().add(o);
                     missing.add(o.registryName(), o.meta(), o.offset(), false);
+                }
                 continue;
             }
             int key = o.snapshot() == 0 ? 0 : first + o.snapshot() - 1;

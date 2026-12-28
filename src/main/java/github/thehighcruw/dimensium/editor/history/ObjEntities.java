@@ -268,37 +268,41 @@ final class ObjEntities {
     // Read ordinary model boxes without invoking arbitrary TESR OpenGL code or changing the live pose.
     private static void inspectModel(Object renderer, Description e, ObjTextures textures, ResourceLocation explicit)
             throws ReflectiveOperationException {
-        var models = new HashSet<ModelBase>();
-        var parts = new ArrayList<ModelRenderer>();
-        var images = new HashSet<ResourceLocation>();
-        for (Class<?> type = renderer.getClass(); type != null && type != Object.class; type = type.getSuperclass()) {
-            for (var field : type.getDeclaredFields()) {
-                Class<?> value = field.getType();
-                if (!ModelBase.class.isAssignableFrom(value)
-                        && !ModelRenderer.class.isAssignableFrom(value)
-                        && value != ResourceLocation.class) continue;
-                field.setAccessible(true);
-                Object raw = field.get(renderer);
-                if (raw instanceof ModelBase model) models.add(model);
-                if (raw instanceof ModelRenderer part) parts.add(part);
-                if (raw instanceof ResourceLocation image
-                        && image.getResourcePath().endsWith(".png")) images.add(image);
-            }
-        }
-        if (models.size() > 1) return;
-        if (!models.isEmpty()) parts.addAll(models.iterator().next().boxList);
-        if (parts.isEmpty() || parts.size() > 2048) return;
-        var image = explicit != null
-                ? explicit
-                : images.size() == 1 ? images.iterator().next() : null;
-        emit(parts, e, textures.resource(image), e.yaw, textures);
+        new ObjModels().capture(renderer, e, textures, explicit);
     }
 
     private static void emit(List<ModelRenderer> roots, Description e, int id, float yaw, ObjTextures textures) {
+        emit(roots, e, java.util.Collections.emptyMap(), yaw, textures, id);
+    }
+
+    static void emit(
+            List<ModelRenderer> roots,
+            Description e,
+            java.util.Map<ModelRenderer, Integer> ids,
+            float yaw,
+            ObjTextures textures) {
+        emit(roots, e, ids, yaw, textures, 0);
+    }
+
+    private static void emit(
+            List<ModelRenderer> roots,
+            Description e,
+            java.util.Map<ModelRenderer, Integer> ids,
+            float yaw,
+            ObjTextures textures,
+            int fallback) {
         Set<ModelRenderer> children = new HashSet<>(), visited = new HashSet<>();
         for (var part : roots) if (part.childModels != null) children.addAll(part.childModels);
         for (var part : roots)
-            if (!children.contains(part)) part(part, e, id, yaw, new ArrayList<>(), visited, textures.batch.polygons);
+            if (!children.contains(part))
+                part(
+                        part,
+                        e,
+                        ids.getOrDefault(part, fallback),
+                        yaw,
+                        new ArrayList<>(),
+                        visited,
+                        textures.batch.polygons);
     }
 
     private static void part(

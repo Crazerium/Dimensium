@@ -279,6 +279,7 @@ public class ClientEditHistory {
 
     public String progressText() {
         if (TerrainClient.busy()) return TerrainClient.progress();
+        if (phase == PacketEditProgress.REVERTING) return I18n.format("dimensium.work.reverting", completed, total);
         if (undoAfterUpdates) return I18n.format("dimensium.work.rollback");
         if (phase == PacketEditProgress.DONE && showCompletion())
             return I18n.format("dimensium.work.finished", completed);

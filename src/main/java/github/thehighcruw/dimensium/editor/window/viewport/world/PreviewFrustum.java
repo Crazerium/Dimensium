@@ -28,6 +28,14 @@ final class PreviewFrustum {
             }
     }
 
+    float depth(int x, int y, int z) {
+        return clip[12] * (x + 8) + clip[13] * (y + 8) + clip[14] * (z + 8) + clip[15];
+    }
+
+    boolean distant(float depth, int height) {
+        return projection.get(15) == 0 && depth > 64 && Math.abs(projection.get(5)) * height < depth * 3;
+    }
+
     boolean visible(int x, int y, int z) {
         // Include a small border for connected models that extend outside a cell.
         return visible(clip, x + 8, y + 8, z + 8, 9);

@@ -4,6 +4,7 @@
  */
 package github.thehighcruw.dimensium.editor.tool.manipulating.move;
 
+import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.DimensiumEditorMode;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardReport;
 import github.thehighcruw.dimensium.editor.handler.EditorActions;
@@ -12,6 +13,7 @@ import github.thehighcruw.dimensium.editor.handler.RemoteSelection;
 import github.thehighcruw.dimensium.editor.history.SourceGuard;
 import github.thehighcruw.dimensium.editor.history.TilePlacement;
 import github.thehighcruw.dimensium.editor.history.TileTransform;
+import github.thehighcruw.dimensium.editor.history.TileVisuals;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.tool.Tool;
@@ -25,6 +27,7 @@ import github.thehighcruw.dimensium.editor.tool.state.MirrorOrigin;
 import github.thehighcruw.dimensium.editor.tool.state.PasteHistory;
 import github.thehighcruw.dimensium.editor.tool.state.TransformPivot;
 import github.thehighcruw.dimensium.editor.window.viewport.world.PlaneTranslationGizmo;
+import github.thehighcruw.dimensium.editor.window.viewport.world.PreviewLayout;
 import github.thehighcruw.dimensium.editor.window.viewport.world.RotationGizmo;
 import github.thehighcruw.dimensium.editor.window.viewport.world.ScalingGizmo;
 import github.thehighcruw.dimensium.editor.window.viewport.world.TranslationGizmo;
@@ -123,6 +126,7 @@ public class MoveToolState
     public void dropToGround(World world) {
         if (!active) return;
         rebuildIfNeeded();
+        if (whenReady(() -> dropToGround(world))) return;
         if (ghostBlocks == null || ghostBlocks.isEmpty()) return;
         int bottom = Integer.MAX_VALUE;
         for (int[] block : ghostBlocks) bottom = Math.min(bottom, block[1]);
@@ -298,6 +302,16 @@ public class MoveToolState
     private final class Inputs {
 
         final int version = snapshotVersion;
+        final Map<net.minecraft.block.Block, Integer> ids = new java.util.IdentityHashMap<>();
+        final java.util.Set<Integer> linked = new java.util.HashSet<>(), solids = new java.util.HashSet<>();
+
+        int[] operation(SelectionState.BlockData data, Vec3DInt pos, int meta) {
+            int id = ids.get(data.block());
+            return data.snapshot() == 0
+                    ? pos.toBlockOp(id, meta)
+                    : new int[] {pos.x(), pos.y(), pos.z(), id, data.meta(), data.snapshot()};
+        }
+
         Map<Long, SelectionState.BlockData> localLookup = new HashMap<>(snapshot.size());
         int lMinX = Integer.MAX_VALUE, lMinY = Integer.MAX_VALUE, lMinZ = Integer.MAX_VALUE;
         int lMaxX = Integer.MIN_VALUE, lMaxY = Integer.MIN_VALUE, lMaxZ = Integer.MIN_VALUE;
@@ -305,11 +319,18 @@ public class MoveToolState
         float fMaxX = -Float.MAX_VALUE, fMaxY = -Float.MAX_VALUE, fMaxZ = -Float.MAX_VALUE;
 
         Inputs() {
+            var known = new java.util.HashSet<Integer>();
             for (Map.Entry<Long, SelectionState.BlockData> e : snapshot.entrySet()) {
                 Vec3DInt wv = SelectionState.unpack(e.getKey());
                 Vec3DFloat centered = wv.toFloat().plus(0.5f).minus(cm);
                 Vec3DInt lk = Vec3DInt.floor(centered);
-                localLookup.put(ChangeProposal.packKey(lk), e.getValue());
+                var data = e.getValue();
+                int id = ids.computeIfAbsent(data.block(), net.minecraft.block.Block::getIdFromBlock);
+                if (data.snapshot() > 0 && TileVisuals.INSTANCE.linked(data.snapshot())) linked.add(data.snapshot());
+                int key = id << 16 | (data.meta() & 65535);
+                if (data.snapshot() == 0 && known.add(key) && PreviewLayout.solid(data.block(), data.meta()))
+                    solids.add(key);
+                localLookup.put(ChangeProposal.packKey(lk), data);
                 if (lk.x() < lMinX) lMinX = lk.x();
                 if (lk.y() < lMinY) lMinY = lk.y();
                 if (lk.z() < lMinZ) lMinZ = lk.z();
@@ -390,6 +411,7 @@ public class MoveToolState
     }
 
     public void invalidateGhost() {
+        stopBake();
         lastDelta = Vec3DFloat.from(Float.NaN, Float.NaN, Float.NaN);
         ghostBlocks = null;
     }
@@ -405,6 +427,7 @@ public class MoveToolState
                 && lastScale.equals(scale)
                 && snapshotVersion == currentSnapshotVersion) return;
 
+        stopBake();
         boolean reuse = ghostBlocks != null
                 && preview != null
                 && snapshotVersion == currentSnapshotVersion
@@ -518,7 +541,7 @@ public class MoveToolState
             }
         }
         translatable = hideSource && !MirrorOrigin.MOVE.enabled() && cage == null;
-        origin = Vec3DInt.from(wMinX, wMinY, wMinZ);
+
         if (!plain && (double) (wMaxX - wMinX) * (wMaxY - wMinY) * (wMaxZ - wMinZ) > 32_000_000) {
             preview = null;
             ghostBlocks = null;
@@ -526,103 +549,131 @@ public class MoveToolState
             return;
         }
 
-        List<int[]> blocks = new ArrayList<>();
-        float[] sample = new float[3];
-        var singles = new TilePlacement(tileTransform, scale);
-        boolean unique = false;
-        if (plain) {
-            var shift = cellDelta(delta);
-            for (var e : snapshot.entrySet()) {
-                var p = SelectionState.unpack(e.getKey()).plus(shift);
-                if (p.y() < 0 || p.y() > 255) {
-                    clipped = true;
-                    continue;
-                }
-                var bd = e.getValue();
-                blocks.add(bd.operation(p, bd.meta()));
-            }
-        } else
-            for (int wx = wMinX; wx < wMaxX; wx++) {
-                for (int wy = wMinY; wy < wMaxY; wy++) {
-                    for (int wz = wMinZ; wz < wMaxZ; wz++) {
-                        // Back-project world cell center through R^-1 into scaled source space.
-                        float ox = (wx + 0.5f - gpx) / factors.x();
-                        float oy = (wy + 0.5f - gpy) / factors.y();
-                        float oz = (wz + 0.5f - gpz) / factors.z();
-                        float lox = ri00 * ox + ri01 * oy + ri02 * oz - bfcx + scx;
-                        float loy = ri10 * ox + ri11 * oy + ri12 * oz - bfcy + scy;
-                        float loz = ri20 * ox + ri21 * oy + ri22 * oz - bfcz + scz;
-                        if (cage != null) {
-                            if (!cage.inverse(lox / scaledW, loy / scaledH, loz / scaledD, sample)) continue;
-                            lox = sample[0] * scaledW;
-                            loy = sample[1] * scaledH;
-                            loz = sample[2] * scaledD;
-                        }
-                        int sx = (int) Math.floor(lox);
-                        int sy = (int) Math.floor(loy);
-                        int sz = (int) Math.floor(loz);
-                        if (sx < 0 || sy < 0 || sz < 0 || sx >= scaledW || sy >= scaledH || sz >= scaledD) continue;
-                        // Nearest-neighbour reverse-map into local bbox space.
-                        int srcX = TransformPivot.sourceIndex(sx, scaleX, bboxW);
-                        int srcY = TransformPivot.sourceIndex(sy, scaleY, bboxH);
-                        int srcZ = TransformPivot.sourceIndex(sz, scaleZ, bboxD);
-                        SelectionState.BlockData bd =
-                                localLookup.get(ChangeProposal.packKey(lMinX + srcX, lMinY + srcY, lMinZ + srcZ));
-                        if (bd == null) continue;
-                        if (cage == null && singles.unique(bd.snapshot())) {
-                            unique = true;
-                            continue;
-                        }
-                        int rotatedMeta = bd.snapshot() != 0
-                                ? bd.meta()
-                                : BlockMetaRotator.rotateOrKeep(bd.block(), bd.meta(), R);
-                        blocks.add(TileTransform.operation(
-                                bd.operation(Vec3DInt.from(wx, wy, wz), rotatedMeta), tileTransform));
-                    }
-                }
-            }
-        if (cage == null && (unique || TileTransform.detailed(tileTransform) || !scale.equals(Vec3DFloat.ONE))) {
-            var hosts = new java.util.TreeMap<Integer, Long>();
-            snapshot.forEach((key, bd) -> {
-                if (singles.unique(bd.snapshot())) hosts.put(bd.snapshot(), key);
-            });
-            if (!hosts.isEmpty()) {
-                for (var row : blocks) singles.reserve(Vec3DInt.from(row[0], row[1], row[2]));
-                var centers = new ArrayList<Vec3DFloat>(hosts.size());
-                for (var key : hosts.values()) {
-                    var v = SelectionState.unpack(key)
-                            .toFloat()
-                            .plus(.5f)
-                            .minus(cm)
-                            .minus(bboxFloatCenter);
-                    var xyz = gizmoPos.plus(
-                            R.mul(bboxFloatCenter.plus(v.times(local))).times(factors));
-                    centers.add(xyz);
-                }
-                var positions = singles.assign(centers, unused -> false);
-                int hostIndex = 0;
-                for (var key : hosts.values()) {
-                    var bd = snapshot.get(key);
-                    var pos = positions[hostIndex++];
-                    if (pos == null) {
-                        clipped = true;
+        var captured = snapshot;
+        var basis = inputs;
+        var requestedDelta = delta;
+        var requestedScale = scale;
+        var centerOfMass = cm;
+        boolean hide = hideSource;
+        var nextOrigin = Vec3DInt.from(wMinX, wMinY, wMinZ);
+        var previous = preview;
+        var priorOrigin = origin;
+        boolean boundsClipped = clipped;
+        boolean mirrored = MirrorOrigin.MOVE.enabled();
+        java.util.function.Supplier<MoveResult> compute = () -> {
+            var result = new MoveResult();
+            result.origin = nextOrigin;
+            result.clipped = boundsClipped;
+            List<int[]> blocks = new ArrayList<>();
+            float[] sample = new float[3];
+            var singles = new TilePlacement(tileTransform, requestedScale, basis.linked::contains);
+            boolean unique = false;
+            if (plain) {
+                var shift = cellDelta(requestedDelta);
+                for (var e : captured.entrySet()) {
+                    if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException();
+                    var p = SelectionState.unpack(e.getKey()).plus(shift);
+                    if (p.y() < 0 || p.y() > 255) {
+                        result.clipped = true;
                         continue;
                     }
-                    blocks.add(TileTransform.operation(bd.operation(pos, bd.meta()), TileTransform.precise(R, scale)));
+                    var bd = e.getValue();
+                    blocks.add(basis.operation(bd, p, bd.meta()));
+                }
+            } else
+                for (int wx = wMinX; wx < wMaxX; wx++) {
+                    for (int wy = wMinY; wy < wMaxY; wy++) {
+                        if (Thread.currentThread().isInterrupted())
+                            throw new java.util.concurrent.CancellationException();
+                        for (int wz = wMinZ; wz < wMaxZ; wz++) {
+                            // Back-project world cell center through R^-1 into scaled source space.
+                            float ox = (wx + 0.5f - gpx) / factors.x();
+                            float oy = (wy + 0.5f - gpy) / factors.y();
+                            float oz = (wz + 0.5f - gpz) / factors.z();
+                            float lox = ri00 * ox + ri01 * oy + ri02 * oz - bfcx + scx;
+                            float loy = ri10 * ox + ri11 * oy + ri12 * oz - bfcy + scy;
+                            float loz = ri20 * ox + ri21 * oy + ri22 * oz - bfcz + scz;
+                            if (cage != null) {
+                                if (!cage.inverse(lox / scaledW, loy / scaledH, loz / scaledD, sample)) continue;
+                                lox = sample[0] * scaledW;
+                                loy = sample[1] * scaledH;
+                                loz = sample[2] * scaledD;
+                            }
+                            int sx = (int) Math.floor(lox);
+                            int sy = (int) Math.floor(loy);
+                            int sz = (int) Math.floor(loz);
+                            if (sx < 0 || sy < 0 || sz < 0 || sx >= scaledW || sy >= scaledH || sz >= scaledD) continue;
+                            // Nearest-neighbour reverse-map into local bbox space.
+                            int srcX = TransformPivot.sourceIndex(sx, scaleX, bboxW);
+                            int srcY = TransformPivot.sourceIndex(sy, scaleY, bboxH);
+                            int srcZ = TransformPivot.sourceIndex(sz, scaleZ, bboxD);
+                            SelectionState.BlockData bd =
+                                    localLookup.get(ChangeProposal.packKey(lMinX + srcX, lMinY + srcY, lMinZ + srcZ));
+                            if (bd == null) continue;
+                            if (cage == null && singles.unique(bd.snapshot())) {
+                                unique = true;
+                                continue;
+                            }
+                            int rotatedMeta = bd.snapshot() != 0
+                                    ? bd.meta()
+                                    : BlockMetaRotator.rotateOrKeep(bd.block(), bd.meta(), R);
+                            blocks.add(TileTransform.operation(
+                                    basis.operation(bd, Vec3DInt.from(wx, wy, wz), rotatedMeta), tileTransform));
+                        }
+                    }
+                }
+            if (cage == null
+                    && (unique || TileTransform.detailed(tileTransform) || !requestedScale.equals(Vec3DFloat.ONE))) {
+                var hosts = new java.util.TreeMap<Integer, Long>();
+                captured.forEach((key, bd) -> {
+                    if (singles.unique(bd.snapshot())) hosts.put(bd.snapshot(), key);
+                });
+                if (!hosts.isEmpty()) {
+                    for (var row : blocks) singles.reserve(Vec3DInt.from(row[0], row[1], row[2]));
+                    var centers = new ArrayList<Vec3DFloat>(hosts.size());
+                    for (var key : hosts.values()) {
+                        var v = SelectionState.unpack(key)
+                                .toFloat()
+                                .plus(.5f)
+                                .minus(centerOfMass)
+                                .minus(bboxFloatCenter);
+                        var xyz = gizmoPos.plus(
+                                R.mul(bboxFloatCenter.plus(v.times(local))).times(factors));
+                        centers.add(xyz);
+                    }
+                    var positions = singles.assign(centers, unused -> false);
+                    int hostIndex = 0;
+                    for (var key : hosts.values()) {
+                        var bd = captured.get(key);
+                        var pos = positions[hostIndex++];
+                        if (pos == null) {
+                            result.clipped = true;
+                            continue;
+                        }
+                        blocks.add(TileTransform.operation(
+                                basis.operation(bd, pos, bd.meta()), TileTransform.precise(R, requestedScale)));
+                    }
                 }
             }
-        }
-        if (MirrorOrigin.MOVE.enabled()) {
-            var mirrored = ChangeProposal.fromBlockList(blocks);
-            if (!MirrorOrigin.MOVE.expand(mirrored, null)) clipped = true;
-            else blocks = mirrored.toOps();
-        }
-        ghostBlocks = blocks;
 
+            result.blocks = blocks;
+            result.proposal = proposal(blocks, hide, captured);
+            if (!mirrored && blocks.size() > 4096)
+                result.layout = new PreviewLayout(result.proposal, nextOrigin, previous, priorOrigin, basis.solids);
+            return result;
+        };
+        if (active && (captured.size() > 4096 || (long) scaledW * scaledD * scaledH > 32768 && !plain)) {
+            ghostBlocks = null;
+            work = BAKER.submit(compute::get);
+        } else publish(compute.get());
+    }
+
+    private static ChangeProposal proposal(
+            List<int[]> blocks, boolean hide, Map<Long, SelectionState.BlockData> captured) {
         ChangeProposal p = ChangeProposal.forPreview();
         // Original positions shown as removals (air) so renderProposalPreview draws the orange erase tint.
-        if (!hideSource)
-            for (long key : snapshot.keySet()) {
+        if (!hide)
+            for (long key : captured.keySet()) {
                 Vec3DInt src = SelectionState.unpack(key);
                 p.proposed.putIfAbsent(ChangeProposal.packKey(src), new int[] {0, 0});
             }
@@ -631,7 +682,85 @@ public class MoveToolState
                     ChangeProposal.packKey(Vec3DInt.from(b[0], b[1], b[2])),
                     java.util.Arrays.copyOfRange(b, 3, b.length));
         }
-        preview = p;
+
+        return p;
+    }
+
+    private static final class MoveResult {
+
+        boolean clipped;
+        Vec3DInt origin;
+        List<int[]> blocks;
+        ChangeProposal proposal;
+        PreviewLayout layout;
+    }
+
+    private static final java.util.concurrent.ExecutorService BAKER =
+            java.util.concurrent.Executors.newSingleThreadExecutor(task -> {
+                Thread worker = new Thread(task, "Dimensium-move-geometry");
+                worker.setDaemon(true);
+                return worker;
+            });
+    private java.util.concurrent.Future<MoveResult> work;
+    private Runnable afterBake;
+    public PreviewLayout layout;
+
+    public boolean preparing() {
+        return work != null;
+    }
+
+    public boolean whenReady(Runnable callback) {
+        if (work == null) return false;
+        afterBake = callback;
+        return true;
+    }
+
+    private void stopBake() {
+        if (work != null) work.cancel(true);
+        work = null;
+        afterBake = null;
+    }
+
+    public void poll() {
+        if (work == null || !work.isDone()) return;
+        var ready = work;
+        var callback = afterBake;
+        work = null;
+        afterBake = null;
+        if (!active
+                || !lastDelta.equals(delta)
+                || !lastRot.equals(rot)
+                || !lastScale.equals(scale)
+                || snapshotVersion != currentSnapshotVersion) return;
+        try {
+            publish(ready.get());
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            return;
+        } catch (java.util.concurrent.ExecutionException ex) {
+            Dimensium.logger.warn("Cannot prepare Move preview", ex.getCause());
+            preview = null;
+            clipped = true;
+            return;
+        }
+        if (callback != null) callback.run();
+    }
+
+    private void publish(MoveResult result) {
+        origin = result.origin;
+        clipped = result.clipped;
+        layout = result.layout;
+        ghostBlocks = result.blocks;
+        preview = result.proposal;
+        if (MirrorOrigin.MOVE.enabled()) {
+            var mirrored = ChangeProposal.fromBlockList(ghostBlocks);
+            if (!MirrorOrigin.MOVE.expand(mirrored, null)) clipped = true;
+            else {
+                ghostBlocks = mirrored.toOps();
+                preview = proposal(ghostBlocks, hideSource, snapshot);
+            }
+            layout = null;
+        }
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
@@ -647,6 +776,8 @@ public class MoveToolState
     }
 
     private void reset() {
+        stopBake();
+        layout = null;
         pivot.stopPicking();
         command.reset();
         history.clear();

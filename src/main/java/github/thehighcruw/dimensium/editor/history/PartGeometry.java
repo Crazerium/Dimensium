@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.history;
 
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.block.Block;
 import net.minecraft.nbt.NBTTagCompound;
 
 /** Bounded display geometry only. Placement still uses the original validated NBT. */
@@ -14,6 +15,23 @@ final class PartGeometry {
     private PartGeometry() {}
 
     private static final java.util.Map<Integer, Integer> RADII = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static final java.util.Map<Integer, Integer> COLORS = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static int color(Object meta) {
+        try {
+            Object material = meta.getClass().getField("mMaterial").get(meta);
+            short[] rgb = (short[]) material.getClass().getField("mRGBa").get(material);
+            int tint = ((rgb[0] & 255) << 16) | ((rgb[1] & 255) << 8) | (rgb[2] & 255);
+            try {
+                if (meta.getClass().getField("mInsulated").getBoolean(meta)) return 0x303030;
+            } catch (NoSuchFieldException bare) {
+            }
+            return tint;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unsupported) {
+            return -1;
+        }
+    }
 
     private static int radius(int id) {
         if (id < 1 || id > 65535) return 4;
@@ -24,6 +42,7 @@ final class PartGeometry {
                         .get(null);
                 if (key < registry.length && registry[key] != null) {
                     var m = registry[key];
+                    COLORS.put(key, color(m));
                     int value = Math.round(m.getClass().getField("mThickNess").getFloat(m) * 8);
                     if (value >= 1 && value <= 8) return value;
                 }
@@ -42,6 +61,10 @@ final class PartGeometry {
         for (int side = 0; side < 6; side++)
             if ((tag.getByte("mConnections") & (1 << side)) != 0 && r < 8)
                 face(out, side, 8 - r, 8 - r, 8 - r, 8 + r, 8 + r, material);
+        int color = COLORS.getOrDefault(tag.getInteger("mID"), -1);
+        if (color >= 0)
+            out.replaceAll(b -> new TileVisuals.Box(
+                    b.x(), b.y(), b.z(), b.maxX(), b.maxY(), b.maxZ(), b.material(), b.meta(), color));
         return new TileVisuals.Visual(block, out, null, false, false, tag.getInteger("mID") & 65535);
     }
 
@@ -104,6 +127,23 @@ final class PartGeometry {
             }
             out.add(new TileVisuals.Box(lo[0], lo[1], lo[2], hi[0], hi[1], hi[2], mat, 0, -1));
         }
+        out.replaceAll(PartGeometry::material);
         return new TileVisuals.Visual(block, out, null);
+    }
+
+    private static TileVisuals.Box material(TileVisuals.Box box) {
+        String id = box.material();
+        int split = id.lastIndexOf('_');
+        if (split <= 0 || split + 1 >= id.length() || id.length() - split > 3) return box;
+        int meta = 0;
+        for (int i = split + 1; i < id.length(); i++) {
+            char c = id.charAt(i);
+            if (c < '0' || c > '9') return box;
+            meta = meta * 10 + c - '0';
+        }
+        String name = id.substring(0, split);
+        if (meta > 15 || Block.blockRegistry.containsKey(id) || !Block.blockRegistry.containsKey(name)) return box;
+        return new TileVisuals.Box(
+                box.x(), box.y(), box.z(), box.maxX(), box.maxY(), box.maxZ(), name, meta, box.rgb());
     }
 }

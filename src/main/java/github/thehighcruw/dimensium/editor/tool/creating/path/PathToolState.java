@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.tool.creating.path;
 
 import com.github.bsideup.jabel.Desugar;
 import github.thehighcruw.dimensium.editor.blueprint.Blueprint;
+import github.thehighcruw.dimensium.editor.blueprint.BlueprintMaterials;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardBlock;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardUtils;
 import github.thehighcruw.dimensium.editor.overlay.StatusBar;
@@ -281,6 +282,10 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
     /** Extend each path column downward until a solid surface is reached. Only applied in BLOCKS fill mode. */
     public boolean extendToGround = false;
     /** When true, existing non-air blocks are not overridden. */
+    public boolean allowPartial;
+
+    public ChangeProposal pendingStamp;
+
     public boolean keepExisting = false;
     /** Blueprint to stamp along path. Null means use current clipboard. */
     public Blueprint stampBlueprint = null;
@@ -416,6 +421,7 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
     }
 
     public void clear() {
+        pendingStamp = null;
         revision++;
         previousMaterial = null;
         undo.clear();
@@ -444,11 +450,16 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
         List<SplinePoint> spline = PathMath.buildFullSpline(this);
         for (SplinePoint point : spline) curve.add(point.pos().plus(0.5));
         if (orientYaw && spline.size() > 1) firstRotation = PathMath.tangentRotation(spline, 0, orientPitch);
-        if (fillMode == PathFillMode.STAMP && stampBlueprint != null) {
-            activeClipboard = stampBlueprint.placementOffsets();
+        if (fillMode == PathFillMode.STAMP) {
+            if (stampBlueprint != null) {
+                activeClipDim = stampBlueprint.clipDim();
+                activeClipboard = stampBlueprint.placementOffsets();
+            } else if (!allowPartial
+                    && SelectionState.INSTANCE.clipboardReport().missing() > 0) activeClipboard = null;
+            activeClipboard = BlueprintMaterials.resolve(activeClipboard, allowPartial);
             if (activeClipboard == null) {
                 preview = null;
-                StatusBar.INSTANCE.showMessage("dimensium.work.tile_archive");
+                StatusBar.INSTANCE.showMessage("dimensium.stamp.missing");
                 return;
             }
         }

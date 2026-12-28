@@ -521,6 +521,13 @@ public class PathMath {
             var position = Vec3DInt.round(
                     center.pos().plus(axes.mul(offset).plus(options.shift()).toDouble()));
             if (position.y() < 0 || position.y() > 255) continue;
+            if (cb.kind() != 0) {
+                if (transform < 0) transform = TileTransform.stamp(axes, options.scale());
+                out.put(
+                        ChangeProposal.packKey(position),
+                        TileMaterial.orientFixture(cb.blockData(Block.getIdFromBlock(block)), transform, block));
+                continue;
+            }
             if (cb.snapshot() != 0) {
                 if (transform < 0) transform = TileTransform.stamp(axes, options.scale());
                 out.put(

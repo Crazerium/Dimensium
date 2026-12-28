@@ -19,6 +19,7 @@ import net.minecraft.network.PacketBuffer;
 public class PacketEditProgress implements IPacket {
 
     public static final int WRITING = 0, CANCELLED = 1, UPDATING = 2, DONE = 3, REJECTED = 4, REPLAYED = 5;
+    public static final int REVERTING = 6, ROLLED_BACK = 7, ROLLBACK_CONFLICT = 8;
     private int txId, phase, completed, total;
     private Vec3DInt failure;
 
@@ -98,7 +99,14 @@ public class PacketEditProgress implements IPacket {
     @Override
     @SideOnly(Side.CLIENT)
     public IPacket executeClient(NetHandlerPlayClient handler) {
-        if (phase == REJECTED || phase == REPLAYED) {
+        if (phase == ROLLED_BACK || phase == ROLLBACK_CONFLICT) {
+            var history = ClientEditHistory.INSTANCE;
+            history.updateProgress(txId, CANCELLED, completed, total);
+            history.updateProgress(txId, DONE, 0, total);
+            history.finishEdit(txId, 0);
+            StatusBar.INSTANCE.showMessage(
+                    phase == ROLLED_BACK ? "dimensium.work.reverted" : "dimensium.work.revert_conflict");
+        } else if (phase == REJECTED || phase == REPLAYED) {
             boolean restored = missingHandle() > 0
                     && DimensiumConfig.recoverTileArchives
                     && BlockSender.references(txId, completed, failure)

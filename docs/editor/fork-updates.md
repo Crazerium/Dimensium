@@ -31,6 +31,14 @@ title: Fork updates
 | 0.22.0 | Viewport alignment, ArchitectureCraft previews, paste recovery, PNG blueprints and textured OBJ export. |
 | 0.23.0 | Partial Copy and fixture recovery, section-based previews, part inspection and streaming OBJ export. |
 | 0.24.0 | Partial Cut and Move, destination protection, background Paste transforms and additional OBJ geometry. |
+| 0.25.0 | Placement recovery, manual substitutions, distant preview simplification and larger textured exports. |
+
+## Changes in 0.25.0
+
+- See [Blueprints](/editor/blueprints) for missing block replacements, partial Stamp and Path placement, and automatic rollback.
+- Large Paste and Move previews prepare geometry in the background, including the initial placement. Distant sections can appear simplified. Hover inspection still uses the original geometry. New copies can include AE2 cable boxes, ProjectRed parts and custom collision bounds rounded to sixteenths of a block.
+- OBJ export captures more connected textures and render layers, arrays of model parts and Forge Wavefront meshes. Textures that exceed the memory budget use temporary disk space. Check free space before large exports. Individual images and animation lengths still have safety limits.
+- A model with custom OpenGL transforms, dynamic textures or several possible poses can differ from its in-game appearance. The exporter uses available model data and falls back to simpler geometry or a marker when required.
 
 ## Changes in 0.24.0
 

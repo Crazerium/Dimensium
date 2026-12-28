@@ -14,6 +14,7 @@ import github.thehighcruw.dimensium.editor.handler.RemoteSelection;
 import github.thehighcruw.dimensium.editor.history.ClientEditHistory;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.overlay.StatusBar;
+import github.thehighcruw.dimensium.editor.tool.selecting.SelectedBlockState;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
 import github.thehighcruw.dimensium.editor.window.imgui.ToggleableWindow;
@@ -208,6 +209,16 @@ public class ClipboardWindow extends ToggleableWindow {
                 var positions = group.getValue();
                 String name = (defaults ? "+ " : "- ") + group.getKey();
                 if (!ImGui.treeNode(name + " × " + positions.size())) continue;
+                var paste = ClipboardPlacementState.INSTANCE;
+                if (!defaults && paste.active) {
+                    String key = paste.replaced(group.getKey())
+                            ? "dimensium.clipboard.remove_substitute"
+                            : "dimensium.clipboard.substitute";
+                    if (ImGui.smallButton(I18n.format(key))
+                            && !paste.replaceMissing(group.getKey(), SelectedBlockState.INSTANCE.selectedBlock))
+                        StatusBar.INSTANCE.showMessage("dimensium.clipboard.substitute_hint");
+                    if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.clipboard.substitute_hint"));
+                }
                 int start = 0;
                 if (positions.size() > 12) {
                     int count = (positions.size() + 11) / 12;

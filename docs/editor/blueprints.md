@@ -56,6 +56,22 @@ Fresh copies preserve the text of vanilla signs and the orientation of non-playe
 
 The registry watches the directory and reloads headers on a background thread when the directory changes, so adding or removing files on disk is reflected without restarting the game.
 
+## Recovering an incomplete blueprint
+
+If a verified archive contains an incompatible or restricted block, the server can keep independent records and skip the affected group. Invalid signatures still prevent the server from loading the archive. Saving the blueprint again keeps references to missing blocks. Editing the preview leaves the source file untouched.
+
+1. Open **Paste** and review **Clipboard → Details by block, relative XYZ**.
+2. To fill a missing group, select a regular block in the palette and click **Replace with selected block**. Click **Remove replacement** to undo the substitution.
+3. Review the result and check **Allow omissions and default fixtures** before confirming. Stamp and the stamp mode of Path have their own opt-in. Substitutions apply only to the current Paste preview.
+
+New copies also preserve flower pot contents and supported Et Futurum wood signs and banners. Recovery cannot reconstruct data that was missing when an old file was saved.
+
+## Failed placements
+
+After a write fails during Paste, Move, Stamp or a stamped Path, wait for the server to restore the previous blocks. Large restorations run over several ticks. A completed rollback removes the failed edit from history. The Paste preview stays open for corrections.
+
+If a position has changed or a mod refuses restoration, check the affected area before retrying. A conflict can leave part of the edit in place. Cancelling a running operation manually still keeps completed work in history.
+
 ## See also
 
 - [Stamp](/tools/creating/stamp) — scatter blueprint instances with a brush

@@ -9,10 +9,8 @@ import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import javax.imageio.ImageIO;
 import net.minecraft.block.Block;
@@ -23,15 +21,28 @@ import net.minecraft.util.IIcon;
 import net.minecraft.util.ResourceLocation;
 
 /** Snapshot sprites on the game thread. The file writer never calls Minecraft or OpenGL. */
-final class ObjTextures {
+final class ObjTextures implements AutoCloseable {
 
     private final Map<String, Integer> sprites = new HashMap<>();
-    private final List<BufferedImage> images = new ArrayList<>();
+    private final TextureStore images;
     private final Map<Long, int[]> blocks = new HashMap<>();
     ObjBatch batch = new ObjBatch();
     private final Map<String, int[][]> animations = new HashMap<>();
     private final Map<Long, Integer> tinted = new HashMap<>();
-    private int remaining = 16 * 1024 * 1024;
+    private static final int MAX_IMAGE_PIXELS = 16 * 1024 * 1024;
+
+    ObjTextures() {
+        this(MAX_IMAGE_PIXELS);
+    }
+
+    ObjTextures(int residentPixels) {
+        images = new TextureStore(residentPixels);
+    }
+
+    @Override
+    public void close() {
+        images.close();
+    }
 
     void capture(TileVisuals.Box box, Block block, int meta, int color) {
         if (block == null) return;
@@ -69,7 +80,7 @@ final class ObjTextures {
                     .getResource(location)
                     .getInputStream()) {
                 var image = ImageIO.read(in);
-                return image == null || image.getWidth() * (long) image.getHeight() > remaining ? 0 : add(image);
+                return image == null || image.getWidth() * (long) image.getHeight() > MAX_IMAGE_PIXELS ? 0 : add(image);
             } catch (IOException | RuntimeException missing) {
                 return 0;
             }
@@ -94,7 +105,7 @@ final class ObjTextures {
         if (cached != null) return cached;
         var src = images.get(id - 1);
         int w = src.getWidth(), h = src.getHeight();
-        if (w * h > remaining) return id;
+
         var copy = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
         int[] px = src.getRGB(0, 0, w, h, null, 0, w);
         for (int i = 0; i < px.length; i++) {
@@ -136,10 +147,10 @@ final class ObjTextures {
 
     private int load(IIcon icon, String atlas) {
         int w = icon.getIconWidth(), h = icon.getIconHeight();
-        if (w <= 0 || h <= 0 || w > 2048 || h > 2048 || w * h > remaining) return 0;
+        if (w <= 0 || h <= 0 || w > 2048 || h > 2048) return 0;
         if (icon instanceof TextureAtlasSprite sprite && sprite.getFrameCount() > 0) {
             int count = sprite.getFrameCount();
-            if (count > 4096 || (long) count * w * h > remaining) count = 1;
+            if (count > 4096) count = 1;
             int[] frames = new int[count];
             for (int i = 0; i < count; i++) {
                 var levels = sprite.getFrameTextureData(i);
@@ -170,7 +181,7 @@ final class ObjTextures {
                 var image = ImageIO.read(in);
                 if (image == null || image.getWidth() < w || image.getHeight() < h) return 0;
                 var meta = (AnimationMetadataSection) file.getMetadata("animation");
-                int count = Math.min(meta == null ? 1 : Math.min(4096, image.getHeight() / h), remaining / (w * h));
+                int count = meta == null ? 1 : Math.min(4096, image.getHeight() / h);
                 int[] frames = new int[count];
                 for (int i = 0; i < count; i++) {
                     var frame = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
@@ -185,13 +196,12 @@ final class ObjTextures {
     }
 
     int add(BufferedImage image) {
-        images.add(image);
-        remaining -= image.getWidth() * image.getHeight();
-        return images.size();
+        return images.add(image);
     }
 
     void write(Path root, java.io.Writer mtl) throws IOException {
-        if (images.isEmpty()) return;
+        images.check();
+        if (images.size() == 0) return;
         var dir = Files.createDirectories(root.resolve("textures"));
         if (!animations.isEmpty()) {
             try (var out = Files.newBufferedWriter(root.resolve("animations.json"))) {
@@ -204,7 +214,8 @@ final class ObjTextures {
         var animated = new java.util.BitSet();
         for (var sequence : animations.values()) for (var frame : sequence) animated.set(frame[0]);
         int id = 0;
-        for (var image : images) {
+        while (id < images.size()) {
+            var image = images.get(id);
             String key = "t" + (++id);
             ImageIO.write(image, "png", dir.resolve(key + ".png").toFile());
             mtl.write("newmtl " + key + "\nKd 1 1 1\nmap_Kd textures/" + key + ".png\n");

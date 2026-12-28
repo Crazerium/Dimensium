@@ -33,6 +33,7 @@ public class StampToolState {
     public boolean randomXFlip = false;
     public boolean randomYFlip = false;
     public boolean randomZFlip = false;
+    public boolean allowPartial;
     public boolean keepExisting = false;
 
     public final List<StampEntry> blueprints = new ArrayList<>();

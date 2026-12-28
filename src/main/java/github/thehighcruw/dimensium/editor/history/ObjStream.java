@@ -70,27 +70,29 @@ final class ObjStream {
     CompletableFuture<Path> finish(java.util.Map<Integer, String> names, MiExExport region, ObjEntities entities) {
         submit();
         return tail.thenApplyAsync(unused -> {
-            try {
-                try (var mtl = Files.newBufferedWriter(
-                                folder.resolve("selection.mtl.part"), StandardOpenOption.APPEND);
-                        var ids = Files.newBufferedWriter(folder.resolve("block-ids.json"))) {
-                    mtl.write("newmtl untextured\nKd 0.7 0.7 0.7\n");
-                    textures.write(folder, mtl);
-                    new com.google.gson.Gson().toJson(names, ids);
-                }
-                entities.write(folder);
-                if (region != null) region.write(folder);
-                Files.move(folder.resolve("selection.mtl.part"), folder.resolve("selection.mtl"));
-                Files.move(folder.resolve("selection.obj.part"), folder.resolve("selection.obj"));
-                return folder;
-            } catch (IOException e) {
-                throw new UncheckedIOException(e);
-            }
-        });
+                    try {
+                        try (var mtl = Files.newBufferedWriter(
+                                        folder.resolve("selection.mtl.part"), StandardOpenOption.APPEND);
+                                var ids = Files.newBufferedWriter(folder.resolve("block-ids.json"))) {
+                            mtl.write("newmtl untextured\nKd 0.7 0.7 0.7\n");
+                            textures.write(folder, mtl);
+                            new com.google.gson.Gson().toJson(names, ids);
+                        }
+                        entities.write(folder);
+                        if (region != null) region.write(folder);
+                        Files.move(folder.resolve("selection.mtl.part"), folder.resolve("selection.mtl"));
+                        Files.move(folder.resolve("selection.obj.part"), folder.resolve("selection.obj"));
+                        return folder;
+                    } catch (IOException e) {
+                        throw new UncheckedIOException(e);
+                    }
+                })
+                .whenComplete((path, error) -> textures.close());
     }
 
     void abort() {
         tail.whenCompleteAsync((unused, error) -> {
+            textures.close();
             if (error != null) github.thehighcruw.dimensium.Dimensium.logger.warn("OBJ batch failed", error);
             if (folder == null) return;
             try {

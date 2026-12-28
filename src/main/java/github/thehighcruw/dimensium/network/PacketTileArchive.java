@@ -126,7 +126,12 @@ public abstract class PacketTileArchive implements IPacket {
             var player = handler.playerEntity;
             TileSnapshots tiles = TileSnapshots.forPlayer(player);
             byte[] archive = tiles.transfer.receive(this);
-            if (archive != null && !tiles.importTiles(first, count, archive)) download(player, first, count, null);
+            if (archive != null) {
+                var skipped = new java.util.BitSet();
+                if (!tiles.importTiles(first, count, archive, skipped)) download(player, first, count, null);
+                else if (!skipped.isEmpty())
+                    PacketHandler.CHANNEL.sendTo(new PacketOmittedTiles(first, count, skipped), player);
+            }
             return null;
         }
     }

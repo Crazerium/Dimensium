@@ -118,4 +118,21 @@ public class TileGroupsTest {
             assertEquals(16, values.cardinality());
         }
     }
+
+    @Test
+    public void overlappingStampInstancesDoNotLeaveOrphanedDevices() {
+        var entries = new NBTTagList();
+        entries.appendTag(row(0, 7));
+        entries.appendTag(row(1, 0));
+        entries.appendTag(row(2, 7));
+        var index = new TileGroups(entries).index(71);
+        var rows = new java.util.ArrayList<int[]>();
+        rows.add(new int[] {1, 2, 3, 1, 0, 71, 0, 1});
+        rows.add(new int[] {2, 2, 3, 1, 0, 72, 0, 1});
+        rows.add(new int[] {3, 2, 3, 1, 0, 71, 0, 2});
+        rows.add(new int[] {4, 2, 3, 1, 0, 73, 0, 2});
+        index.keepComplete(rows);
+        assertEquals(3, rows.size());
+        assertEquals(72, rows.get(0)[5]);
+    }
 }

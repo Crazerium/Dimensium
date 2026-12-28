@@ -128,8 +128,10 @@ public class BlockSender {
                         break;
                     }
                 }
-                packets.add(new PacketBlockList(
-                        new ArrayList<>(ops.subList(start, end)), action, txId, end == ops.size(), skipHistory));
+                var packet = new PacketBlockList(
+                        new ArrayList<>(ops.subList(start, end)), action, txId, end == ops.size(), skipHistory);
+                packet.placement = placements.containsKey(txId);
+                packets.add(packet);
                 start = end;
             }
         }
@@ -253,6 +255,16 @@ public class BlockSender {
     }
 
     /** Report success only after the server has applied every row of a Move or Paste. */
+    public static void sendPathPlacement(
+            List<int[]> ops, String action, java.util.function.BiConsumer<Integer, Boolean> finished) {
+        int txId = TRANSACTION_ID_GEN.incrementAndGet();
+        Session target = session;
+        target.placements.put(txId, success -> {
+            finished.accept(txId, success);
+        });
+        SEND_EXECUTOR.submit(() -> target.stageChunks(ops, action, txId, false));
+    }
+
     public static void sendPlacement(List<int[]> ops, String action, java.util.function.Consumer<Boolean> finished) {
         int txId = TRANSACTION_ID_GEN.incrementAndGet();
         Session target = session;
