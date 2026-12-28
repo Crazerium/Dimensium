@@ -30,6 +30,14 @@ title: Fork updates
 | 0.21.0 | LiquidLogged startup compatibility. |
 | 0.22.0 | Viewport alignment, ArchitectureCraft previews, paste recovery, PNG blueprints and textured OBJ export. |
 | 0.23.0 | Partial Copy and fixture recovery, section-based previews, part inspection and streaming OBJ export. |
+| 0.24.0 | Partial Cut and Move, destination protection, background Paste transforms and additional OBJ geometry. |
+
+## Changes in 0.24.0
+
+- See [Blueprints](/editor/blueprints) for handling incomplete linked groups, moving only supported blocks and protecting machines during Paste.
+- Large Paste rotations and resizes use a background worker. The previous geometry stays visible while the next result is prepared. Confirm waits for the latest calculation. Changing the transform cancels an outstanding confirmation.
+- Move and Paste reuse unchanged render sections. Hover tests account for partial block bounds, neighboring stairs and panes, fences, GT pipe connections and supported multipart shapes. Cable materials and some multipart sizes are approximate.
+- OBJ export reads additional Forge render passes and standard Minecraft model boxes where available. It skips hidden faces between selected opaque cubes. Procedural OpenGL effects, custom animation poses and ambiguous model textures can still use fallback geometry or materials.
 
 ## Changes in 0.23.0
 

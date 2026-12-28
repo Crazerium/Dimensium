@@ -112,4 +112,41 @@ public class PlacementPreviewTest {
         assertSame(across, renderer.visible(across, null, mask));
         assertSame(across, renderer.displayed(across));
     }
+
+    @Test
+    public void editsInvalidateOnlyAdjacentSectionsAndMixedVolumesKeepSpecialParts() {
+        var p = ChangeProposal.forPreview();
+        for (int x = 14; x <= 16; x++)
+            for (int y = 4; y <= 6; y++)
+                for (int z = 4; z <= 6; z++)
+                    p.proposed.put(ChangeProposal.packKey(x, y, z), new int[] {1, 0, 42, TileMaterial.RGB});
+        assertEquals(26, PlacementPreview.geometry(p, Vec3DInt.ZERO).size());
+        var q = ChangeProposal.forPreview();
+        q.proposed.putAll(p.proposed);
+        q.proposed.put(ChangeProposal.packKey(15, 5, 5), new int[] {2, 0, 1234});
+        assertEquals(27, PlacementPreview.geometry(q, Vec3DInt.ZERO).size());
+        var dirty = PlacementPreview.changed(p, Vec3DInt.ZERO, q, Vec3DInt.ZERO);
+        assertEquals(2, dirty.size());
+        assertTrue(dirty.contains(Vec3DInt.ZERO));
+        assertTrue(dirty.contains(Vec3DInt.from(16, 0, 0)));
+        var d = Vec3DInt.from(4, 10, -60);
+        assertTrue(
+                PlacementPreview.changed(p, Vec3DInt.ZERO, p.translated(d), d).isEmpty());
+    }
+
+    @Test
+    public void precomputedLayoutIsValidOnlyForTheSameRelativeCoordinates() {
+        var p = ChangeProposal.forPreview();
+        p.proposed.put(ChangeProposal.packKey(6, 10, 5), new int[] {2, 1});
+        var first = Vec3DInt.from(3, 9, 4);
+        var next = ChangeProposal.forPreview();
+        next.proposed.putAll(p.proposed);
+        var layout = new PreviewLayout(next, first, p, first, java.util.Collections.emptySet());
+        assertTrue(layout.dirty.isEmpty());
+        var by = Vec3DInt.from(-4, 1, 27);
+        assertTrue(layout.matches(next.translated(by), first.plus(by)));
+        assertFalse(layout.matches(next.translated(by), first));
+        assertTrue(layout.compared(p, first));
+        assertFalse(layout.compared(next, first));
+    }
 }

@@ -253,4 +253,19 @@ public class SelectionExportTest {
         assertEquals(0, p.y(), 1e-7);
         assertEquals(0, p.z(), 1e-7);
     }
+
+    @Test
+    public void interiorFacesAreOmittedWithoutLeavingGapsInObjIndices() throws Exception {
+        var batch = new ObjBatch();
+        for (int x = 0; x <= 2; x++) {
+            var box = new TileVisuals.Box(x * 16, 0, 0, x * 16 + 16, 16, 16, "", 0, 0);
+            batch.boxes.add(box);
+            batch.hidden.put(box, x == 1 ? 63 : 1 << (x == 0 ? 5 : 4));
+        }
+        var out = new StringWriter();
+        var cursor = new SelectionExport.Cursor();
+        SelectionExport.writeBatch(batch.boxes, out, new StringWriter(), batch, cursor);
+        assertEquals(17, cursor.base);
+        assertEquals(10, out.toString().split("\nf ").length - 1);
+    }
 }

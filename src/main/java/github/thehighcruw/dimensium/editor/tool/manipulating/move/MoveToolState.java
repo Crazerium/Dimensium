@@ -5,6 +5,7 @@
 package github.thehighcruw.dimensium.editor.tool.manipulating.move;
 
 import github.thehighcruw.dimensium.DimensiumEditorMode;
+import github.thehighcruw.dimensium.editor.clipboard.ClipboardReport;
 import github.thehighcruw.dimensium.editor.handler.EditorActions;
 import github.thehighcruw.dimensium.editor.handler.MoveCommand;
 import github.thehighcruw.dimensium.editor.handler.RemoteSelection;
@@ -12,6 +13,7 @@ import github.thehighcruw.dimensium.editor.history.SourceGuard;
 import github.thehighcruw.dimensium.editor.history.TilePlacement;
 import github.thehighcruw.dimensium.editor.history.TileTransform;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
+import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.tool.Tool;
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapeMath;
 import github.thehighcruw.dimensium.editor.tool.gizmo.WithAxisTranslationGizmo;
@@ -224,7 +226,31 @@ public class MoveToolState
     }
 
     /** A capture can complete asynchronously. Start the requested transform only after the snapshot is ready. */
+    private final java.util.Set<Long> protectedCells = new java.util.HashSet<>();
+
+    public int skippedCount() {
+        return protectedCells.size();
+    }
+
+    public void activateAvailable(SelectionState sel) {
+        cancel();
+        failedVersion = sel.renderVersion;
+        var report = new ClipboardReport();
+        var origin = sel.min();
+        if (!RemoteSelection.availableForMove(report, data -> {
+            if (DimensiumEditorMode.INSTANCE.getSelectedTool() != Tool.MOVE) return;
+            remote = true;
+            snapshot = data;
+            protectedCells.clear();
+            for (var positions : report.groups(false).values())
+                for (var pos : positions) protectedCells.add(SelectionState.pack(origin.plus(pos)));
+            computeCoM(sel);
+            start(sel, 0);
+        })) StatusBar.INSTANCE.showMessage("dimensium.remote.failed");
+    }
+
     public void activate(SelectionState sel, World world, int transformKey) {
+        protectedCells.clear();
         remote = false;
         if (!sel.hasSelection()) return;
         computeCoM(sel);
@@ -260,11 +286,56 @@ public class MoveToolState
 
     public long submittedVersion = -1;
     public long failedVersion = -1;
-    private boolean clipped;
+    private boolean clipped, translatable;
+    private Vec3DInt origin = Vec3DInt.ZERO;
+
+    public Vec3DInt previewOrigin() {
+        return origin;
+    }
+
+    private Inputs inputs;
+
+    private final class Inputs {
+
+        final int version = snapshotVersion;
+        Map<Long, SelectionState.BlockData> localLookup = new HashMap<>(snapshot.size());
+        int lMinX = Integer.MAX_VALUE, lMinY = Integer.MAX_VALUE, lMinZ = Integer.MAX_VALUE;
+        int lMaxX = Integer.MIN_VALUE, lMaxY = Integer.MIN_VALUE, lMaxZ = Integer.MIN_VALUE;
+        float fMinX = Float.MAX_VALUE, fMinY = Float.MAX_VALUE, fMinZ = Float.MAX_VALUE;
+        float fMaxX = -Float.MAX_VALUE, fMaxY = -Float.MAX_VALUE, fMaxZ = -Float.MAX_VALUE;
+
+        Inputs() {
+            for (Map.Entry<Long, SelectionState.BlockData> e : snapshot.entrySet()) {
+                Vec3DInt wv = SelectionState.unpack(e.getKey());
+                Vec3DFloat centered = wv.toFloat().plus(0.5f).minus(cm);
+                Vec3DInt lk = Vec3DInt.floor(centered);
+                localLookup.put(ChangeProposal.packKey(lk), e.getValue());
+                if (lk.x() < lMinX) lMinX = lk.x();
+                if (lk.y() < lMinY) lMinY = lk.y();
+                if (lk.z() < lMinZ) lMinZ = lk.z();
+                if (lk.x() > lMaxX) lMaxX = lk.x();
+                if (lk.y() > lMaxY) lMaxY = lk.y();
+                if (lk.z() > lMaxZ) lMaxZ = lk.z();
+                if (centered.x() < fMinX) fMinX = centered.x();
+                if (centered.y() < fMinY) fMinY = centered.y();
+                if (centered.z() < fMinZ) fMinZ = centered.z();
+                if (centered.x() > fMaxX) fMaxX = centered.x();
+                if (centered.y() > fMaxY) fMaxY = centered.y();
+                if (centered.z() > fMaxZ) fMaxZ = centered.z();
+            }
+        }
+    }
+
+    private static Vec3DInt cellDelta(Vec3DFloat d) {
+        return Vec3DInt.from((int) Math.ceil(d.x() - .5), (int) Math.ceil(d.y() - .5), (int) Math.ceil(d.z() - .5));
+    }
 
     /** Reject a stale preview or a transform that drops special block data. */
     public boolean validMove(World world, boolean approximate) {
         if (clipped || snapshot == null || ghostBlocks == null || ghostBlocks.isEmpty()) return false;
+        if (!protectedCells.isEmpty())
+            for (var row : ghostBlocks)
+                if (protectedCells.contains(SelectionState.pack(Vec3DInt.from(row[0], row[1], row[2])))) return false;
         java.util.Set<Integer> handles = new java.util.HashSet<>();
         for (var entry : snapshot.entrySet()) {
             Vec3DInt pos = SelectionState.unpack(entry.getKey());
@@ -307,6 +378,8 @@ public class MoveToolState
         MirrorOrigin.MOVE.clear();
         active = false;
         snapshot = null;
+        inputs = null;
+        protectedCells.clear();
         preview = null;
         reset();
     }
@@ -332,39 +405,30 @@ public class MoveToolState
                 && lastScale.equals(scale)
                 && snapshotVersion == currentSnapshotVersion) return;
 
+        boolean reuse = ghostBlocks != null
+                && preview != null
+                && snapshotVersion == currentSnapshotVersion
+                && !clipped
+                && lastRot.equals(rot)
+                && lastScale.equals(scale)
+                && hideSource
+                && translatable
+                && !MirrorOrigin.MOVE.enabled()
+                && !corners.deformed();
+        var prior = lastDelta;
         lastDelta = delta;
         lastRot = rot;
         lastScale = scale;
         snapshotVersion = currentSnapshotVersion;
 
         // Build local-space nearest-neighbour lookup with bbox tracking.
-        Map<Long, SelectionState.BlockData> localLookup = new HashMap<>(snapshot.size());
-        int lMinX = Integer.MAX_VALUE, lMinY = Integer.MAX_VALUE, lMinZ = Integer.MAX_VALUE;
-        int lMaxX = Integer.MIN_VALUE, lMaxY = Integer.MIN_VALUE, lMaxZ = Integer.MIN_VALUE;
-        float fMinX = Float.MAX_VALUE, fMinY = Float.MAX_VALUE, fMinZ = Float.MAX_VALUE;
-        float fMaxX = -Float.MAX_VALUE, fMaxY = -Float.MAX_VALUE, fMaxZ = -Float.MAX_VALUE;
-        for (Map.Entry<Long, SelectionState.BlockData> e : snapshot.entrySet()) {
-            Vec3DInt wv = SelectionState.unpack(e.getKey());
-            Vec3DFloat centered = wv.toFloat().plus(0.5f).minus(cm);
-            Vec3DInt lk = Vec3DInt.floor(centered);
-            localLookup.put(ChangeProposal.packKey(lk), e.getValue());
-            if (lk.x() < lMinX) lMinX = lk.x();
-            if (lk.y() < lMinY) lMinY = lk.y();
-            if (lk.z() < lMinZ) lMinZ = lk.z();
-            if (lk.x() > lMaxX) lMaxX = lk.x();
-            if (lk.y() > lMaxY) lMaxY = lk.y();
-            if (lk.z() > lMaxZ) lMaxZ = lk.z();
-            if (centered.x() < fMinX) fMinX = centered.x();
-            if (centered.y() < fMinY) fMinY = centered.y();
-            if (centered.z() < fMinZ) fMinZ = centered.z();
-            if (centered.x() > fMaxX) fMaxX = centered.x();
-            if (centered.y() > fMaxY) fMaxY = centered.y();
-            if (centered.z() > fMaxZ) fMaxZ = centered.z();
-        }
 
-        int bboxW = lMaxX - lMinX + 1;
-        int bboxH = lMaxY - lMinY + 1;
-        int bboxD = lMaxZ - lMinZ + 1;
+        if (inputs == null || inputs.version != snapshotVersion) inputs = new Inputs();
+        var localLookup = inputs.localLookup;
+        int lMinX = inputs.lMinX, lMinY = inputs.lMinY, lMinZ = inputs.lMinZ;
+        int bboxW = inputs.lMaxX - lMinX + 1;
+        int bboxH = inputs.lMaxY - lMinY + 1;
+        int bboxD = inputs.lMaxZ - lMinZ + 1;
         var local = worldScale ? Vec3DFloat.ONE : scale;
         var factors = worldFactors();
         if (factors.x() == 0 || factors.y() == 0 || factors.z() == 0) {
@@ -377,7 +441,10 @@ public class MoveToolState
         int scaledH = Math.max(1, Math.round(bboxH * Math.abs(local.y())));
         int scaledD = Math.max(1, Math.round(bboxD * Math.abs(local.z())));
         // Use exact float min/max to preserve correct world positions under nearest-neighbour resampling.
-        Vec3DFloat bboxFloatCenter = Vec3DFloat.from((fMinX + fMaxX) / 2f, (fMinY + fMaxY) / 2f, (fMinZ + fMaxZ) / 2f);
+        Vec3DFloat bboxFloatCenter = Vec3DFloat.from(
+                (inputs.fMinX + inputs.fMaxX) / 2f,
+                (inputs.fMinY + inputs.fMaxY) / 2f,
+                (inputs.fMinZ + inputs.fMaxZ) / 2f);
         Vec3DFloat scaledCenter = Vec3DFloat.from(scaledW, scaledH, scaledD).divide(2f);
 
         Mat3DFloat R = ShapeMath.buildRotationMatrix(rot.x(), rot.y(), rot.z());
@@ -437,7 +504,22 @@ public class MoveToolState
         float bfcx = bboxFloatCenter.x(), bfcy = bboxFloatCenter.y(), bfcz = bboxFloatCenter.z();
         float scx = scaledCenter.x(), scy = scaledCenter.y(), scz = scaledCenter.z();
         float scaleX = local.x(), scaleY = local.y(), scaleZ = local.z();
-        if ((double) (wMaxX - wMinX) * (wMaxY - wMinY) * (wMaxZ - wMinZ) > 32_000_000) {
+        boolean plain = cage == null && rot.equals(Vec3DFloat.ZERO) && scale.equals(Vec3DFloat.ONE);
+        if (reuse && !clipped) {
+            var diff = delta.minus(prior);
+            var shift = plain ? cellDelta(delta).minus(cellDelta(prior)) : Vec3DInt.floor(diff);
+            if (plain || shift.toFloat().equals(diff)) {
+                if (!shift.equals(Vec3DInt.ZERO)) {
+                    origin = origin.plus(shift);
+                    ghostBlocks = new ShiftedOps(ghostBlocks, shift);
+                    preview = preview.translated(shift);
+                }
+                return;
+            }
+        }
+        translatable = hideSource && !MirrorOrigin.MOVE.enabled() && cage == null;
+        origin = Vec3DInt.from(wMinX, wMinY, wMinZ);
+        if (!plain && (double) (wMaxX - wMinX) * (wMaxY - wMinY) * (wMaxZ - wMinZ) > 32_000_000) {
             preview = null;
             ghostBlocks = null;
             clipped = true;
@@ -448,44 +530,57 @@ public class MoveToolState
         float[] sample = new float[3];
         var singles = new TilePlacement(tileTransform, scale);
         boolean unique = false;
-        for (int wx = wMinX; wx < wMaxX; wx++) {
-            for (int wy = wMinY; wy < wMaxY; wy++) {
-                for (int wz = wMinZ; wz < wMaxZ; wz++) {
-                    // Back-project world cell center through R^-1 into scaled source space.
-                    float ox = (wx + 0.5f - gpx) / factors.x();
-                    float oy = (wy + 0.5f - gpy) / factors.y();
-                    float oz = (wz + 0.5f - gpz) / factors.z();
-                    float lox = ri00 * ox + ri01 * oy + ri02 * oz - bfcx + scx;
-                    float loy = ri10 * ox + ri11 * oy + ri12 * oz - bfcy + scy;
-                    float loz = ri20 * ox + ri21 * oy + ri22 * oz - bfcz + scz;
-                    if (cage != null) {
-                        if (!cage.inverse(lox / scaledW, loy / scaledH, loz / scaledD, sample)) continue;
-                        lox = sample[0] * scaledW;
-                        loy = sample[1] * scaledH;
-                        loz = sample[2] * scaledD;
+        if (plain) {
+            var shift = cellDelta(delta);
+            for (var e : snapshot.entrySet()) {
+                var p = SelectionState.unpack(e.getKey()).plus(shift);
+                if (p.y() < 0 || p.y() > 255) {
+                    clipped = true;
+                    continue;
+                }
+                var bd = e.getValue();
+                blocks.add(bd.operation(p, bd.meta()));
+            }
+        } else
+            for (int wx = wMinX; wx < wMaxX; wx++) {
+                for (int wy = wMinY; wy < wMaxY; wy++) {
+                    for (int wz = wMinZ; wz < wMaxZ; wz++) {
+                        // Back-project world cell center through R^-1 into scaled source space.
+                        float ox = (wx + 0.5f - gpx) / factors.x();
+                        float oy = (wy + 0.5f - gpy) / factors.y();
+                        float oz = (wz + 0.5f - gpz) / factors.z();
+                        float lox = ri00 * ox + ri01 * oy + ri02 * oz - bfcx + scx;
+                        float loy = ri10 * ox + ri11 * oy + ri12 * oz - bfcy + scy;
+                        float loz = ri20 * ox + ri21 * oy + ri22 * oz - bfcz + scz;
+                        if (cage != null) {
+                            if (!cage.inverse(lox / scaledW, loy / scaledH, loz / scaledD, sample)) continue;
+                            lox = sample[0] * scaledW;
+                            loy = sample[1] * scaledH;
+                            loz = sample[2] * scaledD;
+                        }
+                        int sx = (int) Math.floor(lox);
+                        int sy = (int) Math.floor(loy);
+                        int sz = (int) Math.floor(loz);
+                        if (sx < 0 || sy < 0 || sz < 0 || sx >= scaledW || sy >= scaledH || sz >= scaledD) continue;
+                        // Nearest-neighbour reverse-map into local bbox space.
+                        int srcX = TransformPivot.sourceIndex(sx, scaleX, bboxW);
+                        int srcY = TransformPivot.sourceIndex(sy, scaleY, bboxH);
+                        int srcZ = TransformPivot.sourceIndex(sz, scaleZ, bboxD);
+                        SelectionState.BlockData bd =
+                                localLookup.get(ChangeProposal.packKey(lMinX + srcX, lMinY + srcY, lMinZ + srcZ));
+                        if (bd == null) continue;
+                        if (cage == null && singles.unique(bd.snapshot())) {
+                            unique = true;
+                            continue;
+                        }
+                        int rotatedMeta = bd.snapshot() != 0
+                                ? bd.meta()
+                                : BlockMetaRotator.rotateOrKeep(bd.block(), bd.meta(), R);
+                        blocks.add(TileTransform.operation(
+                                bd.operation(Vec3DInt.from(wx, wy, wz), rotatedMeta), tileTransform));
                     }
-                    int sx = (int) Math.floor(lox);
-                    int sy = (int) Math.floor(loy);
-                    int sz = (int) Math.floor(loz);
-                    if (sx < 0 || sy < 0 || sz < 0 || sx >= scaledW || sy >= scaledH || sz >= scaledD) continue;
-                    // Nearest-neighbour reverse-map into local bbox space.
-                    int srcX = TransformPivot.sourceIndex(sx, scaleX, bboxW);
-                    int srcY = TransformPivot.sourceIndex(sy, scaleY, bboxH);
-                    int srcZ = TransformPivot.sourceIndex(sz, scaleZ, bboxD);
-                    SelectionState.BlockData bd =
-                            localLookup.get(ChangeProposal.packKey(lMinX + srcX, lMinY + srcY, lMinZ + srcZ));
-                    if (bd == null) continue;
-                    if (cage == null && singles.unique(bd.snapshot())) {
-                        unique = true;
-                        continue;
-                    }
-                    int rotatedMeta =
-                            bd.snapshot() != 0 ? bd.meta() : BlockMetaRotator.rotateOrKeep(bd.block(), bd.meta(), R);
-                    blocks.add(TileTransform.operation(
-                            bd.operation(Vec3DInt.from(wx, wy, wz), rotatedMeta), tileTransform));
                 }
             }
-        }
         if (cage == null && (unique || TileTransform.detailed(tileTransform) || !scale.equals(Vec3DFloat.ONE))) {
             var hosts = new java.util.TreeMap<Integer, Long>();
             snapshot.forEach((key, bd) -> {

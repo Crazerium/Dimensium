@@ -1,0 +1,121 @@
+/*
+ * Copyright (c) 2026 TheHighcruw
+ * SPDX-License-Identifier: MIT
+ */
+package github.thehighcruw.dimensium.editor.history;
+
+import static org.junit.Assert.*;
+
+import github.thehighcruw.dimensium.tool.ChangeProposal;
+import java.util.BitSet;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
+import org.junit.Test;
+
+public class TileGroupsTest {
+
+    private static NBTTagCompound row(int x, long freq) {
+        var tag = new NBTTagCompound();
+        tag.setString("type", MachineSnapshot.PREFIX + GridSnapshot.CABLE);
+        tag.setIntArray("offset", new int[] {x, 0, 0});
+        var data = new NBTTagCompound();
+        var link = new NBTTagCompound();
+        link.setLong("freq", freq);
+        data.setTag("extra:0", link);
+        tag.setTag("data", data);
+        return tag;
+    }
+
+    @Test
+    public void removesWholeNetworkButKeepsIndependentBlocks() {
+        var entries = new NBTTagList();
+        entries.appendTag(row(0, 7));
+        entries.appendTag(row(1, 0));
+        entries.appendTag(row(2, 7));
+        var groups = new TileGroups(entries);
+        var missing = new BitSet();
+        missing.set(2);
+        assertEquals(BitSet.valueOf(new long[] {5}), groups.excluded(missing));
+        var a = new int[] {0, 1, 0, 1, 0, 10};
+        var b = new int[] {1, 1, 0, 1, 0, 11};
+        var c = new int[] {2, 1, 0, 1, 0, 12};
+        var rows = new java.util.ArrayList<>(java.util.Arrays.asList(a, b));
+        var index = groups.index(10);
+        index.keepWhole(java.util.Arrays.asList(a, b, c), rows);
+        var all = ChangeProposal.fromBlockList(java.util.Arrays.asList(
+                a, b, c, new int[] {3, 1, 0, 1, 0, 10, 0, 1}, new int[] {4, 1, 0, 1, 0, 12, 0, 1}));
+        var visible = ChangeProposal.forPreview();
+        visible.proposed.putAll(all.proposed);
+        visible.proposed.remove(ChangeProposal.packKey(2, 1, 0));
+        index.keepWhole(all, visible);
+        assertEquals(3, visible.proposed.size());
+        assertFalse(visible.proposed.containsKey(ChangeProposal.packKey(0, 1, 0)));
+        assertTrue(visible.proposed.containsKey(ChangeProposal.packKey(3, 1, 0)));
+        assertEquals(1, rows.size());
+        assertSame(b, rows.get(0));
+    }
+
+    @Test
+    public void budgetAndInvalidLinksAreIsolated() {
+        var entries = new NBTTagList();
+        var broken = row(0, 7);
+        broken.setString("type", TileSnapshots.LITTLE);
+        entries.appendTag(broken);
+        for (int i = 1; i < 4; i++) {
+            var block = row(i, 0);
+            block.setString("type", TileSnapshots.FLOOD);
+            entries.appendTag(block);
+        }
+        assertEquals(
+                BitSet.valueOf(new long[] {10}),
+                new TileGroups(entries).retain(new BitSet(), new int[] {1, 2, 8, 1}, 3));
+    }
+
+    @Test
+    public void partialArchiveDoesNotShiftRemainingReferences() throws Exception {
+        var tag = new NBTTagCompound();
+        var list = new NBTTagList();
+        list.appendTag(row(0, 0));
+        list.appendTag(row(4, 0));
+        tag.setTag("tiles", list);
+        tag.setIntArray("retained", new int[] {0, 4});
+        assertArrayEquals(new int[] {1, 0, 0, 0, 2}, TileGroups.references(TileArchive.seal(tag, new byte[32]), 5));
+        tag.setIntArray("retained", new int[] {0, 0});
+        try {
+            TileGroups.references(TileArchive.seal(tag, new byte[32]), 5);
+            fail("Repeated handle");
+        } catch (java.io.IOException expected) {
+            assertNotNull(expected.getMessage());
+        }
+    }
+
+    @Test
+    public void wireConnectionsAndHollowCoversHaveRealGaps() {
+        var tag = new NBTTagCompound();
+        tag.setByte("mConnections", (byte) 32);
+        var wire = PartGeometry.pipe("wire", tag);
+        assertEquals(2, wire.parts().size());
+        assertEquals(16, wire.parts().get(1).maxX());
+        var parts = new NBTTagList();
+        var face = new NBTTagCompound();
+        face.setString("id", "mcr_hllw");
+        face.setByte("shape", (byte) 16);
+        face.setString("material", "minecraft:stone");
+        parts.appendTag(face);
+        tag.setTag("parts", parts);
+        var cover = PartGeometry.multipart("multipart", tag);
+        assertEquals(4, cover.parts().size());
+        for (var b : cover.parts()) assertTrue(b.maxX() <= 4 || b.maxZ() <= 4 || b.x() >= 12 || b.z() >= 12);
+    }
+
+    @Test
+    public void horizontalSignRotationsPreserveAllSixteenSteps() {
+        for (int code = 0; code < 48; code++) {
+            var transform = new TileTransform(code);
+            if (transform.facing(1) != 1) continue;
+            var values = new BitSet();
+            for (int i = 0; i < 16; i++) values.set(TileSnapshots.turnYaw(i, transform));
+            assertEquals(16, values.cardinality());
+        }
+    }
+}

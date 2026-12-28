@@ -83,15 +83,41 @@ final class ObjBlockRenderer {
     }
 
     boolean capture(Block block, Vec3DInt at, Vec3DInt relative) {
+        int previous = net.minecraftforge.client.MinecraftForgeClient.getRenderPass();
+        boolean any = false;
+        try {
+            int type = block.getRenderType();
+            if (type < 0
+                    || type == 1
+                    || TessellatorManager.isCurrentlyCapturing()
+                    || !TessellatorManager.isOnMainThread()) return false;
+            boolean layers = block.canRenderInPass(0) && block.canRenderInPass(1);
+            if (type == 0
+                    && !layers
+                    && block != Blocks.grass
+                    && !block.getClass()
+                            .getName()
+                            .toLowerCase(java.util.Locale.ROOT)
+                            .contains("chisel")) return false;
+            for (int pass = 0; pass <= 1; pass++) {
+                if (!block.canRenderInPass(pass)) continue;
+                net.minecraftforge.client.ForgeHooksClient.setRenderPass(pass);
+                any |= capturePass(block, at, relative);
+            }
+        } catch (RuntimeException | LinkageError unsupported) {
+            // Keep valid layers already captured.
+        } finally {
+            net.minecraftforge.client.ForgeHooksClient.setRenderPass(previous);
+        }
+        return any;
+    }
+
+    private boolean capturePass(Block block, Vec3DInt at, Vec3DInt relative) {
         boolean captured = false;
         var out = textures.batch.polygons;
         int mark = out.size();
         try {
-            int type = block.getRenderType();
-            if (type <= 0
-                    || type == 1
-                    || TessellatorManager.isCurrentlyCapturing()
-                    || !TessellatorManager.isOnMainThread()) return false;
+
             var renderer = new RenderBlocks(world);
             renderer.renderAllFaces = true;
             var tess = TessellatorManager.startCapturingAndGet();

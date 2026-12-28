@@ -90,8 +90,16 @@ public final class SelectionExport {
                     int x = relative.x() * 16, y = relative.y() * 16, z = relative.z() * 16;
                     var tile = block.hasTileEntity(meta) ? world.getTileEntity(at.x(), at.y(), at.z()) : null;
                     boolean nativeModel = false;
+                    int hidden = tile == null && solid(block, meta) ? hiddenFaces(world, sel, at) : 0;
+                    if (hidden == 63 && region == null) return;
                     var visual = tile == null ? null : TileVisuals.describe(tile);
                     int start = boxes.size();
+                    if (visual != null
+                            && tile != null
+                            && (visual.itemMeta() >= 0 || MultipartTiles.isMultipart(tile.getClass()))) {
+                        nativeModel = renderer.capture(block, at, relative);
+                        if (nativeModel && region == null) return;
+                    }
                     if (visual != null) {
                         var parts = visual.shape() == null
                                 ? visual.parts()
@@ -110,22 +118,29 @@ public final class SelectionExport {
                                     0,
                                     rgb,
                                     b.mesh()));
-                            textures.capture(
-                                    boxes.get(boxes.size() - 1),
-                                    Block.getBlockFromName(b.material()),
-                                    b.meta(),
-                                    b.rgb());
+                            if (!nativeModel)
+                                textures.capture(
+                                        boxes.get(boxes.size() - 1),
+                                        Block.getBlockFromName(b.material()),
+                                        b.meta(),
+                                        b.rgb());
                         }
                     }
                     if (boxes.size() == start) {
                         nativeModel = renderer.capture(block, at, relative);
+                        if (!nativeModel && tile != null)
+                            nativeModel = ObjEntities.tile(tile, relative, meta, textures);
                         if (nativeModel && region == null) return;
                         int rgb = color(block, meta);
                         if (!block.isOpaqueCube() || !block.renderAsNormalBlock())
                             collisionShape(world, block, at, x, y, z, rgb, boxes);
                         if (boxes.size() == start)
                             boxes.add(new TileVisuals.Box(x, y, z, x + 16, y + 16, z + 16, "", 0, rgb));
-                        if (!nativeModel) renderer.material(block, meta, at, boxes, start);
+                        if (!nativeModel) {
+                            renderer.material(block, meta, at, boxes, start);
+                            if (hidden != 0 && boxes.size() == start + 1)
+                                textures.batch.hidden.put(boxes.get(start), hidden);
+                        }
                     }
                     if (region != null) {
                         var biome = world.getBiomeGenForCoords(at.x(), at.z());
@@ -252,6 +267,8 @@ public final class SelectionExport {
         }
         var materials = cursor.materials;
         for (var box : boxes) {
+            int hidden = textures == null ? 0 : textures.hidden.getOrDefault(box, 0);
+            if (hidden == 63) continue;
             int rgb = box.rgb();
             if (materials.add(rgb)) {
                 mtl.write("newmtl c" + rgb
@@ -300,6 +317,7 @@ public final class SelectionExport {
             int[][] faces = plant ? CROSSED : FACES;
             for (int j = 0; j < faces.length; j++) {
                 int side = plant ? 3 : SIDES[j];
+                if ((hidden & (1 << side)) != 0) continue;
                 int texture = textures.face(box, side);
                 String material = texture == 0 ? "c" + rgb : "t" + texture;
                 if (!previous.equals(material)) obj.write("usemtl " + material + "\n");
@@ -322,5 +340,24 @@ public final class SelectionExport {
         cursor.base = base;
         cursor.vt = vt;
         cursor.previous = previous;
+    }
+
+    private static boolean solid(Block block, int meta) {
+        return block.getRenderType() == 0
+                && block.isOpaqueCube()
+                && block.renderAsNormalBlock()
+                && !block.hasTileEntity(meta);
+    }
+
+    private static int hiddenFaces(World world, SelectionState selection, Vec3DInt at) {
+        int mask = 0;
+        for (int side = 0; side < 6; side++) {
+            var d = net.minecraftforge.common.util.ForgeDirection.getOrientation(side);
+            var p = at.plus(d.offsetX, d.offsetY, d.offsetZ);
+            if (p.y() < 0 || p.y() > 255 || !selection.contains(p) || !world.blockExists(p.x(), p.y(), p.z())) continue;
+            if (solid(world.getBlock(p.x(), p.y(), p.z()), world.getBlockMetadata(p.x(), p.y(), p.z())))
+                mask |= 1 << side;
+        }
+        return mask;
     }
 }

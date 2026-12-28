@@ -341,4 +341,21 @@ public class GhostRenderer {
         }
         t.draw();
     }
+
+    static void removals(Tessellator t, Map<Long, int[]> proposed, Iterable<Vec3DInt> positions, Vec3DInt origin) {
+        t.startDrawingQuads();
+        for (var local : positions) {
+            var p = local.plus(origin);
+            int[] cell = proposed.get(ChangeProposal.packKey(p));
+            if (cell == null || cell[0] != 0) continue;
+            for (int face = 0; face < 6; face++) {
+                int y = p.y() + NY[face];
+                int[] adjacent = y < 0 || y > 255
+                        ? null
+                        : proposed.get(ChangeProposal.packKey(p.x() + NX[face], y, p.z() + NZ[face]));
+                if (adjacent == null || adjacent[0] != 0) addSingleFace(t, local, face);
+            }
+        }
+        t.draw();
+    }
 }

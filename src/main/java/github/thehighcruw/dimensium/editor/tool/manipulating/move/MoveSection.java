@@ -28,6 +28,9 @@ public class MoveSection implements ToolSection {
         } else {
             ImGui.textDisabled(I18n.format("dimensium.ui.move.hint"));
             MoveToolState move = MoveToolState.INSTANCE;
+            if (ImGui.button(I18n.format("dimensium.move.available"))) move.activateAvailable(SelectionState.INSTANCE);
+            if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.move.available_hint"));
+            if (move.skippedCount() > 0) ImGui.textWrapped(I18n.format("dimensium.move.skipped", move.skippedCount()));
             if (move.failedVersion == SelectionState.INSTANCE.renderVersion) {
                 if (ImGui.button(I18n.format("dimensium.move.retry")))
                     move.activate(SelectionState.INSTANCE, Minecraft.getMinecraft().theWorld);

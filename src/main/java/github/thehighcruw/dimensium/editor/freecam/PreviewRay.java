@@ -8,8 +8,10 @@ import com.github.bsideup.jabel.Desugar;
 import github.thehighcruw.dimensium.editor.history.LittleMesh;
 import github.thehighcruw.dimensium.editor.history.TileMaterial;
 import github.thehighcruw.dimensium.editor.history.TileVisuals;
+import github.thehighcruw.dimensium.editor.window.viewport.world.PreviewShapes;
 import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
+import github.thehighcruw.dimensium.tool.ChangeProposal;
 import java.util.List;
 import net.minecraft.block.Block;
 
@@ -23,8 +25,17 @@ public final class PreviewRay {
     @Desugar
     public record Hit(Vec3DInt position, TileVisuals.Box part) {}
 
-    static Hit intersect(int[] data, Vec3DInt pos, Vec3DDouble origin, Vec3DDouble ray, double max) {
-        if (data.length < 3) return new Hit(pos, null);
+    static Hit intersect(
+            ChangeProposal proposal, int[] data, Vec3DInt pos, Vec3DDouble origin, Vec3DDouble ray, double max) {
+        if (data.length < 3) {
+            try {
+                var parts = PreviewShapes.parts(proposal, Block.getBlockById(data[0]), data[1], pos);
+                if (parts != null && closest(parts, origin.minus(pos.toDouble()), ray, max) == null) return null;
+            } catch (RuntimeException | LinkageError unsupported) {
+                // Third-party bounds can depend on an actual world. Keep the cell selectable.
+            }
+            return new Hit(pos, null);
+        }
         int code = data.length > 3 ? data[3] : 0;
         Block block = Block.getBlockById(data[0]);
         if (block == null) return null;
@@ -34,7 +45,19 @@ public final class PreviewRay {
         if (visual == null || !visual.block().equals(Block.blockRegistry.getNameForObject(block)))
             return TileMaterial.shape(block) ? null : new Hit(pos, null);
         var part = closest(TileVisuals.INSTANCE.geometry(visual), origin.minus(pos.toDouble()), ray, max);
-        return part == null ? null : new Hit(pos, TileMaterial.recoverable(block, data[1]) ? null : part);
+        if (part == null) return null;
+        if (visual.itemMeta() >= 0)
+            part = new TileVisuals.Box(
+                    part.x(),
+                    part.y(),
+                    part.z(),
+                    part.maxX(),
+                    part.maxY(),
+                    part.maxZ(),
+                    visual.block(),
+                    visual.itemMeta(),
+                    -1);
+        return new Hit(pos, TileMaterial.recoverable(block, data[1]) ? null : part);
     }
 
     static TileVisuals.Box closest(List<TileVisuals.Box> parts, Vec3DDouble local, Vec3DDouble ray, double max) {

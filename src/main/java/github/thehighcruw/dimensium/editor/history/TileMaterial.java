@@ -50,8 +50,7 @@ public final class TileMaterial {
 
     private TileMaterial() {}
 
-    public static int[] orientFixture(int[] data, int code) {
-        var block = Block.getBlockById(data[0]);
+    public static int[] orientFixture(int[] data, int code, Block block) {
         if (code == 0
                 || block == null
                 || !LampFixture.directional(defaultTile(block.getClass().getName()))) return data;

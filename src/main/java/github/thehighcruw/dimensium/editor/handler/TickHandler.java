@@ -293,6 +293,7 @@ public class TickHandler {
             ImGuiManager.INSTANCE.ensureInit();
         }
         if (Minecraft.getMinecraft().theWorld != null) {
+            ClipboardPlacementState.INSTANCE.poll();
             RemoteSelection.tick();
             TerrainClient.sendNext();
             BlockSender.flushSendQueue();

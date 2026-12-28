@@ -24,6 +24,7 @@ import net.minecraft.client.model.TexturedQuad;
 import net.minecraft.client.renderer.entity.Render;
 import net.minecraft.client.renderer.entity.RenderManager;
 import net.minecraft.client.renderer.entity.RendererLivingEntity;
+import net.minecraft.client.renderer.tileentity.TileEntityRendererDispatcher;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityHanging;
 import net.minecraft.entity.EntityList;
@@ -32,6 +33,7 @@ import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.item.EntityItemFrame;
 import net.minecraft.entity.item.EntityPainting;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.world.World;
 
@@ -47,6 +49,16 @@ final class ObjEntities {
         final double[] position;
         final float yaw, pitch;
         String geometry = "marker";
+
+        double height = 1.5, scale = 1, center;
+
+        Description(Vec3DInt p, float rotation) {
+            type = object = "blocks";
+            position = new double[] {p.x() + .5, p.y(), p.z() + .5};
+            yaw = rotation;
+            pitch = 0;
+            height = 1;
+        }
 
         Description(Entity e, Vec3DInt origin, int index) {
             String id = EntityList.getEntityString(e);
@@ -114,8 +126,12 @@ final class ObjEntities {
                                 polygons);
                     }
                     if (polygons.size() > mark) description.geometry = "item";
-                } else if (e instanceof EntityLivingBase living) {
-                    model(living, description, textures);
+                } else {
+                    if (e instanceof EntityLivingBase living) model(living, description, textures);
+                    if (polygons.size() == mark) {
+                        var render = RenderManager.instance.getEntityRenderObject(e);
+                        if (render != null) inspectModel(render, description, textures, texture(render, e));
+                    }
                     if (polygons.size() > mark) description.geometry = "model";
                 }
             } catch (ReflectiveOperationException | LinkageError | RuntimeException unsupported) {
@@ -194,11 +210,95 @@ final class ObjEntities {
                 /* keep current pose */
             }
         }
+        emit(model.boxList, e, id, living.renderYawOffset, textures);
+    }
+
+    static boolean tile(TileEntity tile, Vec3DInt relative, int meta, ObjTextures textures) {
+        var polygons = textures.batch.polygons;
+        int start = polygons.size();
+        try {
+            var renderer = TileEntityRendererDispatcher.instance.getSpecialRenderer(tile);
+            if (renderer == null) return false;
+            float yaw =
+                    switch (meta) {
+                        case 2 -> 180;
+                        case 4 -> 90;
+                        case 5 -> -90;
+                        default -> 0;
+                    };
+            if (tile.getClass() == net.minecraft.tileentity.TileEntitySign.class) {
+                boolean standing = tile.getBlockType() == net.minecraft.init.Blocks.standing_sign;
+                var e = new Description(relative, standing ? meta * 22.5f : yaw);
+                e.scale = 2.0 / 3;
+                e.height = standing ? .75 : .4375;
+                if (!standing) {
+                    var d = net.minecraftforge.common.util.ForgeDirection.getOrientation(meta);
+                    e.position[0] -= d.offsetX * .4375;
+                    e.position[2] -= d.offsetZ * .4375;
+                }
+                var sign = new net.minecraft.client.model.ModelSign();
+                sign.signStick.showModel = standing;
+                emit(
+                        sign.boxList,
+                        e,
+                        textures.resource(new ResourceLocation("textures/entity/sign.png")),
+                        e.yaw,
+                        textures);
+            } else if (tile.getClass() == net.minecraft.tileentity.TileEntityChest.class
+                    || tile.getClass() == net.minecraft.tileentity.TileEntityEnderChest.class) {
+                String kind = tile.getClass() == net.minecraft.tileentity.TileEntityEnderChest.class
+                        ? "ender"
+                        : tile.getBlockType() == net.minecraft.init.Blocks.trapped_chest ? "trapped" : "normal";
+                var e = new Description(relative, yaw);
+                e.center = .5;
+                var model = new net.minecraft.client.model.ModelChest();
+                emit(
+                        model.boxList,
+                        e,
+                        textures.resource(new ResourceLocation("textures/entity/chest/" + kind + ".png")),
+                        yaw,
+                        textures);
+            } else inspectModel(renderer, new Description(relative, yaw), textures, null);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unsupported) {
+            polygons.subList(start, polygons.size()).clear();
+        }
+        return polygons.size() > start;
+    }
+
+    // Read ordinary model boxes without invoking arbitrary TESR OpenGL code or changing the live pose.
+    private static void inspectModel(Object renderer, Description e, ObjTextures textures, ResourceLocation explicit)
+            throws ReflectiveOperationException {
+        var models = new HashSet<ModelBase>();
+        var parts = new ArrayList<ModelRenderer>();
+        var images = new HashSet<ResourceLocation>();
+        for (Class<?> type = renderer.getClass(); type != null && type != Object.class; type = type.getSuperclass()) {
+            for (var field : type.getDeclaredFields()) {
+                Class<?> value = field.getType();
+                if (!ModelBase.class.isAssignableFrom(value)
+                        && !ModelRenderer.class.isAssignableFrom(value)
+                        && value != ResourceLocation.class) continue;
+                field.setAccessible(true);
+                Object raw = field.get(renderer);
+                if (raw instanceof ModelBase model) models.add(model);
+                if (raw instanceof ModelRenderer part) parts.add(part);
+                if (raw instanceof ResourceLocation image
+                        && image.getResourcePath().endsWith(".png")) images.add(image);
+            }
+        }
+        if (models.size() > 1) return;
+        if (!models.isEmpty()) parts.addAll(models.iterator().next().boxList);
+        if (parts.isEmpty() || parts.size() > 2048) return;
+        var image = explicit != null
+                ? explicit
+                : images.size() == 1 ? images.iterator().next() : null;
+        emit(parts, e, textures.resource(image), e.yaw, textures);
+    }
+
+    private static void emit(List<ModelRenderer> roots, Description e, int id, float yaw, ObjTextures textures) {
         Set<ModelRenderer> children = new HashSet<>(), visited = new HashSet<>();
-        for (var part : model.boxList) if (part.childModels != null) children.addAll(part.childModels);
-        for (var part : model.boxList)
-            if (!children.contains(part))
-                part(part, e, id, living.renderYawOffset, new ArrayList<>(), visited, textures.batch.polygons);
+        for (var part : roots) if (part.childModels != null) children.addAll(part.childModels);
+        for (var part : roots)
+            if (!children.contains(part)) part(part, e, id, yaw, new ArrayList<>(), visited, textures.batch.polygons);
     }
 
     private static void part(
@@ -227,7 +327,13 @@ final class ObjEntities {
                                         m.offsetY + m.rotationPointY / 16,
                                         m.offsetZ + m.rotationPointZ / 16));
                     }
-                    p = turn(Vec3DDouble.from(p.x(), 1.5 - p.y(), -p.z()), 0, -Math.toRadians(yaw), 0);
+                    double center = e.center;
+                    p = turn(
+                            Vec3DDouble.from(
+                                    (p.x() - center) * e.scale, e.height - e.scale * p.y(), (center - p.z()) * e.scale),
+                            0,
+                            -Math.toRadians(yaw),
+                            0);
                     face[5 * i] = (float) (p.x() + e.position[0]);
                     face[5 * i + 1] = (float) (p.y() + e.position[1]);
                     face[5 * i + 2] = (float) (p.z() + e.position[2]);

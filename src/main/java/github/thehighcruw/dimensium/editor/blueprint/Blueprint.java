@@ -8,6 +8,7 @@ import com.github.bsideup.jabel.Desugar;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardBlock;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardReport;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardUtils;
+import github.thehighcruw.dimensium.editor.history.TileGroups;
 import github.thehighcruw.dimensium.editor.history.TileVisuals;
 import github.thehighcruw.dimensium.network.PacketTileArchive;
 import github.thehighcruw.dimensium.network.PacketTileCapture;
@@ -60,6 +61,11 @@ public record Blueprint(
         if (first < 1 || sel.firstTile < 1 || sel.tileCount < 1 || first > Integer.MAX_VALUE - sel.tileCount)
             return false;
         var seen = new java.util.BitSet();
+        for (var lost : sel.clipboardReport().omittedTiles()) {
+            int i = lost.snapshot() - 1;
+            if (i < 0 || i >= sel.tileCount || seen.get(i)) return false;
+            seen.set(i);
+        }
         for (var data : sel.clipboard.values()) {
             if (data.snapshot() == 0) continue;
             int index = data.snapshot() - sel.firstTile;
@@ -123,26 +129,58 @@ public record Blueprint(
             byte[] thumbnailPng) {
         List<ClipboardBlock> offsets = ClipboardUtils.toOffsets(clipboard);
         SelectionState sel = SelectionState.INSTANCE;
+        if (clipboard == sel.clipboard
+                && sel.tileCount == 0
+                && sel.clipboardReport().retainedArchive() != null) {
+            offsets = new java.util.ArrayList<>(offsets);
+            offsets.addAll(sel.clipboardReport().omittedTiles());
+            return new Blueprint(
+                    name,
+                    tags,
+                    clipDim,
+                    offsets,
+                    thumbnailPng,
+                    sel.clipboardReport().retainedArchive());
+        }
         if (clipboard != sel.clipboard || sel.tileCount == 0)
             return new Blueprint(name, tags, clipDim, offsets, thumbnailPng);
         // File references are one-based indices, never live session handles.
         offsets.replaceAll(o -> o.snapshot() == 0
                 ? o
                 : new ClipboardBlock(o.offset(), o.registryName(), o.meta(), o.snapshot() - sel.firstTile + 1));
+        if (!sel.clipboardReport().omittedTiles().isEmpty()) {
+            offsets = new java.util.ArrayList<>(offsets);
+            offsets.addAll(sel.clipboardReport().omittedTiles());
+        }
         if (sel.tileArchive != null && sel.tileArchive.length > 0) handles.put(sel.tileArchive, sel.firstTile);
         return new Blueprint(name, tags, clipDim, offsets, thumbnailPng, sel.tileArchive);
     }
 
     public boolean copyToClipboard(SelectionState sel) {
         int count = tileCount();
-        int first = firstHandle();
+        var absent = new java.util.BitSet();
+        if (count > 0) {
+            for (var row : offsets)
+                if (row.snapshot() > 0) {
+                    var block = Block.getBlockFromName(row.registryName());
+                    if (block == null || block == Blocks.air) absent.set(row.snapshot() - 1);
+                }
+            if (!absent.isEmpty()) {
+                try {
+                    absent = new TileGroups(TileVisuals.entries(tileArchive, count)).excluded(absent);
+                } catch (java.io.IOException | RuntimeException invalid) {
+                    return false;
+                }
+            }
+        }
+        int first = absent.cardinality() == count ? 0 : firstHandle();
         if (first < 0) return false;
         var missing = new ClipboardReport();
         Map<Long, SelectionState.BlockData> clipboard = new HashMap<>(offsets.size());
         for (ClipboardBlock o : offsets) {
             Block block = Block.getBlockFromName(o.registryName());
-            if (block == null || block == Blocks.air) {
-                if (o.snapshot() != 0) return false;
+            if (block == null || block == Blocks.air || o.snapshot() > 0 && absent.get(o.snapshot() - 1)) {
+                if (o.snapshot() != 0) missing.omittedTiles().add(o);
                 if (!"minecraft:air".equals(o.registryName()))
                     missing.add(o.registryName(), o.meta(), o.offset(), false);
                 continue;
@@ -151,7 +189,8 @@ public record Blueprint(
             clipboard.put(SelectionState.clipboardKey(o.offset()), new SelectionState.BlockData(block, o.meta(), key));
         }
         if (clipboard.isEmpty()) return false;
-        sel.beginArchive(first, count, tileArchive);
+        if (count > 0 && first == 0) missing.retainArchive(tileArchive);
+        sel.beginArchive(first, first == 0 ? 0 : count, first == 0 ? null : tileArchive);
         sel.clipboard = clipboard;
         sel.clipDim = clipDim;
         sel.clipboardVersion++;

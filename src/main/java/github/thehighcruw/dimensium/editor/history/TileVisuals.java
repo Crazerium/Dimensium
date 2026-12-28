@@ -64,7 +64,12 @@ public final class TileVisuals {
     }
 
     @Desugar
-    public record Visual(String block, List<Box> parts, NBTTagCompound shape, boolean simple, boolean linked) {
+    public record Visual(
+            String block, List<Box> parts, NBTTagCompound shape, boolean simple, boolean linked, int itemMeta) {
+
+        public Visual(String block, List<Box> parts, NBTTagCompound shape, boolean simple, boolean linked) {
+            this(block, parts, shape, simple, linked, -1);
+        }
 
         public Visual(String block, List<Box> parts, NBTTagCompound shape, boolean simple) {
             this(block, parts, shape, simple, false);
@@ -113,7 +118,7 @@ public final class TileVisuals {
             }
             List<Box> mapped = new ArrayList<>(parts.size());
             for (Box box : parts) mapped.add(box.transform(orientation));
-            return new Visual(block, mapped, null);
+            return new Visual(block, mapped, null, false, linked, itemMeta);
         }
     }
 
@@ -207,9 +212,14 @@ public final class TileVisuals {
     }
 
     static Visual describe(TileEntity tile) {
-        String type = tile.getClass().getName();
-        if (!TileSnapshots.LITTLE.equals(type) && !TileSnapshots.ARCH.equals(type) && !LampFixture.directional(type))
-            return null;
+        String type = MultipartTiles.isMultipart(tile.getClass())
+                ? MultipartTiles.TYPE
+                : tile.getClass().getName();
+        if (!TileSnapshots.LITTLE.equals(type)
+                && !TileSnapshots.ARCH.equals(type)
+                && !LampFixture.directional(type)
+                && !GregTechParts.PIPE.equals(type)
+                && !MultipartTiles.TYPE.equals(type)) return null;
         try {
             var tag = TileSnapshots.extract(tile, false);
             if (tag != null)
@@ -289,6 +299,9 @@ public final class TileVisuals {
     }
 
     private static Visual decode(String block, String type, NBTTagCompound data, int meta) {
+        if (GregTechParts.PIPE.equals(type) || type.startsWith(MachineSnapshot.PREFIX + GregTechParts.PIPE + "#"))
+            return PartGeometry.pipe(block, data);
+        if (MultipartTiles.TYPE.equals(type)) return PartGeometry.multipart(block, data);
         if (LampFixture.ARC.equals(type)) return meta >= 0 && meta < 6 ? lamp(block, true, meta ^ 1) : null;
         if (LampFixture.ELECTRIC.equals(type)) {
             int face = data.getShort("face");

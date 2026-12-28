@@ -59,6 +59,7 @@ final class PasteSampling {
             }
         }
         for (var row : rows) {
+            if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException();
             var p = row.offset();
             if (p.x() < 0
                     || p.y() < 0
@@ -95,6 +96,7 @@ final class PasteSampling {
         for (int i = low.x(); i < high.x(); i++) {
             float dx = i + .5f - cx;
             for (int j = low.y(); j < high.y(); j++) {
+                if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException();
                 float dy = j + .5f - cy;
                 float xx = r.r00() * dx + r.r10() * dy,
                         yy = r.r01() * dx + r.r11() * dy,

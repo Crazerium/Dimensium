@@ -8,6 +8,7 @@ import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.DimensiumEditorMode;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardReport;
 import github.thehighcruw.dimensium.editor.history.TileArchive;
+import github.thehighcruw.dimensium.editor.history.TileGroups;
 import github.thehighcruw.dimensium.editor.history.TileVisuals;
 import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.tool.Tool;
@@ -21,6 +22,7 @@ import github.thehighcruw.dimensium.network.PacketCaptureResponse;
 import github.thehighcruw.dimensium.network.PacketHandler;
 import github.thehighcruw.dimensium.network.PacketTileArchive;
 import github.thehighcruw.dimensium.network.PacketTileCapture;
+import github.thehighcruw.dimensium.network.SnapshotRecovery;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import java.util.HashMap;
@@ -40,7 +42,7 @@ public final class RemoteSelection {
     private static final Vec3DInt SIZE = Vec3DInt.from(16, 256, 16);
     private final Map<Vec3DInt, java.util.BitSet> slices = new java.util.LinkedHashMap<>();
     private final Map<Long, SelectionState.BlockData> blocks = new HashMap<>();
-    private final int first;
+    private int first;
     private final PacketTileArchive.Receiver receiver = new PacketTileArchive.Receiver();
     private int captured, total;
     private Vec3DInt corner;
@@ -68,10 +70,15 @@ public final class RemoteSelection {
 
     /** Keep missing client chunks distinct from real air. A mask-only read never captures NBT. */
     public static boolean filterDestinations(List<int[]> rows, boolean keep, Consumer<List<int[]>> send) {
+        return filterDestinations(rows, keep, false, send);
+    }
+
+    public static boolean filterDestinations(
+            List<int[]> rows, boolean keep, boolean protect, Consumer<List<int[]>> send) {
         if (rows.isEmpty()) return false;
         var active = ToolMaskRegistry.INSTANCE.getActiveMask();
         var root = active != null && active.getRole().appliesToDestination() ? active.getRoot() : null;
-        if (root == null && !keep) {
+        if (root == null && !keep && !protect) {
             send.accept(rows);
             return true;
         }
@@ -80,7 +87,7 @@ public final class RemoteSelection {
             return false;
         }
         var job = new RemoteSelection(null);
-        job.destinations = new DestinationFilter(rows, keep, root);
+        job.destinations = new DestinationFilter(rows, keep, root, protect);
         job.send = send;
         job.signature = signature(active);
         job.sampling = true;
@@ -263,7 +270,7 @@ public final class RemoteSelection {
                 return;
             }
             waiting = true;
-            PacketTileCapture.requestArchive(first, captured);
+            PacketTileCapture.requestArchive(first, captured, partial != null);
             return;
         }
         corner = slices.keySet().iterator().next();
@@ -289,27 +296,57 @@ public final class RemoteSelection {
     public static boolean archive(int first, int count, PacketTileArchive packet) {
         var job = pending;
         if (job == null || !job.waiting || job.first != first || job.captured != count) return false;
-        var data = job.receiver.receive(packet);
-        if (data != null) {
-            if (data.length == 0 && job.partial != null && job.current()) {
-                // An incomplete linked group cannot be split out of a signed archive.
-                job.blocks.entrySet().removeIf(e -> {
-                    var b = e.getValue();
-                    if (b.snapshot() == 0) return false;
-                    job.partial.add(
-                            Block.blockRegistry.getNameForObject(b.block()),
-                            b.meta(),
-                            SelectionState.unpack(e.getKey()).minus(job.selection.min()),
-                            false);
-                    return true;
-                });
-                job.captured = 0;
-                if (job.blocks.isEmpty()) job.fail("dimensium.work.tile_archive");
-                else job.finish(null);
-            } else if (data.length == 0) job.fail("dimensium.work.tile_archive");
-            else job.finish(data);
+        var data = job.receiver.receive(packet, job.partial == null);
+        if (data == null) return true;
+        if (!job.current()) {
+            pending = null;
+            return true;
         }
+        if (job.partial != null) {
+            try {
+                int[] refs = data.length == 0 ? new int[count] : TileGroups.references(data, count);
+                int kept = 0;
+                for (int ref : refs) if (ref > 0) kept++;
+                int next = kept == count ? first : kept == 0 ? 0 : PacketTileCapture.reserve(kept);
+                if (kept != count) {
+                    remap(job.blocks, job.partial, job.selection.min(), refs, first, next);
+                    if (kept > 0) PacketTileArchive.upload(next, kept, data);
+                    job.first = next;
+                    job.captured = kept;
+                } else SnapshotRecovery.remember(first, count, data);
+                if (job.blocks.isEmpty()) job.fail("dimensium.work.tile_archive");
+                else job.finish(kept == 0 ? null : data);
+            } catch (java.io.IOException | IllegalArgumentException invalid) {
+                job.fail("dimensium.work.tile_archive");
+            }
+        } else if (data.length == 0) job.fail("dimensium.work.tile_archive");
+        else job.finish(data);
         return true;
+    }
+
+    static void remap(
+            Map<Long, SelectionState.BlockData> blocks,
+            ClipboardReport report,
+            Vec3DInt min,
+            int[] refs,
+            int first,
+            int next) {
+        var it = blocks.entrySet().iterator();
+        while (it.hasNext()) {
+            var entry = it.next();
+            var b = entry.getValue();
+            if (b.snapshot() == 0) continue;
+            int i = b.snapshot() - first;
+            if (i < 0 || i >= refs.length) throw new IllegalArgumentException("Invalid capture reference");
+            if (refs[i] == 0) {
+                report.add(
+                        Block.blockRegistry.getNameForObject(b.block()),
+                        b.meta(),
+                        SelectionState.unpack(entry.getKey()).minus(min),
+                        false);
+                it.remove();
+            } else entry.setValue(new SelectionState.BlockData(b.block(), b.meta(), next + refs[i] - 1));
+        }
     }
 
     private void finish(byte[] data) {
@@ -324,6 +361,18 @@ public final class RemoteSelection {
     private ClipboardReport partial;
 
     public static boolean copyAvailable() {
+        return copyAvailable(false);
+    }
+
+    public static boolean availableForMove(
+            ClipboardReport report, Consumer<Map<Long, SelectionState.BlockData>> ready) {
+        var previous = pending;
+        if (!request(false, null, ready, report)) return false;
+        if (pending != null && pending != previous) pending.copying = false;
+        return true;
+    }
+
+    public static boolean copyAvailable(boolean cut) {
         var report = new ClipboardReport();
         return request(
                 false,
@@ -331,6 +380,10 @@ public final class RemoteSelection {
                 blocks -> {
                     copy(false, blocks);
                     SelectionState.INSTANCE.markMissingBlocks(report);
+                    if (cut) {
+                        EditorActions.cutCaptured(SelectionState.INSTANCE, true);
+                        return;
+                    }
                     StatusBar.INSTANCE.showMessage(
                             "dimensium.clipboard.available_result", blocks.size(), report.missing());
                 },

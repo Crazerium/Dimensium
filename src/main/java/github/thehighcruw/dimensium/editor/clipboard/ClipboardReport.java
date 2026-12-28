@@ -15,6 +15,23 @@ public final class ClipboardReport {
 
     private final Map<String, List<Vec3DInt>> skipped = new TreeMap<>();
     private final Map<String, List<Vec3DInt>> defaults = new TreeMap<>();
+    // Preserve original references when re-saving a blueprint on a client missing one of its mods.
+    private byte[] retainedArchive;
+
+    public void retainArchive(byte[] archive) {
+        retainedArchive = archive;
+    }
+
+    public byte[] retainedArchive() {
+        return retainedArchive;
+    }
+
+    private final List<ClipboardBlock> omittedTiles = new ArrayList<>();
+
+    public List<ClipboardBlock> omittedTiles() {
+        return omittedTiles;
+    }
+
     private int missing;
     private int reset;
 

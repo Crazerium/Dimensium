@@ -7,10 +7,12 @@ package github.thehighcruw.dimensium.editor.window.viewport.world;
 import github.thehighcruw.dimensium.editor.history.TileMaterial;
 import github.thehighcruw.dimensium.editor.history.TileVisuals;
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMask;
+import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import github.thehighcruw.dimensium.tool.ChangeProposal;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -33,6 +35,10 @@ final class PlacementPreview {
     private String maskKey;
     private long nextCheck, selectionVersion;
     private World world;
+    private java.util.Iterator<Map.Entry<Long, int[]>> checking;
+    private ChangeProposal candidate, previous;
+    private Vec3DInt previousOrigin;
+    private boolean protectTiles;
 
     static final class Section {
 
@@ -57,6 +63,8 @@ final class PlacementPreview {
 
     void retain(ChangeProposal preview) {
         if (preview == null || raw == null || raw.geometryKey() != preview.geometryKey()) {
+            checking = null;
+            candidate = null;
             raw = null;
             filtered = null;
             world = null;
@@ -70,41 +78,83 @@ final class PlacementPreview {
         cells = 0;
         sections = null;
         geometry = null;
+        previous = null;
+        previousOrigin = null;
     }
 
     ChangeProposal visible(ChangeProposal input, World level, ToolMask mask) {
-        if (mask == null || !mask.getRole().appliesToDestination()) {
+        return visible(input, level, mask, false);
+    }
+
+    ChangeProposal visible(ChangeProposal input, World level, ToolMask mask, boolean protect) {
+        boolean masked = mask != null && mask.getRole().appliesToDestination();
+        if (!masked && !protect) {
             raw = input;
-            filtered = null;
+            checking = null;
+            filtered = candidate = null;
             world = null;
             return input;
         }
-        String signature = mask.toMaskString();
+        String signature = masked ? mask.toMaskString() : "";
         long version = SelectionState.INSTANCE.renderVersion;
         long now = System.nanoTime();
-        boolean same = raw != null && input.geometryKey() == raw.geometryKey() && level == world && filtered != null;
-        if (same && input == raw && selectionVersion == version && signature.equals(maskKey) && now < nextCheck)
-            return filtered;
-        // Recheck mutable world conditions even with a stationary gizmo. Allocate only on a change.
-        if (same && input != raw)
-            filtered = filtered.translated(input.translationOffset().minus(raw.translationOffset()));
-        ChangeProposal next = same ? filtered : ChangeProposal.forPreview();
-        for (var e : input.proposed.entrySet()) {
-            boolean keep = mask.test(level, ChangeProposal.unpackKey(e.getKey()));
-            if (same && keep == filtered.proposed.containsKey(e.getKey())) continue;
-            if (same && next == filtered) {
-                next = ChangeProposal.forPreview();
-                next.proposed.putAll(filtered.proposed);
-            }
-            if (keep) next.proposed.put(e.getKey(), e.getValue());
-            else if (same) next.proposed.remove(e.getKey());
+        boolean reuse = raw != null && input.geometryKey() == raw.geometryKey() && level == world && filtered != null;
+        boolean changed = !reuse
+                || raw != input
+                || protect != protectTiles
+                || selectionVersion != version
+                || !signature.equals(maskKey);
+        if (changed || checking == null) {
+            if (!changed && now < nextCheck) return filtered;
+            if (!reuse) filtered = ChangeProposal.forPreview();
+            else if (input != raw)
+                filtered = filtered.translated(input.translationOffset().minus(raw.translationOffset()));
+            checking = input.proposed.entrySet().iterator();
+            candidate = filtered;
+            world = level;
+            raw = input;
+            maskKey = signature;
+            selectionVersion = version;
+            protectTiles = protect;
         }
-        world = level;
-        raw = input;
-        maskKey = signature;
-        selectionVersion = version;
-        nextCheck = now + 150000000L;
-        return filtered = next;
+        // Masks read mutable world state on the client thread. Publish only complete passes.
+        int visited = 0;
+        while (checking.hasNext()) {
+            var e = checking.next();
+            var pos = ChangeProposal.unpackKey(e.getKey());
+            boolean keep = !masked || mask.test(level, pos);
+            if (keep && protect && level.blockExists(pos.x(), pos.y(), pos.z())) {
+                var block = level.getBlock(pos.x(), pos.y(), pos.z());
+                keep = !block.hasTileEntity(level.getBlockMetadata(pos.x(), pos.y(), pos.z()));
+            }
+            if (keep != filtered.proposed.containsKey(e.getKey())) {
+                if (candidate == filtered) {
+                    candidate = ChangeProposal.forPreview();
+                    candidate.proposed.putAll(filtered.proposed);
+                }
+                if (keep) candidate.proposed.put(e.getKey(), e.getValue());
+                else candidate.proposed.remove(e.getKey());
+            }
+            if ((++visited & 255) == 0 && input.proposed.size() > 4096 && System.nanoTime() - now >= 2500000L)
+                return filtered;
+        }
+        if (protect && candidate != filtered && candidate.proposed.size() < input.proposed.size()) {
+            try {
+                var groups = ClipboardPlacementState.INSTANCE.groups();
+                if (groups != null) {
+                    groups.keepWhole(input, candidate);
+                    if (filtered.proposed.equals(candidate.proposed)) candidate = filtered;
+                }
+            } catch (java.io.IOException | IllegalArgumentException invalid) {
+                // Confirmation reports an invalid archive before sending any placements.
+                candidate = ChangeProposal.forPreview();
+            }
+        }
+        nextCheck = System.nanoTime() + 150000000L;
+        checking = null;
+        filtered = candidate;
+        candidate = null;
+        return filtered;
     }
 
     ChangeProposal displayed(ChangeProposal input) {
@@ -116,55 +166,132 @@ final class PlacementPreview {
     }
 
     static List<Vec3DInt> geometry(ChangeProposal proposal, Vec3DInt origin) {
-        if (solid(proposal)) return surface(proposal, origin);
-        var positions = new ArrayList<Vec3DInt>(proposal.proposed.size());
-        for (var entry : proposal.proposed.entrySet()) {
-            if (entry.getValue()[0] == 0) return null;
-            positions.add(ChangeProposal.unpackKey(entry.getKey()).minus(origin));
-        }
-        return positions;
+        var known = new HashMap<Integer, Boolean>();
+        return geometry(
+                proposal,
+                origin,
+                d -> known.computeIfAbsent(
+                        (d[0] << 16) | (d[1] & 65535), k -> PreviewLayout.solid(Block.getBlockById(d[0]), d[1])),
+                false);
     }
 
-    private static boolean solid(ChangeProposal proposal) {
-        for (var data : proposal.proposed.values()) {
-            if (data[0] == 0) return false;
-            if (data.length == 4 && data[3] == TileMaterial.RGB) continue;
-            if (data.length != 2) return false;
-            Block block = Block.getBlockById(data[0]);
-            if (block == null || block.getRenderType() != 0 || !block.isOpaqueCube() || block.hasTileEntity(data[1]))
-                return false;
+    static List<Vec3DInt> geometry(
+            ChangeProposal proposal, Vec3DInt origin, java.util.function.Predicate<int[]> solid, boolean removals) {
+        var opaque = new java.util.HashSet<Long>();
+        int index = 0;
+        for (var e : proposal.proposed.entrySet()) {
+            if ((++index & 4095) == 0) PreviewLayout.check();
+            int[] d = e.getValue();
+            if (d[0] == 0) {
+                if (!removals) return null;
+                continue;
+            }
+            if ((d.length == 4 && d[3] == TileMaterial.RGB) || d.length == 2 && solid.test(d)) opaque.add(e.getKey());
         }
-        return true;
+        return exposed(proposal, origin, opaque);
     }
 
     // Only called after checking that every occupied cell is an opaque full cube.
     static List<Vec3DInt> surface(ChangeProposal proposal, Vec3DInt origin) {
+        return exposed(proposal, origin, proposal.proposed.keySet());
+    }
+
+    static List<Vec3DInt> exposed(ChangeProposal proposal, Vec3DInt origin, java.util.Set<Long> opaque) {
         var blocks = proposal.proposed;
         var positions = new ArrayList<Vec3DInt>(Math.min(65536, blocks.size()));
         for (long key : blocks.keySet()) {
             int y = ChangeProposal.unpackY(key);
-            if (y != 0
+            if (opaque.contains(key)
+                    && y != 0
                     && y != 255
-                    && blocks.containsKey(key + (1L << 34))
-                    && blocks.containsKey(key - (1L << 34))
-                    && blocks.containsKey(key + 1)
-                    && blocks.containsKey(key - 1)
-                    && blocks.containsKey(key + (1L << 26))
-                    && blocks.containsKey(key - (1L << 26))) continue;
+                    && opaque.contains(key + (1L << 34))
+                    && opaque.contains(key - (1L << 34))
+                    && opaque.contains(key + 1)
+                    && opaque.contains(key - 1)
+                    && opaque.contains(key + (1L << 26))
+                    && opaque.contains(key - (1L << 26))) continue;
             positions.add(ChangeProposal.unpackKey(key).minus(origin));
         }
         return positions;
     }
 
-    boolean draw(ChangeProposal preview, Vec3DInt origin, java.util.function.Consumer<List<Vec3DInt>> render) {
-        long version = TileVisuals.INSTANCE.revision();
-        if (geometry != preview.geometryKey() || version != revision) {
-            clear();
-            geometry = preview.geometryKey();
-            revision = version;
-            var positions = geometry(preview, origin);
-            if (positions != null) sections = split(positions);
+    private static Vec3DInt corner(Section s) {
+        return Vec3DInt.from(s.x, s.y, s.z);
+    }
+
+    // A block at a section edge may also change the connected faces on the other side.
+    static java.util.Set<Vec3DInt> changed(
+            ChangeProposal old, Vec3DInt oldOrigin, ChangeProposal next, Vec3DInt origin) {
+        var dirty = new java.util.HashSet<Vec3DInt>();
+        compare(old, oldOrigin, next, origin, dirty, false);
+        compare(next, origin, old, oldOrigin, dirty, true);
+        return dirty;
+    }
+
+    private static void compare(
+            ChangeProposal a,
+            Vec3DInt base,
+            ChangeProposal b,
+            Vec3DInt other,
+            java.util.Set<Vec3DInt> dirty,
+            boolean additions) {
+        int index = 0;
+        for (var entry : a.proposed.entrySet()) {
+            if ((++index & 4095) == 0) PreviewLayout.check();
+            var p = ChangeProposal.unpackKey(entry.getKey()).minus(base);
+            var q = p.plus(other);
+            int[] row = q.y() < 0 || q.y() > 255 ? null : b.proposed.get(ChangeProposal.packKey(q));
+            if (row != null && (additions || java.util.Arrays.equals(row, entry.getValue()))) continue;
+            for (int x = (p.x() - 1) & ~15; x <= p.x() + 1; x += 16)
+                for (int y = (p.y() - 1) & ~15; y <= p.y() + 1; y += 16)
+                    for (int z = (p.z() - 1) & ~15; z <= p.z() + 1; z += 16) dirty.add(Vec3DInt.from(x, y, z));
         }
+    }
+
+    private void update(ChangeProposal preview, Vec3DInt origin, long version, PreviewLayout layout) {
+        if (layout != null && !layout.matches(preview, origin)) layout = null;
+        if (revision != version || previous == null) clear();
+        List<Section> next;
+        if (layout != null) next = layout.sections;
+        else {
+            var known = new HashMap<Integer, Boolean>();
+            next = split(geometry(
+                    preview,
+                    origin,
+                    d -> known.computeIfAbsent(
+                            (d[0] << 16) | (d[1] & 65535), k -> PreviewLayout.solid(Block.getBlockById(d[0]), d[1])),
+                    true));
+        }
+        if (previous != null) {
+            var dirty = layout != null && layout.compared(previous, previousOrigin)
+                    ? layout.dirty
+                    : changed(previous, previousOrigin, preview, origin);
+            var reusable = new HashMap<Vec3DInt, Section>();
+            for (var section : sections) if (!dirty.contains(corner(section))) reusable.put(corner(section), section);
+            next.replaceAll(s -> reusable.getOrDefault(corner(s), s));
+            var it = resident.entrySet().iterator();
+            while (it.hasNext()) {
+                var e = it.next();
+                if (reusable.containsKey(corner(e.getKey()))) continue;
+                GL11.glDeleteLists(e.getValue(), 1);
+                cells -= e.getKey().positions.size();
+                it.remove();
+            }
+        }
+        sections = next;
+        geometry = preview.geometryKey();
+        revision = version;
+        previous = preview;
+        previousOrigin = origin;
+    }
+
+    boolean draw(
+            ChangeProposal preview,
+            Vec3DInt origin,
+            PreviewLayout layout,
+            java.util.function.Consumer<List<Vec3DInt>> render) {
+        long version = TileVisuals.INSTANCE.revision();
+        if (geometry != preview.geometryKey() || version != revision) update(preview, origin, version, layout);
         if (sections == null) return false;
         frustum.capture();
         long deadline = System.nanoTime() + 4000000L;

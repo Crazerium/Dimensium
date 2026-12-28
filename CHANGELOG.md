@@ -4,6 +4,11 @@ All notable changes to Dimensium will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com). Run `scripts/release.sh <version>` to cut a release.
 
 ## [Unreleased]
+### Editor changes for 0.24.0
+- Add explicit partial Cut and Move alongside Copy. Keep linked snapshots together, report skipped blocks and optionally protect existing tile entities on Paste. Preserve sign text and non-player skull orientation.
+- Reuse Move geometry during drags, rebuild changed preview sections and compute large Paste transforms in the background. Inspect stairs, panes, fences, slabs, GT pipes and multipart shapes through gaps.
+- Export additional Forge render passes and model boxes to OBJ. Omit internal faces between selected solid cubes.
+
 ### Editor changes for 0.23.0
 - Add opt-in partial Copy with a per-block report and a separate confirmation before Paste. Recover empty fixtures in older blueprints and preserve portable settings for FloodLights, Ender IO and Galacticraft lamps.
 - Reuse large paste meshes when moving, build visible sections incrementally and skip empty space during transforms. Hover individual LittleTiles and ArchitectureCraft parts through the current destination mask.

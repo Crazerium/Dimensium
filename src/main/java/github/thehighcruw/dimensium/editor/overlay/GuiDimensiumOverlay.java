@@ -576,6 +576,7 @@ public final class GuiDimensiumOverlay {
     public static void confirmClipboardPlacement(boolean approximate) {
         ClipboardPlacementState cps = ClipboardPlacementState.INSTANCE;
         if (!cps.active || cps.submitting()) return;
+        if (cps.whenReady(() -> confirmClipboardPlacement(approximate))) return;
         if (cps.missingTiles > 0 && (!cps.allowPartial || cps.offsets.isEmpty())) {
             StatusBar.INSTANCE.showMessage(
                     cps.offsets.isEmpty() ? "dimensium.clipboard.empty" : "dimensium.clipboard.missingTiles",
@@ -596,8 +597,24 @@ public final class GuiDimensiumOverlay {
             return;
         }
         var preview = cps.preview;
-        RemoteSelection.filterDestinations(placing, false, filtered -> {
-            if (!cps.active || cps.preview != preview) return;
+        boolean protect = cps.protectTiles;
+        var selection = SelectionState.INSTANCE;
+        int clipboardVersion = selection.clipboardVersion;
+        RemoteSelection.filterDestinations(placing, false, protect, filtered -> {
+            if (!cps.active
+                    || cps.preparing()
+                    || cps.preview != preview
+                    || protect != cps.protectTiles
+                    || clipboardVersion != selection.clipboardVersion) return;
+            if (protect && filtered.size() < placing.size()) {
+                try {
+                    var groups = cps.groups();
+                    if (groups != null) groups.keepWhole(placing, filtered);
+                } catch (java.io.IOException | IllegalArgumentException ex) {
+                    StatusBar.INSTANCE.showMessage("dimensium.work.tile_archive");
+                    return;
+                }
+            }
             if (filtered.isEmpty()) {
                 StatusBar.INSTANCE.showMessage("dimensium.work.filtered");
                 return;
@@ -609,7 +626,9 @@ public final class GuiDimensiumOverlay {
                 if (select != null) select.accept(0, filtered);
                 cps.cancel();
             });
-            StatusBar.INSTANCE.showMessage("dimensium.clipboard.queued");
+            if (protect && filtered.size() != placing.size())
+                StatusBar.INSTANCE.showMessage("dimensium.clipboard.omitted_dest", placing.size() - filtered.size());
+            else StatusBar.INSTANCE.showMessage("dimensium.clipboard.queued");
         });
     }
 

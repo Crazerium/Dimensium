@@ -22,7 +22,7 @@ public final class SnapshotRecovery {
         ranges.clear();
     }
 
-    static synchronized void remember(int first, int count, byte[] bytes) {
+    public static synchronized void remember(int first, int count, byte[] bytes) {
         if (bytes == null || bytes.length == 0) {
             ranges.remove(first);
             return;

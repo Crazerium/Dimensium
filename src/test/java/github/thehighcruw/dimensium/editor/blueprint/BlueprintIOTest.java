@@ -7,6 +7,7 @@ package github.thehighcruw.dimensium.editor.blueprint;
 import static org.junit.Assert.*;
 
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardBlock;
+import github.thehighcruw.dimensium.editor.clipboard.ClipboardReport;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import java.io.File;
@@ -303,5 +304,20 @@ public class BlueprintIOTest {
         damaged[damaged.length - 16] ^= 1;
         Files.write(copy, damaged);
         assertThrows(java.io.IOException.class, () -> BlueprintIO.load(copy.toFile()));
+    }
+
+    @Test
+    public void missingGroupKeepsTheCorrectHandlesWhenReconnecting() {
+        var sel = new SelectionState();
+        sel.beginArchive(300, 3, new byte[] {4, 8, 7});
+        sel.clipboard = new java.util.HashMap<>();
+        sel.clipboard.put(0L, new SelectionState.BlockData(null, 4, 302));
+        var report = new ClipboardReport();
+        report.omittedTiles().add(new ClipboardBlock(Vec3DInt.from(1, 0, 0), "missing:first", 0, 1));
+        report.omittedTiles().add(new ClipboardBlock(Vec3DInt.from(2, 0, 0), "missing:second", 0, 2));
+        sel.markMissingBlocks(report);
+        org.junit.Assert.assertTrue(Blueprint.rebaseClipboard(sel, 600));
+        assertEquals(602, sel.clipboard.get(0L).snapshot());
+        assertEquals(2, sel.clipboardReport().omittedTiles().size());
     }
 }

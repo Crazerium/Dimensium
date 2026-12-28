@@ -15,10 +15,8 @@ import net.minecraft.world.World;
 final class MultipartTiles {
 
     static final String TYPE = "codechicken.multipart.TileMultipart";
-    private static final String[] CORNERS = {"---", "-+-", "--+", "-++", "+--", "++-", "+-+", "+++"};
-    private static final String[] EDGES = {
-        "-Y-", "-Y+", "+Y-", "+Y+", "--Z", "+-Z", "-+Z", "++Z", "X--", "X+-", "X-+", "X++"
-    };
+    static final String[] CORNERS = {"---", "-+-", "--+", "-++", "+--", "++-", "+-+", "+++"};
+    static final String[] EDGES = {"-Y-", "-Y+", "+Y-", "+Y+", "--Z", "+-Z", "-+Z", "++Z", "X--", "X+-", "X-+", "X++"};
 
     private MultipartTiles() {}
 

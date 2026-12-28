@@ -65,10 +65,16 @@ public final class TileArchive {
     }
 
     static byte[] seal(NBTTagCompound tag, byte[] key) throws IOException {
+        byte[] archive = sealIfFits(tag, key);
+        if (archive == null) throw new IOException("Tile archive too large");
+        return archive;
+    }
+
+    static byte[] sealIfFits(NBTTagCompound tag, byte[] key) throws IOException {
         ByteArrayOutputStream stream = new ByteArrayOutputStream();
         CompressedStreamTools.writeCompressed(tag, stream);
         byte[] data = stream.toByteArray();
-        if (data.length > MAX_BYTES - 32) throw new IOException("Tile archive too large");
+        if (data.length > MAX_BYTES - 32) return null;
         byte[] sealed = Arrays.copyOf(data, data.length + 32);
         System.arraycopy(authenticate(key, data, data.length), 0, sealed, data.length, 32);
         return sealed;

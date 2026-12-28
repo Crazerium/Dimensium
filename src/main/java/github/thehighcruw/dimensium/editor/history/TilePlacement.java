@@ -24,7 +24,14 @@ public final class TilePlacement {
     private final Set<Integer> handles = new HashSet<>();
     private final boolean all, linked;
 
+    private final java.util.function.IntPredicate linkedTile;
+
     public TilePlacement(int code, Vec3DFloat scale) {
+        this(code, scale, handle -> TileVisuals.INSTANCE.linked(handle));
+    }
+
+    public TilePlacement(int code, Vec3DFloat scale, java.util.function.IntPredicate linkedTile) {
+        this.linkedTile = linkedTile;
         boolean scaled = scale.x() != 1 || scale.y() != 1 || scale.z() != 1;
         all = Math.abs(scale.x()) < 1
                 || Math.abs(scale.y()) < 1
@@ -37,7 +44,7 @@ public final class TilePlacement {
     }
 
     public boolean unique(int handle) {
-        return handle > 0 && (all || linked && TileVisuals.INSTANCE.linked(handle));
+        return handle > 0 && (all || linked && linkedTile.test(handle));
     }
 
     public void reserve(Vec3DInt pos) {

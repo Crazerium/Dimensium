@@ -95,6 +95,10 @@ public class ClipboardWindow extends ToggleableWindow {
                     && EditorActions.prepareCopySelection()
                     && !RemoteSelection.copyAvailable()) StatusBar.INSTANCE.showMessage("dimensium.remote.failed");
             if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.clipboard.available_hint"));
+            if (ImGui.button(I18n.format("dimensium.clipboard.cut_available"), w, 0)
+                    && EditorActions.prepareCopySelection()
+                    && !RemoteSelection.copyAvailable(true)) StatusBar.INSTANCE.showMessage("dimensium.remote.failed");
+            if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.clipboard.cut_available_hint"));
             ImGui.endDisabled();
 
             ImGui.separator();
@@ -123,6 +127,9 @@ public class ClipboardWindow extends ToggleableWindow {
                 if (ImGui.collapsingHeader(I18n.format("dimensium.clipboard.report"))) details(report);
             }
             if (preview.active) {
+                if (ImGui.checkbox(I18n.format("dimensium.clipboard.protect_tiles"), preview.protectTiles))
+                    preview.protectTiles = !preview.protectTiles;
+                if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.clipboard.protect_hint"));
                 if (preview.missingTiles > 0) {
                     ImGui.textWrapped(I18n.format("dimensium.clipboard.missingTiles", preview.missingTiles));
                     if (ImGui.checkbox(I18n.format("dimensium.clipboard.partial"), preview.allowPartial))

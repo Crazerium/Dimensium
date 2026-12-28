@@ -90,6 +90,10 @@ public abstract class PacketTileArchive implements IPacket {
         private byte[] pending;
 
         public byte[] receive(PacketTileArchive packet) {
+            return receive(packet, true);
+        }
+
+        public byte[] receive(PacketTileArchive packet, boolean remember) {
             if (packet.offset == 0) {
                 first = packet.first;
                 count = packet.count;
@@ -109,7 +113,7 @@ public abstract class PacketTileArchive implements IPacket {
             if (cursor != pending.length) return null;
             byte[] result = pending;
             pending = null;
-            if (packet instanceof Download) SnapshotRecovery.remember(first, count, result);
+            if (remember && packet instanceof Download) SnapshotRecovery.remember(first, count, result);
             return result;
         }
     }

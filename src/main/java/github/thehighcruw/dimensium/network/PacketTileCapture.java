@@ -24,10 +24,17 @@ public final class PacketTileCapture implements IPacket {
 
     private int exportCount, exportFirst;
 
+    private boolean partial;
+
     public static void requestArchive(int first, int count) {
+        requestArchive(first, count, false);
+    }
+
+    public static void requestArchive(int first, int count, boolean partial) {
         var packet = new PacketTileCapture();
         packet.exportCount = count;
         packet.exportFirst = first;
+        packet.partial = partial;
         PacketHandler.CHANNEL.sendToServer(packet);
     }
 
@@ -65,7 +72,10 @@ public final class PacketTileCapture implements IPacket {
     public void encode(PacketBuffer buf) {
         buf.writeShort(entries.size());
         buf.writeInt(exportCount);
-        if (entries.isEmpty()) buf.writeInt(exportFirst);
+        if (entries.isEmpty()) {
+            buf.writeInt(exportFirst);
+            if (partial) buf.writeBoolean(true);
+        }
         for (int[] row : entries) for (int value : row) buf.writeInt(value);
         if (trusted) buf.writeBoolean(true);
     }
@@ -75,8 +85,10 @@ public final class PacketTileCapture implements IPacket {
         int n = buf.readUnsignedShort();
         exportCount = buf.readInt();
         if (n == 0) {
-            if (buf.readableBytes() != 4 || exportCount <= 0) throw new IOException("Invalid archive request");
+            if ((buf.readableBytes() != 4 && buf.readableBytes() != 5) || exportCount <= 0)
+                throw new IOException("Invalid archive request");
             exportFirst = buf.readInt();
+            partial = buf.isReadable() && buf.readBoolean();
             if (exportFirst <= 0 || exportFirst > Integer.MAX_VALUE - exportCount)
                 throw new IOException("Invalid archive handle");
         }
@@ -96,7 +108,8 @@ public final class PacketTileCapture implements IPacket {
         if (exportCount > 0) {
             int first = entries.isEmpty() ? exportFirst : entries.get(entries.size() - 1)[0] - exportCount + 1;
             if (first > 0)
-                PacketTileArchive.download(player, first, exportCount, snapshots.exportTiles(first, exportCount));
+                PacketTileArchive.download(
+                        player, first, exportCount, snapshots.exportTiles(first, exportCount, partial));
         }
         return null;
     }

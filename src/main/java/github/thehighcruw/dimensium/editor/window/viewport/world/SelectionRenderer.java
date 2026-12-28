@@ -119,6 +119,7 @@ public class SelectionRenderer {
     public Vec3DInt boxCenterDragP1 = Vec3DInt.ZERO;
     public Vec3DInt boxCenterDragP2 = Vec3DInt.ZERO;
 
+    private static final PlacementPreview MOVEMENT = new PlacementPreview();
     private static final PlacementPreview PLACEMENT = new PlacementPreview();
 
     public static ChangeProposal displayedPaste(ChangeProposal input) {
@@ -128,6 +129,7 @@ public class SelectionRenderer {
     @SubscribeEvent
     public void onTextureReload(net.minecraftforge.client.event.TextureStitchEvent.Post event) {
         PLACEMENT.retain(null);
+        MOVEMENT.retain(null);
     }
 
     private final HologramRenderer hologram = new HologramRenderer();
@@ -142,6 +144,7 @@ public class SelectionRenderer {
     public void onRenderWorldLast(RenderWorldLastEvent event) {
         Minecraft client = Minecraft.getMinecraft();
         boolean active = DimensiumEditorMode.INSTANCE.isActive();
+        MOVEMENT.retain(active ? MoveToolState.INSTANCE.preview : null);
         PLACEMENT.retain(active ? ClipboardPlacementState.INSTANCE.preview : null);
         if (active && OverlayRenderer.hideForScreenshot()) return;
         if (client.thePlayer == null
@@ -1308,10 +1311,14 @@ public class SelectionRenderer {
         if (drag == null || drag.proposed.isEmpty()) return;
 
         ToolMask previewMask = ToolMaskRegistry.INSTANCE.getActiveMask();
-        var visible = drag == ClipboardPlacementState.INSTANCE.preview
-                ? PLACEMENT.visible(drag, mc.theWorld, previewMask)
-                : drag;
-        Map<Long, int[]> proposed = drag == ClipboardPlacementState.INSTANCE.preview
+        var placement = ClipboardPlacementState.INSTANCE;
+        var move = MoveToolState.INSTANCE;
+        boolean moving = drag == move.preview;
+        var cache = drag == placement.preview ? PLACEMENT : moving ? MOVEMENT : null;
+        var visible = cache == null
+                ? drag
+                : cache.visible(drag, mc.theWorld, previewMask, cache == PLACEMENT && placement.protectTiles);
+        Map<Long, int[]> proposed = cache != null
                 ? visible.proposed
                 : (previewMask != null && previewMask.getRole().appliesToDestination())
                         ? buildMaskedProposal(drag.proposed, mc, previewMask)
@@ -1319,22 +1326,29 @@ public class SelectionRenderer {
         if (proposed.isEmpty()) return;
 
         float pulse = 0.5f + 0.5f * (float) Math.sin(System.currentTimeMillis() / 300.0);
-        var placement = ClipboardPlacementState.INSTANCE;
-        boolean moving = drag == MoveToolState.INSTANCE.preview;
-        boolean largeImport = drag == placement.preview && proposed.size() > 4096;
+        boolean largeImport = cache != null && proposed.size() > 4096;
         boolean outlineOnly =
                 drag == placement.preview ? placement.outlineOnly : moving && ViewState.INSTANCE.outlineOnly;
         boolean wire = (!largeImport || outlineOnly) && (!moving || ViewState.INSTANCE.showSelection);
         if (wire || !largeImport) rebuildProposalWireIfNeeded(visible);
-        Vec3DInt origin = largeImport && !wire ? placement.anchor : visible.wireOrigin;
+        Vec3DInt origin =
+                largeImport && !wire ? (moving ? move.previewOrigin() : placement.previewOrigin()) : visible.wireOrigin;
         beginProposalRender(mc, camPos, origin);
         Tessellator t = Tessellator.instance;
         if (!outlineOnly) {
             GL11.glColor4f(1, 1, 1, 1);
             var access = largeImport ? new GhostBlockAccess(proposed, origin) : null;
             boolean cached = largeImport
-                    && PLACEMENT.draw(
-                            visible, origin, positions -> GhostRenderer.renderBlocksPass(t, access, positions));
+                    && cache.draw(visible, origin, moving ? null : placement.layout, positions -> {
+                        if (moving && !move.hideSource) {
+                            GL11.glDisable(GL11.GL_TEXTURE_2D);
+                            GL11.glColor4f(1, .4f, .1f, .7f);
+                            GhostRenderer.removals(t, proposed, positions, origin);
+                            GL11.glEnable(GL11.GL_TEXTURE_2D);
+                            GL11.glColor4f(1, 1, 1, 1);
+                        }
+                        GhostRenderer.renderBlocksPass(t, access, positions);
+                    });
             if (!cached) {
                 // Pass 0: removals — orange tint over existing blocks, exterior faces only.
                 GL11.glDisable(GL11.GL_TEXTURE_2D);

@@ -131,6 +131,7 @@ public final class CameraTarget {
                 int[] data = proposal.proposed.get(ChangeProposal.packKey(x, y, z));
                 if (data != null && data[0] != 0) {
                     var hit = PreviewRay.intersect(
+                            proposal,
                             data,
                             Vec3DInt.from(x, y, z),
                             start,

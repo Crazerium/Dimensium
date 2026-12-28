@@ -44,7 +44,15 @@ For an older blueprint missing required block data, check **Clipboard → Detail
 
 The default fixtures are electric and small FloodLights, Ender IO electric lights, Galacticraft arc lamps, OpenSecurity alarms, tiny potatoes and empty ArchitectureCraft sawbenches. Temporary beam blocks are omitted. A block ID cannot recover a missing little-tile shape, machine type, inventory or network state. Make a fresh copy from the source world to preserve supported data.
 
-For an existing world selection, **Clipboard → Copy available blocks** requests supported blocks from the server. This is a separate action from Copy, Cut and Move. If a linked group prevents the server from saving the tile archive, the report includes all omitted tiles. If nothing can be copied, the previous clipboard stays intact. Use the same mod version on the client and server.
+Use the same mod version on the client and server. Standard Copy, Cut and Move keep their strict checks. For selections containing unsupported blocks, choose one of the following actions.
+
+- **Clipboard → Copy available blocks** requests the supported blocks from the server. Incomplete linked groups are skipped together. Independent blocks remain available. If nothing can be copied, the previous clipboard stays intact.
+- **Clipboard → Cut available blocks** saves a recovery copy before removing the captured blocks. Skipped positions stay in the world.
+- **Move → Move available blocks** rescans the selection. The editor refuses a move onto a skipped position. Choose a different offset to keep those blocks safe.
+
+During Paste, **Skip occupied tile entities** protects machines, containers and other tile entities already in the destination. This option starts off for each preview. When it is on, the editor also skips other members of affected linked groups. The server checks the destination again before writing. A changed destination can still stop the edit.
+
+Fresh copies preserve the text of vanilla signs and the orientation of non-player skulls. These support horizontal turns and reflections. A missing GT cable ID cannot be recovered from the registry name of a generic machine block.
 
 The registry watches the directory and reloads headers on a background thread when the directory changes, so adding or removing files on disk is reflected without restarting the game.
 

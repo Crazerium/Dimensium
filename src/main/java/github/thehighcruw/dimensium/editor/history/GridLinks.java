@@ -35,7 +35,7 @@ final class GridLinks {
         return GridSnapshot.HUB.equals(type) || GridSnapshot.CONNECTOR.equals(type);
     }
 
-    private static List<NBTTagCompound> targets(NBTTagCompound tag) {
+    static List<NBTTagCompound> targets(NBTTagCompound tag) {
         if (!tag.hasKey("connectedTargets", 10)) throw new IllegalArgumentException("Invalid wireless data");
         var list = tag.getCompoundTag("connectedTargets");
         int count = list.func_150296_c().size();

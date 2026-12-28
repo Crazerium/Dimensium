@@ -19,6 +19,7 @@ final class ObjBatch {
     final List<TileVisuals.Box> boxes = new ArrayList<>();
     final Map<TileVisuals.Box, int[]> faces = new IdentityHashMap<>();
     final Set<TileVisuals.Box> plants = Collections.newSetFromMap(new IdentityHashMap<>());
+    final Map<TileVisuals.Box, Integer> hidden = new IdentityHashMap<>();
     final List<Polygon> polygons = new ArrayList<>();
 
     int face(TileVisuals.Box box, int side) {

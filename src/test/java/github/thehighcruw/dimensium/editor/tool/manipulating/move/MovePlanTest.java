@@ -23,4 +23,13 @@ public class MovePlanTest {
         assertSame(second, ops.get(1));
         assertArrayEquals(new int[] {2, 30, -5, 0, 0}, ops.get(2));
     }
+
+    @Test
+    public void translationKeepsPayloadAndDoesNotMutateSource() {
+        var rows = java.util.Collections.singletonList(new int[] {8, 4, 3, 90, 1, 12, 6});
+        var moved = new ShiftedOps(rows, Vec3DInt.from(3, 5, -1));
+        for (int i = 0; i < 5000; i++) moved = new ShiftedOps(moved, Vec3DInt.from(1, 0, -1));
+        assertArrayEquals(new int[] {5011, 9, -4998, 90, 1, 12, 6}, moved.get(0));
+        assertArrayEquals(new int[] {8, 4, 3, 90, 1, 12, 6}, rows.get(0));
+    }
 }
