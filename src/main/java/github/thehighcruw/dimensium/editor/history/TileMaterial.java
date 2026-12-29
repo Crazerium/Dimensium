@@ -47,6 +47,9 @@ public final class TileMaterial {
     /** Only block classes whose normal, empty tile can be safely placed without an archive. */
     static String defaultTile(String type) {
         return switch (type) {
+            case "net.minecraft.block.BlockSign" -> TileSnapshots.SIGN;
+            case "net.minecraft.block.BlockFlowerPot" -> TileSnapshots.FLOWER_POT;
+            case "pcl.opensecurity.blocks.BlockData" -> TileSnapshots.DATA;
             case LampFixture.ARC_BLOCK -> LampFixture.ARC;
             case "crazypants.enderio.machine.light.BlockElectricLight" -> LampFixture.ELECTRIC;
             case "pcl.opensecurity.blocks.BlockAlarm" -> TileSnapshots.ALARM;

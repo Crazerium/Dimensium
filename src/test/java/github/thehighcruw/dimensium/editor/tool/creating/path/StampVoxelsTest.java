@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.tool.creating.path;
 
 import static org.junit.Assert.*;
 
+import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.blueprint.BlueprintUsage;
 import github.thehighcruw.dimensium.shared.math.Mat3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
@@ -13,6 +14,65 @@ import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import org.junit.Test;
 
 public class StampVoxelsTest {
+
+    @Test
+    public void rejectedInstancesConsumeOnlyTheScanBudget() {
+        int saved = DimensiumConfig.maxStampBlocks;
+        try {
+            DimensiumConfig.maxStampBlocks = 2;
+            var budget = new StampVoxels.Budget();
+            budget.beginInstance();
+            budget.emit();
+            budget.emit();
+            budget.beginInstance();
+            budget.emit();
+            budget.emit();
+            budget.commit(2);
+            budget.beginInstance();
+            budget.emit();
+            assertThrows(StampVoxels.Limit.class, () -> budget.commit(1));
+        } finally {
+            DimensiumConfig.maxStampBlocks = saved;
+        }
+    }
+
+    @Test
+    public void pathFlipsAreSeededAndCopiedAndStampOffsetsAreClamped() throws Exception {
+        var options = new PathStampOptions();
+        var flips = PathStampOptions.class.getDeclaredField("flips");
+        flips.setAccessible(true);
+        ((boolean[]) flips.get(options))[1] = true;
+        var saved = options.copy();
+        boolean mirrored = false;
+        for (int seed = 0; seed < 100; seed++) {
+            var t = options.sample(Mat3DFloat.IDENTITY, Vec3DInt.ZERO, seed);
+            assertEquals(
+                    t.scale(),
+                    saved.sample(Mat3DFloat.IDENTITY, Vec3DInt.ZERO, seed).scale());
+            assertEquals(1f, t.scale().x(), 0);
+            assertEquals(1f, t.scale().z(), 0);
+            mirrored |= t.scale().y() < 0;
+        }
+        assertTrue(mirrored);
+        var random = PathStampOptions.class.getDeclaredField("random");
+        random.setAccessible(true);
+        ((boolean[]) random.get(options))[1] = true;
+        for (String name : new String[] {"low", "high"}) {
+            var field = PathStampOptions.class.getDeclaredField(name);
+            field.setAccessible(true);
+            var values = (float[]) field.get(options);
+            values[3] = -8;
+            values[4] = 10;
+        }
+        assertEquals(
+                -8f,
+                options.sample(Mat3DFloat.IDENTITY, Vec3DInt.ZERO, 2).shift().x(),
+                0);
+        options.limitOffsets(3);
+        assertEquals(
+                Vec3DFloat.from(0, 3, 0),
+                options.sample(Mat3DFloat.IDENTITY, Vec3DInt.ZERO, 2).shift());
+    }
 
     @Test
     public void scaledVolumesMeetWithoutGapsOrDuplicates() {

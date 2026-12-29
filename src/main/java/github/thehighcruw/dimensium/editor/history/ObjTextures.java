@@ -278,32 +278,44 @@ final class ObjTextures implements AutoCloseable {
     }
 
     private int load(IIcon icon, String atlas) {
+        try {
+            return loadFrames(icon, atlas);
+        } catch (RuntimeException | LinkageError unavailable) {
+            return 0;
+        }
+    }
+
+    private int loadFrames(IIcon icon, String atlas) {
         int w = icon.getIconWidth(), h = icon.getIconHeight();
         if (w <= 0 || h <= 0 || w > 2048 || h > 2048) return 0;
-        if (icon instanceof TextureAtlasSprite sprite && sprite.getFrameCount() > 0) {
-            int count = sprite.getFrameCount();
-            if (count > 4096) count = 1;
-            int[] frames = new int[count];
-            for (int i = 0; i < count; i++) {
-                var levels = sprite.getFrameTextureData(i);
-                if (levels == null || levels.length == 0 || levels[0] == null || levels[0].length < w * h) continue;
-                var image = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
-                image.setRGB(0, 0, w, h, levels[0], 0, w);
-                frames[i] = count == 1 ? staticSprite(image) : add(image);
-            }
-            AnimationMetadataSection info = null;
-            if (count > 1) {
-                try {
-                    info = ReflectionHelper.getPrivateValue(
-                            TextureAtlasSprite.class, sprite, "animationMetadata", "field_110982_k");
-                } catch (RuntimeException unavailable) {
-                    /* sequential frames */
+        try {
+            if (icon instanceof TextureAtlasSprite sprite && sprite.getFrameCount() > 0) {
+                int count = sprite.getFrameCount();
+                if (count > 4096) count = 1;
+                int[] frames = new int[count];
+                for (int i = 0; i < count; i++) {
+                    var levels = sprite.getFrameTextureData(i);
+                    if (levels == null || levels.length == 0 || levels[0] == null || levels[0].length < w * h) continue;
+                    var image = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+                    image.setRGB(0, 0, w, h, levels[0], 0, w);
+                    frames[i] = count == 1 ? staticSprite(image) : add(image);
                 }
+                AnimationMetadataSection info = null;
+                if (count > 1) {
+                    try {
+                        info = ReflectionHelper.getPrivateValue(
+                                TextureAtlasSprite.class, sprite, "animationMetadata", "field_110982_k");
+                    } catch (RuntimeException unavailable) {
+                        /* sequential frames */
+                    }
+                }
+                int first = animate(frames, info);
+                if (first != 0) return first;
             }
-            int first = animate(frames, info);
-            if (first != 0) return first;
+            // Atlas optimizers can discard the CPU copy after stitching.
+        } catch (RuntimeException | LinkageError discarded) {
+            // Optimised clients may discard the atlas frames after uploading them.
         }
-        // Atlas optimizers can discard the CPU copy after stitching.
         var name = new ResourceLocation(icon.getIconName());
         var resource = new ResourceLocation(
                 name.getResourceDomain(), "textures/" + atlas + "/" + name.getResourcePath() + ".png");

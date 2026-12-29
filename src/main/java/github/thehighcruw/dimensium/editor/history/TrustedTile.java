@@ -38,6 +38,7 @@ final class TrustedTile {
         return (container || !name.startsWith("net.minecraft."))
                 && !name.startsWith("gregtech.")
                 && !name.startsWith("com.creativemd.littletiles.")
+                && !name.startsWith("pcl.opensecurity.")
                 && !name.startsWith("li.cil.oc.")
                 && !name.startsWith("appeng.")
                 && !name.startsWith("com.carpentersblocks.");

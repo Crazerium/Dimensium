@@ -42,12 +42,30 @@ public final class MicroMaterialIcons {
         return value;
     }
 
-    public IIcon icon(int side) {
+    public int light() {
         try {
-            return (IIcon) icon.invoke(material, side);
+            return ((Number) material.getClass().getMethod("getLightValue").invoke(material)).intValue();
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException unsupported) {
+            return 0;
+        }
+    }
+
+    private IIcon tryIcon(int side) {
+        try {
+            var sprite = (IIcon) icon.invoke(material, side);
+            return sprite != null && !"missingno".equals(sprite.getIconName()) ? sprite : null;
         } catch (ReflectiveOperationException | LinkageError | RuntimeException unsupported) {
             return null;
         }
+    }
+
+    public IIcon icon(int side) {
+        var sprite = tryIcon(side);
+        if (sprite != null) return sprite;
+        for (int face = 0; face < 6; face++) {
+            if (face != side && (sprite = tryIcon(face)) != null) return sprite;
+        }
+        return null;
     }
 
     public int color(int side, IBlockAccess world, int x, int y, int z) {

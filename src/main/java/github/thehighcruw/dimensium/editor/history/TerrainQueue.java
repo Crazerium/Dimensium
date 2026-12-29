@@ -215,6 +215,10 @@ public final class TerrainQueue {
         }
 
         int advance(TerrainPlan plan, int total, long deadline) {
+            return advance(plan, total, deadline, null);
+        }
+
+        int advance(TerrainPlan plan, int total, long deadline, java.util.function.LongSupplier existing) {
             for (int i = 0; i < 8192 && processed < total; i++) {
                 int index = cursor.next(plan);
                 int bytes = paletteBytes[plan.materialSlot(index)];
@@ -223,7 +227,7 @@ public final class TerrainQueue {
                     x = plan.x + col % plan.width;
                     y = plan.y + (index & 255);
                     z = plan.z + col / plan.width;
-                    if (!budget.reserve(x, z, bytes)) return PacketTerrainStatus.NBT_LIMIT;
+                    if (!budget.reserve(x, z, bytes, existing)) return PacketTerrainStatus.NBT_LIMIT;
                 }
                 processed++;
                 if ((i & 63) == 63 && System.nanoTime() >= deadline) break;
@@ -298,6 +302,17 @@ public final class TerrainQueue {
             return world.blockExists(x, y, z);
         }
 
+        private long existingTiles() {
+            x = checking.x;
+            y = checking.y;
+            z = checking.z;
+            var provider = world.theChunkProviderServer;
+            if (!provider.chunkExists(x >> 4, z >> 4)
+                    && provider.currentChunkLoader instanceof AnvilChunkLoader loader
+                    && !loader.chunkExists(world, x >> 4, z >> 4)) return 0;
+            return load() ? ChunkTileUsage.existing(world, x, z) : -1;
+        }
+
         int advance() throws IOException {
             if (cancel
                     || player.worldObj != world
@@ -306,7 +321,7 @@ public final class TerrainQueue {
                     || !player.canCommandSenderUseCommand(2, "dimensium")) return PacketTerrainStatus.STOPPED;
             long deadline = System.nanoTime() + 3500000;
             if (checking != null) {
-                int result = checking.advance(plan, total, deadline);
+                int result = checking.advance(plan, total, deadline, this::existingTiles);
                 x = checking.x;
                 y = checking.y;
                 z = checking.z;
@@ -314,6 +329,7 @@ public final class TerrainQueue {
                 if (result != PacketTerrainStatus.CHECKING) checking = null;
                 return result;
             }
+            var live = new ChunkTileUsage();
             for (int i = 0; i < 2048 && processed < total; i++) {
                 int index;
                 if (reader == null) index = cursor.next(plan);
@@ -349,9 +365,10 @@ public final class TerrainQueue {
                     if (special) {
                         var row = plan.tileOperation(slotIndex, x, y, z);
                         var op = undoTile ? new int[] {x, y, z, target >>> 4, target & 15} : row;
-                        if (!TileSnapshots.forPlayer(player)
-                                .replay(world, java.util.Collections.singletonList(op), undoTile ? row : null))
-                            return PacketTerrainStatus.BLOCKED;
+                        var tiles = TileSnapshots.forPlayer(player);
+                        if (!tiles.replay(
+                                world, java.util.Collections.singletonList(op), undoTile ? row : null, false, live))
+                            return tiles.budgetFailure ? PacketTerrainStatus.NBT_LIMIT : PacketTerrainStatus.BLOCKED;
                     } else if (!world.setBlock(x, y, z, block, target & 15, 2)) return PacketTerrainStatus.BLOCKED;
                     if (reader == null) journal.commitCell();
                 }

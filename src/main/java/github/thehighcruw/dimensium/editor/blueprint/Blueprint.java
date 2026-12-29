@@ -175,6 +175,11 @@ public record Blueprint(
     }
 
     public boolean copyToClipboard(SelectionState sel) {
+        return copyToClipboard(sel, null);
+    }
+
+    // Keep the real clipboard intact when only the omission report can be loaded.
+    public boolean copyToClipboard(SelectionState sel, SelectionState unavailable) {
         int count = tileCount();
         var absent = new java.util.BitSet();
         if (count > 0) {
@@ -207,7 +212,10 @@ public record Blueprint(
             int key = o.snapshot() == 0 ? 0 : first + o.snapshot() - 1;
             clipboard.put(SelectionState.clipboardKey(o.offset()), new SelectionState.BlockData(block, o.meta(), key));
         }
-        if (clipboard.isEmpty()) return false;
+        if (clipboard.isEmpty()) {
+            if (unavailable == null || missing.missing() == 0) return false;
+            sel = unavailable;
+        }
         if (count > 0 && first == 0) missing.retainArchive(tileArchive);
         sel.beginArchive(first, first == 0 ? 0 : count, first == 0 ? null : tileArchive);
         sel.clipboard = clipboard;

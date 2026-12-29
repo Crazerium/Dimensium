@@ -48,17 +48,39 @@ public class ToolMask implements MaskEntry {
         return root == null || root.test(world, coord);
     }
 
-    // A BOTH mask consisting solely of "not air" has already excluded source air.
-    // Explicit destination masks still test the world at the target coordinates.
+    // Only extract mandatory NOT Air conjuncts. Removing a term under OR or NOT changes its meaning.
     public boolean sourceNonAir() {
-        if (role != MaskRole.BOTH) return false;
-        MaskNode n = root;
-        while (n instanceof AndNode && n.children().size() == 1)
-            n = n.children().get(0);
+        return role == MaskRole.BOTH && containsNonAir(root);
+    }
+
+    private static boolean containsNonAir(MaskNode n) {
+        if (n instanceof AndNode and) {
+            for (var child : and.children) if (containsNonAir(child)) return true;
+        }
         return n instanceof NotNode
                 && n.children().size() == 1
                 && n.children().get(0) instanceof BlockMask block
                 && block.blockId == 0;
+    }
+
+    private static MaskNode withoutNonAir(MaskNode node) {
+        if (!(node instanceof AndNode and)) return containsNonAir(node) ? null : node;
+        var remaining = new AndNode();
+        for (var child : and.children) {
+            var term = withoutNonAir(child);
+            if (term != null) remaining.children.add(term);
+        }
+        return remaining.children.isEmpty() ? null : remaining;
+    }
+
+    public ToolMask pasteDestination() {
+        if (!sourceNonAir()) return this;
+        var destination = withoutNonAir(root);
+        if (destination == null) return null;
+        var mask = new ToolMask(name);
+        mask.root = destination;
+        mask.role = MaskRole.DESTINATION;
+        return mask;
     }
 
     public String toMaskString() {

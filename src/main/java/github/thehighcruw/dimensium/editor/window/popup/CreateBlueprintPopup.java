@@ -11,6 +11,7 @@ import github.thehighcruw.dimensium.editor.blueprint.Blueprint;
 import github.thehighcruw.dimensium.editor.blueprint.BlueprintFrames;
 import github.thehighcruw.dimensium.editor.blueprint.BlueprintIO;
 import github.thehighcruw.dimensium.editor.blueprint.BlueprintRegistry;
+import github.thehighcruw.dimensium.editor.handler.EditorActions;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
@@ -50,7 +51,11 @@ public class CreateBlueprintPopup {
         var images =
                 stored.exists() ? BlueprintFrames.split(BlueprintIO.previewBytes(stored)) : new ArrayList<byte[]>();
         int size = images.isEmpty() ? 512 : BlueprintFrames.size(images.get(0));
-        if (!blueprint.copyToClipboard(preview)) throw new IOException("No blocks available for preview");
+        if (!blueprint.copyToClipboard(preview, preview)) throw new IOException("No blocks available for preview");
+        if (preview.clipboard.isEmpty()) {
+            EditorActions.previewClipboard(preview);
+            return;
+        }
         open(editRenderer);
         editing = file;
         previewSelection = preview;

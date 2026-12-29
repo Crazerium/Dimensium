@@ -188,7 +188,7 @@ public final class TileVisuals {
         return revision.get();
     }
 
-    public void clear() {
+    public void clearGeometry() {
         WirePreview.clear();
         MicroMaterialIcons.clear();
         lampGeometry.clear();
@@ -196,6 +196,10 @@ public final class TileVisuals {
         revision.incrementAndGet();
         rotated.clear();
         rotatedBoxes = 0;
+    }
+
+    public void clear() {
+        clearGeometry();
         handles.clear();
         boxes = 0;
     }

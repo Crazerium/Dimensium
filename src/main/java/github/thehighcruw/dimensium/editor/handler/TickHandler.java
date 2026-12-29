@@ -155,11 +155,15 @@ public class TickHandler {
             return;
         if (fs.active) {
             mc.gameSettings.hideGUI = true;
-            WorldVisibility.INSTANCE.before(mc, event.renderTickTime);
             CartRenderGuard.begin(mc);
+            updateCameraFrame(fs, mc);
+            // Pan and orbit can cross a fluid boundary inside this very frame.
+            if (fs.active) WorldVisibility.INSTANCE.before(mc, event.renderTickTime);
         }
+    }
 
-        if (!fs.active || fs.cameraEntity == null) return;
+    private void updateCameraFrame(FreecamState fs, Minecraft mc) {
+        if (fs.cameraEntity == null) return;
         if (DimensiumEditorMode.INSTANCE.isInputSuspended() || !Display.isActive()) return;
         // A grabbed LWJGL mouse may still report "outside" after an Alt+Tab.
         if (!Mouse.isGrabbed() && !Mouse.isInsideWindow()) return;

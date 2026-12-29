@@ -15,7 +15,39 @@ import net.minecraftforge.common.util.ForgeDirection;
 
 /** Supply the microblock material at the host position without changing the world. */
 @Desugar
-public record PartAccess(IBlockAccess world, Vec3DInt at, Block material, int meta) implements IBlockAccess {
+public record PartAccess(
+        IBlockAccess world,
+        Vec3DInt at,
+        Block material,
+        int meta,
+        TileVisuals.Box part,
+        java.util.function.Function<Vec3DInt, TileVisuals.Visual> neighbours)
+        implements IBlockAccess {
+
+    public PartAccess(IBlockAccess world, Vec3DInt at, Block material, int meta) {
+        this(world, at, material, meta, null, null);
+    }
+
+    // A touching, coplanar piece of the same glass is a neighbour for connected-texture lookups.
+    static boolean connects(TileVisuals.Box from, TileVisuals.Box to, int dx, int dy, int dz) {
+        if (from.mesh() != null
+                || to.mesh() != null
+                || !from.material().equals(to.material())
+                || from.meta() != to.meta()
+                || from.rgb() != to.rgb()) return false;
+        return joins(from.x(), from.maxX(), to.x(), to.maxX(), dx)
+                && joins(from.y(), from.maxY(), to.y(), to.maxY(), dy)
+                && joins(from.z(), from.maxZ(), to.z(), to.maxZ(), dz);
+    }
+
+    private static boolean joins(int a, int b, int c, int d, int offset) {
+        return switch (offset) {
+            case -1 -> a == 0 && d == 16;
+            case 0 -> a == c && b == d;
+            case 1 -> b == 16 && c == 0;
+            default -> false;
+        };
+    }
 
     public int color() {
         int tint = 0xffffff;
@@ -31,15 +63,60 @@ public record PartAccess(IBlockAccess world, Vec3DInt at, Block material, int me
     public IIcon icon(int side) {
         try {
             var icon = material.getIcon(this, at.x(), at.y(), at.z(), side);
-            if (icon != null && !"missingno".equals(icon.getIconName())) return icon;
+            if (icon != null && !"missingno".equals(icon.getIconName())) return connected(icon, side);
         } catch (RuntimeException | LinkageError unsupported) {
             // Fall back to the inventory sprite.
         }
-        return material.getIcon(side, meta);
+        try {
+            return connected(material.getIcon(side, meta), side);
+        } catch (RuntimeException | LinkageError missing) {
+            return null;
+        }
+    }
+
+    private static final java.lang.reflect.Method CTM = connectedTextures();
+
+    private static java.lang.reflect.Method connectedTextures() {
+        try {
+            var api = Class.forName("com.prupe.mcpatcher.ctm.CTMUtils", false, PartAccess.class.getClassLoader());
+            return api.getMethod(
+                    "getBlockIcon",
+                    IIcon.class,
+                    Block.class,
+                    IBlockAccess.class,
+                    int.class,
+                    int.class,
+                    int.class,
+                    int.class);
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException missing) {
+            return null;
+        }
+    }
+
+    private IIcon connected(IIcon icon, int side) {
+        if (icon == null || CTM == null || part == null) return icon;
+        try {
+            var result = (IIcon) CTM.invoke(null, icon, material, this, at.x(), at.y(), at.z(), side);
+            if (result != null && !"missingno".equals(result.getIconName())) return result;
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException unavailable) {
+            // No applicable connected texture in the active pack.
+        }
+        return icon;
     }
 
     private boolean host(int x, int y, int z) {
-        return at.x() == x && at.y() == y && at.z() == z;
+        int dx = x - at.x(), dy = y - at.y(), dz = z - at.z();
+        if (dx == 0 && dy == 0 && dz == 0) return true;
+        if (part == null
+                || neighbours == null
+                || material.getMaterial() != net.minecraft.block.material.Material.glass
+                || Math.abs(dx) > 1
+                || Math.abs(dy) > 1
+                || Math.abs(dz) > 1) return false;
+        var adjacent = neighbours.apply(Vec3DInt.from(x, y, z));
+        if (adjacent == null) return false;
+        for (var other : adjacent.parts()) if (connects(part, other, dx, dy, dz)) return true;
+        return false;
     }
 
     @Override

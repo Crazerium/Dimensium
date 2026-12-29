@@ -24,7 +24,8 @@ final class SecurityDevices {
 
     static boolean supported(String type) {
         return switch (type) {
-            case PREFIX + "BiometricReader",
+            case PREFIX + "DoorController",
+                    PREFIX + "BiometricReader",
                     PREFIX + "KeypadLock",
                     PREFIX + "MagReader",
                     PREFIX + "RFIDReader",
@@ -45,6 +46,8 @@ final class SecurityDevices {
                 && (!source.hasKey("password", 8)
                         || !source.getString("password").isEmpty())) return null;
         if (source.hasKey("owner")
+                        && (!source.hasKey("owner", 8)
+                                || !source.getString("owner").isEmpty())
                 || source.hasKey("Items")
                         && (!(source.getTag("Items") instanceof NBTTagList list) || list.tagCount() != 0)) return null;
         var result = TileSnapshots.fields(source, "eventName", "shouldBeep", "fbText", "fbColor", "btn:colors");

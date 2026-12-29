@@ -55,7 +55,7 @@ public class DimensiumConfig {
     public static boolean trustedTileNbt;
 
     @Config.Comment(
-            "Server limit for incoming uncompressed tile data per chunk and edit, in KiB. Does not measure the entire saved chunk.")
+            "Server limit in KiB for uncompressed tile data per chunk, including existing tiles. Excludes entities and terrain.")
     @Config.RangeInt(min = 64, max = 16384)
     public static int editChunkNbtKiB = 4096;
 

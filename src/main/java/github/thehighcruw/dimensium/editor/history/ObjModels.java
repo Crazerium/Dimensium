@@ -137,17 +137,21 @@ final class ObjModels {
         return up.times(p.y() - .175).plus(forward.cross(up).times(p.x())).plus(forward.times(-p.z()));
     }
 
+    static Map<String, WavefrontObject> lampMeshes() throws ReflectiveOperationException {
+        var type = Class.forName(LampFixture.ARC).asSubclass(TileEntity.class);
+        var renderer = TileEntityRendererDispatcher.instance.getSpecialRendererByClass(type);
+        if (renderer == null) return java.util.Collections.emptyMap();
+        var source = new ObjModels();
+        source.inspect(renderer);
+        return source.meshes;
+    }
+
     static List<TileVisuals.Box> arcPreview(int mount, int facing, List<TileVisuals.Box> fallback) {
         try {
-            Class<?> type = Class.forName(LampFixture.ARC);
-            var renderer =
-                    TileEntityRendererDispatcher.instance.getSpecialRendererByClass(type.asSubclass(TileEntity.class));
-            if (renderer == null) return fallback;
-            var source = new ObjModels();
-            source.inspect(renderer);
+            var models = lampMeshes();
             var result = new ArrayList<TileVisuals.Box>();
             for (String name : new String[] {"lampbase", "lampmetal", "lamplight"}) {
-                var model = source.meshes.get(name);
+                var model = models.get(name);
                 if (model == null) return fallback;
                 var faces = new ArrayList<LittleMesh.Triangle>();
                 for (var group : model.groupObjects)

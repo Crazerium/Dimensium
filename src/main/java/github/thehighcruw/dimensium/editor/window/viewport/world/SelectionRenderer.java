@@ -15,7 +15,9 @@ import github.thehighcruw.dimensium.editor.freecam.FreecamUtils;
 import github.thehighcruw.dimensium.editor.handler.EditorWork;
 import github.thehighcruw.dimensium.editor.handler.ExtrudeHelper;
 import github.thehighcruw.dimensium.editor.handler.TickHandler;
+import github.thehighcruw.dimensium.editor.history.ArcLampPreview;
 import github.thehighcruw.dimensium.editor.history.TileMaterial;
+import github.thehighcruw.dimensium.editor.history.TileVisuals;
 import github.thehighcruw.dimensium.editor.overlay.EditingModeScreen;
 import github.thehighcruw.dimensium.editor.overlay.EditorMatrices;
 import github.thehighcruw.dimensium.editor.overlay.GuiDimensiumOverlay;
@@ -128,7 +130,13 @@ public class SelectionRenderer {
     }
 
     @SubscribeEvent
+    public void onTextureStitch(net.minecraftforge.client.event.TextureStitchEvent.Pre event) {
+        ArcLampPreview.stitch(event.map);
+    }
+
+    @SubscribeEvent
     public void onTextureReload(net.minecraftforge.client.event.TextureStitchEvent.Post event) {
+        TileVisuals.INSTANCE.clearGeometry();
         PLACEMENT.retain(null);
         MOVEMENT.retain(null);
     }
@@ -1328,7 +1336,7 @@ public class SelectionRenderer {
         var move = MoveToolState.INSTANCE;
         boolean moving = drag == move.preview;
         if (moving && move.selectionOnly) previewMask = null;
-        if (drag == placement.preview && previewMask != null && previewMask.sourceNonAir()) previewMask = null;
+        if (drag == placement.preview && previewMask != null) previewMask = previewMask.pasteDestination();
         var cache = drag == placement.preview ? PLACEMENT : moving ? MOVEMENT : null;
         var visible = cache == null
                 ? drag

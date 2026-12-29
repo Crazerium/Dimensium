@@ -81,6 +81,25 @@ public class PacketEditProgressTest {
     }
 
     @Test
+    public void postWriteLimitKeepsTheRollbackResultAndLocation() {
+        var buf = new PacketBuffer(Unpooled.buffer());
+        try {
+            var at = Vec3DInt.from(-16, 8, 32);
+            var received = new PacketEditProgress();
+            PacketEditProgress.rollback(9, false, 0, 1024, at).encode(buf);
+            received.decode(buf);
+            org.junit.Assert.assertEquals(at, received.failurePosition());
+            org.junit.Assert.assertEquals(0, received.missingHandle());
+            PacketEditProgress.rollback(10, true, 11, 1024, at).encode(buf);
+            received.decode(buf);
+            org.junit.Assert.assertNull(received.failurePosition());
+            org.junit.Assert.assertFalse(buf.isReadable());
+        } finally {
+            buf.release();
+        }
+    }
+
+    @Test
     public void nbtLimitCannotTriggerSnapshotRetry() {
         var buf = new PacketBuffer(Unpooled.buffer());
         try {

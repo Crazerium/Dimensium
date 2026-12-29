@@ -116,6 +116,10 @@ public class TileSnapshotsTest {
                 TileMaterial.defaultTile("de.keridos.floodlights.block.BlockSmallElectricFloodlight"));
         assertEquals(
                 TileSnapshots.FLOOD, TileMaterial.defaultTile("de.keridos.floodlights.block.BlockElectricFloodlight"));
+        assertEquals(TileSnapshots.SIGN, TileMaterial.defaultTile("net.minecraft.block.BlockSign"));
+        assertEquals(TileSnapshots.FLOWER_POT, TileMaterial.defaultTile("net.minecraft.block.BlockFlowerPot"));
+        assertEquals(TileSnapshots.DATA, TileMaterial.defaultTile("pcl.opensecurity.blocks.BlockData"));
+        assertNull(TileMaterial.defaultTile("net.minecraft.block.BlockChest"));
         assertNull(TileMaterial.defaultTile("gregtech.common.blocks.GTBlockMachines"));
         assertNull(TileMaterial.defaultTile("gcewing.architecture.common.block.BlockShape"));
         assertNull(TileMaterial.defaultTile("de.keridos.floodlights.block.BlockPhantomLight"));
@@ -208,6 +212,39 @@ public class TileSnapshotsTest {
         assertNotNull(TileSnapshots.pipeData(tag, true));
         tag.setIntArray("mCoverSides", new int[] {0, 0, 0, 4, 0, 0});
         assertNull(TileSnapshots.pipeData(tag, true));
+    }
+
+    @Test
+    public void doorControllerMustBeUnownedUnlockedAndEmpty() {
+        var tag = new NBTTagCompound();
+        String type = SecurityDevices.PREFIX + "DoorController";
+        tag.setString("owner", "");
+        tag.setString("password", "");
+        var items = new NBTTagList();
+        tag.setTag("Items", items);
+        assertTrue(SecurityDevices.snapshot(type, tag, false).hasNoTags());
+        tag.setString("owner", "owner");
+        assertNull(SecurityDevices.snapshot(type, tag, false));
+        tag.setInteger("owner", 0);
+        assertNull(SecurityDevices.snapshot(type, tag, false));
+        tag.setString("owner", "");
+        items.appendTag(new NBTTagCompound());
+        assertNull(SecurityDevices.snapshot(type, tag, false));
+        assertFalse(SecurityDevices.supported(SecurityDevices.PREFIX + "SecureDoor"));
+    }
+
+    @Test
+    public void structuralPipesAreAnExactAllowlistAndDoNotCloneActiveState() {
+        String pipe = "tectech.thing.metaTileEntity.pipe.MTEPipeLaser";
+        assertTrue(GregTechParts.structuralPipe(pipe));
+        assertFalse(GregTechParts.structuralPipe(pipe + "Mirror"));
+        var data = new NBTTagCompound();
+        data.setShort("mID", (short) 15);
+        data.setByte("mConnections", (byte) 12);
+        data.setBoolean("eActive", true);
+        var copy = TileSnapshots.pipeData(data, false);
+        assertFalse(copy.hasKey("eActive"));
+        assertEquals(12, copy.getByte("mConnections"));
     }
 
     @Test
@@ -321,6 +358,20 @@ public class TileSnapshotsTest {
             layer = next;
         }
         assertNull(DecorativeTiles.extract(tag));
+    }
+
+    @Test
+    public void liveChunkBudgetIncludesExistingTilesAndCreditsAReplacementOnce() {
+        var usage = new ChunkTileUsage.Usage();
+        usage.set(-1, 40, -16, 60);
+        usage.set(-1, 41, -16, 35);
+        assertTrue(usage.plan(new int[] {-1, 40, -16}, 65, 100));
+        assertFalse(usage.plan(new int[] {-1, 40, -16}, 1, 100));
+        usage.set(-1, 40, -16, 70);
+        assertFalse(usage.fits(100));
+        usage.set(-1, 40, -16, 64);
+        assertTrue(usage.fits(100));
+        assertFalse(usage.plan(new int[] {-2, 40, -16}, 2, 100));
     }
 
     @Test

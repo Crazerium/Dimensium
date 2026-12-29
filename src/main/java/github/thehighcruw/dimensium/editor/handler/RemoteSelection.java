@@ -92,7 +92,8 @@ public final class RemoteSelection {
                 return false;
             }
         }
-        var root = !incoming && active != null && active.getRole().appliesToDestination() ? active.getRoot() : null;
+        var destination = incoming ? active.pasteDestination() : active;
+        var root = destination != null && destination.getRole().appliesToDestination() ? destination.getRoot() : null;
         if (root == null && !keep && !protect) {
             send.accept(rows);
             return true;

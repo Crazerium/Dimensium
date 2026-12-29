@@ -497,6 +497,7 @@ public class PathMath {
             }
         }
         Random random = new Random(state.interpSeed);
+        boolean checkOverlap = variants.size() > 1 || offsets.stream().anyMatch(row -> row.handle() != 0);
         int choice = random.nextInt(variants.size());
         double nextStamp = 0;
         int group = 1;
@@ -510,7 +511,8 @@ public class PathMath {
                 var point = SplinePoint.of(prev.pos().plus(delta.times(t)), t);
                 var transform = options(state, spline, i - 1, group - 1);
                 var size = dimensions.get(choice);
-                if (variants.size() > 1) {
+                if (checkOverlap) {
+                    budget.beginInstance();
                     // A projected length alone is insufficient on bends or with lateral jitter.
                     Map<Long, int[]> candidate = new HashMap<>();
                     placeStamp(budget, candidate, variants.get(choice), size, point, transform, group, null);
@@ -518,6 +520,7 @@ public class PathMath {
                         nextStamp += 0.5;
                         continue;
                     }
+                    budget.commit(candidate.size());
                 } else {
                     state.usage.begin(group, names.get(choice));
                     placeStamp(budget, out, variants.get(choice), size, point, transform, group, state.usage);

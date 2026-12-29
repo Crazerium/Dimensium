@@ -4,6 +4,14 @@ All notable changes to Dimensium will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com). Run `scripts/release.sh <version>` to cut a release.
 
 ## [Unreleased]
+### Editor changes for 0.29.0
+- Check existing and incoming tile data together, including verified pastes and terrain plans. Recheck restored tiles and report the location of a size-related rollback.
+- Support unowned, unlocked, empty OpenSecurity door controllers and additional GregTech beamline, data, laser and factory pipes. Keep device ownership and inventory checks in place.
+- Open an unavailable blueprint for repair without replacing the clipboard. Keep partial placement preferences and show persistent warnings for rejected edits.
+- Preserve compound mask conditions during paste. Add independent Path flips, scale Stamp spacing and offsets with brush radius, and reject overlapping instances before merging their blocks.
+- Update the camera medium after pan and orbit. Use Galacticraft lamp textures and ProjectRed framed wire models in previews when available.
+- Improve connected glass and microblock materials, use captured renderer textures for MiEx and cull fully covered opaque faces across adjacent LittleTiles hosts in OBJ.
+
 ### Editor changes for 0.28.0
 - Keep ordinary creative edits available when force mode is enabled. Require operator permission and a verified backup for forced replacement. Apply partial placement defaults to Paste, Path and Stamp.
 - Bound incoming NBT per chunk and per edit, including repeated templates and terrain palettes. Show the coordinates of the first rejected placement.

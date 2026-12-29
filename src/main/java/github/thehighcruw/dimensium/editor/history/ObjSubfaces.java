@@ -40,6 +40,25 @@ final class ObjSubfaces {
         return true;
     }
 
+    static ObjSubfaces occupancy(List<TileVisuals.Box> parts, Predicate<TileVisuals.Box> solid) {
+        var grid = new ObjSubfaces();
+        for (var b : parts) if (inside(b) && solid.test(b)) grid.mark(b);
+        return grid;
+    }
+
+    // side is the direction from the exported cell to this neighbouring grid.
+    boolean covers(int side, TileVisuals.Box b) {
+        return switch (side) {
+            case 0 -> b.y() == 0 && filled(mask(b), 15, 16, b.z(), b.maxZ());
+            case 1 -> b.maxY() == 16 && filled(mask(b), 0, 1, b.z(), b.maxZ());
+            case 2 -> b.z() == 0 && filled(mask(b), b.y(), b.maxY(), 15, 16);
+            case 3 -> b.maxZ() == 16 && filled(mask(b), b.y(), b.maxY(), 0, 1);
+            case 4 -> b.x() == 0 && filled(1 << 15, b.y(), b.maxY(), b.z(), b.maxZ());
+            case 5 -> b.maxX() == 16 && filled(1, b.y(), b.maxY(), b.z(), b.maxZ());
+            default -> false;
+        };
+    }
+
     private int hidden(TileVisuals.Box b, int boundary) {
         int x = b.x(), y = b.y(), z = b.z(), u = b.maxX(), v = b.maxY(), w = b.maxZ();
         int bits = mask(b), hidden = 0;
@@ -54,7 +73,17 @@ final class ObjSubfaces {
 
     static void cull(
             ObjBatch batch, int start, List<TileVisuals.Box> parts, Predicate<TileVisuals.Box> solid, int boundary) {
-        if (parts.isEmpty() || parts.size() == 1 && boundary == 0) return;
+        cull(batch, start, parts, solid, boundary, null);
+    }
+
+    static void cull(
+            ObjBatch batch,
+            int start,
+            List<TileVisuals.Box> parts,
+            Predicate<TileVisuals.Box> solid,
+            int boundary,
+            ObjSubfaces[] neighbours) {
+        if (parts.isEmpty() || parts.size() == 1 && boundary == 0 && neighbours == null) return;
         var grid = new ObjSubfaces();
         var opaque = new java.util.BitSet(parts.size());
         for (int i = 0; i < parts.size(); i++) {
@@ -66,6 +95,12 @@ final class ObjSubfaces {
         }
         for (int i = opaque.nextSetBit(0); i >= 0; i = opaque.nextSetBit(i + 1)) {
             int mask = grid.hidden(parts.get(i), boundary);
+            if (neighbours != null) {
+                for (int side = 0; side < 6; side++) {
+                    var other = neighbours[side];
+                    if (other != null && other.covers(side, parts.get(i))) mask |= 1 << side;
+                }
+            }
             if (mask != 0) batch.hidden.put(batch.boxes.get(start + i), mask);
         }
     }

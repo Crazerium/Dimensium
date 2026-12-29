@@ -221,6 +221,10 @@ final class PartGeometry {
         }
         int color = id.endsWith("insulated") ? part.getByte("colour") & 15 : id.endsWith("redwire") ? 14 : 7;
         String material = id.endsWith("redwire") ? "minecraft:redstone_block" : "minecraft:wool";
+        if (centre && part.getBoolean("hasmat") && !part.getString("mat").isEmpty()) {
+            material = part.getString("mat");
+            color = 0;
+        }
         int start = out.size();
         out.add(cuboid(min, max, material, color));
         int mask = part.getInteger("connMap");
@@ -237,10 +241,15 @@ final class PartGeometry {
             }
             out.add(cuboid(from, to, material, color));
         }
-        if (!centre) {
+        if (!centre || !part.getBoolean("hasmat")) {
             var b = out.get(start);
             var wire = new WirePreview(
-                    id, side, mask, part.getByte("colour"), part.getInteger("signal") != 0, out.size() - start);
+                    id,
+                    centre ? -1 : side,
+                    mask,
+                    part.getByte("colour"),
+                    part.getInteger("signal") != 0,
+                    out.size() - start);
             out.set(
                     start,
                     new TileVisuals.Box(
@@ -267,6 +276,12 @@ final class PartGeometry {
                 var entry = registry.getMethod("getMaterial", String.class)
                         .invoke(registry.getField("MODULE$").get(null), id);
                 if (entry != null) {
+                    // Custom materials (notably ProjectRed lamp strips) can expose a different
+                    // sprite and light value from their item or backing block.
+                    if (!entry.getClass().getName().equals("codechicken.microblock.BlockMicroMaterial")) {
+                        var custom = MicroMaterialIcons.lookup(id);
+                        if (custom != null && custom.icon(0) != null) return box;
+                    }
                     var direct = blockMaterial(entry, box);
                     if (direct != null) return direct;
                     var stack = (net.minecraft.item.ItemStack)

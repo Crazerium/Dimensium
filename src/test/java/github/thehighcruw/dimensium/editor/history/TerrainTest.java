@@ -169,6 +169,18 @@ public class TerrainTest {
     }
 
     @Test
+    public void existingTerrainDataCountsOnlyAgainstItsOwnChunkOnce() {
+        var budget = new ChunkNbtBudget(100);
+        assertTrue(budget.reserve(-1, 0, 6, () -> 90));
+        assertTrue(budget.reserve(-16, 1, 4, () -> {
+            throw new AssertionError("chunk measured twice");
+        }));
+        assertFalse(budget.reserve(-1, 1, 1, () -> 0));
+        assertTrue(budget.reserve(0, 0, 100, () -> 0));
+        assertFalse(budget.reserve(0, 16, 1, () -> -1));
+    }
+
+    @Test
     public void terrainBudgetRejectsDenseTilesBeforeTheWriteCursorMoves() {
         var plan = make(32, 32, 16, true);
         int total = plan.count();

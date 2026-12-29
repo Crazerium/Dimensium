@@ -155,6 +155,27 @@ public final class StampBrushInput implements BrushInput {
         dragPreview = ChangeProposal.fromBlockList(buildOps(instances, state, false, null));
     }
 
+    static boolean mergeInstance(
+            java.util.Map<Long, int[]> output,
+            java.util.Map<Long, int[]> candidate,
+            boolean separate,
+            StampVoxels.Budget budget) {
+        int added = candidate.size();
+        for (var entry : candidate.entrySet()) {
+            var old = output.get(entry.getKey());
+            if (old == null) continue;
+            if (separate || savedTile(old) || savedTile(entry.getValue())) return false;
+            added--;
+        }
+        budget.commit(added);
+        output.putAll(candidate);
+        return true;
+    }
+
+    private static boolean savedTile(int[] row) {
+        return row.length > 5 && (row.length == 6 || !TileMaterial.generated(row[6]));
+    }
+
     private List<int[]> buildOps(
             List<StampInstance> instances, StampToolState state, boolean placing, BlueprintUsage.Batch usage) {
         var budget = new StampVoxels.Budget();
@@ -170,6 +191,8 @@ public final class StampBrushInput implements BrushInput {
                 var scale = options.scale()
                         .times(Vec3DFloat.from(inst.flipX ? -1 : 1, inst.flipY ? -1 : 1, inst.flipZ ? -1 : 1));
                 if (usage != null && !entry.isPipeline()) usage.begin(index, entry.usageName);
+                budget.beginInstance();
+                var candidate = new java.util.LinkedHashMap<Long, int[]>();
                 java.util.function.BiConsumer<Vec3DInt, int[]> emit = (pos, material) -> {
                     if (pos.y() < 0 || pos.y() > 255 || !ChangeProposal.withinSelection(pos)) return;
                     if (!placing && state.keepExisting) {
@@ -177,13 +200,12 @@ public final class StampBrushInput implements BrushInput {
                         if (existing != null && existing != Blocks.air) return;
                     }
                     long key = ChangeProposal.packKey(pos);
-                    var old = ops.get(key);
+                    var old = candidate.get(key);
                     if (old != null && old.length > 5 && (old.length == 6 || !TileMaterial.generated(old[6]))) {
                         if (StampVoxels.snapshot(material)) throw new StampVoxels.Overlap();
                         return;
                     }
-                    ops.put(key, TileMaterial.operation(pos, material));
-                    if (usage != null) usage.mark(index, key);
+                    candidate.put(key, TileMaterial.operation(pos, material));
                 };
                 if (entry.isPipeline()) {
                     var context = new PipelineContext(inst.anchor, inst.locationSeed, index);
@@ -209,25 +231,27 @@ public final class StampBrushInput implements BrushInput {
                         sampler.cell(local, StampVoxels.snapshot(data), pos -> emit.accept(pos, data));
                     }
                     group = context.lastGroup();
-                    continue;
+                } else {
+                    var offsets = resolved.computeIfAbsent(
+                            entry, e -> BlueprintMaterials.resolve(e.blueprint.placementOffsets(), state.allowPartial));
+                    if (offsets == null) {
+                        if (placing) StatusBar.INSTANCE.showMessage("dimensium.stamp.missing");
+                        return java.util.Collections.emptyList();
+                    }
+                    var center = entry.blueprint.clipDim().minus(1).toFloat().times(.5f);
+                    var sampler = new StampVoxels(budget, inst.anchor, center.plus(options.shift()), rotation, scale);
+                    for (var o : offsets) {
+                        Block blk = Block.getBlockFromName(o.registryName());
+                        if (blk == null) continue;
+                        var material = StampVoxels.orient(o.blockData(Block.getIdFromBlock(blk)), rotation, scale);
+                        boolean tile = o.handle() != 0;
+                        var data = tile ? java.util.Arrays.copyOf(material, 5) : material;
+                        if (tile) data[4] = index;
+                        sampler.cell(o.offset().toFloat().minus(center), tile, pos -> emit.accept(pos, data));
+                    }
                 }
-                var offsets = resolved.computeIfAbsent(
-                        entry, e -> BlueprintMaterials.resolve(e.blueprint.placementOffsets(), state.allowPartial));
-                if (offsets == null) {
-                    if (placing) StatusBar.INSTANCE.showMessage("dimensium.stamp.missing");
-                    return java.util.Collections.emptyList();
-                }
-                var center = entry.blueprint.clipDim().minus(1).toFloat().times(.5f);
-                var sampler = new StampVoxels(budget, inst.anchor, center.plus(options.shift()), rotation, scale);
-                for (var o : offsets) {
-                    Block blk = Block.getBlockFromName(o.registryName());
-                    if (blk == null) continue;
-                    var material = StampVoxels.orient(o.blockData(Block.getIdFromBlock(blk)), rotation, scale);
-                    boolean tile = o.handle() != 0;
-                    var data = tile ? java.util.Arrays.copyOf(material, 5) : material;
-                    if (tile) data[4] = index;
-                    sampler.cell(o.offset().toFloat().minus(center), tile, pos -> emit.accept(pos, data));
-                }
+                if (!mergeInstance(ops, candidate, state.scatter && state.minSpacingPct >= 1f, budget)) continue;
+                if (usage != null) for (long key : candidate.keySet()) usage.mark(index, key);
             }
         } catch (StampVoxels.Limit | StampVoxels.Overlap failure) {
             if (placing)

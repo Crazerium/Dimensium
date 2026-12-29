@@ -128,12 +128,13 @@ public class StampSection implements ToolSection {
             state.baseChance = baseChance[0];
         }
 
+        state.minSpacingPct = Math.min(state.minSpacingPct, radius[0]);
         minSpacing[0] = state.minSpacingPct;
         if (EditorSlider.sliderFloat(
                 I18n.format("dimensium.stamp.min_spacing") + "##ms",
                 minSpacing,
                 StampToolState.MIN_SPACING_MIN,
-                Math.max(4, radius[0]))) {
+                radius[0])) {
             state.minSpacingPct = minSpacing[0];
         }
 

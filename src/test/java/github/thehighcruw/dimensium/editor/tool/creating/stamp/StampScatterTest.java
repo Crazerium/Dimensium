@@ -11,6 +11,7 @@ import github.thehighcruw.dimensium.editor.tool.brushes.BrushShape;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushState;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushUtil;
 import github.thehighcruw.dimensium.editor.tool.creating.path.PathStampOptions;
+import github.thehighcruw.dimensium.editor.tool.creating.path.StampVoxels;
 import github.thehighcruw.dimensium.shared.math.Mat3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
@@ -20,6 +21,30 @@ import java.util.Collections;
 import org.junit.Test;
 
 public class StampScatterTest {
+
+    @Test
+    public void collisionSkipsEntireStampAndAllowsNextOne() {
+        var out = new java.util.HashMap<Long, int[]>();
+        var part = new java.util.HashMap<Long, int[]>();
+        var budget = new StampVoxels.Budget();
+        out.put(1L, new int[5]);
+        part.put(1L, new int[5]);
+        part.put(2L, new int[5]);
+        budget.beginInstance();
+        budget.emit();
+        budget.emit();
+        assertFalse(StampBrushInput.mergeInstance(out, part, true, budget));
+        assertEquals(1, out.size());
+        part.put(1L, new int[6]);
+        assertFalse(StampBrushInput.mergeInstance(out, part, false, budget));
+        assertEquals(1, out.size());
+        part.put(3L, part.remove(1L));
+        budget.beginInstance();
+        budget.emit();
+        budget.emit();
+        assertTrue(StampBrushInput.mergeInstance(out, part, true, budget));
+        assertEquals(3, out.size());
+    }
 
     @Test
     public void scatterUsesExactlyTheOriginalMiddleLayer() {

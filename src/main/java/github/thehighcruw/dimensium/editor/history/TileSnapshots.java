@@ -32,14 +32,14 @@ public final class TileSnapshots {
     private static final String PR_LAMP = "mrtjp.projectred.illumination.TileLamp";
     static final String SMOKER = "mods.railcraft.common.blocks.machine.alpha.TileSmoker";
     static final String ALARM = "pcl.opensecurity.tileentity.TileEntityAlarm";
-    private static final String DATA = "pcl.opensecurity.tileentity.TileEntityDataBlock";
+    static final String DATA = "pcl.opensecurity.tileentity.TileEntityDataBlock";
     private static final String CARPENTER = "com.carpentersblocks.tileentity.TEBase";
     static final String SMALL_FLOOD = "de.keridos.floodlights.tileentity.TileEntitySmallFloodlight";
     static final String FLOOD = "de.keridos.floodlights.tileentity.TileEntityElectricFloodlight";
     private static final String WOOD_SIGN = "ganymedes01.etfuturum.tileentities.TileEntityWoodSign";
     private static final String BANNER = "ganymedes01.etfuturum.tileentities.TileEntityBanner";
-    private static final String FLOWER_POT = "net.minecraft.tileentity.TileEntityFlowerPot";
-    private static final String SIGN = "net.minecraft.tileentity.TileEntitySign";
+    static final String FLOWER_POT = "net.minecraft.tileentity.TileEntityFlowerPot";
+    static final String SIGN = "net.minecraft.tileentity.TileEntitySign";
     private static final String SKULL = "net.minecraft.tileentity.TileEntitySkull";
     private static final String PIPE = GregTechParts.PIPE;
     private static final Map<UUID, TileSnapshots> sessions = new HashMap<>();
@@ -105,10 +105,11 @@ public final class TileSnapshots {
         try {
             Object pipe = tile.getClass().getMethod("getMetaTileEntity").invoke(tile);
             return pipe != null
-                    && switch (GregTechParts.classify(pipe.getClass())) {
-                        case CABLE, ITEM_PIPE, FLUID_PIPE -> true;
-                        default -> false;
-                    };
+                    && (GregTechParts.structuralPipe(pipe.getClass().getName())
+                            || switch (GregTechParts.classify(pipe.getClass())) {
+                                case CABLE, ITEM_PIPE, FLUID_PIPE -> true;
+                                default -> false;
+                            });
         } catch (ReflectiveOperationException e) {
             return false;
         }
@@ -692,7 +693,10 @@ public final class TileSnapshots {
     static final class Batch {
 
         private boolean replay;
-        boolean verifyWrites, restoreFailed;
+        boolean verifyWrites, restoreFailed, rollingBack;
+        Vec3DInt nbtFailure;
+        ChunkTileUsage live = new ChunkTileUsage();
+        final ChunkNbtBudget budget = ChunkNbtBudget.configured();
         private boolean trusted;
         private GameProfile actor;
         final SpecialNeighbors neighbors = new SpecialNeighbors();
@@ -946,6 +950,11 @@ public final class TileSnapshots {
         return state;
     }
 
+    void rejectBudget(int[] op) {
+        failedOperation = op;
+        budgetFailure = true;
+    }
+
     Vec3DInt failurePosition() {
         return failedOperation == null || failedOperation.length < 3
                 ? null
@@ -956,7 +965,7 @@ public final class TileSnapshots {
     int[][] prepare(World world, List<int[]> ops, Batch batch) {
         failedOperation = null;
         budgetFailure = false;
-        var budget = ChunkNbtBudget.configured();
+        var budget = batch.budget;
         cpuFailure = false;
         missingSnapshot = 0;
         deviceFailure = false;
@@ -1009,7 +1018,9 @@ public final class TileSnapshots {
                 if (op.length > 6 && TileMaterial.generated(op[6])) {
                     if (!TileMaterial.valid(target, op[4], op[6], op[5])) return null;
                     // Compact materials expand into a small tile at every destination.
-                    if (!batch.verifyWrites && !budget.reserve(x, z, ChunkNbtBudget.GENERATED_BYTES)) {
+                    if (!batch.rollingBack
+                            && (!budget.reserve(x, z, ChunkNbtBudget.GENERATED_BYTES)
+                                    || !batch.live.plan(world, op, ChunkNbtBudget.GENERATED_BYTES, budget.limit))) {
                         budgetFailure = true;
                         return null;
                     }
@@ -1045,12 +1056,10 @@ public final class TileSnapshots {
                         }
                         batch.machines.add(here);
                     } else if (!batch.add(op, state, false)) return null;
-                    if (!batch.verifyWrites
-                            && !(batch.replay && op[5] < 0 && state.pos.equals(Vec3DInt.from(x, y, z)))) {
+                    if (!batch.rollingBack) {
                         var transformed = batch.transformed.get(op);
                         int bytes = transformed == null ? state.payloadBytes() : SnapshotStore.encodedSize(transformed);
-                        if (!budget.reserve(op, bytes, transformed != null)
-                                || !budget.reserve(x, z, ChunkNbtBudget.COORDINATE_BYTES)) {
+                        if (!budget.plan(batch.live, world, op, bytes, transformed != null)) {
                             budgetFailure = true;
                             return null;
                         }
@@ -1138,7 +1147,7 @@ public final class TileSnapshots {
                             "Edit rejected because the selection includes only part of a linked structure at {}", p);
                 return null;
             }
-            failedOperation = budget.overflow(batch.transformed);
+            failedOperation = budget.overflow(batch.transformed, batch.live, world);
             if (failedOperation != null) {
                 budgetFailure = true;
                 return null;
@@ -1213,12 +1222,18 @@ public final class TileSnapshots {
         return replay(world, ops, expectedTerrain, false);
     }
 
-    boolean replay(World world, List<int[]> ops, int[] expectedTerrain, boolean verifyWrites) {
+    boolean replay(World world, List<int[]> ops, int[] expectedTerrain, boolean rollback) {
+        return replay(world, ops, expectedTerrain, rollback, null);
+    }
+
+    boolean replay(World world, List<int[]> ops, int[] expectedTerrain, boolean rollback, ChunkTileUsage live) {
         int initialKey = nextHistoryKey, initialWeight = weight;
         try {
             Batch batch = new Batch();
             batch.replay = true;
-            batch.verifyWrites = verifyWrites;
+            batch.verifyWrites = rollback;
+            batch.rollingBack = rollback;
+            if (live != null) batch.live = live;
             int[][] before = prepare(world, ops, batch);
             return before != null
                     && (expectedTerrain == null || before.length == 1 && matchesTerrain(expectedTerrain, before[0]))

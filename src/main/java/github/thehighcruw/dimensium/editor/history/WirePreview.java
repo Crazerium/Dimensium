@@ -29,18 +29,19 @@ public record WirePreview(String id, int side, int mask, int color, boolean powe
 
     WirePreview transform(TileTransform transform) {
         var part = new NBTTagCompound();
-        part.setByte("side", (byte) side);
+        if (side >= 0) part.setByte("side", (byte) side);
         part.setInteger("connMap", mask);
         if (!ProjectRedParts.remap(id, part, transform)) return null;
-        return new WirePreview(id, part.getByte("side"), part.getInteger("connMap"), color, powered, boxes);
+        return new WirePreview(
+                id, side < 0 ? -1 : part.getByte("side"), part.getInteger("connMap"), color, powered, boxes);
     }
 
     private String definition() {
         return switch (id) {
-            case "pr_redwire" -> "RED_ALLOY";
-            case "pr_insulated" -> "INSULATED_" + (color & 15);
-            case "pr_bundled" -> color < 0 ? "BUNDLED_N" : "BUNDLED_" + (color & 15);
-            case "pr_pwrlow" -> "POWER_LOWLOAD";
+            case "pr_redwire", "pr_fredwire" -> "RED_ALLOY";
+            case "pr_insulated", "pr_finsulated" -> "INSULATED_" + (color & 15);
+            case "pr_bundled", "pr_fbundled" -> color < 0 ? "BUNDLED_N" : "BUNDLED_" + (color & 15);
+            case "pr_pwrlow", "pr_fpwrlow" -> "POWER_LOWLOAD";
             default -> throw new IllegalArgumentException("Unknown wire");
         };
     }
@@ -57,20 +58,60 @@ public record WirePreview(String id, int side, int mask, int color, boolean powe
             if (icons == null || icons.length == 0) return null;
             IIcon icon = icons[powered && icons.length > 1 ? 1 : 0];
             if (icon == null) return null;
-            var type = Class.forName(PACKAGE + "RenderWire$");
-            var renderer = type.getField("MODULE$").get(null);
-            int key = (int)
-                    type.getMethod("modelKey", int.class, int.class, int.class).invoke(renderer, side, thickness, mask);
-            var model = type.getMethod("getOrGenerateModel", int.class).invoke(renderer, key);
-            if (model.getClass().getField("vp").getInt(model) != 4) return null;
-            var data = (Object[]) model.getClass().getField("verts").get(model);
-            result = read(icon, data);
+            if (side < 0) result = framed(icon, thickness);
+            else {
+                var type = Class.forName(PACKAGE + "RenderWire$");
+                var renderer = type.getField("MODULE$").get(null);
+                int key = (int) type.getMethod("modelKey", int.class, int.class, int.class)
+                        .invoke(renderer, side, thickness, mask);
+                result = read(
+                        icon,
+                        vertices(type.getMethod("getOrGenerateModel", int.class).invoke(renderer, key)));
+            }
         } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
             // Keep the connection boxes when the installed renderer has a different API.
         }
         if (CACHE.size() >= 512) CACHE.clear();
         CACHE.put(this, result);
         return result;
+    }
+
+    static int connections(int mask) {
+        return (mask | (mask >>> 6)) & 63;
+    }
+
+    private static Object[] vertices(Object model) throws ReflectiveOperationException {
+        if (model.getClass().getField("vp").getInt(model) != 4) throw new IllegalArgumentException("Expected quads");
+        return (Object[]) model.getClass().getField("verts").get(model);
+    }
+
+    private Model framed(IIcon icon, int thickness) throws ReflectiveOperationException {
+        var type = Class.forName(PACKAGE + "RenderFramedWire$");
+        var renderer = type.getField("MODULE$").get(null);
+        var key = type.getDeclaredMethod("modelKey", int.class, int.class);
+        var wire = type.getDeclaredMethod("getOrGenerateWireModel", int.class);
+        key.setAccessible(true);
+        wire.setAccessible(true);
+        int connections = connections(mask);
+        var model = wire.invoke(renderer, key.invoke(renderer, thickness, connections));
+        var frames = (Object[]) type.getMethod("mrtjp$projectred$transmission$RenderFramedWire$$frameModels")
+                .invoke(renderer);
+        if (frames.length < 7) return null;
+        var all = new ArrayList<Object>();
+        java.util.Collections.addAll(all, vertices(model));
+        for (int i = 0; i <= 6; i++) {
+            if (i == 6 || (connections & (1 << i)) != 0) java.util.Collections.addAll(all, vertices(frames[i]));
+        }
+        return read(icon, all.toArray());
+    }
+
+    int sprite(ObjTextures textures) {
+        var model = model();
+        return model == null ? 0 : textures.sprite(model.icon, tint());
+    }
+
+    private int tint() {
+        return id.endsWith("redwire") ? powered ? 0xff2020 : 0x980909 : 0xffffff;
     }
 
     private static Model read(IIcon icon, Object[] data) throws ReflectiveOperationException {
@@ -118,7 +159,7 @@ public record WirePreview(String id, int side, int mask, int color, boolean powe
         if (model == null) return false;
         var t = Tessellator.instance;
         t.setBrightness(0xf000f0);
-        t.setColorOpaque_I(id.equals("pr_redwire") ? powered ? 0xff2020 : 0x980909 : 0xffffff);
+        t.setColorOpaque_I(tint());
         var vertices = model.vertices;
         for (int i = 0; i < vertices.length; i += 5) {
             t.addVertexWithUV(
@@ -141,7 +182,7 @@ public record WirePreview(String id, int side, int mask, int color, boolean powe
                 continue;
             }
             if (output == null) output = new ArrayList<>(parts.subList(0, i));
-            output.add(new TileVisuals.Box(0, 0, 0, 16, 16, 16, b.material(), b.meta(), b.rgb(), model.mesh));
+            output.add(new TileVisuals.Box(0, 0, 0, 16, 16, 16, b.material(), b.meta(), b.rgb(), model.mesh, b.wire()));
             i += b.wire().boxes - 1;
         }
         return output == null ? parts : output;

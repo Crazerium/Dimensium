@@ -20,12 +20,18 @@ final class ChunkNbtBudget {
     }
 
     private final Map<Long, Integer> byChunk = new HashMap<>();
-    private final int limit;
+    final int limit;
     private final Map<int[], Integer> transformed = new java.util.LinkedHashMap<>();
     private int remaining = TileArchive.MAX_PAYLOAD;
 
     ChunkNbtBudget(int limit) {
         this.limit = limit;
+    }
+
+    boolean plan(ChunkTileUsage live, net.minecraft.world.World world, int[] op, int bytes, boolean changing) {
+        return reserve(op, bytes, changing)
+                && reserve(op[0], op[2], COORDINATE_BYTES)
+                && live.plan(world, op, bytes + COORDINATE_BYTES, limit);
     }
 
     boolean reserve(int[] op, int bytes, boolean changing) {
@@ -36,20 +42,31 @@ final class ChunkNbtBudget {
 
     // Linked rotations and network references are finalized after all source cells have been checked.
     int[] overflow(Map<int[], NBTTagCompound> tags) {
+        return overflow(tags, null, null);
+    }
+
+    int[] overflow(Map<int[], NBTTagCompound> tags, ChunkTileUsage live, net.minecraft.world.World world) {
         for (var entry : transformed.entrySet()) {
             int[] op = entry.getKey();
             int growth = SnapshotStore.encodedSize(tags.get(op)) - entry.getValue();
-            if (growth > 0 && !reserve(op[0], op[2], growth)) return op;
+            if (growth > 0 && (!reserve(op[0], op[2], growth) || live != null && !live.plan(world, op, growth, limit)))
+                return op;
         }
         return null;
     }
 
     boolean reserve(int x, int z, int bytes) {
+        return reserve(x, z, bytes, null);
+    }
+
+    boolean reserve(int x, int z, int bytes, java.util.function.LongSupplier existing) {
         if (bytes < 0 || bytes > remaining) return false;
         long key = ((long) (x >> 4) << 32) | ((z >> 4) & 0xffffffffL);
-        int previous = byChunk.getOrDefault(key, 0);
+        Integer recorded = byChunk.get(key);
+        long previous = recorded == null ? (existing == null ? 0 : existing.getAsLong()) : recorded;
+        if (previous < 0 || previous > limit) return false;
         if (bytes > limit - previous) return false;
-        byChunk.put(key, previous + bytes);
+        byChunk.put(key, (int) previous + bytes);
         remaining -= bytes;
         return true;
     }

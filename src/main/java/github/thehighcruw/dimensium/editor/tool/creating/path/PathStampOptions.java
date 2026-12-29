@@ -20,6 +20,12 @@ public final class PathStampOptions {
     private final float[] low = {0, 0, 0, 0, 0, 0, 1, 1, 1}, high = low.clone();
     private final boolean[] random = new boolean[3];
     private boolean enabled = true;
+    private boolean flipsEnabled = true;
+    private final boolean[] flips = new boolean[3];
+
+    private boolean hasFlips() {
+        return flipsEnabled && (flips[0] || flips[1] || flips[2]);
+    }
 
     public boolean enabled() {
         return enabled;
@@ -30,6 +36,7 @@ public final class PathStampOptions {
     }
 
     public boolean hasVariation() {
+        if (hasFlips()) return true;
         for (int i = 0; i < low.length; i++) {
             float neutral = i < 6 ? 0 : 1;
             if (random[i / 3] && (low[i] != neutral || high[i] != neutral)) return true;
@@ -48,6 +55,8 @@ public final class PathStampOptions {
 
     void restore(PathStampOptions saved) {
         enabled = saved.enabled;
+        flipsEnabled = saved.flipsEnabled;
+        System.arraycopy(saved.flips, 0, flips, 0, flips.length);
         radiusLimit = saved.radiusLimit;
         System.arraycopy(saved.angles, 0, angles, 0, angles.length);
         System.arraycopy(saved.low, 0, low, 0, low.length);
@@ -57,6 +66,8 @@ public final class PathStampOptions {
 
     String signature() {
         return enabled
+                + Arrays.toString(flips)
+                + flipsEnabled
                 + Arrays.toString(angles)
                 + Arrays.toString(random)
                 + Arrays.toString(low)
@@ -71,13 +82,23 @@ public final class PathStampOptions {
     public record Transform(Mat3DFloat rotation, Vec3DFloat scale, Vec3DFloat shift) {}
 
     public Transform sample(Mat3DFloat tangent, Vec3DInt shift, long seed) {
+        // Replaying the same point must reproduce every axis, even after toggling a different range.
+        return sample(tangent, shift, new Random(seed));
+    }
+
+    private Transform sample(Mat3DFloat tangent, Vec3DInt shift, Random rng) {
         float[] values = {0, 0, 0, 0, 0, 0, 1, 1, 1};
-        var rng = new Random(seed);
         for (int i = 0; i < 9; i++) {
             float t = rng.nextFloat();
             if (!enabled || !random[i / 3]) continue;
             values[i] = low[i] + t * (high[i] - low[i]);
-            if (i >= 3 && i < 6) values[i] = Math.max(-radiusLimit, Math.min(radiusLimit, values[i]));
+            if (i >= 3 && i < 6 && radiusLimit != Integer.MAX_VALUE)
+                values[i] = Math.max(0, Math.min(radiusLimit, values[i]));
+        }
+        if (enabled && flipsEnabled) {
+            for (int i = 0; i < 3; i++) {
+                if (rng.nextBoolean() && flips[i]) values[6 + i] *= -1;
+            }
         }
         var a = vec(angles, 0).plus(vec(values, 0));
         var rot = tangent.mul(Mat3DFloat.fromEulerDeg(a.x(), a.y(), a.z()));
@@ -94,13 +115,35 @@ public final class PathStampOptions {
         if (ImGui.collapsingHeader(I18n.format("dimensium.stamp.orientation")
                 + (enabled && hasVariation() ? " [x]" : "") + "###pathOrientation")) {
             ImGui.beginDisabled(!enabled);
+            if (ImGui.checkbox("##pathFlipEnabled", flipsEnabled)) {
+                state.remember();
+                flipsEnabled = !flipsEnabled;
+            }
+            ImGui.sameLine();
+            if (ImGui.collapsingHeader(
+                    I18n.format("dimensium.stamp.flip") + (hasFlips() ? " [x]" : "") + "###pathFlip")) {
+                ImGui.beginDisabled(!flipsEnabled);
+                for (int i = 0; i < 3; i++) {
+                    int axis = DimensiumConfig.mapAxis(i);
+                    if (ImGui.checkbox(
+                            I18n.format("dimensium.stamp.random_" + "xyz".charAt(i) + "_flip"), flips[axis])) {
+                        state.remember();
+                        flips[axis] = !flips[axis];
+                    }
+                }
+                ImGui.endDisabled();
+            }
             renderRanges(state, Integer.MAX_VALUE);
             ImGui.endDisabled();
         }
     }
 
     public void limitOffsets(int radius) {
-        radiusLimit = Math.min(radius, DimensiumConfig.stampOffsetLimit);
+        radiusLimit = Math.max(0, Math.min(radius, DimensiumConfig.stampOffsetLimit));
+        for (int i = 3; i < 6; i++) {
+            low[i] = Math.max(0, Math.min(radiusLimit, low[i]));
+            high[i] = Math.max(0, Math.min(radiusLimit, high[i]));
+        }
     }
 
     public void renderRanges(PathToolState state, int radius) {
@@ -118,7 +161,7 @@ public final class PathStampOptions {
                 int min = group == 0
                         ? -360
                         : group == 1
-                                ? state == null ? -radiusLimit : DimensiumConfig.pathPositionMin
+                                ? state == null ? 0 : DimensiumConfig.pathPositionMin
                                 : DimensiumConfig.pathScaleMin;
                 int max = group == 0
                         ? 360

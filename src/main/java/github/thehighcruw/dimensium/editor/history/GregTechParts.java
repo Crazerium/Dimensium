@@ -38,6 +38,19 @@ final class GregTechParts {
         OTHER
     }
 
+    // These meta pipes store connections and transient activity, with no portable inventory of their own.
+    // Match exact classes so that a subclass adding storage does not inherit the adapter.
+    static boolean structuralPipe(String type) {
+        return switch (type) {
+            case "tectech.thing.metaTileEntity.pipe.MTEPipeData",
+                    "tectech.thing.metaTileEntity.pipe.MTEPipeLaser",
+                    "tectech.thing.metaTileEntity.pipe.MTEPipeBEC",
+                    "gtnhlanth.common.beamline.MTEBeamlinePipe",
+                    "gregtech.common.tileentities.machines.multi.nanochip.MTEVacuumConveyorPipe" -> true;
+            default -> false;
+        };
+    }
+
     static Kind classify(Class<?> type) {
         for (Class<?> c = type; c != null; c = c.getSuperclass()) {
             var kind = known(c.getName());

@@ -42,6 +42,13 @@ public class PacketEditProgress implements IPacket {
         return packet;
     }
 
+    public static PacketEditProgress rollback(
+            int txId, boolean conflict, int remaining, int total, Vec3DInt nbtFailure) {
+        var packet = new PacketEditProgress(txId, conflict ? ROLLBACK_CONFLICT : ROLLED_BACK, remaining, total);
+        if (!conflict) packet.failure = nbtFailure;
+        return packet;
+    }
+
     public static PacketEditProgress nbtRejected(int txId, Vec3DInt failure) {
         var packet = rejected(txId, failure);
         packet.total = 4;
@@ -98,7 +105,7 @@ public class PacketEditProgress implements IPacket {
         completed = buf.readInt();
         total = buf.readInt();
         // Clients can still read rejections from servers predating the optional position.
-        failure = phase == REJECTED && buf.readableBytes() >= 12
+        failure = (phase == REJECTED || phase == ROLLED_BACK) && buf.readableBytes() >= 12
                 ? Vec3DInt.from(buf.readInt(), buf.readInt(), buf.readInt())
                 : null;
     }
@@ -112,8 +119,11 @@ public class PacketEditProgress implements IPacket {
             history.updateProgress(txId, CANCELLED, completed, total);
             history.updateProgress(txId, DONE, 0, total);
             history.finishEdit(txId, 0);
-            StatusBar.INSTANCE.showMessage(
-                    phase == ROLLED_BACK ? "dimensium.work.reverted" : "dimensium.work.revert_conflict");
+            if (phase == ROLLED_BACK && failure != null)
+                StatusBar.INSTANCE.showMessage("dimensium.work.nbt_reverted", failure.x(), failure.y(), failure.z());
+            else
+                StatusBar.INSTANCE.showMessage(
+                        phase == ROLLED_BACK ? "dimensium.work.reverted" : "dimensium.work.revert_conflict");
         } else if (phase == REJECTED || phase == REPLAYED) {
             boolean restored = missingHandle() > 0
                     && DimensiumConfig.recoverTileArchives

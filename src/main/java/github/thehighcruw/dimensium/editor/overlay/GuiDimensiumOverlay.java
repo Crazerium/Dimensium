@@ -616,7 +616,7 @@ public final class GuiDimensiumOverlay {
         if (cps.whenReady(() -> confirmClipboardPlacement(approximate))) return;
         if (cps.missingTiles > 0 && (!cps.allowPartial && !approximate || cps.offsets.isEmpty())) {
             StatusBar.INSTANCE.showMessage(
-                    cps.offsets.isEmpty() ? "dimensium.clipboard.empty" : "dimensium.clipboard.missingTiles",
+                    cps.offsets.isEmpty() ? "dimensium.clipboard.unavailable" : "dimensium.clipboard.missingTiles",
                     cps.missingTiles);
             return;
         }

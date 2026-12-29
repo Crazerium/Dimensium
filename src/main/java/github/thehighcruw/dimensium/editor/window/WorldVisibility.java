@@ -90,6 +90,23 @@ public final class WorldVisibility extends ToggleableWindow {
     }
 
     private boolean eyeInGlass;
+    private boolean shifted;
+    private float previousX, previousY, previousZ;
+
+    private void restoreProjection() {
+        if (!shifted) return;
+        shifted = false;
+        if (ActiveRenderInfo.objectX != 0 || ActiveRenderInfo.objectY != 0 || ActiveRenderInfo.objectZ != 0) return;
+        ActiveRenderInfo.objectX = previousX;
+        ActiveRenderInfo.objectY = previousY;
+        ActiveRenderInfo.objectZ = previousZ;
+    }
+
+    @SubscribeEvent
+    public void onFogColor(EntityViewRenderEvent.FogColors event) {
+        // Vanilla has finished sampling the old projection. The new one is computed after this event.
+        if (event.entity instanceof FreecamEntity) restoreProjection();
+    }
 
     private static int cell(double previous, double next, float partial) {
         return net.minecraft.util.MathHelper.floor_double(previous + (next - previous) * partial);
@@ -109,6 +126,10 @@ public final class WorldVisibility extends ToggleableWindow {
         if (ActiveRenderInfo.getBlockAtEntityViewpoint(mc.theWorld, eye, partial)
                         .getMaterial()
                 == Material.water) {
+            shifted = true;
+            previousX = ActiveRenderInfo.objectX;
+            previousY = ActiveRenderInfo.objectY;
+            previousZ = ActiveRenderInfo.objectZ;
             ActiveRenderInfo.objectX = 0;
             ActiveRenderInfo.objectY = 0;
             ActiveRenderInfo.objectZ = 0;
@@ -133,6 +154,7 @@ public final class WorldVisibility extends ToggleableWindow {
     }
 
     public void after(Minecraft mc) {
+        restoreProjection();
         if (current == null) return;
         if (current.getSkyRenderer() == HIDDEN || current.getSkyRenderer() == SKY) current.setSkyRenderer(originalSky);
         if (current.getCloudRenderer() == HIDDEN) current.setCloudRenderer(originalClouds);

@@ -33,13 +33,29 @@ public final class StampVoxels {
         private long remaining = DimensiumConfig.maxStampBlocks * 32L;
         private int placements = DimensiumConfig.maxStampBlocks;
 
+        private int candidate = -1;
+
+        // A rejected instance still costs scan time. Only accepted cells count towards the output limit.
+        public void beginInstance() {
+            candidate = 0;
+        }
+
+        public void commit(int cells) {
+            if (cells < 0 || cells > placements || cells > candidate) throw new Limit();
+            placements -= cells;
+            candidate = -1;
+        }
+
         public void scan(long cells) {
             if (cells < 0 || cells > remaining) throw new Limit();
             remaining -= cells;
         }
 
         public void emit() {
-            if (--placements < 0) throw new Limit();
+            if (candidate >= 0) {
+                scan(1);
+                if (++candidate > DimensiumConfig.maxStampBlocks) throw new Limit();
+            } else if (--placements < 0) throw new Limit();
         }
     }
 

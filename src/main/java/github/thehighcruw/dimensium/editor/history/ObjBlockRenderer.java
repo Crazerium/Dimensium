@@ -119,6 +119,7 @@ final class ObjBlockRenderer {
             if (type == 0
                     && !layers
                     && block != Blocks.grass
+                    && block.getMaterial() != net.minecraft.block.material.Material.glass
                     && block.getClass().getName().startsWith("net.minecraft.")) return false;
             for (int pass = 0; pass <= 1; pass++) {
                 if (!block.canRenderInPass(pass)) continue;

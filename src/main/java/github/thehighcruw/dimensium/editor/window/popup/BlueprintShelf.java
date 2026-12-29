@@ -14,7 +14,6 @@ import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.imgui.ToggleableWindow;
 import github.thehighcruw.dimensium.shared.InputHandler;
-import github.thehighcruw.dimensium.shared.SelectionState;
 import imgui.ImGui;
 import imgui.type.ImBoolean;
 import imgui.type.ImString;
@@ -64,7 +63,7 @@ public final class BlueprintShelf extends ToggleableWindow {
         captureBounds();
         if (visible) {
             File ready = BlueprintBrowserPopup.INSTANCE.isOpen() ? null : transfers.poll();
-            if (ready != null && !ClipboardPlacementState.INSTANCE.active && loadDropped(ready)) EditorActions.paste();
+            if (ready != null && !ClipboardPlacementState.INSTANCE.active) loadDropped(ready);
             refresh();
             renderSearch();
             BlueprintBrowserPopup.INSTANCE.prepareThumbnails();
@@ -208,20 +207,18 @@ public final class BlueprintShelf extends ToggleableWindow {
         }
     }
 
-    private boolean loadDropped(File file) {
+    private void loadDropped(File file) {
         try {
-            return BlueprintIO.load(file, 1000000).copyToClipboard(SelectionState.INSTANCE);
+            EditorActions.loadBlueprint(BlueprintIO.load(file, 1000000), true);
         } catch (Exception e) {
             transfers.failure(e);
-            return false;
         }
     }
 
     private void load() {
         if (selected.size() != 1) return;
         try {
-            if (BlueprintIO.load(selected.iterator().next()).copyToClipboard(SelectionState.INSTANCE))
-                ClipboardPlacementState.INSTANCE.cancel();
+            EditorActions.loadBlueprint(BlueprintIO.load(selected.iterator().next()), false);
         } catch (Exception e) {
             transfers.failure(e);
         }

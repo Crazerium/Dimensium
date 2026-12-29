@@ -65,6 +65,7 @@ public class ServerEditQueue {
         final boolean supportsProgress;
         boolean cancelRequested, placement;
         PlacementUndo undo;
+        Vec3DInt nbtFailure;
         int originalSize;
         final Map<int[], net.minecraft.tileentity.TileEntity> placedTiles = new java.util.IdentityHashMap<>();
 
@@ -78,11 +79,7 @@ public class ServerEditQueue {
             if (undo == null) report(PacketEditProgress.DONE, count);
             else
                 PacketHandler.CHANNEL.sendTo(
-                        new PacketEditProgress(
-                                txId,
-                                undo.conflict ? PacketEditProgress.ROLLBACK_CONFLICT : PacketEditProgress.ROLLED_BACK,
-                                undo.remaining,
-                                originalSize),
+                        PacketEditProgress.rollback(txId, undo.conflict, undo.remaining, originalSize, nbtFailure),
                         player);
         }
 
@@ -255,6 +252,7 @@ public class ServerEditQueue {
                 if (edit.ops.size() <= BLOCKS_PER_TICK) {
                     boolean ok = applyImmediately(edit.world, edit.tiles, edit.ops, edit.before, edit.batch);
                     if (!ok && edit.placement) {
+                        edit.nbtFailure = edit.batch.nbtFailure;
                         edit.undo = new PlacementUndo(0, 0, !edit.batch.restoreFailed);
                         edit.finish(0);
                         q.poll();
@@ -308,6 +306,7 @@ public class ServerEditQueue {
                 PerfTrace.begin("[SERVER] drainEdit cursor=" + edit.cursor + "/" + edit.ops.size());
                 stopAtCursor(edit);
                 PerfTrace.push("applyBlocks");
+                edit.batch.live = new ChunkTileUsage();
                 int start = edit.cursor;
                 long deadline = System.nanoTime() + 4000000L;
                 while (edit.cursor < edit.ops.size() && edit.cursor - start < 8192) {
@@ -476,7 +475,7 @@ public class ServerEditQueue {
             for (int i = 0; i < ops.size(); i++) {
                 if (!batch.canPlace(world, i, ops.get(i))) break;
                 last = i;
-                if (!write(world, tiles, ops.get(i), before[i][3], false, batch)) break;
+                if (!place(world, tiles, ops.get(i), before[i][3], false, batch)) break;
                 if (i == ops.size() - 1) {
                     if (!batch.crafting.resume(world, false, tiles.cpuHistory)) break;
                     if (ops.size() == before.length) batch.neighbors.finish(world);
@@ -519,6 +518,20 @@ public class ServerEditQueue {
 
     public static boolean replay(EntityPlayerMP player, List<int[]> ops) {
         return TileSnapshots.forPlayer(player).replay(player.worldObj, ops);
+    }
+
+    private static boolean place(
+            World world, TileSnapshots tiles, int[] op, int priorId, boolean fast, TileSnapshots.Batch batch) {
+        if (!write(world, tiles, op, priorId, fast, batch)) return false;
+        if (batch.rollingBack || op.length <= 5 || op[3] == 0 || TileSnapshots.forceReplace(op)) return true;
+        try {
+            if (batch.live.placed(world, op, batch.budget.limit)) return true;
+        } catch (RuntimeException | LinkageError error) {
+            Dimensium.logger.warn("Cannot measure placed tile at {}, {}, {}", op[0], op[1], op[2], error);
+        }
+        tiles.rejectBudget(op);
+        batch.nbtFailure = tiles.failurePosition();
+        return false;
     }
 
     private static boolean write(
@@ -649,6 +662,7 @@ public class ServerEditQueue {
 
     private static void failed(PendingEdit edit, boolean restoredCell) {
         if (edit.placement) {
+            edit.nbtFailure = edit.batch.nbtFailure;
             edit.undo = new PlacementUndo(edit.cursor, edit.linkedCount, restoredCell);
             edit.ops = edit.ops.subList(0, edit.cursor);
             edit.cancelRequested = false;
@@ -712,7 +726,7 @@ public class ServerEditQueue {
         int[] op = edit.ops.get(edit.cursor);
         if (!canContinue(edit, op)) return false;
         edit.affectedChunks.add(WorldUtils.packChunkKey(op[0] >> 4, op[2] >> 4));
-        if (!write(edit.world, edit.tiles, op, edit.before[edit.cursor][3], true, edit.batch)) {
+        if (!place(edit.world, edit.tiles, op, edit.before[edit.cursor][3], true, edit.batch)) {
             // Previous ticks may already be visible. Retain the completed prefix in history.
             failed(edit, write(edit.world, edit.tiles, edit.before[edit.cursor], op[3], false, edit.batch));
             return false;

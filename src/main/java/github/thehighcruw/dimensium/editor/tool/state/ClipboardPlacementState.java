@@ -228,11 +228,14 @@ public class ClipboardPlacementState
         }
         offsets = next;
         source = null;
-        allowPartial = false;
-        missingTiles = report.missing() + report.reset();
-        for (var positions : replacements.values()) missingTiles -= positions.size();
+        recountOmissions();
         rebuildPreview();
         return true;
+    }
+
+    private void recountOmissions() {
+        missingTiles = report.missing() + report.reset();
+        for (var positions : replacements.values()) missingTiles -= positions.size();
     }
 
     public boolean allReplaced() {
@@ -381,8 +384,7 @@ public class ClipboardPlacementState
         firstHandle = sel.firstTile;
         report.merge(sel.clipboardReport());
         refreshOmissions();
-        allowPartial = DimensiumConfig.partialByDefault();
-        missingTiles = report.missing() + report.reset();
+        recountOmissions();
     }
 
     static boolean validImportSize(Vec3DFloat size, boolean image, boolean volume, Vec3DInt original) {
@@ -399,8 +401,7 @@ public class ClipboardPlacementState
             if (BlueprintMaterials.rejected(o.handle())) report.add(o.registryName(), o.meta(), o.offset(), false);
             else kept.add(o);
         if (kept.size() == offsets.size()) return;
-        allowPartial = DimensiumConfig.partialByDefault();
-        missingTiles = report.missing() + report.reset();
+        recountOmissions();
         offsets = kept;
         source = null;
         rebuildPreview();

@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.window.viewport.world;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.editor.history.ArcLampPreview;
 import github.thehighcruw.dimensium.editor.history.MicroMaterialIcons;
 import github.thehighcruw.dimensium.editor.history.PartAccess;
 import github.thehighcruw.dimensium.editor.history.TileMaterial;
@@ -37,6 +38,7 @@ public abstract class PreviewBlockAccess implements IBlockAccess {
             if (!TileMaterial.shape(block)) renderer.renderBlockByRenderType(block, x, y, z);
             return;
         }
+        if (data.lampPose() >= 0 && ArcLampPreview.render(x, y, z, data.lampPose())) return;
         var parts = TileVisuals.INSTANCE.geometry(data);
         try {
             for (int i = 0; i < parts.size(); i++) {

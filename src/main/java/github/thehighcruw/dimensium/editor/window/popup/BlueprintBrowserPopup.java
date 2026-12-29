@@ -14,11 +14,9 @@ import github.thehighcruw.dimensium.editor.blueprint.BlueprintThumbnails;
 import github.thehighcruw.dimensium.editor.blueprint.BlueprintUsage;
 import github.thehighcruw.dimensium.editor.handler.EditorActions;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
-import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.shared.InputHandler;
-import github.thehighcruw.dimensium.shared.SelectionState;
 import imgui.ImGui;
 import imgui.ImVec2;
 import imgui.flag.ImGuiCol;
@@ -675,30 +673,17 @@ public class BlueprintBrowserPopup {
         try {
             var bp = dropped ? BlueprintIO.load(file, 1000000) : BlueprintIO.load(file);
             boolean preview = dropped && selectionCallback == null && !ClipboardPlacementState.INSTANCE.active;
-            if (preview) {
-                if (!bp.copyToClipboard(SelectionState.INSTANCE)) return false;
-                EditorActions.paste();
-            } else loadBlueprint(bp);
+            if (selectionCallback != null) {
+                Consumer<Blueprint> cb = selectionCallback;
+                selectionCallback = null;
+                cb.accept(bp);
+            } else if (!EditorActions.loadBlueprint(bp, preview)) return false;
             ImGui.closeCurrentPopup();
             close();
             return true;
         } catch (IOException | RuntimeException error) {
             transfers.failure(error);
             return false;
-        }
-    }
-
-    private void loadBlueprint(Blueprint bp) {
-        if (selectionCallback != null) {
-            Consumer<Blueprint> cb = selectionCallback;
-            selectionCallback = null;
-            cb.accept(bp);
-            return;
-        }
-        if (bp.copyToClipboard(SelectionState.INSTANCE)) {
-            ClipboardPlacementState.INSTANCE.cancel();
-        } else {
-            StatusBar.INSTANCE.showMessage("dimensium.clipboard.empty");
         }
     }
 }

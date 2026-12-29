@@ -144,7 +144,7 @@ final class MiExExport {
             var parts = new ArrayList<TileVisuals.Box>();
             var faces = new ArrayList<Integer>(6 * boxes.size());
             for (var b : boxes) {
-                for (int side = 0; side < 6; side++) faces.add(batch == null ? 0 : batch.face(b, side));
+                appendFaces(batch, b, faces);
                 parts.add(new TileVisuals.Box(
                         b.x() - ox,
                         b.y() - oy,
@@ -167,6 +167,27 @@ final class MiExExport {
         regions.computeIfAbsent(key(x >> 9, z >> 9), k -> new LinkedHashMap<>())
                 .computeIfAbsent(key(x >> 4, z >> 4), k -> new ArrayList<>())
                 .add(new Cell(x, y, z, id, data, biome));
+    }
+
+    static void appendFaces(ObjBatch batch, TileVisuals.Box box, List<Integer> target) {
+        int[] sides = batch == null ? null : batch.faces.get(box);
+        int common = 0;
+        if (sides != null) {
+            for (int sprite : sides) {
+                if (sprite == 0) continue;
+                if (common == 0) common = sprite;
+                else if (common != sprite) {
+                    common = 0;
+                    break;
+                }
+            }
+        }
+        // A renderer may omit occluded faces. Reuse an unambiguous material before falling back to RGB.
+        for (int side = 0; side < 6; side++) {
+            int sprite = sides == null ? 0 : sides[side];
+            if (sprite == 0 && sides != null) sprite = sides[side ^ 1];
+            target.add(sprite == 0 ? common : sprite);
+        }
     }
 
     void write(Path folder) throws IOException {

@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.history;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
@@ -424,6 +425,64 @@ public class SelectionExportTest {
         assertEquals(32 | 4, batch.hidden.get(left).intValue());
         assertEquals(16 | 2 | 4, batch.hidden.get(lower).intValue());
         assertEquals(16 | 1 | 4, batch.hidden.get(upper).intValue());
+    }
+
+    @Test
+    public void connectedGlassRequiresMatchingTouchingMicroParts() {
+        var right = new TileVisuals.Box(4, 4, 2, 16, 12, 6, "glass", 1, -1);
+        var left = new TileVisuals.Box(0, 4, 2, 8, 12, 6, "glass", 1, -1);
+        assertTrue(PartAccess.connects(right, left, 1, 0, 0));
+        assertFalse(PartAccess.connects(right, left, -1, 0, 0));
+        assertFalse(PartAccess.connects(right, new TileVisuals.Box(1, 4, 2, 8, 12, 6, "glass", 1, -1), 1, 0, 0));
+        assertFalse(PartAccess.connects(right, new TileVisuals.Box(0, 4, 2, 8, 12, 6, "glass", 2, -1), 1, 0, 0));
+        assertFalse(PartAccess.connects(right, new TileVisuals.Box(0, 4, 3, 8, 12, 6, "glass", 1, -1), 1, 0, 0));
+    }
+
+    @Test
+    public void portableMaterialsUseRenderedFacesAndPreserveMissingSides() {
+        var batch = new ObjBatch();
+        var box = new TileVisuals.Box(0, 0, 0, 16, 16, 16, "", 0, 0);
+        batch.faces.put(box, new int[] {1, 2, 0, 0, 0, 0});
+        float[] vertices = {0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 1, 0, 1, 0, 0, 1};
+        batch.polygons.add(new ObjBatch.Polygon("blocks", 5, vertices));
+        batch.polygons.add(new ObjBatch.Polygon("blocks", 7, vertices));
+        var small = vertices.clone();
+        small[5] = .1f;
+        batch.polygons.add(new ObjBatch.Polygon("blocks", 8, small));
+        batch.useRenderedFaces(box, 1);
+        assertEquals(7, batch.face(box, 3));
+        assertEquals(2, batch.face(box, 1));
+        assertEquals(0, batch.face(box, 2));
+        var sides = new java.util.ArrayList<Integer>();
+        MiExExport.appendFaces(batch, box, sides);
+        assertEquals(java.util.Arrays.asList(1, 2, 7, 7, 0, 0), sides);
+        batch.faces.put(box, new int[] {0, 0, 0, 6, 0, 0});
+        sides.clear();
+        MiExExport.appendFaces(batch, box, sides);
+        assertEquals(java.util.Collections.nCopies(6, 6), sides);
+        assertEquals(3, WirePreview.connections(1 | 2 << 6 | 4 << 12));
+    }
+
+    @Test
+    public void adjoiningHostsRequireFullOpaqueCoverageOnTheOppositePlane() {
+        var full = new TileVisuals.Box(0, 0, 0, 16, 16, 16, "a", 0, 0);
+        var upper = new TileVisuals.Box(0, 8, 0, 1, 16, 16, "b", 0, 0);
+        var lower = new TileVisuals.Box(0, 0, 0, 1, 8, 16, "c", 0, 0);
+        var parts = java.util.Arrays.asList(lower, upper);
+        var partial = ObjSubfaces.occupancy(parts, b -> b == lower);
+        var half = new TileVisuals.Box(12, 0, 0, 16, 8, 16, "a", 0, 0);
+        assertFalse(partial.covers(5, full));
+        assertTrue(partial.covers(5, half));
+        assertFalse(partial.covers(4, full));
+        var batch = new ObjBatch();
+        batch.boxes.add(half);
+        var neighbours = new ObjSubfaces[6];
+        neighbours[5] = partial;
+        ObjSubfaces.cull(batch, 0, batch.boxes, b -> true, 0, neighbours);
+        assertEquals(32, batch.hidden.get(half).intValue());
+        var covered = ObjSubfaces.occupancy(parts, b -> true);
+        assertTrue(covered.covers(5, full));
+        assertFalse(covered.covers(4, full));
     }
 
     @Test

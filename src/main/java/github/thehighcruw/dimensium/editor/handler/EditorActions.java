@@ -9,6 +9,7 @@ import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.DimensiumEditorMode;
+import github.thehighcruw.dimensium.editor.blueprint.Blueprint;
 import github.thehighcruw.dimensium.editor.freecam.CameraTarget;
 import github.thehighcruw.dimensium.editor.history.ClientEditHistory;
 import github.thehighcruw.dimensium.editor.history.SourceGuard;
@@ -328,6 +329,30 @@ public final class EditorActions {
         });
     }
 
+    public static boolean loadBlueprint(Blueprint blueprint, boolean pasteNow) {
+        var unavailable = new SelectionState();
+        if (!blueprint.copyToClipboard(SelectionState.INSTANCE, unavailable)) {
+            StatusBar.INSTANCE.showMessage("dimensium.clipboard.empty");
+            return false;
+        }
+        ClipboardPlacementState.INSTANCE.cancel();
+        if (unavailable.clipboard != null) previewClipboard(unavailable);
+        else if (pasteNow) paste();
+        return true;
+    }
+
+    public static void previewClipboard(SelectionState sel) {
+        var placement = ClipboardPlacementState.INSTANCE;
+        placement.start(sel, CameraTarget.pastePosition(sel.clipDim), Minecraft.getMinecraft().theWorld);
+        if (placement.missingTiles > 0)
+            StatusBar.INSTANCE.showMessage(
+                    placement.offsets.isEmpty()
+                            ? "dimensium.clipboard.unavailable"
+                            : "dimensium.clipboard.missingTiles",
+                    placement.missingTiles);
+        else StatusBar.INSTANCE.showMessage("dimensium.clipboard.place");
+    }
+
     public static void paste() {
         ClipboardPlacementState placement = ClipboardPlacementState.INSTANCE;
         if (placement.active) {
@@ -336,10 +361,7 @@ public final class EditorActions {
         }
         SelectionState sel = SelectionState.INSTANCE;
         if (sel.clipboard == null || sel.clipboard.isEmpty()) return;
-        placement.start(sel, CameraTarget.pastePosition(sel.clipDim), Minecraft.getMinecraft().theWorld);
-        if (placement.missingTiles > 0)
-            StatusBar.INSTANCE.showMessage("dimensium.clipboard.missingTiles", placement.missingTiles);
-        else StatusBar.INSTANCE.showMessage("dimensium.clipboard.place");
+        previewClipboard(sel);
     }
 
     public static void drain() {
