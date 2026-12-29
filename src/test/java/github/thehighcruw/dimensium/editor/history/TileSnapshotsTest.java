@@ -7,6 +7,7 @@ package github.thehighcruw.dimensium.editor.history;
 import static org.junit.Assert.*;
 
 import github.thehighcruw.dimensium.shared.BlockColorCache;
+import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 import org.junit.Test;
@@ -230,7 +231,54 @@ public class TileSnapshotsTest {
         tag.setString("owner", "");
         items.appendTag(new NBTTagCompound());
         assertNull(SecurityDevices.snapshot(type, tag, false));
-        assertFalse(SecurityDevices.supported(SecurityDevices.PREFIX + "SecureDoor"));
+        assertTrue(SecurityDevices.supported(SecurityDevices.DOOR));
+        assertNull(SecurityDevices.snapshot(SecurityDevices.DOOR, tag, true));
+        tag.removeTag("Items");
+        tag.setString("owner", "owner");
+        assertNull(SecurityDevices.snapshot(SecurityDevices.DOOR, tag, false));
+        tag.removeTag("owner");
+        tag.setString("password", "secret");
+        assertNull(SecurityDevices.snapshot(SecurityDevices.DOOR, tag, false));
+        assertNull(SecurityDevices.defaultType("pcl.opensecurity.blocks.BlockSecurityDoor"));
+    }
+
+    @Test
+    public void secureDoorHalvesRequireOneCompleteUprightPairPerInstance() {
+        var pairs = new SecurityDevices.DoorPairs();
+        var src = Vec3DInt.ZERO;
+        var top = Vec3DInt.from(0, 1, 0);
+        var dst = Vec3DInt.from(-2, 43, 5);
+        var upper = Vec3DInt.from(-2, 44, 5);
+        assertFalse(pairs.add(src, dst, 0, 1, 2, false));
+        assertTrue(pairs.add(src, dst, 0, 1, 1, false));
+        assertEquals(dst, pairs.incomplete());
+        assertTrue(pairs.add(top, upper, 8, 1, 1, false));
+        assertNull(pairs.incomplete());
+        assertFalse(pairs.add(top, upper, 8, 1, 1, false));
+        assertTrue(pairs.add(src, dst, 0, 2, 1, false));
+        assertNotNull(pairs.incomplete());
+        assertEquals(6, SecurityDevices.doorMeta(4, new TileTransform(1)));
+        assertEquals(9, SecurityDevices.doorMeta(8, new TileTransform(1)));
+    }
+
+    @Test
+    public void authorizedStructuralPipesKeepCoversAndRecalculateNetworkState() {
+        var tag = new NBTTagCompound();
+        tag.setString("id", "pipe");
+        tag.setInteger("mID", 301);
+        tag.setBoolean("eActive", true);
+        tag.setIntArray("mCoverSides", new int[] {0, 0, 0, 0, 2, 1});
+        tag.setIntArray("mCoverData", new int[] {0, 0, 0, 0, 3, 4});
+        String type = GregTechParts.PIPE + "#STRUCTURAL_PIPE:tectech.thing.metaTileEntity.pipe.MTEPipeLaser";
+        var copy = MachineSnapshot.capture(tag, type);
+        assertNotNull(copy);
+        assertFalse(copy.hasKey("eActive"));
+        assertFalse(MachineSnapshot.allowed("gt:pipe", "gt:pipe", type, tag));
+        assertTrue(MachineSnapshot.allowed("gt:pipe@301", "gt:pipe", type, tag));
+        GregTechParts.turn(copy, new TileTransform(1), GregTechParts.Kind.STRUCTURAL_PIPE);
+        assertArrayEquals(new int[] {0, 0, 0, 0, 1, 2}, copy.getIntArray("mCoverSides"));
+        assertArrayEquals(new int[] {0, 0, 0, 0, 4, 3}, copy.getIntArray("mCoverData"));
+        assertFalse(GregTechParts.retainedPipe(copy, tag));
     }
 
     @Test

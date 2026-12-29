@@ -56,6 +56,7 @@ final class ObjBlockRenderer {
                 /* retain colour */
             }
         }
+        textures.itemFallback(sides, block, meta);
         for (int i = start; i < boxes.size(); i++) textures.assign(boxes.get(i), sides, crossed);
     }
 

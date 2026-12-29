@@ -36,6 +36,23 @@ title: Fork updates
 | 0.27.0 | Special block settings, bulk gap replacement, diagonal Stack, scaled stamps and additional model export options. |
 | 0.28.0 | Chunk NBT limits, force mode permissions, spacing for transformed stamps and improved part previews and export. |
 | 0.29.0 | Existing chunk data checks, blueprint repair, Path flips, framed wire previews and cross-block LittleTiles face removal. |
+| 0.30.0 | Same-chunk moves, Anvil size checks, per-copy conflicts in Stamp and Path, special blocks and export improvements. |
+
+## Changes in 0.30.0
+
+### Moving blocks with saved data
+
+- Move counts each vacated tile once in its original chunk. A move that temporarily exceeds the tile budget runs the affected tile changes together and checks the result before accepting the group. The existing per-edit input limit and the configurable uncompressed tile limit still apply.
+- For tile writes on Anvil servers, the editor allows space for terrain, entities, scheduled ticks and extra Forge data seen at load or save. Dense chunks are checked with the Anvil serializer and zlib, with 32 KiB reserved below the region storage limit. A failed check stops the write and uses the existing rollback path. Other storage formats keep the raw tile budget. Changes by mods after the check can still grow a chunk.
+- In Stamp and Path, two saved blocks landing in one cell now skip that copy and report how many were skipped. The scan limit still applies. A retry notice after the server requests missing tile data now respects sticky warnings.
+- OpenSecurity doors must be complete, upright, unlocked and unowned. Rotation and reflection preserve facing and hinge. The editor rejects either half alone. Passwords and owners stay protected.
+- With explicit operator permission for an exact GregTech pipe ID, supported data, beam, laser and conveyor pipes can retain their covers. Rotating covers also handles legacy six-side arrays. Active network state is recalculated.
+
+### Previews and export
+
+- ProjectRed jacketed wire previews use the installed wire and jacket geometry when available. Forge Multipart and LittleTiles can use neighbouring matching materials for connected textures. Light from a multipart lamp is assigned to the emitting part when its geometry can be identified.
+- Texture capture can read generated sprites from the live atlas when frame data and PNG resources are unavailable. MiEx can recover missing faces from individual rendered parts. In `variants.json`, `fallbackFaces` counts faces still using a colour because no texture could be recovered.
+- Optimised OBJ export removes matching, opposite opaque triangles and fully backed flat surfaces of complex LittleTiles cutouts. A partial overlap or a sloping face alone does not establish full coverage.
 
 ## Changes in 0.29.0
 

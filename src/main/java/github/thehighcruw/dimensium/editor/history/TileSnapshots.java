@@ -463,6 +463,10 @@ public final class TileSnapshots {
                         || DecorativeTiles.extract(block, entry.getCompoundTag("data")) == null)) return null;
         int meta = entry.getInteger("meta");
         if (!block.hasTileEntity(meta)) return null;
+        if (SecurityDevices.supported(type)) {
+            var payload = entry.getCompoundTag("data");
+            if (!payload.equals(SecurityDevices.snapshot(type, payload, false))) return null;
+        }
         if (FLOWER_POT.equals(type)
                 && entry.getCompoundTag("data").hasKey("Plant")
                 && !net.minecraft.item.Item.itemRegistry.containsKey(
@@ -696,6 +700,12 @@ public final class TileSnapshots {
         boolean verifyWrites, restoreFailed, rollingBack;
         Vec3DInt nbtFailure;
         ChunkTileUsage live = new ChunkTileUsage();
+        final java.util.Set<Long> groupedChunks = new java.util.HashSet<>();
+
+        boolean grouped(int[] op) {
+            return !groupedChunks.isEmpty() && groupedChunks.contains(ChunkTileUsage.key(op[0], op[2]));
+        }
+
         final ChunkNbtBudget budget = ChunkNbtBudget.configured();
         private boolean trusted;
         private GameProfile actor;
@@ -731,6 +741,7 @@ public final class TileSnapshots {
         final Map<Integer, LinkedRotation> rotations = new HashMap<>();
         final Map<Integer, MachineLinks> stampBuses = new HashMap<>();
         Vec3DInt failure;
+        final SecurityDevices.DoorPairs doors = new SecurityDevices.DoorPairs();
         final MachineLinks machineLinks = new MachineLinks();
         final MachineLinks sourceBuses = new MachineLinks();
         final CraftingTransfer crafting = new CraftingTransfer();
@@ -768,6 +779,8 @@ public final class TileSnapshots {
                     Long ticks = counters.get(op[5]);
                     if (ticks != null && tag.hasKey("mTotalRunTime", 4)) tag.setLong("mTotalRunTime", ticks);
                 });
+            failure = doors.incomplete();
+            if (failure != null) return false;
             failure = devices.finish();
             boundItem = failure != null;
             if (boundItem) return false;
@@ -794,7 +807,7 @@ public final class TileSnapshots {
         }
 
         boolean linked() {
-            return !machines.isEmpty() || sources.linked() || destinations.linked();
+            return !groupedChunks.isEmpty() || !machines.isEmpty() || sources.linked() || destinations.linked();
         }
 
         // Group all participating positions, including any previously linked blocks being overwritten.
@@ -808,7 +821,10 @@ public final class TileSnapshots {
             for (int i = 0; i < ops.size(); i++) {
                 int[] row = ops.get(i);
                 Vec3DInt position = Vec3DInt.from(row[0], row[1], row[2]);
-                if (machines.contains(position) || sources.contains(position) || destinations.contains(position)) {
+                if (machines.contains(position)
+                        || sources.contains(position)
+                        || destinations.contains(position)
+                        || (row.length > 5 || before[i].length > 5) && grouped(row)) {
                     needsAir.set(next, needsAir.get(i));
                     ops.set(next, row);
                     before[next++] = before[i];
@@ -872,6 +888,12 @@ public final class TileSnapshots {
                 }
                 transformed.put(op, copy);
                 return true;
+            }
+            if (SecurityDevices.DOOR.equals(state.type)) {
+                int transform = TileTransform.orthogonal(code);
+                if (!doors.add(state.pos, Vec3DInt.from(op[0], op[1], op[2]), state.meta, group, transform, before))
+                    return false;
+                if (!before) mounts.put(op, SecurityDevices.doorMeta(state.meta, new TileTransform(transform)));
             }
             if (before && LampFixture.directional(state.type)) lightSources.add(Vec3DInt.from(op[0], op[1], op[2]));
             // Recreate Data Blocks even on replacement so a copy cannot inherit a live OC address.
@@ -1148,6 +1170,8 @@ public final class TileSnapshots {
                 return null;
             }
             failedOperation = budget.overflow(batch.transformed, batch.live, world);
+            if (failedOperation == null && !batch.rollingBack)
+                failedOperation = batch.live.finishPlan(before, ops, budget.limit, batch.groupedChunks);
             if (failedOperation != null) {
                 budgetFailure = true;
                 return null;

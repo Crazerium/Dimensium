@@ -477,6 +477,7 @@ public class ServerEditQueue {
                 last = i;
                 if (!place(world, tiles, ops.get(i), before[i][3], false, batch)) break;
                 if (i == ops.size() - 1) {
+                    if (!verifyGrouped(world, tiles, ops, batch)) break;
                     if (!batch.crafting.resume(world, false, tiles.cpuHistory)) break;
                     if (ops.size() == before.length) batch.neighbors.finish(world);
                     return true;
@@ -520,10 +521,33 @@ public class ServerEditQueue {
         return TileSnapshots.forPlayer(player).replay(player.worldObj, ops);
     }
 
+    // A move can place its destinations before vacating its sources. Only the final state
+    // of a group written in the same tick can reach disk. A failed check rolls back the group.
+    private static boolean verifyGrouped(World world, TileSnapshots tiles, List<int[]> ops, TileSnapshots.Batch batch) {
+        if (batch.groupedChunks.isEmpty()) return true;
+        var seen = new HashSet<Long>();
+        for (int[] op : ops) {
+            if (!batch.grouped(op) || !seen.add(ChunkTileUsage.key(op[0], op[2]))) continue;
+            try {
+                if (batch.live.verify(world, op, batch.budget.limit)) continue;
+            } catch (RuntimeException | LinkageError error) {
+                Dimensium.logger.warn("Cannot verify moved tiles at {}, {}, {}", op[0], op[1], op[2], error);
+            }
+            tiles.rejectBudget(op);
+            batch.nbtFailure = tiles.failurePosition();
+            return false;
+        }
+        return true;
+    }
+
     private static boolean place(
             World world, TileSnapshots tiles, int[] op, int priorId, boolean fast, TileSnapshots.Batch batch) {
         if (!write(world, tiles, op, priorId, fast, batch)) return false;
-        if (batch.rollingBack || op.length <= 5 || op[3] == 0 || TileSnapshots.forceReplace(op)) return true;
+        if (batch.rollingBack || batch.grouped(op)) return true;
+        if (op.length <= 5 || op[3] == 0 || TileSnapshots.forceReplace(op)) {
+            batch.live.removed(op);
+            return true;
+        }
         try {
             if (batch.live.placed(world, op, batch.budget.limit)) return true;
         } catch (RuntimeException | LinkageError error) {

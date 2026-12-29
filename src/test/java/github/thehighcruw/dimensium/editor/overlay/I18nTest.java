@@ -17,6 +17,13 @@ public class I18nTest {
     public org.junit.rules.TemporaryFolder temp = new org.junit.rules.TemporaryFolder();
 
     @Test
+    public void retryAfterRecoveringDataAndSkippedCopiesRemainWarnings() {
+        assertTrue(StatusBar.isWarning("dimensium.work.tile_retry"));
+        assertTrue(StatusBar.isWarning("dimensium.stamp.overlap"));
+        assertFalse(StatusBar.isWarning("dimensium.work.finished"));
+    }
+
+    @Test
     public void templatesAreExportedOnceAndNeverOverwriteUserChanges() throws Exception {
         var dir = temp.newFolder().toPath().resolve("lang");
         I18n.exportDefaults(dir);

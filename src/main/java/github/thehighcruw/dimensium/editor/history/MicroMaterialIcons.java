@@ -50,6 +50,25 @@ public final class MicroMaterialIcons {
         }
     }
 
+    private net.minecraft.item.ItemStack stack() {
+        try {
+            return (net.minecraft.item.ItemStack)
+                    material.getClass().getMethod("getItem").invoke(material);
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException missing) {
+            return null;
+        }
+    }
+
+    public IIcon itemIcon(boolean blocks) {
+        try {
+            var item = stack();
+            if (item == null || item.getItem() == null || (item.getItemSpriteNumber() == 0) != blocks) return null;
+            return item.getItem().getIcon(item, 0);
+        } catch (RuntimeException | LinkageError unavailable) {
+            return null;
+        }
+    }
+
     private IIcon tryIcon(int side) {
         try {
             var sprite = (IIcon) icon.invoke(material, side);
@@ -65,7 +84,7 @@ public final class MicroMaterialIcons {
         for (int face = 0; face < 6; face++) {
             if (face != side && (sprite = tryIcon(face)) != null) return sprite;
         }
-        return null;
+        return itemIcon(true);
     }
 
     public int color(int side, IBlockAccess world, int x, int y, int z) {
@@ -78,7 +97,9 @@ public final class MicroMaterialIcons {
 
     public int average() {
         for (int side = 0; side < 6; side++) {
-            if (!(icon(side) instanceof TextureAtlasSprite sprite)) continue;
+            var face = icon(side);
+            if (face == null) face = itemIcon(false);
+            if (!(face instanceof TextureAtlasSprite sprite)) continue;
             try {
                 if (sprite.getFrameCount() == 0) continue;
                 int[] pixels = sprite.getFrameTextureData(0)[0];
@@ -86,6 +107,15 @@ public final class MicroMaterialIcons {
                 if (rgb >= 0) return rgb;
             } catch (RuntimeException | LinkageError unavailable) {
                 // Some atlas sprites discard CPU data after upload.
+            }
+        }
+        if (icon(0) instanceof TextureAtlasSprite sprite) {
+            try {
+                var image = AtlasPixels.read(sprite, false);
+                if (image != null)
+                    return average(image.getRGB(0, 0, image.getWidth(), image.getHeight(), null, 0, image.getWidth()));
+            } catch (RuntimeException | LinkageError unsupported) {
+                return -1;
             }
         }
         return -1;

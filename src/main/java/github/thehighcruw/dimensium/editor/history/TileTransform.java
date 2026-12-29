@@ -205,7 +205,7 @@ public final class TileTransform {
         return result;
     }
 
-    private boolean reflected() {
+    boolean reflected() {
         int parity = Integer.bitCount(signs);
         for (int a = 0; a < 3; a++) for (int b = a + 1; b < 3; b++) if (axes[a] > axes[b]) parity++;
         return (parity & 1) != 0;

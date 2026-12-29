@@ -108,7 +108,8 @@ public final class StatusBar {
                 || key.contains("special_transform")
                 || key.contains("tile_archive")
                 || switch (key) {
-                    case "dimensium.terrain.blocked",
+                    case "dimensium.work.tile_retry",
+                            "dimensium.terrain.blocked",
                             "dimensium.terrain.full",
                             "dimensium.terrain.refused",
                             "dimensium.work.cpu_at",

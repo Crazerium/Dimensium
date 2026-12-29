@@ -94,7 +94,7 @@ public record PartAccess(
     }
 
     private IIcon connected(IIcon icon, int side) {
-        if (icon == null || CTM == null || part == null) return icon;
+        if (icon == null || CTM == null || part == null || "missingno".equals(icon.getIconName())) return icon;
         try {
             var result = (IIcon) CTM.invoke(null, icon, material, this, at.x(), at.y(), at.z(), side);
             if (result != null && !"missingno".equals(result.getIconName())) return result;
@@ -107,12 +107,8 @@ public record PartAccess(
     private boolean host(int x, int y, int z) {
         int dx = x - at.x(), dy = y - at.y(), dz = z - at.z();
         if (dx == 0 && dy == 0 && dz == 0) return true;
-        if (part == null
-                || neighbours == null
-                || material.getMaterial() != net.minecraft.block.material.Material.glass
-                || Math.abs(dx) > 1
-                || Math.abs(dy) > 1
-                || Math.abs(dz) > 1) return false;
+        if (part == null || neighbours == null || Math.abs(dx) > 1 || Math.abs(dy) > 1 || Math.abs(dz) > 1)
+            return false;
         var adjacent = neighbours.apply(Vec3DInt.from(x, y, z));
         if (adjacent == null) return false;
         for (var other : adjacent.parts()) if (connects(part, other, dx, dy, dz)) return true;

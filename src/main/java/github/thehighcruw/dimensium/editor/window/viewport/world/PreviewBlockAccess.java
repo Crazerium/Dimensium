@@ -44,8 +44,10 @@ public abstract class PreviewBlockAccess implements IBlockAccess {
             for (int i = 0; i < parts.size(); i++) {
                 var box = parts.get(i);
                 var wire = box.wire();
-                if (wire != null && wire.render(x, y, z)) i += wire.boxes() - 1;
-                else draw(renderer, x, y, z, box);
+                if (wire != null && wire.render(x, y, z)) {
+                    for (var cover : wire.covers()) draw(renderer, x, y, z, cover);
+                    i += wire.boxes() - 1;
+                } else draw(renderer, x, y, z, box);
             }
         } finally {
             renderer.setRenderBounds(0, 0, 0, 1, 1, 1);
@@ -73,12 +75,14 @@ public abstract class PreviewBlockAccess implements IBlockAccess {
                 int side = face.side();
                 var icon = sprites[side];
                 if (icon == null) {
-                    icon = access.icon(side);
+                    icon = custom == null ? null : custom.icon(side);
+                    if (icon == null) icon = access.icon(side);
                     if (icon == null) icon = Blocks.stone.getIcon(side, 0);
                     sprites[side] = icon;
                 }
                 float shade = (side == 0 ? .5f : side == 1 ? 1f : side < 4 ? .8f : .6f) / 255;
-                t.setColorOpaque_F(((color >> 16) & 255) * shade, ((color >> 8) & 255) * shade, (color & 255) * shade);
+                int tint = custom == null ? color : custom.color(side, this, x, y, z);
+                t.setColorOpaque_F(((tint >> 16) & 255) * shade, ((tint >> 8) & 255) * shade, (tint & 255) * shade);
                 // The caller owns a GL_QUADS batch. Repeat the last vertex of each triangle.
                 for (int i = 0; i < 4; i++) {
                     var p = face.vertex(i);

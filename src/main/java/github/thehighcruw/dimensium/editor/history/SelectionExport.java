@@ -121,7 +121,26 @@ public final class SelectionExport {
                             && visual != null
                             && tile != null
                             && (visual.itemMeta() >= 0 || MultipartTiles.isMultipart(tile.getClass()))) {
+                        int host = textures.light();
+                        boolean splitLight = host > 0
+                                && MultipartTiles.isMultipart(tile.getClass())
+                                && visual.parts().size() > 1;
+                        if (splitLight) textures.light(0);
                         nativeModel = renderer.capture(block, at, relative, hidden);
+                        if (splitLight) {
+                            textures.light(host);
+                            if (nativeModel) {
+                                int[] values = new int[visual.parts().size()];
+                                for (int j = 0; j < values.length; j++) {
+                                    var piece = visual.parts().get(j);
+                                    Block part = Block.getBlockFromName(piece.material());
+                                    values[j] = partLight(
+                                            piece, part, new PartAccess(world, at, part, piece.meta()), at, host);
+                                }
+                                textures.batch.lightParts(
+                                        textures, polygonStart, visual.parts(), values, host, x, y, z);
+                            }
+                        }
                         if (nativeModel && region == null) return;
                     }
                     if (visual != null) {
@@ -131,8 +150,9 @@ public final class SelectionExport {
                         if (visual.lampPose() >= 0) parts = TileVisuals.INSTANCE.geometry(visual);
                         if (tile != null && MultipartTiles.isMultipart(tile.getClass()))
                             parts = WirePreview.thumbnail(parts);
-                        boolean micro =
-                                tile != null && tile.getClass().getName().equals(TileSnapshots.LITTLE);
+                        boolean micro = tile != null
+                                && (TileSnapshots.LITTLE.equals(tile.getClass().getName())
+                                        || MultipartTiles.isMultipart(tile.getClass()));
                         var nearby = new java.util.HashMap<Vec3DInt, TileVisuals.Visual>();
                         java.util.function.Function<Vec3DInt, TileVisuals.Visual> adjacentParts = pos -> {
                             if (!nearby.containsKey(pos)) {
@@ -140,8 +160,9 @@ public final class SelectionExport {
                                 if (world.blockExists(pos.x(), pos.y(), pos.z())) {
                                     var neighbour = world.getTileEntity(pos.x(), pos.y(), pos.z());
                                     if (neighbour != null
-                                            && TileSnapshots.LITTLE.equals(
-                                                    neighbour.getClass().getName()))
+                                            && (TileSnapshots.LITTLE.equals(
+                                                            neighbour.getClass().getName())
+                                                    || MultipartTiles.isMultipart(neighbour.getClass())))
                                         other = TileVisuals.describe(neighbour);
                                 }
                                 nearby.put(pos, other);
@@ -155,17 +176,7 @@ public final class SelectionExport {
                                     ? new PartAccess(world, at, part, b.meta(), b, adjacentParts)
                                     : null;
                             if (access != null && (tint < 0 || tint == 0xffffff)) tint = access.color();
-                            if (micro || b.wire() != null) {
-                                int light = 0;
-                                if (access != null) {
-                                    try {
-                                        light = part.getLightValue(access, at.x(), at.y(), at.z());
-                                    } catch (RuntimeException | LinkageError unsupported) {
-                                        light = part.getLightValue();
-                                    }
-                                }
-                                textures.light(light);
-                            }
+                            if (micro || b.wire() != null) textures.light(partLight(b, part, access, at, 0));
                             int rgb = tint < 0 || tint == 0xffffff ? color(part, b.meta()) : tint;
                             if (tile != null
                                     && tile.getClass().getName().startsWith("mods.railcraft.common.blocks.signals."))
@@ -210,6 +221,8 @@ public final class SelectionExport {
                                         for (int side = 0; side < 6; side++)
                                             faces[side] = textures.sprite(
                                                     icons.icon(side), icons.color(side, world, at.x(), at.y(), at.z()));
+                                        if (java.util.Arrays.stream(faces).allMatch(id -> id == 0))
+                                            java.util.Arrays.fill(faces, textures.item(icons.itemIcon(false)));
                                         textures.assign(box, faces, false);
                                     }
                                 } else textures.capture(box, part, b.meta(), tint, access);
@@ -239,8 +252,11 @@ public final class SelectionExport {
                         }
                     }
                     if (region != null) {
-                        if (nativeModel && boxes.size() == start + 1)
-                            textures.batch.useRenderedFaces(boxes.get(start), polygonStart);
+                        if (nativeModel) {
+                            boolean multiple = boxes.size() > start + 1;
+                            for (int i = start; i < boxes.size(); i++)
+                                textures.batch.useRenderedFaces(boxes.get(i), polygonStart, multiple);
+                        }
                         var biome = world.getBiomeGenForCoords(at.x(), at.z());
                         region.sampleBiome(biome, at.x(), at.y(), at.z());
                         region.add(
@@ -383,7 +399,10 @@ public final class SelectionExport {
             }
 
             if (box.mesh() != null && !box.mesh().triangles().isEmpty()) {
+                var removed = textures == null ? null : textures.hiddenTriangles.get(box);
+                int triangle = 0;
                 for (var face : box.mesh().triangles()) {
+                    if (removed != null && removed.get(triangle++)) continue;
                     int texture = textures.face(box, face.side());
                     String material = texture == 0 ? "c" + rgb : "t" + texture;
                     if (!previous.equals(material)) obj.write("usemtl " + material + "\n");
@@ -457,6 +476,21 @@ public final class SelectionExport {
     }
 
     private static final TileVisuals.Box FULL = new TileVisuals.Box(0, 0, 0, 16, 16, 16, "", 0, 0);
+
+    private static int partLight(TileVisuals.Box piece, Block part, PartAccess access, Vec3DInt at, int fallback) {
+        int light = fallback;
+        if (part == null || part == net.minecraft.init.Blocks.air) {
+            var icons = MicroMaterialIcons.lookup(piece.material());
+            if (icons != null) light = icons.light();
+        } else if (access != null && piece.wire() == null) {
+            try {
+                light = part.getLightValue(access, at.x(), at.y(), at.z());
+            } catch (RuntimeException | LinkageError unsupported) {
+                light = part.getLightValue();
+            }
+        } else if (piece.wire() != null) light = 0;
+        return Math.max(0, Math.min(15, light));
+    }
 
     private static boolean opaquePart(TileVisuals.Box box) {
         Block material = Block.getBlockFromName(box.material());

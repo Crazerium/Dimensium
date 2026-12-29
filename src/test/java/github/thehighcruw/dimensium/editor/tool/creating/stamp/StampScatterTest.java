@@ -23,6 +23,29 @@ import org.junit.Test;
 public class StampScatterTest {
 
     @Test
+    public void internalCollisionsDiscardOnlyOneCandidateAndKeepTheScanLimit() {
+        var budget = new StampVoxels.Budget();
+        var out = new java.util.HashMap<Long, int[]>();
+        out.put(1L, new int[6]);
+        var candidate = java.util.Collections.singletonMap(2L, new int[6]);
+        budget.beginInstance();
+        budget.emit();
+        assertFalse(budget.accepts(true, false));
+        assertFalse(budget.conflicted());
+        assertFalse(budget.accepts(true, true));
+        assertFalse(budget.accepts(true, true));
+        assertEquals(1, budget.skipped());
+        assertFalse(StampBrushInput.mergeInstance(out, candidate, false, budget));
+        assertEquals(1, out.size());
+        budget.beginInstance();
+        budget.emit();
+        assertTrue(budget.accepts(false, true));
+        assertTrue(StampBrushInput.mergeInstance(out, candidate, false, budget));
+        assertEquals(2, out.size());
+        assertEquals(1, budget.skipped());
+    }
+
+    @Test
     public void collisionSkipsEntireStampAndAllowsNextOne() {
         var out = new java.util.HashMap<Long, int[]>();
         var part = new java.util.HashMap<Long, int[]>();

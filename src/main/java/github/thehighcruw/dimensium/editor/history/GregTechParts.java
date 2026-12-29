@@ -32,6 +32,7 @@ final class GregTechParts {
         ME_HATCH,
         MASTER,
         SLAVE,
+        STRUCTURAL_PIPE,
         FLUID_PIPE,
         ITEM_PIPE,
         CABLE,
@@ -95,7 +96,7 @@ final class GregTechParts {
     }
 
     private static String descriptor(String tile, Class<?> machine) {
-        var kind = classify(machine);
+        var kind = PIPE.equals(tile) && structuralPipe(machine.getName()) ? Kind.STRUCTURAL_PIPE : classify(machine);
         if (kind == Kind.OTHER) return null;
         String name = machine.getName().toLowerCase(Locale.ROOT);
         if ((name.contains("wireless") && kind != Kind.WIRELESS)
@@ -145,7 +146,8 @@ final class GregTechParts {
         }
         for (Object key : expected.func_150296_c()) {
             String field = key.toString();
-            if (field.startsWith("mFluid") && !expected.getTag(field).equals(actual.getTag(field))) return false;
+            if ((field.startsWith("mFluid") || field.equals("mCoverSides") || field.equals("mCoverData"))
+                    && !expected.getTag(field).equals(actual.getTag(field))) return false;
         }
         if (!expected.hasKey("gt.covers")) return true;
         return sameCovers(expected, actual);
@@ -210,6 +212,15 @@ final class GregTechParts {
             for (int i = 0; i < 6; i++) sides[transform.facing(i)] = old[i];
             tag.setByteArray("mRedstoneSided", sides);
         }
+        for (String key : new String[] {"mCoverSides", "mCoverData"}) {
+            if (!tag.hasKey(key, 11)) continue;
+            int[] original = tag.getIntArray(key);
+            if (original.length != 6) throw new IllegalArgumentException("Invalid GT cover array");
+            int[] rotated = new int[6];
+            for (int i = 0; i < 6; i++) rotated[transform.facing(i)] = original[i];
+            tag.setIntArray(key, rotated);
+        }
+        if (tag.hasKey("gt.covers") && !sameCovers(tag, tag)) throw new IllegalArgumentException("Invalid GT covers");
         var covers = tag.getTagList("gt.covers", 10);
         for (int i = 0; i < covers.tagCount(); i++) {
             var cover = covers.getCompoundTagAt(i);

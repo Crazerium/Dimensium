@@ -4,6 +4,8 @@
  */
 package github.thehighcruw.dimensium.editor.history;
 
+import com.github.bsideup.jabel.Desugar;
+import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 
@@ -11,6 +13,7 @@ import net.minecraft.nbt.NBTTagList;
 final class SecurityDevices {
 
     static final String PREFIX = "pcl.opensecurity.tileentity.TileEntity";
+    static final String DOOR = PREFIX + "SecureDoor";
     private static final String BLOCK = "pcl.opensecurity.blocks.Block";
     private static final String[] SIDES = {"down", "up", "north", "south", "west", "east"};
 
@@ -19,12 +22,14 @@ final class SecurityDevices {
     static String defaultType(String block) {
         if (!block.startsWith(BLOCK)) return null;
         String type = PREFIX + block.substring(BLOCK.length());
-        return supported(type) && !type.equals(PREFIX + "EnergyTurret") ? type : null;
+        // A door must never be recovered as an independent empty fixture.
+        return supported(type) && !DOOR.equals(type) && !type.equals(PREFIX + "EnergyTurret") ? type : null;
     }
 
     static boolean supported(String type) {
         return switch (type) {
-            case PREFIX + "DoorController",
+            case DOOR,
+                    PREFIX + "DoorController",
                     PREFIX + "BiometricReader",
                     PREFIX + "KeypadLock",
                     PREFIX + "MagReader",
@@ -72,6 +77,46 @@ final class SecurityDevices {
         }
         for (String side : SIDES) if (source.hasKey(side, 1)) result.setBoolean(side, source.getBoolean(side));
         return result;
+    }
+
+    // OpenSecurity uses a tile for each half. Match both source and destination so adjacent
+    // instances cannot accidentally complete each other after a mask, scaling or a partial paste.
+    static final class DoorPairs {
+
+        @Desugar
+        private record Pair(Vec3DInt source, Vec3DInt destination, int group, int transform, boolean original) {}
+
+        private final java.util.Map<Pair, Integer> halves = new java.util.HashMap<>();
+
+        boolean add(Vec3DInt source, Vec3DInt destination, int meta, int group, int transform, boolean original) {
+            if (meta < 0 || meta > 15 || new TileTransform(transform).facing(1) != 1) return false;
+            boolean top = (meta & 8) != 0;
+            var pair = new Pair(base(source, top), base(destination, top), group, transform, original);
+            int flag = top ? 2 : 1;
+            int previous = halves.getOrDefault(pair, 0);
+            if ((previous & flag) != 0) return false;
+            halves.put(pair, previous | flag);
+            return true;
+        }
+
+        private static Vec3DInt base(Vec3DInt pos, boolean top) {
+            return top ? Vec3DInt.from(pos.x(), pos.y() - 1, pos.z()) : pos;
+        }
+
+        Vec3DInt incomplete() {
+            for (var e : halves.entrySet())
+                if (e.getValue() != 3) return e.getKey().destination();
+            return null;
+        }
+    }
+
+    static int doorMeta(int meta, TileTransform transform) {
+        if (transform.facing(1) != 1) throw new IllegalArgumentException("Door must stay upright");
+        if ((meta & 8) != 0) return transform.reflected() ? meta ^ 1 : meta;
+        int[] sides = {5, 3, 4, 2};
+        int side = transform.facing(sides[meta & 3]);
+        for (int i = 0; i < 4; i++) if (sides[i] == side) return (meta & ~3) | i;
+        throw new IllegalArgumentException("Invalid door orientation");
     }
 
     static void turn(NBTTagCompound data, TileTransform transform) {

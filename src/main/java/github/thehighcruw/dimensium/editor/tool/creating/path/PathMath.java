@@ -516,11 +516,15 @@ public class PathMath {
                     // A projected length alone is insufficient on bends or with lateral jitter.
                     Map<Long, int[]> candidate = new HashMap<>();
                     placeStamp(budget, candidate, variants.get(choice), size, point, transform, group, null);
-                    if (!appendInstance(out, candidate, state.usage, group, names.get(choice))) {
-                        nextStamp += 0.5;
-                        continue;
+                    // Internal collisions advance the seed and distance. Only collisions with earlier
+                    // copies can be resolved by moving this instance along the spline.
+                    if (!budget.conflicted()) {
+                        if (!appendInstance(out, candidate, state.usage, group, names.get(choice))) {
+                            nextStamp += 0.5;
+                            continue;
+                        }
+                        budget.commit(candidate.size());
                     }
-                    budget.commit(candidate.size());
                 } else {
                     state.usage.begin(group, names.get(choice));
                     placeStamp(budget, out, variants.get(choice), size, point, transform, group, state.usage);
@@ -547,17 +551,21 @@ public class PathMath {
             prev = cur;
         }
         if (group == 1) {
-            state.usage.begin(1, names.get(choice));
+            budget.beginInstance();
+            Map<Long, int[]> candidate = new HashMap<>();
             placeStamp(
                     budget,
-                    out,
+                    candidate,
                     variants.get(choice),
                     dimensions.get(choice),
                     prev,
                     options(state, spline, 0, 0),
                     1,
-                    state.usage);
+                    null);
+            if (!budget.conflicted() && appendInstance(out, candidate, state.usage, 1, names.get(choice)))
+                budget.commit(candidate.size());
         }
+        if (budget.skipped() > 0) StatusBar.INSTANCE.showMessage("dimensium.stamp.overlap", budget.skipped());
         return ChangeProposal.mapToOps(out);
     }
 
@@ -625,10 +633,7 @@ public class PathMath {
                 if (pos.y() < 0 || pos.y() > 255) return;
                 long key = ChangeProposal.packKey(pos);
                 int[] old = out.get(key);
-                if (old != null && StampVoxels.snapshot(old)) {
-                    if (tile) throw new StampVoxels.Overlap();
-                    return;
-                }
+                if (!budget.accepts(old != null && StampVoxels.snapshot(old), tile)) return;
                 if (usage != null) usage.mark(group, key);
                 out.put(key, data);
             });

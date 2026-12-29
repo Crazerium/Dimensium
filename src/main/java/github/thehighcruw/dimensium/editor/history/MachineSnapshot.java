@@ -78,6 +78,15 @@ final class MachineSnapshot {
             return null;
         }
         if (kind == GregTechParts.Kind.MULTI) copy.removeTag("mMachine");
+        if (kind == GregTechParts.Kind.STRUCTURAL_PIPE) {
+            // Keep the physical connections and covers, never clone a live beam or network state.
+            var pipe = TileSnapshots.pipeData(copy, false);
+            if (pipe == null) return null;
+            for (String key : new String[] {"id", "gt.covers", "mCoverSides", "mCoverData"}) {
+                if (copy.hasKey(key)) pipe.setTag(key, copy.getTag(key));
+            }
+            copy = pipe;
+        }
         return normalize(copy, GregTechParts.gt(descriptor));
     }
 

@@ -241,34 +241,34 @@ final class PartGeometry {
             }
             out.add(cuboid(from, to, material, color));
         }
-        if (!centre || !part.getBoolean("hasmat")) {
-            var b = out.get(start);
-            var wire = new WirePreview(
-                    id,
-                    centre ? -1 : side,
-                    mask,
-                    part.getByte("colour"),
-                    part.getInteger("signal") != 0,
-                    out.size() - start);
-            out.set(
-                    start,
-                    new TileVisuals.Box(
-                            b.x(),
-                            b.y(),
-                            b.z(),
-                            b.maxX(),
-                            b.maxY(),
-                            b.maxZ(),
-                            b.material(),
-                            b.meta(),
-                            b.rgb(),
-                            null,
-                            wire));
-        }
+        var b = out.get(start);
+        var wire = new WirePreview(
+                id,
+                centre ? -1 : side,
+                mask,
+                part.getByte("colour"),
+                part.getInteger("signal") != 0,
+                out.size() - start,
+                centre && part.getBoolean("hasmat") ? part.getString("mat") : "");
+        out.set(
+                start,
+                new TileVisuals.Box(
+                        b.x(),
+                        b.y(),
+                        b.z(),
+                        b.maxX(),
+                        b.maxY(),
+                        b.maxZ(),
+                        b.material(),
+                        b.meta(),
+                        b.rgb(),
+                        null,
+                        wire));
         return true;
     }
 
-    private static TileVisuals.Box material(TileVisuals.Box box) {
+    static TileVisuals.Box material(TileVisuals.Box box) {
+        if (box.wire() != null) return box;
         String id = box.material();
         if (!Block.blockRegistry.containsKey(id)) {
             try {

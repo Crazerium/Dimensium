@@ -428,6 +428,79 @@ public class SelectionExportTest {
     }
 
     @Test
+    public void meshCullingKeepsSlopedAndPartiallyBackedFaces() throws Exception {
+        var a = new LittleMesh.Vertex(1, 0, 0);
+        var b = new LittleMesh.Vertex(1, 1, 0);
+        var c = new LittleMesh.Vertex(1, 1, 1);
+        var flat = LittleMesh.Triangle.of(a, b, c);
+        var slope = LittleMesh.Triangle.of(a, b, new LittleMesh.Vertex(.9, 1, 1));
+        var part = new TileVisuals.Box(
+                0, 0, 0, 16, 16, 16, "stone", 0, 0, LittleMesh.surface(java.util.Arrays.asList(flat, slope)));
+        var batch = new ObjBatch();
+        batch.boxes.add(part);
+        var neighbours = new ObjSubfaces[6];
+        var half = new TileVisuals.Box(0, 0, 0, 8, 8, 16, "stone", 0, 0);
+        neighbours[5] = ObjSubfaces.occupancy(java.util.Collections.singletonList(half), p -> true);
+        ObjSubfaces.cull(batch, 0, batch.boxes, p -> true, 0, neighbours);
+        assertTrue(batch.hiddenTriangles.isEmpty());
+        ObjSubfaces.cull(batch, 0, batch.boxes, p -> false, 32, neighbours);
+        assertTrue(batch.hiddenTriangles.isEmpty());
+        ObjSubfaces.cull(batch, 0, batch.boxes, p -> true, 32, neighbours);
+        var hidden = batch.hiddenTriangles.get(part);
+        assertEquals(1, hidden.cardinality());
+        assertEquals(flat, part.mesh().triangles().get(hidden.nextSetBit(0)));
+        var obj = new StringWriter();
+        SelectionExport.writeBatch(batch.boxes, obj, new StringWriter(), batch, new SelectionExport.Cursor());
+        assertTrue(obj.toString().contains("f 1 2 3"));
+        assertFalse(obj.toString().contains("f 4 5 6"));
+    }
+
+    @Test
+    public void onlyOppositeFacesOfMatchingCutoutsDisappear() {
+        var a = new LittleMesh.Vertex(0, 0, 0);
+        var b = new LittleMesh.Vertex(.5, 1, 0);
+        var c = new LittleMesh.Vertex(.5, 1, 1);
+        var batch = new ObjBatch();
+        for (var face : java.util.Arrays.asList(LittleMesh.Triangle.of(a, b, c), LittleMesh.Triangle.of(c, b, a)))
+            batch.boxes.add(new TileVisuals.Box(
+                    0, 0, 0, 16, 16, 16, "stone", 0, 0, LittleMesh.surface(java.util.Collections.singletonList(face))));
+        ObjSubfaces.cull(batch, 0, batch.boxes, p -> true, 0);
+        assertEquals(2, batch.hiddenTriangles.size());
+    }
+
+    @Test
+    public void multipartLightAndRenderedFacesStayOnTheRightPart() {
+        try (var textures = new ObjTextures()) {
+            int plain = textures.staticSprite(new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB));
+            var batch = textures.batch;
+            var left = new TileVisuals.Box(0, 0, 0, 8, 16, 16, "stone", 0, 0);
+            var right = new TileVisuals.Box(8, 0, 0, 16, 16, 16, "lamp", 0, 0);
+            for (int i = 0; i < 2; i++) {
+                float x = -1 + i * .5f;
+                batch.polygons.add(new ObjBatch.Polygon("blocks", plain, new float[] {
+                    x, 0, 1, 0, 0, x + .5f, 0, 1, 0, 0, x + .5f, 1, 1, 0, 0, x, 1, 1, 0, 0
+                }));
+            }
+            batch.lightParts(textures, 0, java.util.Arrays.asList(left, right), new int[] {0, 13}, 13, -16, 0, 0);
+            assertEquals(plain, batch.polygons.get(0).texture);
+            assertTrue(plain != batch.polygons.get(1).texture);
+            var local = new TileVisuals.Box(-16, 0, 0, -8, 16, 16, "stone", 0, 0);
+            batch.useRenderedFaces(local, 0, true);
+            assertEquals(plain, batch.face(local, 3));
+        }
+    }
+
+    @Test
+    public void wireJacketHonoursOmittedSidesAndKeepsMaterial() {
+        var box = new TileVisuals.Box(1, 1, 1, 15, 15, 15, "test:blue", 3, -1);
+        var jacket = WirePreview.shell(box, 1 | 32);
+        assertEquals("test:blue", jacket.material());
+        assertEquals(3, jacket.meta());
+        assertEquals(8, jacket.mesh().triangles().size());
+        for (var f : jacket.mesh().triangles()) assertTrue(f.side() != 0 && f.side() != 5);
+    }
+
+    @Test
     public void connectedGlassRequiresMatchingTouchingMicroParts() {
         var right = new TileVisuals.Box(4, 4, 2, 16, 12, 6, "glass", 1, -1);
         var left = new TileVisuals.Box(0, 4, 2, 8, 12, 6, "glass", 1, -1);

@@ -18,11 +18,6 @@ import net.minecraft.block.Block;
 /** Inverse sampling of transformed block volumes. Coordinates stay local even far from spawn. */
 public final class StampVoxels {
 
-    public static final class Overlap extends RuntimeException {
-
-        private static final long serialVersionUID = 1L;
-    }
-
     public static final class Limit extends RuntimeException {
 
         private static final long serialVersionUID = 1L;
@@ -34,14 +29,33 @@ public final class StampVoxels {
         private int placements = DimensiumConfig.maxStampBlocks;
 
         private int candidate = -1;
+        private boolean conflict;
+        private int skipped;
+
+        public boolean accepts(boolean existingSnapshot, boolean newSnapshot) {
+            if (existingSnapshot && newSnapshot && !conflict) {
+                skipped++;
+                conflict = true;
+            }
+            return !existingSnapshot && !conflict;
+        }
+
+        public boolean conflicted() {
+            return conflict;
+        }
+
+        public int skipped() {
+            return skipped;
+        }
 
         // A rejected instance still costs scan time. Only accepted cells count towards the output limit.
         public void beginInstance() {
             candidate = 0;
+            conflict = false;
         }
 
         public void commit(int cells) {
-            if (cells < 0 || cells > placements || cells > candidate) throw new Limit();
+            if (conflict || cells < 0 || cells > placements || cells > candidate) throw new Limit();
             placements -= cells;
             candidate = -1;
         }

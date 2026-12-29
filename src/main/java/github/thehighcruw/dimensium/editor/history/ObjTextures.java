@@ -79,6 +79,10 @@ final class ObjTextures implements AutoCloseable {
         emission = Math.max(0, Math.min(15, value));
     }
 
+    int light() {
+        return emission;
+    }
+
     int material(int texture) {
         return material(texture, emission);
     }
@@ -113,6 +117,19 @@ final class ObjTextures implements AutoCloseable {
         images.close();
     }
 
+    void itemFallback(int[] sides, Block block, int meta) {
+        for (int side : sides) if (side != 0) return;
+        try {
+            var stack = new net.minecraft.item.ItemStack(block, 1, meta);
+            if (stack.getItem() == null) return;
+            var icon = stack.getItem().getIcon(stack, 0);
+            int fallback = stack.getItemSpriteNumber() == 0 ? sprite(icon, 0xffffff) : item(icon);
+            if (fallback != 0) java.util.Arrays.fill(sides, fallback);
+        } catch (RuntimeException | LinkageError ignored) {
+            // A tile-only block may have no inventory item.
+        }
+    }
+
     void capture(TileVisuals.Box box, Block block, int meta, int color, PartAccess access) {
         if (block == null) return;
         long key = (long) Block.getIdFromBlock(block) << 32 | (meta & 0xffffffffL);
@@ -140,6 +157,7 @@ final class ObjTextures implements AutoCloseable {
                 }
             }
         }
+        itemFallback(sides, block, meta);
         if (color < 0)
             try {
                 color = block.getRenderColor(meta) & 0xffffff;
@@ -279,10 +297,20 @@ final class ObjTextures implements AutoCloseable {
 
     private int load(IIcon icon, String atlas) {
         try {
-            return loadFrames(icon, atlas);
+            int id = loadFrames(icon, atlas);
+            if (id != 0) return id;
         } catch (RuntimeException | LinkageError unavailable) {
-            return 0;
+            // Dynamic atlas sprites may not have a matching PNG.
         }
+        if (icon instanceof TextureAtlasSprite sprite) {
+            try {
+                var image = AtlasPixels.read(sprite, "items".equals(atlas));
+                if (image != null) return staticSprite(image);
+            } catch (RuntimeException | LinkageError unsupported) {
+                // No framebuffer support or no current GL context.
+            }
+        }
+        return 0;
     }
 
     private int loadFrames(IIcon icon, String atlas) {

@@ -160,6 +160,7 @@ public final class StampBrushInput implements BrushInput {
             java.util.Map<Long, int[]> candidate,
             boolean separate,
             StampVoxels.Budget budget) {
+        if (budget.conflicted()) return false;
         int added = candidate.size();
         for (var entry : candidate.entrySet()) {
             var old = output.get(entry.getKey());
@@ -190,22 +191,14 @@ public final class StampBrushInput implements BrushInput {
                 var rotation = options.rotation();
                 var scale = options.scale()
                         .times(Vec3DFloat.from(inst.flipX ? -1 : 1, inst.flipY ? -1 : 1, inst.flipZ ? -1 : 1));
-                if (usage != null && !entry.isPipeline()) usage.begin(index, entry.usageName);
                 budget.beginInstance();
                 var candidate = new java.util.LinkedHashMap<Long, int[]>();
                 java.util.function.BiConsumer<Vec3DInt, int[]> emit = (pos, material) -> {
                     if (pos.y() < 0 || pos.y() > 255 || !ChangeProposal.withinSelection(pos)) return;
-                    if (!placing && state.keepExisting) {
-                        Block existing = WorldUtils.getBlock(pos);
-                        if (existing != null && existing != Blocks.air) return;
-                    }
                     long key = ChangeProposal.packKey(pos);
                     var old = candidate.get(key);
-                    if (old != null && old.length > 5 && (old.length == 6 || !TileMaterial.generated(old[6]))) {
-                        if (StampVoxels.snapshot(material)) throw new StampVoxels.Overlap();
-                        return;
-                    }
-                    candidate.put(key, TileMaterial.operation(pos, material));
+                    if (budget.accepts(old != null && savedTile(old), StampVoxels.snapshot(material)))
+                        candidate.put(key, TileMaterial.operation(pos, material));
                 };
                 if (entry.isPipeline()) {
                     var context = new PipelineContext(inst.anchor, inst.locationSeed, index);
@@ -251,14 +244,22 @@ public final class StampBrushInput implements BrushInput {
                     }
                 }
                 if (!mergeInstance(ops, candidate, state.scatter && state.minSpacingPct >= 1f, budget)) continue;
-                if (usage != null) for (long key : candidate.keySet()) usage.mark(index, key);
+                if (usage != null && !entry.isPipeline()) {
+                    usage.begin(index, entry.usageName);
+                    for (long key : candidate.keySet()) usage.mark(index, key);
+                }
             }
-        } catch (StampVoxels.Limit | StampVoxels.Overlap failure) {
-            if (placing)
-                StatusBar.INSTANCE.showMessage(
-                        failure instanceof StampVoxels.Limit ? "dimensium.stamp.limit" : "dimensium.stamp.overlap",
-                        DimensiumConfig.maxStampBlocks);
+            if (placing && budget.skipped() > 0)
+                StatusBar.INSTANCE.showMessage("dimensium.stamp.overlap", budget.skipped());
+        } catch (StampVoxels.Limit failure) {
+            if (placing) StatusBar.INSTANCE.showMessage("dimensium.stamp.limit", DimensiumConfig.maxStampBlocks);
             return java.util.Collections.emptyList();
+        }
+        if (!placing && state.keepExisting) {
+            ops.values().removeIf(op -> {
+                Block existing = WorldUtils.getBlock(Vec3DInt.from(op[0], op[1], op[2]));
+                return existing != null && existing != Blocks.air;
+            });
         }
         return new ArrayList<>(ops.values());
     }

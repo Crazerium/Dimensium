@@ -244,6 +244,7 @@ final class MiExExport {
                         "Type a new name such as Dimensium into Install To Resource Pack.",
                         "Leaving the placeholder in this field causes Invalid resource pack name!",
                         "Enable that resource pack and open the world folder containing level.dat.",
+                        "If a face has no accessible texture, variants.json lists its model under fallbackFaces.",
                         "This world is for rendering only. Use selection.obj for the textured Blender export."));
     }
 
@@ -339,6 +340,8 @@ final class MiExExport {
             original.addProperty("registry", pair.getKey().registry);
             original.addProperty("id", pair.getKey().original);
             original.addProperty("meta", pair.getKey().meta);
+            int missing = java.util.Collections.frequency(pair.getKey().textures, 0);
+            if (missing > 0) original.addProperty("fallbackFaces", missing);
             originals.add(original);
             model(folder, assets, name, pair.getKey().parts, pair.getKey().textures);
         }
