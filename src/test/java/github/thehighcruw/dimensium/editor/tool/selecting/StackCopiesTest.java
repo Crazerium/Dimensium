@@ -21,6 +21,7 @@ import github.thehighcruw.dimensium.editor.tool.mask.OrNode;
 import github.thehighcruw.dimensium.editor.tool.mask.RemoteMask;
 import github.thehighcruw.dimensium.editor.tool.mask.SurfaceMask;
 import github.thehighcruw.dimensium.editor.tool.mask.YMask;
+import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -164,5 +165,25 @@ public class StackCopiesTest {
                 at -> at.equals(p.plus(1, 0, 0))));
         assertEquals(reads, second);
         assertTrue(reads.contains(p.plus(-1, 0, 0)));
+    }
+
+    @Test
+    public void arbitraryStepsMoveEveryAxisTogetherAndPreserveGroups() {
+        var source = Arrays.asList(new int[] {1, 64, 3, 5, 0, 117}, new int[] {3, 65, 2, 2, 0});
+        var step = Vec3DInt.from(2, 1, -1);
+        var line = new StackCopies(source, step, 3);
+        assertEquals(6, line.size());
+        assertArrayEquals(new int[] {7, 67, 0, 5, 0, 117, 0, 3}, line.get(4));
+        assertTrue(StackCopies.overlaps(source, step, 3));
+        assertFalse(StackCopies.overlaps(source, Vec3DInt.from(-1, 3, 2), 3));
+    }
+
+    @Test
+    public void stepUsesRotatedSelectionInsteadOfWorldBoundingBox() {
+        var rows = Arrays.asList(new int[] {24000000, 64, 3}, new int[] {24000002, 64, 1});
+        assertEquals(
+                Vec3DInt.from(3, 0, -3),
+                StackCopies.projectedStep(rows, Vec3DFloat.from(1, 0, -1).normalize()));
+        assertEquals(Vec3DInt.from(0, 1, 0), StackCopies.projectedStep(rows, Vec3DFloat.from(0, 1, 0)));
     }
 }

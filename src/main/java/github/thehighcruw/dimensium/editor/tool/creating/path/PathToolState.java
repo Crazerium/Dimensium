@@ -504,9 +504,19 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
                 return;
             }
         }
-        List<int[]> blocks = fillMode == PathFillMode.STAMP
-                ? PathMath.computeStampPathBlocks(this, activeClipboard, activeClipDim, spline)
-                : PathMath.computePathBlocks(this, activeBlock);
+        List<int[]> blocks;
+        try {
+            blocks = fillMode == PathFillMode.STAMP
+                    ? PathMath.computeStampPathBlocks(this, activeClipboard, activeClipDim, spline)
+                    : PathMath.computePathBlocks(this, activeBlock);
+        } catch (StampVoxels.Limit | StampVoxels.Overlap failure) {
+            preview = null;
+            usage = new BlueprintUsage.Batch();
+            StatusBar.INSTANCE.showMessage(
+                    failure instanceof StampVoxels.Limit ? "dimensium.stamp.limit" : "dimensium.stamp.overlap",
+                    DimensiumConfig.maxStampBlocks);
+            return;
+        }
         if (blocks.isEmpty()) {
             preview = null;
             return;

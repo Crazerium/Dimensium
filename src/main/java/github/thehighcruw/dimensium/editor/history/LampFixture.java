@@ -39,6 +39,10 @@ final class LampFixture {
         return TileSnapshots.fields(tag, "Facing");
     }
 
+    static int aim(int mount, int facing) {
+        return FACING[mount][facing];
+    }
+
     static int rotateArc(NBTTagCompound tag, int mount, TileTransform rotation) {
         int next = rotation.facing(mount);
         int target = rotation.facing(FACING[mount][tag.getInteger("Facing")]);

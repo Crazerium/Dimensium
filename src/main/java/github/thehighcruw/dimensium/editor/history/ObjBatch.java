@@ -27,6 +27,10 @@ final class ObjBatch {
         return sides == null ? 0 : sides[side];
     }
 
+    static int boundary(float x, float y, float z) {
+        return (y == 0 ? 1 : y == 1 ? 2 : 0) | (z == 0 ? 4 : z == 1 ? 8 : 0) | (x == 0 ? 16 : x == 1 ? 32 : 0);
+    }
+
     static final class Polygon {
 
         final String object;

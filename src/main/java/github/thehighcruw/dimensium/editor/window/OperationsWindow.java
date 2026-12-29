@@ -47,15 +47,37 @@ public class OperationsWindow extends ToggleableWindow {
                 stack.expanding() ? "dimensium.select.extend_amount" : "dimensium.stack.copies", stack.count()));
         if (stack.typing()) ImGui.text(stack.input() + " _");
         if (!stack.expanding()) {
-            imgui.type.ImInt gap = new imgui.type.ImInt(stack.gap());
-            if (ImGui.inputInt(I18n.format("dimensium.stack.gap"), gap)) stack.gap(gap.get());
+            if (!DimensiumConfig.stackSingleLayer
+                    && ImGui.checkbox(I18n.format("dimensium.stack.line"), stack.vector() != null))
+                stack.customLine(stack.vector() == null);
+            if (stack.vector() != null) {
+                ImGui.textWrapped(I18n.format("dimensium.stack.vector"));
+                if (stack.hasSelectionAxes()) {
+                    ImGui.text(I18n.format("dimensium.stack.localAxes"));
+                    for (int i = 0; i < 3; i++) {
+                        ImGui.sameLine();
+                        if (ImGui.smallButton("XYZ".substring(i, i + 1) + "##localStep"))
+                            stack.alongAxis(DimensiumConfig.mapAxis(i));
+                    }
+                }
+                for (int i = 0; i < 3; i++) {
+                    int axis = DimensiumConfig.mapAxis(i);
+                    var value = new imgui.type.ImInt(stack.vector().get(axis));
+                    if (ImGui.inputInt("XYZ".substring(i, i + 1) + "##step", value)) stack.lineStep(axis, value.get());
+                }
+                var n = new imgui.type.ImInt(stack.lineCount());
+                if (ImGui.inputInt(I18n.format("dimensium.stack.amount"), n)) stack.lineCount(n.get());
+            } else {
+                imgui.type.ImInt gap = new imgui.type.ImInt(stack.gap());
+                if (ImGui.inputInt(I18n.format("dimensium.stack.gap"), gap)) stack.gap(gap.get());
+            }
             if (ImGui.checkbox(I18n.format("dimensium.stack.air"), DimensiumConfig.stackIncludeAir)) {
                 DimensiumConfig.stackIncludeAir = !DimensiumConfig.stackIncludeAir;
                 DimensiumConfig.save();
                 stack.refreshSource();
                 if (!stack.active()) return;
             }
-            ImGui.beginDisabled(stack.count() != 0);
+            ImGui.beginDisabled(stack.count() != 0 || stack.vector() != null);
             if (ImGui.checkbox(I18n.format("dimensium.stack.layer"), DimensiumConfig.stackSingleLayer)) {
                 DimensiumConfig.stackSingleLayer = !DimensiumConfig.stackSingleLayer;
                 DimensiumConfig.save();

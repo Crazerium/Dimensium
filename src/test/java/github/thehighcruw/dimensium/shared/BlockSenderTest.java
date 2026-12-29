@@ -175,4 +175,18 @@ public class BlockSenderTest {
         assertFalse(session.references(127, 271, at));
         for (int[] row : after) assertTrue(row.length <= 8);
     }
+
+    @Test
+    public void forceModeLeavesCheckedCutsAndSourceGuardsAlone() {
+        var plain = new int[] {1, 2, 3, 5, 1};
+        var erase = new int[] {1, 2, 3, 0, 0};
+        var cut = new int[] {2, 3, 4, 0, 0, 42, 49};
+        var rows = BlockSender.forcePlainEdits(java.util.Arrays.asList(plain, erase, cut));
+        assertEquals(55, rows.get(0)[6]);
+        assertEquals(53, rows.get(1)[6]);
+        assertSame(cut, rows.get(2));
+        assertEquals(5, plain.length);
+        var guarded = java.util.Arrays.asList(plain, new int[] {2, 3, 4, 0, 0, 0, 0, 42, 0, 1});
+        assertSame(guarded, BlockSender.forcePlainEdits(guarded));
+    }
 }

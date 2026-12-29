@@ -5,6 +5,7 @@
 package github.thehighcruw.dimensium.editor.history;
 
 import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
+import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import java.lang.reflect.Array;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -119,6 +120,55 @@ final class ObjModels {
                     if (polygon != null) textures.batch.polygons.add(polygon);
                 }
             }
+        }
+    }
+
+    private static Vec3DDouble axis(int side) {
+        var dir = net.minecraftforge.common.util.ForgeDirection.getOrientation(side);
+        return Vec3DDouble.from(dir.offsetX, dir.offsetY, dir.offsetZ);
+    }
+
+    static Vec3DDouble arcPoint(Vec3DDouble p, int mount, int facing, boolean head) {
+        var up = axis(mount ^ 1);
+        var forward = axis(LampFixture.aim(mount, facing));
+        if (head) p = ObjEntities.turn(p.times(.048), -Math.PI / 4, 0, 0);
+        return up.times(p.y() - .175).plus(forward.cross(up).times(p.x())).plus(forward.times(-p.z()));
+    }
+
+    void arc(Object renderer, net.minecraft.tileentity.TileEntity tile, Vec3DInt at, int mount, ObjTextures textures)
+            throws ReflectiveOperationException {
+        inspect(renderer);
+        int facing = tile.getClass().getField("facing").getInt(tile);
+        if (mount < 0 || mount >= 6 || facing < 0 || facing > 3) return;
+        int casing = textures.resource(images.get("lamp")), lens = textures.resource(images.get("light"));
+        if (casing == 0 || lens == 0) return;
+        boolean lit =
+                Boolean.TRUE.equals(tile.getClass().getMethod("getEnabled").invoke(tile));
+        var origin = new ObjEntities.Description(Vec3DInt.ZERO, 0);
+        java.util.Arrays.fill(origin.position, 0);
+        int count = 0;
+        for (String name : new String[] {"lampbase", "lampmetal", "lamplight"}) {
+            var model = meshes.get(name);
+            if (model == null) throw new IllegalArgumentException("Missing arc lamp model");
+            int material = name.equals("lamplight") ? (lit ? textures.material(lens, 15) : lens) : casing;
+            for (var group : model.groupObjects)
+                for (var face : group.faces) {
+                    if (++count > 65536) throw new IllegalArgumentException("Oversized lamp model");
+                    var polygon = polygon(face, origin, material);
+                    if (polygon == null) continue;
+                    float[] data = polygon.data;
+                    for (int i = 0; i < data.length; i += 5) {
+                        var point = arcPoint(
+                                Vec3DDouble.from(data[i], data[i + 1], data[i + 2]),
+                                mount,
+                                facing,
+                                !name.equals("lampbase"));
+                        data[i] = (float) (point.x() + at.x() + .5);
+                        data[i + 1] = (float) (point.y() + at.y() + .5);
+                        data[i + 2] = (float) (point.z() + at.z() + .5);
+                    }
+                    textures.batch.polygons.add(polygon);
+                }
         }
     }
 

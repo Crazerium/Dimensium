@@ -208,4 +208,116 @@ public class TileSnapshotsTest {
         tag.setIntArray("mCoverSides", new int[] {0, 0, 0, 4, 0, 0});
         assertNull(TileSnapshots.pipeData(tag, true));
     }
+
+    @Test
+    public void keypadCopyExcludesNetworkIdentityAndRejectsProtectedDevices() {
+        String type = SecurityDevices.PREFIX + "KeypadLock";
+        var tag = new NBTTagCompound();
+        tag.setString("btn:0", "test");
+        tag.setString("eventName", "room");
+        tag.setTag("oc:node", new NBTTagCompound());
+        var copy = SecurityDevices.snapshot(type, tag, false);
+        assertEquals("test", copy.getString("btn:0"));
+        assertFalse(copy.hasKey("oc:node"));
+        assertTrue(SecurityDevices.snapshot(type, tag, true).hasKey("oc:node"));
+        assertTrue(SecurityDevices.matches(type, copy, tag));
+        tag.setString("password", "locked");
+        assertNull(SecurityDevices.snapshot(type, tag, false));
+        tag.removeTag("password");
+        tag.setString("owner", "player");
+        assertNull(SecurityDevices.snapshot(type, tag, true));
+        assertNull(SecurityDevices.snapshot(SecurityDevices.PREFIX + "Unknown", tag, false));
+    }
+
+    @Test
+    public void pipeSidesFollowEveryPermutation() {
+        for (int i = 0; i < 48; i++) {
+            var transform = new TileTransform(i);
+            var tag = new NBTTagCompound();
+            tag.setShort("mID", (short) 330);
+            tag.setByte("mConnections", (byte) 0x81);
+            tag.setByte("mLastReceivedFrom", (byte) 4);
+            tag.setByte("mDisableInput", (byte) 3);
+            tag.setByte("mStrongRedstone", (byte) 8);
+            tag.setByteArray("mRedstoneSided", new byte[] {1, 2, 3, 4, 5, 6});
+            var fluid = TileSnapshots.pipeData(tag, true);
+            GregTechParts.turn(fluid, transform, GregTechParts.Kind.FLUID_PIPE);
+            assertEquals(transform.sides(0x81), fluid.getByte("mConnections") & 255);
+            assertEquals(transform.sides(4), fluid.getByte("mLastReceivedFrom"));
+            assertEquals(transform.sides(3), fluid.getByte("mDisableInput"));
+            assertEquals(transform.sides(8), fluid.getByte("mStrongRedstone"));
+            assertEquals(6, fluid.getByteArray("mRedstoneSided")[transform.facing(5)]);
+            GregTechParts.turn(tag, transform, GregTechParts.Kind.ITEM_PIPE);
+            assertEquals(transform.facing(4), tag.getByte("mLastReceivedFrom"));
+            assertTrue(GregTechParts.retainedPipe(tag, fluid));
+            fluid.setByte("mDisableInput", (byte) 0);
+            assertFalse(GregTechParts.retainedPipe(tag, fluid));
+        }
+    }
+
+    @Test
+    public void partPreviewsKeepWireArmsAndLampAim() {
+        var wire = new NBTTagCompound();
+        wire.setByte("side", (byte) 1);
+        wire.setInteger("connMap", 0x21);
+        wire.setByte("colour", (byte) 11);
+        var boxes = new java.util.ArrayList<TileVisuals.Box>();
+        assertTrue(PartGeometry.projectRed(boxes, wire, "pr_insulated"));
+        assertEquals(3, boxes.size());
+        for (var box : boxes) {
+            assertEquals(11, box.meta());
+            assertEquals(14, box.y());
+            assertEquals(16, box.maxY());
+        }
+        var decoded = new TileVisuals.Visual("host", boxes, null);
+        assertSame(
+                decoded,
+                TileVisuals.bounded("host", 0, MultipartTiles.TYPE, new byte[] {0, 0, 0, 16, 16, 16}, decoded));
+        for (int side = 0; side < 6; side++) {
+            var directions = new java.util.HashSet<String>();
+            for (int facing = 0; facing < 4; facing++)
+                directions.add(java.util.Arrays.toString(
+                        PartGeometry.arc("lamp", side, facing).parts().get(3).bounds()));
+            assertEquals(4, directions.size());
+        }
+    }
+
+    @Test
+    public void switchPortsRotateWithoutCopyingNetworkAddresses() {
+        var tag = new NBTTagCompound();
+        tag.setBoolean("west", true);
+        tag.setBoolean("east", false);
+        tag.setTag("oc:node", new NBTTagCompound());
+        var data = SecurityDevices.snapshot(SecurityDevices.PREFIX + "KVM", tag, false);
+        SecurityDevices.turn(data, new TileTransform(1));
+        assertTrue(data.getBoolean("east"));
+        assertFalse(data.getBoolean("west"));
+        assertFalse(data.hasKey("oc:node"));
+    }
+
+    @Test
+    public void nestedDecorationIsAtomicAndBounded() {
+        var tag = new NBTTagCompound();
+        var layer = new NBTTagCompound();
+        var layers = new net.minecraft.nbt.NBTTagList();
+        layer.setIntArray("colors", new int[] {1, 2, 3});
+        layers.appendTag(layer);
+        tag.setTag("layers", layers);
+        assertEquals(tag, DecorativeTiles.extract(tag));
+        layer.setString("owner", "player");
+        assertNull(DecorativeTiles.extract(tag));
+        layer.removeTag("owner");
+        layer.setIntArray("colors", new int[17]);
+        assertNull(DecorativeTiles.extract(tag));
+        layer.setIntArray("colors", new int[1]);
+        layer.setFloat("offsetX", Float.NaN);
+        assertNull(DecorativeTiles.extract(tag));
+        layer.removeTag("offsetX");
+        for (int i = 0; i < 5; i++) {
+            var next = new NBTTagCompound();
+            layer.setTag("appearance", next);
+            layer = next;
+        }
+        assertNull(DecorativeTiles.extract(tag));
+    }
 }

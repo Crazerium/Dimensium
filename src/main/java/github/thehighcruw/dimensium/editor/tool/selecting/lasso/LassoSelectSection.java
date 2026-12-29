@@ -47,6 +47,11 @@ public class LassoSelectSection implements ToolSection {
                 state.cancel();
                 state.polygon = poly.get();
             }
+            if (!state.polygon) {
+                if (ImGui.checkbox(I18n.format("dimensium.lasso.manual"), state.manualFreehand))
+                    state.manualFreehand = !state.manualFreehand;
+                if (state.waitForEnter()) ImGui.textWrapped(I18n.format("dimensium.lasso.manual_hint"));
+            }
             if (state.polygon) {
                 ImBoolean closed = new ImBoolean(state.closed);
                 if (ImGui.checkbox(I18n.format("dimensium.lasso.closed"), closed)) state.closed = closed.get();

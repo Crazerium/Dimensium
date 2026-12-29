@@ -211,6 +211,15 @@ public class ClipboardWindow extends ToggleableWindow {
     private final java.util.Map<String, int[]> pages = new java.util.HashMap<>();
 
     private void details(ClipboardReport report) {
+        var placement = ClipboardPlacementState.INSTANCE;
+        if (placement.active && report.missing() > 0) {
+            String action =
+                    placement.allReplaced() ? "dimensium.clipboard.remove_all" : "dimensium.clipboard.substitute_all";
+            if (ImGui.button(I18n.format(action))
+                    && !placement.replaceMissing(null, SelectedBlockState.INSTANCE.selectedBlock))
+                StatusBar.INSTANCE.showMessage("dimensium.clipboard.substitute_hint");
+            if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.clipboard.substitute_hint"));
+        }
         for (boolean defaults : new boolean[] {false, true}) {
             for (var group : report.groups(defaults).entrySet()) {
                 var positions = group.getValue();

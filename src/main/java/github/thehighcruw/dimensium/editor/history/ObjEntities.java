@@ -226,7 +226,17 @@ final class ObjEntities {
                         case 5 -> -90;
                         default -> 0;
                     };
-            if (tile.getClass() == net.minecraft.tileentity.TileEntitySign.class) {
+            if (tile.getClass().getName().equals(LampFixture.ARC)) {
+                new ObjModels().arc(renderer, tile, relative, meta, textures);
+            } else if (tile.getClass().getName().equals(TileSnapshots.POTATO)) {
+                var e = new Description(relative, meta * 90f - 180f);
+                e.height = 1.5;
+                var model = (ModelBase) Class.forName("vazkii.botania.client.model.ModelTinyPotato")
+                        .getConstructor()
+                        .newInstance();
+                int id = textures.resource(new ResourceLocation("botania", "textures/model/tinyPotato.png"));
+                if (id != 0) emit(model.boxList, e, id, e.yaw, textures);
+            } else if (tile.getClass() == net.minecraft.tileentity.TileEntitySign.class) {
                 boolean standing = tile.getBlockType() == net.minecraft.init.Blocks.standing_sign;
                 var e = new Description(relative, standing ? meta * 22.5f : yaw);
                 e.scale = 2.0 / 3;

@@ -60,8 +60,10 @@ public final class StatusBar {
     private String message;
     private long messageUntil;
     private boolean warning;
+    private String heldWarning;
 
     public void clearWarning() {
+        heldWarning = null;
         if (warning) {
             message = null;
             warning = false;
@@ -72,14 +74,14 @@ public final class StatusBar {
         return SettingsModal.INSTANCE.buttonName(binding.getKeyCode(), mods | Dimensium.MOD_SHIFT);
     }
 
-    private void warningWindow(float sw, float sh, float barH) {
+    private void warningWindow(float sw, float sh, float barH, String notice) {
         var vp = ViewportRegistry.INSTANCE.active();
         float width = Math.min(sw, vp == null ? sw : vp.contentW);
         if (width < 100) return;
         float x = vp == null ? 0 : vp.contentX,
                 y = vp == null ? sh - barH : Math.min(sh - barH, vp.contentY + vp.contentH);
         ImGui.setNextWindowPos(x + width * .5f, y - 4, imgui.flag.ImGuiCond.Always, .5f, 1f);
-        ImGui.setNextWindowSize(Math.min(width - 4, ImGui.calcTextSizeX(message) + 70), 0);
+        ImGui.setNextWindowSize(Math.min(width - 4, ImGui.calcTextSizeX(notice) + 70), 0);
         ImGui.begin(
                 "##dimensium_warning",
                 ImGuiWindowFlags.NoDecoration
@@ -87,10 +89,10 @@ public final class StatusBar {
                         | ImGuiWindowFlags.NoNav
                         | ImGuiWindowFlags.AlwaysAutoResize);
         if (ImGui.smallButton("x##dismiss")) clearWarning();
-        if (message != null) {
+        else {
             ImGui.sameLine();
             ImGui.pushStyleColor(ImGuiCol.Text, 1f, .8f, .4f, 1f);
-            ImGui.textWrapped(message);
+            ImGui.textWrapped(notice);
             ImGui.popStyleColor();
         }
         ImGui.end();
@@ -113,6 +115,7 @@ public final class StatusBar {
                             chord(Dimensium.actionCopy, Dimensium.actionCopyMods),
                             chord(Dimensium.actionCut, Dimensium.actionCutMods),
                             chord(Dimensium.actionErase, Dimensium.actionEraseMods));
+        if (warning) heldWarning = DimensiumConfig.stickyWarnings ? message : null;
         messageUntil = System.nanoTime() + (long) (DimensiumConfig.statusSeconds * 1_000_000_000L);
     }
 
@@ -130,8 +133,9 @@ public final class StatusBar {
         float barH = renderedHeight > 0 ? renderedHeight : ImGui.getFrameHeight();
 
         boolean floating = warning && (DimensiumConfig.viewportWarnings || DimensiumConfig.stickyWarnings);
-        if (floating && message != null && (DimensiumConfig.stickyWarnings || System.nanoTime() < messageUntil))
-            warningWindow(sw, sh, barH);
+        if (!DimensiumConfig.stickyWarnings) heldWarning = null;
+        if (heldWarning != null) warningWindow(sw, sh, barH, heldWarning);
+        else if (floating && message != null && System.nanoTime() < messageUntil) warningWindow(sw, sh, barH, message);
         ImGui.setNextWindowPos(0, sh - barH);
         ImGui.setNextWindowSize(sw, barH);
         ImGui.pushStyleColor(ImGuiCol.WindowBg, 0.13f, 0.13f, 0.13f, 1.0f);

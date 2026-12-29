@@ -5,6 +5,7 @@
 package github.thehighcruw.dimensium.editor.history;
 
 import cpw.mods.fml.relauncher.ReflectionHelper;
+import github.thehighcruw.dimensium.DimensiumConfig;
 import java.awt.Color;
 import java.awt.Font;
 import java.awt.RenderingHints;
@@ -27,6 +28,49 @@ final class ObjTextures implements AutoCloseable {
 
     private final Map<String, Integer> sprites = new HashMap<>();
     private final TextureStore images;
+    private final Map<Integer, Integer> staticSprites = new HashMap<>();
+    private final float waterOpacity = DimensiumConfig.exportWaterOpacity;
+    private final Map<Integer, Integer> waterVariants = new HashMap<>();
+
+    int water(int id) {
+        if (id == 0 || waterOpacity >= 1) return id;
+        var cached = waterVariants.get(id);
+        if (cached != null) return cached;
+        var source = images.get(id - 1);
+        int w = source.getWidth(), h = source.getHeight();
+        var image = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+        int[] pixels = source.getRGB(0, 0, w, h, null, 0, w);
+        for (int i = 0; i < pixels.length; i++)
+            pixels[i] = Math.round((pixels[i] >>> 24) * waterOpacity) << 24 | pixels[i] & 0xffffff;
+        image.setRGB(0, 0, w, h, pixels, 0, w);
+        int result = add(image);
+        waterVariants.put(id, result);
+        var animation = animations.get("t" + id);
+        if (animation != null) {
+            int[][] frames = new int[animation.length][];
+            for (int i = 0; i < frames.length; i++) frames[i] = new int[] {water(animation[i][0]), animation[i][1]};
+            animations.put("t" + result, frames);
+        }
+        return result;
+    }
+
+    int staticSprite(BufferedImage image) {
+        int w = image.getWidth(), h = image.getHeight();
+        if ((long) w * h > 262144) return add(image);
+        int[] pixels = image.getRGB(0, 0, w, h, null, 0, w);
+        int hash = java.util.Arrays.hashCode(pixels);
+        var id = staticSprites.get(hash);
+        if (id != null) {
+            var old = images.get(id - 1);
+            if (w == old.getWidth()
+                    && h == old.getHeight()
+                    && java.util.Arrays.equals(pixels, old.getRGB(0, 0, w, h, null, 0, w))) return id;
+        }
+        int result = add(image);
+        staticSprites.put(hash, result);
+        return result;
+    }
+
     private final Map<Integer, Integer> emissions = new HashMap<>();
     private final Map<Long, Integer> lit = new HashMap<>();
     private int emission;
@@ -36,6 +80,10 @@ final class ObjTextures implements AutoCloseable {
     }
 
     int material(int texture) {
+        return material(texture, emission);
+    }
+
+    int material(int texture, int emission) {
         if (emission == 0 || texture == 0) return texture;
         return lit.computeIfAbsent(((long) texture << 4) | emission, key -> {
             int id = add(images.get(texture - 1));
@@ -90,6 +138,10 @@ final class ObjTextures implements AutoCloseable {
         if (color >= 0 && color != 0xffffff) {
             sides = sides.clone();
             for (int side = 0; side < sides.length; side++) sides[side] = tint(sides[side], color);
+        }
+        if (block.getMaterial() == net.minecraft.block.material.Material.water) {
+            sides = sides.clone();
+            for (int i = 0; i < sides.length; i++) sides[i] = water(sides[i]);
         }
         assign(box, sides, false);
     }
@@ -220,7 +272,7 @@ final class ObjTextures implements AutoCloseable {
                 if (levels == null || levels.length == 0 || levels[0] == null || levels[0].length < w * h) continue;
                 var image = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
                 image.setRGB(0, 0, w, h, levels[0], 0, w);
-                frames[i] = add(image);
+                frames[i] = count == 1 ? staticSprite(image) : add(image);
             }
             AnimationMetadataSection info = null;
             if (count > 1) {
@@ -249,7 +301,7 @@ final class ObjTextures implements AutoCloseable {
                 for (int i = 0; i < count; i++) {
                     var frame = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
                     frame.setRGB(0, 0, w, h, image.getRGB(0, i * h, w, h, null, 0, w), 0, w);
-                    frames[i] = add(frame);
+                    frames[i] = count == 1 ? staticSprite(frame) : add(frame);
                 }
                 return animate(frames, meta);
             }
@@ -272,7 +324,11 @@ final class ObjTextures implements AutoCloseable {
             }
         }
         try (var script = ObjTextures.class.getResourceAsStream("/assets/dimensium/export/animate.py")) {
-            if (script != null) Files.copy(script, root.resolve("animate.py"));
+            if (script != null) {
+                var target = root.resolve("animate.py");
+                Files.copy(script, target);
+                Files.copy(target, root.resolve("import_selection.py"));
+            }
         }
         int id = 0;
         while (id < images.size()) {

@@ -36,6 +36,7 @@ final class LibraryCompletion extends ImGuiInputTextCallback {
             if (!options.isEmpty()) {
                 String suffix = options.get(index)
                         .substring(current.substring(start).trim().length());
+                if (!multi) suffix += " [" + (index + 1) + "/" + options.size() + "]";
                 float x = ImGui.getItemRectMinX()
                         + ImGui.getStyle().getFramePaddingX()
                         + ImGui.calcTextSizeX(current)

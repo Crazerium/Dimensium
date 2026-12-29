@@ -26,4 +26,23 @@ public class LassoHistoryTest {
             lasso.polygon = false;
         }
     }
+
+    @org.junit.Test
+    public void freehandDraftSurvivesToolSwitchAndAllowsRedo() {
+        var state = LassoSelectToolState.INSTANCE;
+        try {
+            state.addPoint(1, 1);
+            state.addPoint(2, 2);
+            state.dragging = false;
+            state.resume();
+            org.junit.Assert.assertTrue(state.waitForEnter());
+            org.junit.Assert.assertTrue(state.editing());
+            state.step(false);
+            state.step(true);
+            org.junit.Assert.assertEquals(2, state.polygonPoints.size());
+        } finally {
+            state.cancel();
+        }
+        org.junit.Assert.assertFalse(state.waitForEnter());
+    }
 }

@@ -85,6 +85,13 @@ public class DimensiumConfig {
     @Config.Comment("Allow incomplete blueprints and safe default fixtures without confirming omissions each time.")
     public static boolean partialBlueprints;
 
+    @Config.Comment("Omit interior faces between selected opaque full blocks in OBJ exports.")
+    public static boolean optimisedExport = true;
+
+    @Config.Comment("Opacity multiplier for water textures in model exports.")
+    @Config.RangeFloat(min = 0f, max = 1f)
+    public static float exportWaterOpacity = .65f;
+
     public static boolean countStampOnce;
     public static boolean countPathOnce;
 
@@ -332,6 +339,10 @@ public class DimensiumConfig {
     @Config.Comment("Maximum number of new blocks in one Stack operation.")
     @Config.RangeInt(min = 1000, max = 16777216)
     public static int maxStackBlocks = 1048576;
+
+    @Config.Comment("Maximum emitted cells per Stamp stroke or Path before overlap filtering.")
+    @Config.RangeInt(min = 1000, max = 16777216)
+    public static int maxStampBlocks = 1048576;
 
     @Config.Comment("Stop extending a held Extrude stroke above this many face blocks times layers.")
     @Config.RangeInt(min = 1600000, max = 16777216)

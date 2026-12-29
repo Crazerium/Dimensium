@@ -32,7 +32,7 @@ public final class TileMaterial {
             case "de.keridos.floodlights.block.BlockSmallElectricFloodlight" -> TileSnapshots.SMALL_FLOOD;
             case "gcewing.architecture.common.block.BlockSawbench" -> TileSnapshots.SAWBENCH;
             case "vazkii.botania.common.block.decor.BlockTinyPotato" -> TileSnapshots.POTATO;
-            default -> null;
+            default -> SecurityDevices.defaultType(type);
         };
     }
 

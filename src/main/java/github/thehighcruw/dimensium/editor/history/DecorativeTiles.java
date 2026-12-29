@@ -65,7 +65,17 @@ final class DecorativeTiles {
             "height",
             "depth",
             "light",
-            "glow"));
+            "glow",
+            "appearance",
+            "textures",
+            "colors",
+            "colours",
+            "layers",
+            "parts",
+            "finish",
+            "tint",
+            "textureindex",
+            "palette"));
 
     private DecorativeTiles() {}
 
@@ -83,16 +93,41 @@ final class DecorativeTiles {
     }
 
     static NBTTagCompound extract(NBTTagCompound tag) {
-        NBTTagCompound out = new NBTTagCompound();
+        if (!visual(tag, 0, new int[] {128})) return null;
+        var out = new NBTTagCompound();
         for (Object key : tag.func_150296_c()) {
             String name = key.toString();
-            if (name.equals("id") || name.equals("x") || name.equals("y") || name.equals("z")) continue;
-            if (!VISUAL.contains(name.toLowerCase(Locale.ROOT))) return null;
-            if (tag.hasKey(name, 8)) {
-                if (tag.getString(name).length() > 256) return null;
-            } else if (!tag.hasKey(name, 99) || !Double.isFinite(tag.getDouble(name))) return null;
-            out.setTag(name, tag.getTag(name).copy());
+            if (!location(name)) out.setTag(name, tag.getTag(name).copy());
         }
         return out;
+    }
+
+    private static boolean location(String name) {
+        return name.equals("id") || name.equals("x") || name.equals("y") || name.equals("z");
+    }
+
+    // Validate the entire tree before copying it. Never strip a nonvisual child silently.
+    private static boolean visual(NBTTagCompound tag, int depth, int[] remaining) {
+        if (depth > 4 || tag.func_150296_c().size() > 128) return false;
+        for (Object key : tag.func_150296_c()) {
+            String name = key.toString();
+            if (depth == 0 && location(name)) continue;
+            if (--remaining[0] < 0 || !VISUAL.contains(name.toLowerCase(Locale.ROOT))) return false;
+            if (tag.hasKey(name, 10)) {
+                if (!visual(tag.getCompoundTag(name), depth + 1, remaining)) return false;
+            } else if (tag.hasKey(name, 9)) {
+                var list = tag.getTagList(name, 10);
+                if (list.tagCount() == 0 || list.tagCount() > 16) return false;
+                for (int i = 0; i < list.tagCount(); i++)
+                    if (!visual(list.getCompoundTagAt(i), depth + 1, remaining)) return false;
+            } else if (tag.hasKey(name, 11)) {
+                if (tag.getIntArray(name).length > 16) return false;
+            } else if (tag.hasKey(name, 7)) {
+                if (tag.getByteArray(name).length > 64) return false;
+            } else if (tag.hasKey(name, 8)) {
+                if (tag.getString(name).length() > 256) return false;
+            } else if (!tag.hasKey(name, 99) || !Double.isFinite(tag.getDouble(name))) return false;
+        }
+        return true;
     }
 }

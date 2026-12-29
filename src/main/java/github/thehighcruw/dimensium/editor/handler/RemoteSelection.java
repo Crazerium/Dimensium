@@ -298,7 +298,7 @@ public final class RemoteSelection {
                 sampling ? 0 : first + captured,
                 sampling ? 0 : TileArchive.MAX_TILES - captured,
                 !sampling && DimensiumConfig.trustedTileNbt);
-        slice.partial = partial != null;
+        slice.partial = !sampling && partial != null;
         PacketHandler.CHANNEL.sendToServer(slice);
         StatusBar.INSTANCE.showMessage("dimensium.remote.progress", total - slices.size(), total);
     }
@@ -372,11 +372,38 @@ public final class RemoteSelection {
         receive.accept(blocks);
     }
 
-    private boolean copying;
+    private boolean copying, copyDefaults;
     private ClipboardReport partial;
 
     public static boolean copyAvailable() {
         return copyAvailable(false);
+    }
+
+    public static boolean forStack(boolean air, MaskNode mask, Consumer<Map<Long, SelectionState.BlockData>> ready) {
+        if (!DimensiumConfig.forceErase) return request(air, mask, ready);
+        var report = new ClipboardReport();
+        var old = pending;
+        boolean started = request(
+                air,
+                mask,
+                data -> {
+                    if (report.missing() > 0)
+                        StatusBar.INSTANCE.showMessage("dimensium.stack.skipped", report.missing());
+                    if (air && mask == null) {
+                        var skipped = new java.util.HashSet<Long>();
+                        var origin = SelectionState.INSTANCE.min();
+                        for (var positions : report.groups(false).values())
+                            for (var pos : positions) skipped.add(SelectionState.pack(origin.plus(pos)));
+                        var selected = new HashMap<Long, SelectionState.BlockData>();
+                        for (long key : SelectionState.INSTANCE.getSelectedBlocks())
+                            if (!skipped.contains(key))
+                                selected.put(key, data.getOrDefault(key, SelectionState.BlockData.AIR));
+                        ready.accept(selected);
+                    } else ready.accept(data);
+                },
+                report);
+        if (started && pending != null && pending != old) pending.copying = false;
+        return started;
     }
 
     public static boolean availableForMove(
@@ -389,7 +416,8 @@ public final class RemoteSelection {
 
     public static boolean copyAvailable(boolean cut) {
         var report = new ClipboardReport();
-        return request(
+        var old = pending;
+        boolean started = request(
                 false,
                 null,
                 blocks -> {
@@ -403,6 +431,8 @@ public final class RemoteSelection {
                             "dimensium.clipboard.available_result", blocks.size(), report.missing());
                 },
                 report);
+        if (started && pending != null && pending != old) pending.copyDefaults = !cut;
+        return started;
     }
 
     public static boolean requestCopy(boolean cut) {
@@ -469,9 +499,21 @@ public final class RemoteSelection {
                     request.fail("dimensium.remote.failed");
                     return;
                 }
-                request.requested.clear(local.toIndex(SIZE));
-                if (TileMaterial.auxiliaryLight(Block.blockRegistry.getNameForObject(block)) && handle <= 0) continue;
+                if (request.mask == null) request.requested.clear(local.toIndex(SIZE));
+                if (TileMaterial.auxiliaryLight(Block.blockRegistry.getNameForObject(block)) && handle <= 0) {
+                    if (request.allowEmpty)
+                        request.partial.add(
+                                Block.blockRegistry.getNameForObject(block),
+                                row[4],
+                                p.minus(request.selection.min()),
+                                false);
+                    continue;
+                }
                 if (handle == -1) {
+                    if (request.copyDefaults && TileMaterial.recoverable(block, row[4])) {
+                        request.blocks.put(SelectionState.pack(p), new SelectionState.BlockData(block, row[4], 0));
+                        continue;
+                    }
                     request.partial.add(
                             Block.blockRegistry.getNameForObject(block),
                             row[4],

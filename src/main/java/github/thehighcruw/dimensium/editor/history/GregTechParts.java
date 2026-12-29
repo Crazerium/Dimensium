@@ -103,6 +103,27 @@ final class GregTechParts {
         }
     }
 
+    static Kind pipeKind(int id) {
+        try {
+            var registry = (Object[]) Class.forName("gregtech.api.GregTechAPI")
+                    .getField("METATILEENTITIES")
+                    .get(null);
+            if (id > 0 && id < registry.length && registry[id] != null) return classify(registry[id].getClass());
+        } catch (ReflectiveOperationException | LinkageError unavailable) {
+            return Kind.OTHER;
+        }
+        return Kind.OTHER;
+    }
+
+    static boolean retainedPipe(NBTTagCompound expected, NBTTagCompound actual) {
+        for (String key : new String[] {
+            "mID", "mColor", "mWorks", "mConnections", "mDisableInput", "mStrongRedstone", "mRedstoneSided", "gt.covers"
+        }) {
+            if (expected.hasKey(key) && !expected.getTag(key).equals(actual.getTag(key))) return false;
+        }
+        return true;
+    }
+
     static boolean registered(String name, int id) {
         try {
             var entries = (Object[]) Class.forName("gregtech.api.GregTechAPI")

@@ -155,7 +155,7 @@ public class TickHandler {
             return;
         if (fs.active) {
             mc.gameSettings.hideGUI = true;
-            WorldVisibility.INSTANCE.before(mc);
+            WorldVisibility.INSTANCE.before(mc, event.renderTickTime);
             CartRenderGuard.begin(mc);
         }
 

@@ -30,7 +30,6 @@ public final class TileSnapshots {
     static final String POTATO = "vazkii.botania.common.block.tile.TileTinyPotato";
     static final String SAWBENCH = "gcewing.architecture.common.tile.TileSawbench";
     private static final String PR_LAMP = "mrtjp.projectred.illumination.TileLamp";
-    static final String BIOMETRIC = "pcl.opensecurity.tileentity.TileEntityBiometricReader";
     static final String SMOKER = "mods.railcraft.common.blocks.machine.alpha.TileSmoker";
     static final String ALARM = "pcl.opensecurity.tileentity.TileEntityAlarm";
     private static final String DATA = "pcl.opensecurity.tileentity.TileEntityDataBlock";
@@ -50,6 +49,7 @@ public final class TileSnapshots {
     // session still exists. Unloaded tiles and replacement blocks lose this privilege.
     private final Map<TileEntity, NBTTagCompound> placedLamps = new java.util.WeakHashMap<>();
     public static final int FORCE_ERASE = 53;
+    public static final int FORCE_REPLACE = 55;
     private static final String ERASED = "erase-only/";
     private boolean canForce;
     private boolean trusted;
@@ -78,6 +78,7 @@ public final class TileSnapshots {
             return tile.getBlockType() != null
                     && "com.carpentersblocks.block.BlockCarpentersBarrier"
                             .equals(tile.getBlockType().getClass().getName());
+        if (SecurityDevices.supported(name)) return true;
         if (!PIPE.equals(name))
             return WOOD_SIGN.equals(name)
                     || BANNER.equals(name)
@@ -93,7 +94,6 @@ public final class TileSnapshots {
                     || POTATO.equals(name)
                     || SAWBENCH.equals(name)
                     || PR_LAMP.equals(name)
-                    || BIOMETRIC.equals(name)
                     || SMOKER.equals(name)
                     || ALARM.equals(name)
                     || DATA.equals(name)
@@ -105,7 +105,7 @@ public final class TileSnapshots {
         try {
             Object pipe = tile.getClass().getMethod("getMetaTileEntity").invoke(tile);
             return pipe != null
-                    && switch (GregTechParts.known(pipe.getClass().getName())) {
+                    && switch (GregTechParts.classify(pipe.getClass())) {
                         case CABLE, ITEM_PIPE, FLUID_PIPE -> true;
                         default -> false;
                     };
@@ -142,6 +142,8 @@ public final class TileSnapshots {
         if (MultipartTiles.isMultipart(tile.getClass())) {
             return MultipartTiles.remap(tag, new TileTransform(0)) ? fields(tag, "parts") : null;
         }
+        if (SecurityDevices.supported(tile.getClass().getName()))
+            return SecurityDevices.snapshot(tile.getClass().getName(), tag, replacing);
         switch (tile.getClass().getName()) {
             case BANNER:
                 return fields(tag, "Base", "IsStanding", "Patterns");
@@ -173,8 +175,7 @@ public final class TileSnapshots {
                 return fields(tag, "inv", "pow");
             case SMOKER:
                 return fields(tag, "powered");
-            case BIOMETRIC:
-                return replacing ? fields(tag, "oc:node", "eventName") : fields(tag, "eventName");
+
             case ALARM:
                 return fields(tag, "alarmName", "volume", "isPlayingSound");
             case DATA:
@@ -245,7 +246,16 @@ public final class TileSnapshots {
                     return null;
                 }
             }
-        return fields(tag, "mID", "mConnections", "mColor", "mWorks");
+        return fields(
+                tag,
+                "mID",
+                "mConnections",
+                "mColor",
+                "mWorks",
+                "mDisableInput",
+                "mLastReceivedFrom",
+                "mStrongRedstone",
+                "mRedstoneSided");
     }
 
     static NBTTagCompound emptySawbench(NBTTagCompound tag) {
@@ -295,6 +305,7 @@ public final class TileSnapshots {
 
         final Vec3DInt pos;
         byte[] outline = new byte[0];
+        int erasedReplacement;
         private int encodedSize;
 
         int payloadBytes() {
@@ -598,9 +609,9 @@ public final class TileSnapshots {
 
     /** Each queued edit owns its transformed data. Undo always uses the unmodified snapshot. */
     private static boolean nativeAdapter(String type) {
+        if (SecurityDevices.supported(type)) return true;
         return switch (type) {
-            case BIOMETRIC,
-                    SMOKER,
+            case SMOKER,
                     BANNER,
                     WOOD_SIGN,
                     FLOWER_POT,
@@ -629,7 +640,11 @@ public final class TileSnapshots {
     }
 
     // This is a server-only Undo record. It never becomes a transferable material.
-    private boolean backupForErase(World world, int key, Vec3DInt pos, Batch batch) {
+    static boolean forceReplace(int[] row) {
+        return row.length == 7 && row[3] > 0 && row[4] >= 0 && row[4] < 16 && row[5] == 0 && row[6] == FORCE_REPLACE;
+    }
+
+    private boolean backupForErase(World world, int key, Vec3DInt pos, Batch batch, int replacement) {
         var tile = world.getTileEntity(pos.x(), pos.y(), pos.z());
         if (!canForce
                 || key >= 0
@@ -638,16 +653,26 @@ public final class TileSnapshots {
                 || tile instanceof net.minecraft.inventory.IInventory
                 || tile instanceof net.minecraftforge.fluids.IFluidHandler) return false;
         String type = tile.getClass().getName();
-        if (type.startsWith("appeng.") || type.startsWith("gregtech.") || type.startsWith("li.cil.oc.")) return false;
+        if (type.startsWith("appeng.")
+                || type.startsWith("gregtech.")
+                || type.startsWith("li.cil.oc.")
+                || type.startsWith("pcl.opensecurity.")) return false;
         var tag = new NBTTagCompound();
         tile.writeToNBT(tag);
-        if (tag.getString("id").isEmpty()) return false;
+        if (tag.getString("id").isEmpty()
+                || tag.hasKey("owner")
+                || tag.hasKey("Owner")
+                || tag.hasKey("password")
+                || tag.hasKey("Items")
+                || tag.hasKey("Inventory")
+                || tag.hasKey("Fluid")) return false;
         State state = new State(
                 tile.getBlockType(),
                 tile.getBlockMetadata(),
                 ERASED + world.provider.dimensionId + "/" + type,
                 tag,
                 pos);
+        state.erasedReplacement = replacement;
         if (!saved.put(key, state)) return false;
         weight += state.bytes();
         batch.machines.add(pos);
@@ -711,8 +736,8 @@ public final class TileSnapshots {
                     && GregTechParts.kind(live.type.substring(MachineSnapshot.PREFIX.length()))
                             == GregTechParts.Kind.LINKED_BUS) devices.source(handle);
             if (DATA.equals(live.type) || expected.data.equals(live.data)) return true;
-            if (BIOMETRIC.equals(live.type))
-                return expected.data.getString("eventName").equals(live.data.getString("eventName"));
+            if (SecurityDevices.supported(live.type))
+                return SecurityDevices.matches(live.type, expected.data, live.data);
             if (live.type.equals(MachineSnapshot.PREFIX + GridSnapshot.SECURITY)
                     || live.type.equals(MachineSnapshot.PREFIX + GridSnapshot.ACCESS)) {
                 var sanitized = (NBTTagCompound) live.data.copy();
@@ -837,7 +862,7 @@ public final class TileSnapshots {
             }
             if (before && LampFixture.directional(state.type)) lightSources.add(Vec3DInt.from(op[0], op[1], op[2]));
             // Recreate Data Blocks even on replacement so a copy cannot inherit a live OC address.
-            if (DATA.equals(state.type) || BIOMETRIC.equals(state.type) || PIPE.equals(state.type))
+            if (DATA.equals(state.type) || SecurityDevices.supported(state.type) || PIPE.equals(state.type))
                 machines.add(Vec3DInt.from(op[0], op[1], op[2]));
             NBTTagCompound tag = state.data;
             if (MultipartTiles.TYPE.equals(state.type)) {
@@ -879,14 +904,18 @@ public final class TileSnapshots {
                     }
                     case ARCH -> transform.architecture(tag);
                     case SAWBENCH -> rotateSawbench(tag, transform);
-                    case BIOMETRIC, SMOKER, FLOWER_POT, POTATO, ALARM, DATA, PR_LAMP, CARPENTER -> {
+                    case SMOKER, FLOWER_POT, POTATO, ALARM, DATA, PR_LAMP, CARPENTER -> {
                         /* no tile orientation */
                     }
                     case LampFixture.ARC -> mounts.put(op, LampFixture.rotateArc(tag, state.meta, transform));
                     case LampFixture.ELECTRIC, FLOOD, SMALL_FLOOD ->
                         LampFixture.rotateDirection(state.type, tag, transform);
-                    case PIPE -> tag.setByte("mConnections", (byte) transform.sides(tag.getByte("mConnections")));
+                    case PIPE -> GregTechParts.turn(tag, transform, GregTechParts.pipeKind(tag.getInteger("mID")));
                     default -> {
+                        if (SecurityDevices.supported(state.type)) {
+                            SecurityDevices.turn(tag, transform);
+                            break;
+                        }
                         if (!state.type.startsWith(TrustedTile.PREFIX)
                                 || !ProjectRedParts.machine(
                                         state.type.substring(TrustedTile.PREFIX.length()), tag, transform))
@@ -959,7 +988,7 @@ public final class TileSnapshots {
                     if (expected != 0) batch.guarded.put(op, expected);
                     ops.set(i, op);
                 }
-                boolean forced = forceErase(op);
+                boolean forced = forceErase(op) || forceReplace(op) && !target.hasTileEntity(op[4]);
                 if (forced) {
                     if (!canForce || expectedTile != 0) return null;
                     op = java.util.Arrays.copyOf(op, 5);
@@ -986,9 +1015,18 @@ public final class TileSnapshots {
                                 || op.length != 6
                                 || op[5] >= 0
                                 || !state.pos.equals(here)
-                                || !state.type.startsWith(ERASED + world.provider.dimensionId + "/")
-                                || world.getBlock(x, y, z) != net.minecraft.init.Blocks.air) return null;
-                        batch.needsAir.set(i);
+                                || !state.type.startsWith(ERASED + world.provider.dimensionId + "/")) return null;
+                        if (state.erasedReplacement == 0) {
+                            if (world.getBlock(x, y, z) != net.minecraft.init.Blocks.air) return null;
+                            batch.needsAir.set(i);
+                        } else {
+                            Block previous = world.getBlock(x, y, z);
+                            int previousMeta = world.getBlockMetadata(x, y, z);
+                            if (previous.hasTileEntity(previousMeta)
+                                    || SourceGuard.packed(Block.getIdFromBlock(previous), previousMeta)
+                                            != state.erasedReplacement) return null;
+                            batch.guarded.put(op, state.erasedReplacement);
+                        }
                         batch.machines.add(here);
                     } else if (!batch.add(op, state, false)) return null;
                 } else if (target.hasTileEntity(op[4] & 15)) {
@@ -1018,7 +1056,9 @@ public final class TileSnapshots {
                     }
                     int key = nextHistoryKey--;
                     if (!capture(world, key, x, y, z, batch.replay, true)) {
-                        if (forced && backupForErase(world, key, Vec3DInt.from(x, y, z), batch)) {
+                        if (forced
+                                && backupForErase(
+                                        world, key, Vec3DInt.from(x, y, z), batch, SourceGuard.packed(op[3], op[4]))) {
                             ops.set(i, failedOperation);
                             before[i] = new int[] {x, y, z, id, meta, key};
                             continue;
@@ -1156,6 +1196,7 @@ public final class TileSnapshots {
     }
 
     void restore(World world, int[] op, Batch batch) {
+        if (forceReplace(op)) return;
         State state;
         if (op.length == 7 && op[6] == TileMaterial.EMPTY_FIXTURE) {
             var tile = world.getTileEntity(op[0], op[1], op[2]);
@@ -1244,6 +1285,14 @@ public final class TileSnapshots {
             }
         }
         boolean opaque = raw || machine && !GregTechParts.gt(descriptor) && !GridSnapshot.supported(descriptor);
+        if (SecurityDevices.supported(state.type) && !tag.hasKey("oc:node")) {
+            // Overlay portable values onto a fresh device so its own node and defaults survive.
+            var fresh = new NBTTagCompound();
+            tile.writeToNBT(fresh);
+            for (Object key : tag.func_150296_c())
+                fresh.setTag(key.toString(), tag.getTag(key.toString()).copy());
+            tag = fresh;
+        }
         if (!DATA.equals(state.type) || tag.hasKey("oc:node"))
             tile.readFromNBT(opaque ? (NBTTagCompound) tag.copy() : tag);
         if (opaque || machine) {
@@ -1269,8 +1318,18 @@ public final class TileSnapshots {
         if (LITTLE.equals(state.type) && !LittleTileLinks.matchesTileCount(tile, tag.getInteger("tilesCount"))) {
             throw new IllegalStateException("LittleTiles could not restore all microblocks");
         }
-        if (PIPE.equals(state.type) && !supported(tile)) {
-            throw new IllegalStateException("GregTech could not restore the pipe or cable");
+        if (SecurityDevices.supported(state.type)) {
+            var savedDevice = new NBTTagCompound();
+            tile.writeToNBT(savedDevice);
+            if (!SecurityDevices.matches(state.type, tag, savedDevice))
+                throw new IllegalStateException("OpenSecurity did not restore device settings");
+        }
+        if (PIPE.equals(state.type)) {
+            var savedPipe = new NBTTagCompound();
+            tile.writeToNBT(savedPipe);
+            if (!supported(tile) || !GregTechParts.retainedPipe(tag, savedPipe))
+                throw new IllegalStateException("GregTech did not restore the pipe settings");
+            batch.neighbors.machine(Vec3DInt.from(op[0], op[1], op[2]));
         }
         tile.markDirty();
         world.markBlockForUpdate(op[0], op[1], op[2]);

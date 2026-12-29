@@ -987,16 +987,6 @@ public class SettingsModal {
             saveConfig();
         }
         if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.settings.forceErase.hint"));
-        if (ImGui.collapsingHeader(I18n.format("dimensium.library.usage"))) {
-            if (ImGui.checkbox(I18n.format("dimensium.library.onceStamp"), DimensiumConfig.countStampOnce)) {
-                DimensiumConfig.countStampOnce = !DimensiumConfig.countStampOnce;
-                saveConfig();
-            }
-            if (ImGui.checkbox(I18n.format("dimensium.library.oncePath"), DimensiumConfig.countPathOnce)) {
-                DimensiumConfig.countPathOnce = !DimensiumConfig.countPathOnce;
-                saveConfig();
-            }
-        }
         if (ImGui.checkbox(I18n.format("dimensium.settings.partialBlueprints"), DimensiumConfig.partialBlueprints)) {
             DimensiumConfig.partialBlueprints = !DimensiumConfig.partialBlueprints;
             StampToolState.INSTANCE.allowPartial = DimensiumConfig.partialBlueprints;
@@ -1392,7 +1382,38 @@ public class SettingsModal {
             ImGui.text(I18n.format("dimensium.settings.pathRadius"));
             EditorSlider.sliderInt("##pathRadius", pPathRadius, 1, 10000, "%d");
         }
-        if (toolSection("dimensium.library.blueprints", "dimensium.library.maxPreview")) {
+        if (toolSection(
+                "dimensium.settings.modelExport",
+                "dimensium.settings.optimisedExport",
+                "dimensium.settings.exportWaterOpacity")) {
+            if (ImGui.checkbox(I18n.format("dimensium.settings.optimisedExport"), DimensiumConfig.optimisedExport)) {
+                DimensiumConfig.optimisedExport = !DimensiumConfig.optimisedExport;
+                saveConfig();
+            }
+            if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.settings.optimisedExport.hint"));
+            float[] opacity = {DimensiumConfig.exportWaterOpacity};
+            if (EditorSlider.sliderFloat(I18n.format("dimensium.settings.exportWaterOpacity"), opacity, 0, 1, "%.2f")) {
+                DimensiumConfig.exportWaterOpacity = opacity[0];
+            }
+            if (ImGui.isItemDeactivatedAfterEdit()) saveConfig();
+        }
+        if (toolSection(
+                "dimensium.library.blueprints",
+                "dimensium.library.maxPreview",
+                "dimensium.library.usage",
+                "dimensium.library.onceStamp",
+                "dimensium.library.oncePath")) {
+            if (ImGui.collapsingHeader(I18n.format("dimensium.library.usage"))) {
+                if (ImGui.checkbox(I18n.format("dimensium.library.onceStamp"), DimensiumConfig.countStampOnce)) {
+                    DimensiumConfig.countStampOnce = !DimensiumConfig.countStampOnce;
+                    saveConfig();
+                }
+                if (ImGui.checkbox(I18n.format("dimensium.library.oncePath"), DimensiumConfig.countPathOnce)) {
+                    DimensiumConfig.countPathOnce = !DimensiumConfig.countPathOnce;
+                    saveConfig();
+                }
+            }
+
             ImGui.textWrapped(I18n.format("dimensium.library.maxPreview"));
             EditorSlider.sliderInt("##bpLimit", thumbnailLimit, 5000, DimensiumConfig.blueprintPreviewMax, "%d");
         }

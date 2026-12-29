@@ -85,6 +85,7 @@ final class PartGeometry {
         for (int i = 0; i < parts.tagCount(); i++) {
             var p = parts.getCompoundTagAt(i);
             String id = p.getString("id");
+            if (id.startsWith("pr_") && projectRed(out, p, id)) continue;
             if (!id.startsWith("mcr_")) {
                 int side = p.hasKey("orient")
                         ? (p.getByte("orient") & 255) >> 2
@@ -131,6 +132,113 @@ final class PartGeometry {
         return new TileVisuals.Visual(block, out, null);
     }
 
+    private static TileVisuals.Box blockMaterial(Object entry, TileVisuals.Box box) {
+        try {
+            if (entry.getClass().getMethod("block").invoke(entry) instanceof Block b) {
+                String name = Block.blockRegistry.getNameForObject(b);
+                int meta = ((Number) entry.getClass().getMethod("meta").invoke(entry)).intValue();
+                if (name != null && meta >= 0 && meta < 16)
+                    return new TileVisuals.Box(
+                            box.x(), box.y(), box.z(), box.maxX(), box.maxY(), box.maxZ(), name, meta, box.rgb());
+            }
+        } catch (ReflectiveOperationException | ClassCastException ignored) {
+            // Custom materials can expose only an ItemStack.
+        }
+        return null;
+    }
+
+    private static int axis(int side) {
+        return switch (side >> 1) {
+            case 0 -> 1;
+            case 1 -> 2;
+            default -> 0;
+        };
+    }
+
+    private static TileVisuals.Box cuboid(int[] min, int[] max, String material, int meta) {
+        return new TileVisuals.Box(min[0], min[1], min[2], max[0], max[1], max[2], material, meta, -1);
+    }
+
+    // The support and the optical axis are independent for wall and ceiling mounts.
+    static TileVisuals.Visual arc(String block, int mount, int facing) {
+        if (mount < 0 || mount > 5 || facing < 0 || facing > 3) return null;
+        int aim = LampFixture.aim(mount, facing);
+        var parts = new ArrayList<TileVisuals.Box>();
+        face(parts, mount, 2, 4, 4, 12, 12, "minecraft:iron_block");
+        face(parts, mount, 6, 7, 7, 9, 9, "minecraft:stone");
+        int[] min = {3, 3, 3}, max = {13, 13, 13};
+        int support = axis(mount), lens = axis(aim);
+        min[support] = (mount & 1) == 0 ? 6 : 3;
+        max[support] = min[support] + 7;
+        min[lens] = 5;
+        max[lens] = 11;
+        parts.add(cuboid(min, max, "minecraft:iron_block", 0));
+        for (int a = 0; a < 3; a++)
+            if (a != lens) {
+                min[a]++;
+                max[a]--;
+            }
+        min[lens] = (aim & 1) == 0 ? 4 : 11;
+        max[lens] = min[lens] + 1;
+        parts.add(cuboid(min, max, "minecraft:glowstone", 0));
+        return new TileVisuals.Visual(block, parts, null);
+    }
+
+    static boolean projectRed(List<TileVisuals.Box> out, NBTTagCompound part, String id) {
+        boolean centre =
+                switch (id) {
+                    case "pr_fredwire", "pr_finsulated", "pr_fbundled", "pr_fpwrlow" -> true;
+                    default -> false;
+                };
+        int side = part.hasKey("side", 1) ? part.getByte("side") : -1;
+        if (!centre && (side < 0 || side > 5)) return false;
+        if (id.equals("pr_fixture") || id.equals("pr_lantern") || id.startsWith("pr_cagelamp")) {
+            face(out, side, 2, 3, 3, 13, 13, "minecraft:iron_block");
+            boolean lit = part.getBoolean("inv") != part.getBoolean("pow");
+            int[] min = {4, 4, 4}, max = {12, 12, 12};
+            min[axis(side)] = (side & 1) == 0 ? 2 : 6;
+            max[axis(side)] = min[axis(side)] + 8;
+            out.add(cuboid(
+                    min,
+                    max,
+                    lit ? "minecraft:stained_glass" : "minecraft:stained_hardened_clay",
+                    part.getByte("meta") & 15));
+            return true;
+        }
+        int radius =
+                switch (id) {
+                    case "pr_insulated", "pr_finsulated" -> 2;
+                    case "pr_bundled", "pr_fbundled", "pr_pwrlow", "pr_fpwrlow" -> 3;
+                    case "pr_redwire", "pr_fredwire" -> 2;
+                    default -> 0;
+                };
+        if (radius == 0) return false;
+        int[] min = {8 - radius, 8 - radius, 8 - radius}, max = {8 + radius, 8 + radius, 8 + radius};
+        if (!centre) {
+            int height = id.equals("pr_redwire") ? 1 : radius;
+            min[axis(side)] = (side & 1) == 0 ? 0 : 16 - height;
+            max[axis(side)] = min[axis(side)] + height;
+        }
+        int color = id.endsWith("insulated") ? part.getByte("colour") & 15 : id.endsWith("redwire") ? 14 : 7;
+        String material = id.endsWith("redwire") ? "minecraft:redstone_block" : "minecraft:wool";
+        out.add(cuboid(min, max, material, color));
+        int mask = part.getInteger("connMap");
+        for (int i = 0; i < (centre ? 6 : 4); i++) {
+            if (((mask >>> i) & (centre ? 0x1041 : 0x1111)) == 0) continue;
+            int dir = centre ? i : ProjectRedParts.tangent(side, i), a = axis(dir);
+            int[] from = min.clone(), to = max.clone();
+            if ((dir & 1) == 0) {
+                from[a] = 0;
+                to[a] = min[a];
+            } else {
+                from[a] = max[a];
+                to[a] = 16;
+            }
+            out.add(cuboid(from, to, material, color));
+        }
+        return true;
+    }
+
     private static TileVisuals.Box material(TileVisuals.Box box) {
         String id = box.material();
         if (!Block.blockRegistry.containsKey(id)) {
@@ -139,6 +247,8 @@ final class PartGeometry {
                 var entry = registry.getMethod("getMaterial", String.class)
                         .invoke(registry.getField("MODULE$").get(null), id);
                 if (entry != null) {
+                    var direct = blockMaterial(entry, box);
+                    if (direct != null) return direct;
                     var stack = (net.minecraft.item.ItemStack)
                             entry.getClass().getMethod("getItem").invoke(entry);
                     if (stack != null) {

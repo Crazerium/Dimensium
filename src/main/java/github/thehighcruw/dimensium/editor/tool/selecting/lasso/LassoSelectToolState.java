@@ -23,6 +23,13 @@ public class LassoSelectToolState {
 
     public boolean dragging = false;
     public boolean polygon, convex;
+    public boolean manualFreehand;
+    private boolean paused;
+
+    public boolean waitForEnter() {
+        return manualFreehand || paused;
+    }
+
     final TranslationGizmo arrows = new TranslationGizmo();
     Vec3DInt moving;
 
@@ -72,7 +79,7 @@ public class LassoSelectToolState {
 
     public boolean editing() {
         if (convex) return hull.hasStep(false) || hull.hasStep(true);
-        return polygon && (!polygonPoints.isEmpty() || !redo.isEmpty());
+        return !polygonPoints.isEmpty() || !redo.isEmpty();
     }
 
     public boolean hasStep(boolean forward) {
@@ -87,13 +94,15 @@ public class LassoSelectToolState {
             return;
         }
         if (!hasStep(forward)) return;
+        if (!polygon) paused = true;
         if (forward) polygonPoints.add(redo.pop());
         else redo.push(polygonPoints.remove(polygonPoints.size() - 1));
         dragging = !polygonPoints.isEmpty();
     }
 
     public void resume() {
-        dragging = polygon && !polygonPoints.isEmpty();
+        dragging = !polygonPoints.isEmpty();
+        if (!polygon && dragging) paused = true;
     }
 
     public int steps(boolean forward) {
@@ -103,6 +112,7 @@ public class LassoSelectToolState {
     public void cancel() {
         stopMoving();
         hull.reset();
+        paused = false;
         redo.clear();
         dragging = false;
         polygonPoints.clear();

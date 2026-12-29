@@ -23,6 +23,7 @@ import github.thehighcruw.dimensium.editor.window.viewport.world.TranslationGizm
 import github.thehighcruw.dimensium.shared.BlockSender;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.SelectionTransforms;
+import github.thehighcruw.dimensium.shared.math.Mat3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
 import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
@@ -51,6 +52,69 @@ public final class StackPlacement {
     private Vec3DDouble center;
     private Vec3DInt size;
     private int gap;
+    private Vec3DInt vector;
+    private long orientedVersion = -1;
+    private final Vec3DFloat[] axes = new Vec3DFloat[3];
+
+    public void rememberAxes(long selectionVersion, Mat3DFloat rotation, Vec3DFloat scale, boolean worldScale) {
+        orientedVersion = selectionVersion;
+        for (int i = 0; i < 3; i++) {
+            var axis = Vec3DInt.ZERO.withAxis(i, 1).toFloat();
+            var transformed = worldScale ? rotation.mul(axis).times(scale) : rotation.mul(axis.times(scale));
+            axes[i] = transformed.lengthSq() < .000001f ? axis : transformed.normalize();
+        }
+    }
+
+    public boolean hasSelectionAxes() {
+        return orientedVersion == version;
+    }
+
+    public void alongAxis(int axis) {
+        if (vector == null || !hasSelectionAxes() || source == null || source.isEmpty()) return;
+        var direction = axes[axis];
+        var value = StackCopies.projectedStep(source, direction);
+        vector = Vec3DInt.from(
+                Math.max(-4096, Math.min(4096, value.x())),
+                Math.max(-4096, Math.min(4096, value.y())),
+                Math.max(-4096, Math.min(4096, value.z())));
+        refreshPreview();
+    }
+
+    public Vec3DInt vector() {
+        return vector;
+    }
+
+    public int lineCount() {
+        return counts.x();
+    }
+
+    public void customLine(boolean enabled) {
+        if (singleLayer || expanding) return;
+        resetDraft();
+        if (enabled) vector = Vec3DInt.from(size.x(), 0, 0);
+    }
+
+    public void lineStep(int axis, int value) {
+        if (vector == null) return;
+        vector = vector.withAxis(axis, Math.max(-4096, Math.min(value, 4096)));
+        refreshPreview();
+    }
+
+    public void lineCount(int amount) {
+        if (vector == null) return;
+        var next = Vec3DInt.from(Math.max(0, Math.min(4096, amount)), 0, 0);
+        if (counts.equals(next)) return;
+        remember(counts);
+        counts = next;
+        refreshPreview();
+    }
+
+    private StackCopies makeCopies() {
+        return vector == null
+                ? new StackCopies(source, stride(), counts)
+                : new StackCopies(source, vector, lineCount());
+    }
+
     private boolean directionEntered;
     private Vec3DDouble dragOrigin;
 
@@ -126,13 +190,15 @@ public final class StackPlacement {
                 (pos, data) -> blocks.add(data.operation(pos, data.meta())),
                 DimensiumConfig.stackIncludeAir,
                 sourceMask == null ? null : pos -> mask.test(world, pos));
-        if (result == SelectionState.CaptureResult.UNLOADED) {
+        if (result == SelectionState.CaptureResult.UNLOADED
+                || DimensiumConfig.forceErase && result == SelectionState.CaptureResult.UNSUPPORTED) {
             var root = sourceMask == null ? null : mask.getRoot();
             boolean air = DimensiumConfig.stackIncludeAir;
             String name = sourceMask;
             source = snapshot = null;
             preview = null;
-            if (RemoteSelection.request(air, root, data -> {
+            boolean partial = DimensiumConfig.forceErase;
+            if (RemoteSelection.forStack(air, root, data -> {
                 if (captureId != request || !available()) return;
                 if (air != DimensiumConfig.stackIncludeAir
                         || !java.util.Objects.equals(name, sourceMaskName(ToolMaskRegistry.INSTANCE.getActiveMask()))) {
@@ -143,7 +209,7 @@ public final class StackPlacement {
                 var rows = new ArrayList<int[]>();
                 for (long key : SelectionState.INSTANCE.getSelectedBlocks()) {
                     var item = data.get(key);
-                    if (item == null && (!air || root != null)) continue;
+                    if (item == null && (partial || !air || root != null)) continue;
                     if (item == null) item = SelectionState.BlockData.AIR;
                     var pos = SelectionState.unpack(key);
                     rows.add(item.operation(pos, item.meta()));
@@ -238,7 +304,7 @@ public final class StackPlacement {
     }
 
     public Vec3DInt offset() {
-        return expanding ? counts : counts.times(stride());
+        return expanding ? counts : vector == null ? counts.times(stride()) : vector.times(lineCount());
     }
 
     public boolean expanding() {
@@ -288,7 +354,7 @@ public final class StackPlacement {
     }
 
     public boolean inputKey(int key, char eventChar) {
-        if (arrows.isDragging()) return false;
+        if (arrows.isDragging() || vector != null) return false;
         if (key == Keyboard.KEY_BACK) {
             if (typing()) digits = digits.substring(0, digits.length() - 1);
             else if (directionEntered) {
@@ -343,7 +409,7 @@ public final class StackPlacement {
             case Z -> 2;
             default -> -1;
         };
-        if (axis < 0) return;
+        if (axis < 0 || vector != null && vector.get(axis) == 0) return;
         digits = "";
         due = 0;
         directionEntered = false;
@@ -360,6 +426,16 @@ public final class StackPlacement {
         if (pos == null) return;
         double distance =
                 pos.minus(dragOrigin).dot(Vec3DInt.ZERO.withAxis(axis, 1).toDouble());
+        if (vector != null) {
+            double along = distance / vector.get(axis);
+            int newCount = Math.max(0, Math.min(4096, dragBase.x() + (int) Math.round(along)));
+            if (newCount != lineCount()) {
+                counts = Vec3DInt.from(newCount, 0, 0);
+                if (DimensiumConfig.liveStackPreview) refreshPreview();
+                else preview = null;
+            }
+            return;
+        }
         int delta = Math.abs(distance) < 0.1
                 ? 0
                 : (int) Math.copySign(
@@ -435,17 +511,43 @@ public final class StackPlacement {
                 || error() != null
                 || count() > DimensiumConfig.stackPreviewCopies
                 || count() * source.size() > Math.min(8192, DimensiumConfig.maxGhostBlocks)) return;
-        preview = ChangeProposal.fromBlockList(new StackCopies(source, stride(), counts));
+        preview = ChangeProposal.fromBlockList(makeCopies());
+    }
+
+    private List<int[]> checkedSource;
+    private Vec3DInt checkedVector;
+    private int checkedCount;
+    private boolean overlap;
+
+    private boolean overlaps() {
+        if (source != checkedSource || !vector.equals(checkedVector) || lineCount() != checkedCount) {
+            checkedSource = source;
+            checkedVector = vector;
+            checkedCount = lineCount();
+            overlap = StackCopies.overlaps(source, vector, checkedCount);
+        }
+        return overlap;
     }
 
     public String error() {
         if (!expanding && source != null && source.isEmpty()) return "dimensium.stack.empty";
-        if (!expanding)
+        if (!expanding && vector == null)
             for (int a = 0; a < 3; a++)
                 if (Math.abs((long) counts.get(a) * stride().get(a)) > 29999999) return "dimensium.stack.limit";
         if (!expanding && count() > DimensiumConfig.maxStackBlocks / Math.max(1, source.size()))
             return "dimensium.stack.limit";
         SelectionState sel = SelectionState.INSTANCE;
+        if (vector != null) {
+            var end = offset();
+            if (Math.abs((long) sel.min().x() + end.x()) >= 30000000
+                    || Math.abs((long) sel.max().x() + end.x()) >= 30000000
+                    || Math.abs((long) sel.min().z() + end.z()) >= 30000000
+                    || Math.abs((long) sel.max().z() + end.z()) >= 30000000) return "dimensium.stack.limit";
+            if (vector.abs().x() < size.x()
+                    && vector.abs().y() < size.y()
+                    && vector.abs().z() < size.z()
+                    && overlaps()) return "dimensium.stack.overlap";
+        }
         int bottom = sel.minY() + lowerOffset().y();
         if (bottom < 0 || bottom + previewSize().y() > 256) return "dimensium.clipboard.height";
         return null;
@@ -458,6 +560,7 @@ public final class StackPlacement {
             int selected,
             Vec3DInt copies,
             int gap,
+            Vec3DInt vector,
             List<Vec3DInt> steps,
             boolean layer,
             boolean air) {}
@@ -485,6 +588,7 @@ public final class StackPlacement {
         restored = draft;
         counts = draft.copies();
         gap = draft.gap();
+        vector = draft.vector();
         undo.addAll(draft.steps());
         refreshPreview();
     }
@@ -492,7 +596,11 @@ public final class StackPlacement {
     public boolean canReplay() {
         return !typing()
                 && !arrows.isDragging()
-                && (count() == 0 || (restored != null && counts.equals(restored.copies()) && gap == restored.gap()));
+                && (count() == 0
+                        || (restored != null
+                                && counts.equals(restored.copies())
+                                && gap == restored.gap()
+                                && java.util.Objects.equals(vector, restored.vector())));
     }
 
     public void confirm() {
@@ -538,7 +646,7 @@ public final class StackPlacement {
             if (DimensiumConfig.keepExpanding && sel.hasSelection()) start(true);
             return;
         }
-        StackCopies copies = new StackCopies(source, stride(), counts);
+        StackCopies copies = makeCopies();
         String action = I18n.format("dimensium.op.stack");
         ToolMask mask = ToolMaskRegistry.INSTANCE.getActiveMask();
         var selection = SelectionState.INSTANCE;
@@ -548,6 +656,7 @@ public final class StackPlacement {
                 selection.getSelectedBlocks().size(),
                 counts,
                 gap,
+                vector,
                 new ArrayList<>(undo),
                 singleLayer,
                 DimensiumConfig.stackIncludeAir);
@@ -593,6 +702,7 @@ public final class StackPlacement {
     }
 
     private void resetDraft() {
+        checkedSource = null;
         restored = null;
         due = 0;
         prefix = "";
@@ -601,6 +711,7 @@ public final class StackPlacement {
         digits = "";
         expanding = false;
         gap = 0;
+        vector = null;
         directionEntered = false;
         undo.clear();
         redo.clear();

@@ -254,6 +254,10 @@ public class MoveToolState
     }
 
     public void activateAvailable(SelectionState sel) {
+        activateAvailable(sel, 0);
+    }
+
+    private void activateAvailable(SelectionState sel, int transformKey) {
         cancel();
         failedVersion = sel.renderVersion;
         var report = new ClipboardReport();
@@ -266,7 +270,7 @@ public class MoveToolState
             for (var positions : report.groups(false).values())
                 for (var pos : positions) protectedCells.add(SelectionState.pack(origin.plus(pos)));
             computeCoM(sel);
-            start(sel, 0);
+            start(sel, transformKey);
         })) StatusBar.INSTANCE.showMessage("dimensium.remote.failed");
     }
 
@@ -284,6 +288,12 @@ public class MoveToolState
         }
         var result = sel.readSelection(world, (pos, data) -> snapshot.put(SelectionState.pack(pos), data));
         if (result != SelectionState.CaptureResult.SUCCESS) {
+            if (DimensiumConfig.forceErase
+                    && (result == SelectionState.CaptureResult.UNSUPPORTED
+                            || result == SelectionState.CaptureResult.UNLOADED)) {
+                activateAvailable(sel, transformKey);
+                return;
+            }
             cancel();
             failedVersion = sel.renderVersion;
             if (result == SelectionState.CaptureResult.UNLOADED

@@ -434,8 +434,12 @@ public final class GuiDimensiumOverlay {
                 StatusBar.INSTANCE.showMessage("dimensium.move.invalid");
                 return;
             }
+            var rotation = ShapeMath.buildRotationMatrix(ms.rot.x(), ms.rot.y(), ms.rot.z());
+            var scale = ms.scale;
+            boolean worldScale = ms.worldScale;
             ms.cancel();
             sel.applyOp(destination, BooleanOp.REPLACE);
+            StackPlacement.INSTANCE.rememberAxes(sel.renderVersion, rotation, scale, worldScale);
             DimensiumEditorMode.INSTANCE.selectTool(DimensiumEditorMode.initialTool());
             return;
         }

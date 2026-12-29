@@ -152,6 +152,8 @@ final class MachineSnapshot {
         if (GridSnapshot.supported(descriptor)) return GridSnapshot.restored(expected, actual);
         if (!GregTechParts.gt(descriptor)) return true;
         if (expected.getInteger("mID") != actual.getInteger("mID")) return false;
+        if (descriptor.startsWith(GregTechParts.PIPE + "#") && !GregTechParts.retainedPipe(expected, actual))
+            return false;
         if (GregTechParts.kind(descriptor) == GregTechParts.Kind.TELEPORTER) {
             for (String key : MachineLinks.TARGET) if (!expected.getTag(key).equals(actual.getTag(key))) return false;
         }

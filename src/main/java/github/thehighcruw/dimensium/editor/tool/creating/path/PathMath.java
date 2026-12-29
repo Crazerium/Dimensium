@@ -8,7 +8,6 @@ import github.thehighcruw.dimensium.editor.blueprint.BlueprintMaterials;
 import github.thehighcruw.dimensium.editor.blueprint.BlueprintUsage;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardBlock;
 import github.thehighcruw.dimensium.editor.history.TileMaterial;
-import github.thehighcruw.dimensium.editor.history.TileTransform;
 import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.tool.creating.modelling.ModellingMath;
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapeMath;
@@ -19,8 +18,6 @@ import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
 import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import github.thehighcruw.dimensium.shared.util.BlockFamilyRegistry;
-import github.thehighcruw.dimensium.shared.util.BlockMetaMirror;
-import github.thehighcruw.dimensium.shared.util.BlockMetaRotator;
 import github.thehighcruw.dimensium.shared.util.StairSlabSmoother;
 import github.thehighcruw.dimensium.shared.util.StairSlabSmoother.SphereSample;
 import github.thehighcruw.dimensium.shared.util.WorldUtils;
@@ -46,14 +43,15 @@ public class PathMath {
         if (pts.size() < 2) return new ArrayList<>();
 
         Map<Long, int[]> out = new HashMap<>();
+        var budget = new StampVoxels.Budget();
         List<SphereSample> sphereSamples = new ArrayList<>();
 
         if (state.curveType == PathToolState.CurveType.CATMULL_ROM) {
             List<SplinePoint> all = densify(catmullRomAll(pts, state.looped));
-            applySplinePositions(state, activeBlock, out, sphereSamples, all, pts);
+            applySplinePositions(budget, state, activeBlock, out, sphereSamples, all, pts);
         } else if (state.curveType == PathToolState.CurveType.BEZIER) {
             List<SplinePoint> all = densify(bezierAll(pts, state.looped));
-            applySplinePositions(state, activeBlock, out, sphereSamples, all, pts);
+            applySplinePositions(budget, state, activeBlock, out, sphereSamples, all, pts);
         } else {
             int segCount = state.looped ? pts.size() : pts.size() - 1;
             for (int seg = 0; seg < segCount; seg++) {
@@ -76,6 +74,7 @@ public class PathMath {
                     PathToolState.PathPoint material = resolvePoint(state, seg, pos.t(), cx, cy, cz, a, b);
                     if (material.palette != null || material.block != null || activeBlock != null)
                         addSphere(
+                                budget,
                                 out,
                                 sphereSamples,
                                 cx,
@@ -89,7 +88,7 @@ public class PathMath {
                                 activeBlock,
                                 state.interpSeed,
                                 state.square,
-                                options(state, centerline, idx, seg).rotation());
+                                options(state, centerline, idx, ((long) seg << 32) + idx));
                 }
             }
         }
@@ -98,12 +97,13 @@ public class PathMath {
             out = StairSlabSmoother.smooth(out, sphereSamples);
         }
         if (state.extendToGround) {
-            extendToGround(out);
+            extendToGround(budget, out);
         }
         return ChangeProposal.mapToOps(out);
     }
 
     private static void applySplinePositions(
+            StampVoxels.Budget budget,
             PathToolState state,
             ItemStack activeBlock,
             Map<Long, int[]> out,
@@ -138,6 +138,7 @@ public class PathMath {
             float r = (float) (pa.radius * (1 - segT) + pb.radius * segT);
             if (material.palette != null || material.block != null || activeBlock != null)
                 addSphere(
+                        budget,
                         out,
                         sphereSamples,
                         wpx,
@@ -151,7 +152,7 @@ public class PathMath {
                         activeBlock,
                         state.interpSeed,
                         state.square,
-                        options(state, positions, i, segIdx).rotation());
+                        options(state, positions, i, i));
         }
     }
 
@@ -403,6 +404,7 @@ public class PathMath {
     }
 
     static void addSphere(
+            StampVoxels.Budget budget,
             Map<Long, int[]> out,
             List<SphereSample> sphereSamples,
             int cx,
@@ -416,60 +418,55 @@ public class PathMath {
             ItemStack activeBlock,
             long seed,
             boolean square,
-            Mat3DFloat rotation) {
+            PathStampOptions.Transform transform) {
+        Vec3DFloat scale = transform.scale();
+        var rotation = transform.rotation();
+        var shift = transform.shift().round();
+        Vec3DInt center = Vec3DInt.from(cx, cy, cz).plus(shift);
         PaletteState palette = point.palette;
         int[] bm = palette == null ? TileMaterial.data(point.block != null ? point.block : activeBlock) : null;
         if (palette == null && bm == null) return;
+        var origin = Vec3DFloat.from(fx, fy, fz).plus(shift.toFloat());
         if (radius <= 0f) {
-            if (palette != null) bm = sample(palette, Vec3DInt.from(cx, cy, cz), seed);
-            if (bm != null) out.put(ChangeProposal.packKey(cx, cy, cz), orient(bm, rotation));
-            // Effective radius 0.5 means all 8 sub-voxels (±0.25 from center) are inside.
-            sphereSamples.add(new SphereSample(Vec3DFloat.from(fx, fy, fz), 0.5f));
+            if (palette != null) bm = sample(palette, center, seed);
+            if (bm != null) {
+                var chosen = StampVoxels.orient(bm, rotation, scale);
+                var single = new StampVoxels(budget, center, Vec3DFloat.ZERO, rotation, scale);
+                single.cell(Vec3DFloat.ZERO, StampVoxels.snapshot(chosen), pos -> {
+                    if (pos.y() >= 0 && pos.y() < 256) out.put(ChangeProposal.packKey(pos), chosen);
+                });
+            }
+            sphereSamples.add(new SphereSample(origin, .5f));
             return;
         }
-        // Apply the global shape threshold (same passL2 logic as ShapeMath).
-        float effectiveRadius = radius;
-
-        // Clamp so the sphere sample always covers all 8 sub-voxels of the center block.
-        // Without this, small interpolated radii produce a SphereSample so small that smooth()
-        // marks the center block as air and removes it, creating gaps in the path.
-        float sphereSampleRadius = Math.max(effectiveRadius, (float) (Math.sqrt(3.0) / 4.0));
-        // Use true float position so sub-voxel SDF is accurate for diagonal path segments.
-        sphereSamples.add(new SphereSample(Vec3DFloat.from(fx, fy, fz), sphereSampleRadius));
-
-        int iRadius = (int) Math.ceil(effectiveRadius);
-        Vec3DInt center = Vec3DInt.from(cx, cy, cz);
-        Vec3DInt radiusVec = Vec3DInt.from(iRadius);
-        int[] fixed = bm;
-        Vec3DInt.forEachInclusive(radiusVec.negate(), radiusVec, offset -> {
+        var size = scale.abs();
+        float largest = Math.max(size.x(), Math.max(size.y(), size.z()));
+        sphereSamples.add(new SphereSample(origin, Math.max(radius * largest, .433013f)));
+        var reach = StampVoxels.extent(rotation, size.times(radius));
+        Vec3DInt bound =
+                Vec3DInt.from((int) Math.ceil(reach.x()), (int) Math.ceil(reach.y()), (int) Math.ceil(reach.z()));
+        budget.scan((2L * bound.x() + 1) * (2L * bound.y() + 1) * (2L * bound.z() + 1));
+        var divisor = Vec3DFloat.from(Math.max(.001f, size.x()), Math.max(.001f, size.y()), Math.max(.001f, size.z()));
+        var inverse = rotation.transpose();
+        int[] fixed = bm == null ? null : StampVoxels.orient(bm, rotation, scale);
+        Vec3DInt.forEachInclusive(bound.negate(), bound, offset -> {
             Vec3DInt world = center.plus(offset);
-            float dx = world.x() - fx, dy = world.y() - fy, dz = world.z() - fz;
-            if (offset.equals(Vec3DInt.ZERO) || inside(dx, dy, dz, effectiveRadius, square)) {
-                int[] value = palette == null ? fixed : sample(palette, world, seed);
-                if (value != null) out.put(ChangeProposal.packKey(world), orient(value, rotation));
-            }
+            if (world.y() < 0 || world.y() > 255) return;
+            var local = inverse.mul(Vec3DFloat.from(cx - fx + offset.x(), cy - fy + offset.y(), cz - fz + offset.z()))
+                    .divide(divisor);
+            if (!offset.equals(Vec3DInt.ZERO) && !inside(local.x(), local.y(), local.z(), radius, square)) return;
+            var data = palette == null ? fixed : sample(palette, world, seed);
+            if (data == null) return;
+            long key = ChangeProposal.packKey(world);
+            if (!out.containsKey(key)) budget.emit();
+            out.put(key, palette == null ? data : StampVoxels.orient(data, rotation, scale));
         });
     }
 
-    /**
-     * Stamps a blueprint (or clipboard) at evenly-spaced arc-length intervals along the path.
-     * Null or empty offsets → returns empty list.
-     */
     static boolean inside(float dx, float dy, float dz, float radius, boolean square) {
         return square
                 ? Math.max(Math.max(Math.abs(dx), Math.abs(dy)), Math.abs(dz)) <= radius
                 : dx * dx + dy * dy + dz * dz <= radius * radius;
-    }
-
-    private static int[] orient(int[] value, Mat3DFloat rotation) {
-        if (rotation.equals(Mat3DFloat.IDENTITY)) return value;
-        Block block = Block.getBlockById(value[0]);
-        if (value.length == 2) return new int[] {value[0], BlockMetaRotator.rotateOrKeep(block, value[1], rotation)};
-        int transform = TileTransform.stamp(rotation, Vec3DFloat.ONE);
-        if (value.length >= 4 && TileMaterial.generated(value[3]))
-            return TileMaterial.orientFixture(value, transform, block);
-        if (value.length == 3) return new int[] {value[0], value[1], value[2], transform};
-        return value;
     }
 
     static List<int[]> computeStampPathBlocks(
@@ -477,6 +474,7 @@ public class PathMath {
         if (offsets == null || offsets.isEmpty() || spline.isEmpty()) return new ArrayList<>();
 
         Map<Long, int[]> out = new HashMap<>();
+        var budget = new StampVoxels.Budget();
         double arcSoFar = 0;
         double spacing = Math.max(.5, state.stampSpacing);
         var names = new ArrayList<String>();
@@ -513,13 +511,22 @@ public class PathMath {
                 var transform = options(state, spline, i - 1, group - 1);
                 var size = dimensions.get(choice);
                 state.usage.begin(group, names.get(choice));
-                placeStamp(out, variants.get(choice), size, point, transform, group++, state.usage);
+                placeStamp(budget, out, variants.get(choice), size, point, transform, group++, state.usage);
                 int next = random.nextInt(variants.size());
                 var n = dimensions.get(next);
-                var nextScale = options(state, spline, i, group - 1).scale();
+                var nextTransform = options(state, spline, i, group - 1);
+                var tangent = delta.times(1.0 / segment).toFloat();
                 nextStamp += variants.size() == 1
                         ? spacing
-                        : Math.max(spacing, (extent(size, transform.scale()) + extent(n, nextScale)) * .5);
+                        : Math.max(
+                                spacing,
+                                (StampVoxels.length(size, transform, tangent)
+                                                        + StampVoxels.length(n, nextTransform, tangent))
+                                                * .5
+                                        + transform
+                                                .shift()
+                                                .minus(nextTransform.shift())
+                                                .dot(tangent));
                 choice = next;
             }
             arcSoFar += segment;
@@ -528,6 +535,7 @@ public class PathMath {
         if (group == 1) {
             state.usage.begin(1, names.get(choice));
             placeStamp(
+                    budget,
                     out,
                     variants.get(choice),
                     dimensions.get(choice),
@@ -543,10 +551,6 @@ public class PathMath {
      * Computes a rotation matrix aligning the stamp's +Z axis with the path tangent at index i.
      * If orientPitch is true also tilts around X to follow vertical slope.
      */
-    private static double extent(Vec3DInt size, Vec3DFloat scale) {
-        return Math.max(Math.abs(size.x() * scale.x()), Math.abs(size.z() * scale.z()));
-    }
-
     static Mat3DFloat tangentRotation(List<SplinePoint> spline, int i, boolean orientPitch) {
         int prev = Math.max(0, i - 1);
         int next = Math.min(spline.size() - 1, i + 1);
@@ -574,6 +578,7 @@ public class PathMath {
     }
 
     private static void placeStamp(
+            StampVoxels.Budget budget,
             Map<Long, int[]> out,
             List<ClipboardBlock> offsets,
             Vec3DInt clipDim,
@@ -581,37 +586,29 @@ public class PathMath {
             PathStampOptions.Transform options,
             int group,
             BlueprintUsage.Batch usage) {
-        Mat3DFloat axes = options.rotation();
-        Vec3DFloat centerOffset = clipDim.minus(1).toFloat().times(.5f);
-        int transform = -1;
-        for (ClipboardBlock cb : offsets) {
+        var origin = Vec3DInt.round(center.pos());
+        var shift = center.pos().minus(origin.toDouble()).toFloat().plus(options.shift());
+        var sampler = new StampVoxels(budget, origin, shift, options.rotation(), options.scale());
+        var offset = clipDim.minus(1).toFloat().times(.5f);
+        for (var cb : offsets) {
             Block block = Block.getBlockFromName(cb.registryName());
             if (block == null) continue;
-            var offset = cb.offset().toFloat().minus(centerOffset).times(options.scale());
-            var position = Vec3DInt.round(
-                    center.pos().plus(axes.mul(offset).plus(options.shift()).toDouble()));
-            if (position.y() < 0 || position.y() > 255) continue;
-            usage.mark(group, ChangeProposal.packKey(position));
-            if (cb.kind() != 0) {
-                if (transform < 0) transform = TileTransform.stamp(axes, options.scale());
-                out.put(
-                        ChangeProposal.packKey(position),
-                        TileMaterial.orientFixture(cb.blockData(Block.getIdFromBlock(block)), transform, block));
-                continue;
-            }
-            if (cb.snapshot() != 0) {
-                if (transform < 0) transform = TileTransform.stamp(axes, options.scale());
-                out.put(
-                        ChangeProposal.packKey(position),
-                        new int[] {Block.getIdFromBlock(block), cb.meta(), cb.snapshot(), transform, group});
-                continue;
-            }
-            int meta = cb.meta();
-            if (options.scale().x() < 0) meta = BlockMetaMirror.mirrorX(block, meta);
-            if (options.scale().y() < 0) meta = BlockMetaMirror.mirrorY(block, meta);
-            if (options.scale().z() < 0) meta = BlockMetaMirror.mirrorZ(block, meta);
-            meta = BlockMetaRotator.rotateOrKeep(block, meta, axes);
-            out.put(ChangeProposal.packKey(position), new int[] {Block.getIdFromBlock(block), meta});
+            int[] material =
+                    StampVoxels.orient(cb.blockData(Block.getIdFromBlock(block)), options.rotation(), options.scale());
+            boolean tile = cb.handle() != 0;
+            int[] data = tile ? java.util.Arrays.copyOf(material, 5) : material;
+            if (tile) data[4] = group;
+            sampler.cell(cb.offset().toFloat().minus(offset), tile, pos -> {
+                if (pos.y() < 0 || pos.y() > 255) return;
+                long key = ChangeProposal.packKey(pos);
+                int[] old = out.get(key);
+                if (old != null && StampVoxels.snapshot(old)) {
+                    if (tile) throw new StampVoxels.Overlap();
+                    return;
+                }
+                usage.mark(group, key);
+                out.put(key, data);
+            });
         }
     }
 
@@ -654,7 +651,7 @@ public class PathMath {
      * For each (x, z) column in the output map, finds the lowest path block and fills downward
      * until a solid block is found in the world, using the same block type as the lowest path block.
      */
-    private static void extendToGround(Map<Long, int[]> out) {
+    private static void extendToGround(StampVoxels.Budget budget, Map<Long, int[]> out) {
         // Find the lowest out-key per (x,z) column.
         Map<Long, Long> columnMinKey = new HashMap<>();
         for (long key : out.keySet()) {
@@ -675,6 +672,7 @@ public class PathMath {
             long minOutKey = entry.getValue();
             int minY = ChangeProposal.unpackY(minOutKey);
             int[] bm = out.get(minOutKey);
+            if (StampVoxels.snapshot(bm)) continue;
             // Stairs/slabs are not valid at the bottom when extending to ground — resolve to base solid.
             int[] resolved = bm.length == 2 ? BlockFamilyRegistry.resolveToBase(bm[0], bm[1]) : null;
             int[] fillBlock = resolved != null ? resolved : bm;
@@ -684,6 +682,7 @@ public class PathMath {
             for (int y = minY - 1; y >= 0; y--) {
                 Block existing = WorldUtils.getBlock(Vec3DInt.from(x, y, z));
                 if (existing != null && existing != Blocks.air) break;
+                budget.emit();
                 out.put(ChangeProposal.packKey(x, y, z), fillBlock);
             }
         }

@@ -7,10 +7,12 @@ package github.thehighcruw.dimensium.shared;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.Dimensium;
+import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.handler.RemoteSelection;
 import github.thehighcruw.dimensium.editor.history.ServerEditQueue;
 import github.thehighcruw.dimensium.editor.history.SourceGuard;
 import github.thehighcruw.dimensium.editor.history.TileMaterial;
+import github.thehighcruw.dimensium.editor.history.TileSnapshots;
 import github.thehighcruw.dimensium.editor.history.TileTransform;
 import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMaskRegistry;
@@ -43,6 +45,25 @@ public class BlockSender {
 
     // Keep insertion order inside each section, including duplicate positions and guarded rows.
     // The server splits dense runs at individual tiles. Partial undo uses this same order.
+    static List<int[]> forcePlainEdits(List<int[]> ops) {
+        if (ops.stream().anyMatch(SourceGuard::guarded)) return ops;
+        var result = new ArrayList<int[]>(ops.size());
+        for (var row : ops) {
+            if (row.length != 5 || row[4] < 0 || row[4] > 15 || row[3] == 0 && row[4] != 0) result.add(row);
+            else
+                result.add(new int[] {
+                    row[0],
+                    row[1],
+                    row[2],
+                    row[3],
+                    row[4],
+                    0,
+                    row[3] == 0 ? TileSnapshots.FORCE_ERASE : TileSnapshots.FORCE_REPLACE
+                });
+        }
+        return result;
+    }
+
     static List<int[]> sectionOrder(List<int[]> ops) {
         if (ops.size() <= 2000) return ops;
         var sections = new java.util.LinkedHashMap<Long, List<int[]>>();
@@ -96,6 +117,7 @@ public class BlockSender {
         void stageChunks(List<int[]> ops, String action, int txId, boolean skipHistory) {
             if (ops.isEmpty()) return;
             if (!skipHistory) {
+                if (DimensiumConfig.forceErase) ops = forcePlainEdits(ops);
                 ops = sectionOrder(ops);
                 if (ops.stream().anyMatch(SourceGuard::guarded)) {
                     var placements = new ArrayList<int[]>(ops.size());

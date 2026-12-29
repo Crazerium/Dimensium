@@ -197,29 +197,47 @@ public class ClipboardPlacementState
 
     public boolean replaceMissing(String group, net.minecraft.item.ItemStack stack) {
         if (!active || submitting() || offsets == null) return false;
-        var positions = report.groups(false).get(group);
-        if (positions == null || positions.isEmpty()) return false;
-        if (replacements.remove(group) != null) {
-            var excluded = new java.util.HashSet<>(positions);
-            var next = new ArrayList<>(offsets);
+        var missing = report.groups(false);
+        if (missing.isEmpty() || group != null && !missing.containsKey(group)) return false;
+        boolean remove = group == null ? replacements.size() == missing.size() : replacements.containsKey(group);
+        var next = new ArrayList<>(offsets);
+        if (remove) {
+            var excluded = new java.util.HashSet<Vec3DInt>();
+            if (group == null) {
+                for (var positions : replacements.values()) excluded.addAll(positions);
+                replacements.clear();
+            } else excluded.addAll(replacements.remove(group));
             next.removeIf(row -> excluded.contains(row.offset()));
-            offsets = next;
         } else {
             var data = TileMaterial.data(stack);
-            if (data == null || data.length != 2) return false;
-            var block = Block.getBlockById(data[0]);
-            if (block == null || block == net.minecraft.init.Blocks.air || block.hasTileEntity(data[1] & 15))
+            if (data == null || data.length != 2 && !(data.length == 4 && TileMaterial.generated(data[3])))
                 return false;
+            var block = Block.getBlockById(data[0]);
+            if (block == null || block == net.minecraft.init.Blocks.air) return false;
+            if (data.length == 2 && block.hasTileEntity(data[1] & 15)) {
+                if (!TileMaterial.recoverable(block, data[1])) return false;
+                data = new int[] {data[0], data[1], 0, TileMaterial.EMPTY_FIXTURE};
+            }
             String name = Block.blockRegistry.getNameForObject(block);
-            var next = new ArrayList<>(offsets);
-            for (var p : positions) next.add(new ClipboardBlock(p, name, data[1]));
-            offsets = next;
-            replacements.put(group, positions);
+            for (var entry : missing.entrySet()) {
+                if (group != null && !group.equals(entry.getKey()) || replacements.containsKey(entry.getKey()))
+                    continue;
+                for (var p : entry.getValue()) next.add(ClipboardBlock.material(p, name, data));
+                replacements.put(entry.getKey(), entry.getValue());
+            }
         }
+        offsets = next;
         source = null;
         allowPartial = false;
+        missingTiles = report.missing() + report.reset();
+        for (var positions : replacements.values()) missingTiles -= positions.size();
         rebuildPreview();
         return true;
+    }
+
+    public boolean allReplaced() {
+        return !replacements.isEmpty()
+                && replacements.size() == report.groups(false).size();
     }
 
     public boolean worldAxes;

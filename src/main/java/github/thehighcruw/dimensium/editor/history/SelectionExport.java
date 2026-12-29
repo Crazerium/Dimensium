@@ -5,6 +5,7 @@
 package github.thehighcruw.dimensium.editor.history;
 
 import github.thehighcruw.dimensium.Dimensium;
+import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.blueprint.ArchitectureThumbnail;
 import github.thehighcruw.dimensium.editor.handler.EditorActions;
 import github.thehighcruw.dimensium.editor.handler.EditorWork;
@@ -95,14 +96,24 @@ public final class SelectionExport {
                     int x = relative.x() * 16, y = relative.y() * 16, z = relative.z() * 16;
                     var tile = block.hasTileEntity(meta) ? world.getTileEntity(at.x(), at.y(), at.z()) : null;
                     boolean nativeModel = false;
-                    int hidden = tile == null && solid(block, meta) ? hiddenFaces(world, sel, at) : 0;
+                    int hidden = DimensiumConfig.optimisedExport && tile == null && solid(block, meta)
+                            ? hiddenFaces(world, sel, at)
+                            : 0;
                     if (hidden == 63 && region == null) return;
                     var visual = tile == null ? null : TileVisuals.describe(tile);
+                    if (visual == null && tile != null) visual = ExportFixtures.describe(tile);
                     int start = boxes.size();
-                    if (visual != null
+                    if (tile != null
+                            && (tile.getClass().getName().equals(LampFixture.ARC)
+                                    || tile.getClass().getName().equals(TileSnapshots.POTATO))) {
+                        nativeModel = ObjEntities.tile(tile, relative, meta, textures);
+                        if (nativeModel && region == null) return;
+                    }
+                    if (!nativeModel
+                            && visual != null
                             && tile != null
                             && (visual.itemMeta() >= 0 || MultipartTiles.isMultipart(tile.getClass()))) {
-                        nativeModel = renderer.capture(block, at, relative);
+                        nativeModel = renderer.capture(block, at, relative, hidden);
                         if (nativeModel && region == null) return;
                     }
                     if (visual != null) {
@@ -110,7 +121,17 @@ public final class SelectionExport {
                                 ? visual.parts()
                                 : shapeCache.computeIfAbsent(visual.shape(), ArchitectureThumbnail::boxes);
                         for (var b : parts) {
-                            int rgb = b.rgb() < 0 ? color(Block.getBlockFromName(b.material()), b.meta()) : b.rgb();
+                            Block part = Block.getBlockFromName(b.material());
+                            int tint = b.rgb();
+                            if (tile != null
+                                    && tile.getClass().getName().equals(TileSnapshots.LITTLE)
+                                    && (tint < 0 || tint == 0xffffff)
+                                    && part != null) tint = renderer.partColor(part, b.meta(), at);
+                            int rgb = tint < 0 || tint == 0xffffff ? color(part, b.meta()) : tint;
+                            if (tile != null
+                                    && tile.getClass().getName().startsWith("mods.railcraft.common.blocks.signals."))
+                                textures.light(
+                                        "minecraft:quartz_block".equals(b.material()) && rgb != 0x333333 ? 15 : 0);
                             b.prepare();
                             boxes.add(new TileVisuals.Box(
                                     x + b.x(),
@@ -124,15 +145,11 @@ public final class SelectionExport {
                                     rgb,
                                     b.mesh()));
                             if (!nativeModel || region != null)
-                                textures.capture(
-                                        boxes.get(boxes.size() - 1),
-                                        Block.getBlockFromName(b.material()),
-                                        b.meta(),
-                                        b.rgb());
+                                textures.capture(boxes.get(boxes.size() - 1), part, b.meta(), tint);
                         }
                     }
                     if (boxes.size() == start) {
-                        nativeModel = renderer.capture(block, at, relative);
+                        if (!nativeModel) nativeModel = renderer.capture(block, at, relative, hidden);
                         if (!nativeModel && tile != null)
                             nativeModel = ObjEntities.tile(tile, relative, meta, textures);
                         if (nativeModel && region == null) return;

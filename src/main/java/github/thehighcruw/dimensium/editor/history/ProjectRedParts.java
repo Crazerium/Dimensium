@@ -18,6 +18,10 @@ final class ProjectRedParts {
 
     private ProjectRedParts() {}
 
+    static int tangent(int face, int rotation) {
+        return TANGENT[face][rotation];
+    }
+
     private static int rotation(TileTransform t, int face, int rot) {
         int tangent = t.facing(TANGENT[face][rot]);
         int target = t.facing(face);

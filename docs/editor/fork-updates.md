@@ -33,6 +33,32 @@ title: Fork updates
 | 0.24.0 | Partial Cut and Move, destination protection, background Paste transforms and additional OBJ geometry. |
 | 0.25.0 | Placement recovery, manual substitutions, distant preview simplification and larger textured exports. |
 | 0.26.0 | Selection-only transforms, partial copy shortcuts, multi-view blueprints, Path and Stamp variants and textured MiEx exports. |
+| 0.27.0 | Special block settings, bulk gap replacement, diagonal Stack, scaled stamps and additional model export options. |
+
+## Changes in 0.27.0
+
+Install matching client and server builds. Test old blueprints in a copy of the world before replacing a live structure.
+
+### Special blocks and recovery
+
+- Copy keeps keypad labels, event names and supported switch port settings. Network addresses are local to the original device. Devices with owners, passwords or stored cards are excluded from this portable format.
+- GregTech pipes carry connections, input restrictions, recent input direction and sided redstone settings. Ordinary copies omit covers and contents. Full machine snapshots still require the server's trusted block list and operator privileges.
+- Additional decorative tiles must be listed explicitly on both sides. Visual layers can contain up to four nested levels and 128 named fields. Unknown fields, excessive arrays and non-finite values reject the record.
+- Clipboard → Details lets you fill remaining gaps using the selected material or revert the substitutions. Only the current preview changes. The original NBT cannot be inferred from a legacy block name.
+- The force option attempts partial capture for Move and Stack as well as Copy and Cut. A skipped source stays in the world. Operators may replace unsupported decoration with plain blocks when the server can save a local undo record. Guarded edits, inventories and protected machines retain their checks.
+
+### Tools
+
+- In Stack, enable Custom direction and enter the displacement per copy in world blocks. A step of (6, 2, -3) repeats six blocks east, two up and three north. After transforming just the selection, click a local axis to calculate the step from its rotation. The preview rejects overlaps. Single layer uses the original axis controls.
+- Enable Confirm freehand with Enter in Lasso to continue drawing after releasing the mouse. Undo and redo edit the pending points. Esc discards the draft.
+- Stamp and Path sample the volume of each transformed block. A saved device is placed once per instance. Reduce scale or increase spacing if devices overlap. The default `maxStampBlocks` budget is 1,048,576 cells per operation.
+- Turn off Group by folder in the blueprint browser to sort across folders. Settings → Tools → Blueprints contains the usage counter options. Use the arrow keys and Tab for name and tag completion.
+
+### Export
+
+- Settings → Tools → Selection to Model controls internal face removal and water opacity. The default water opacity multiplier is 0.65. Set it to 1 to use the original alpha values.
+- In Blender, run the exported `import_selection.py` to import the OBJ, connect PNG alpha and animate textures. If you imported the OBJ yourself, use `animate.py` instead.
+- The exporter uses live models for supported Arc Lamps and Tiny Potatoes when available. Garage door panels and signal heads use simplified geometry. Connections depend on the active block renderer and resource pack. Animated doors, blinking signals and custom shader effects are represented by a static pose.
 
 ## Changes in 0.26.0
 

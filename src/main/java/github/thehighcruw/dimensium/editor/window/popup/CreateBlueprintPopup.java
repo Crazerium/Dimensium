@@ -88,29 +88,8 @@ public class CreateBlueprintPopup {
         ImGui.textDisabled(I18n.format("dimensium.library.frameHint"));
     }
 
-    private int suggestion;
-
-    private void suggestName() {
-        if (!ImGui.isItemActive() || nameField.get().isEmpty()) return;
-        var prefix = nameField.get();
-        var matches = new ArrayList<String>();
-        for (var entry : BlueprintRegistry.INSTANCE.getAll()) {
-            String candidate = entry.getValue().name();
-            if (candidate.length() > prefix.length() && candidate.regionMatches(true, 0, prefix, 0, prefix.length()))
-                matches.add(candidate);
-        }
-        if (matches.isEmpty()) return;
-        if (ImGui.isKeyPressed(ImGuiKey.DownArrow)) suggestion++;
-        if (ImGui.isKeyPressed(ImGuiKey.UpArrow)) suggestion--;
-        suggestion = Math.floorMod(suggestion, matches.size());
-        String candidate = matches.get(suggestion);
-        ImGui.textDisabled(candidate + " [" + (suggestion + 1) + "/" + matches.size() + "]  Tab");
-        if (ImGui.isKeyPressed(ImGuiKey.Tab, false)) {
-            nameField.set(candidate);
-            suggestion = 0;
-        }
-    }
-
+    private final LibraryCompletion nameCompletion = new LibraryCompletion(), tagCompletion = new LibraryCompletion();
+    private final List<String> names = new ArrayList<>();
     private boolean open = false;
     private final ImString nameField = new ImString(256);
     private final ImString tagsField = new ImString(512);
@@ -142,6 +121,10 @@ public class CreateBlueprintPopup {
         previewElev = 28f;
         previewZoom = 1.0f;
         suggestedTags = loadSuggestedTags();
+        names.clear();
+        for (var entry : BlueprintRegistry.INSTANCE.getAll())
+            names.add(entry.getValue().name());
+        names.sort(String.CASE_INSENSITIVE_ORDER);
         for (String tag : suggestedTags) ImGuiManager.INSTANCE.requestGlyphs(tag);
     }
 
@@ -259,18 +242,16 @@ public class CreateBlueprintPopup {
                     ImGui.setKeyboardFocusHere();
                     focusName = false;
                 }
-                if (ImGui.inputText("##bp_name", nameField)) {
-                    suggestion = 0;
+                if (nameCompletion.input("##bp_name", "", nameField, names, false, false)) {
                     ImGuiManager.INSTANCE.requestGlyphs(nameField.get());
                     statusMsg = null;
                 }
-
-                suggestName();
                 ImGui.spacing();
 
                 ImGui.text(I18n.format("dimensium.blueprint.create.tags"));
                 ImGui.setNextItemWidth(FORM_W);
-                if (ImGui.inputText("##bp_tags", tagsField)) ImGuiManager.INSTANCE.requestGlyphs(tagsField.get());
+                if (tagCompletion.input("##bp_tags", "", tagsField, suggestedTags, true, false))
+                    ImGuiManager.INSTANCE.requestGlyphs(tagsField.get());
                 ImGui.textDisabled(I18n.format("dimensium.blueprint.create.tags.hint"));
             }
             frameControls();

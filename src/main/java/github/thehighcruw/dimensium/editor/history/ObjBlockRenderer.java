@@ -34,6 +34,17 @@ final class ObjBlockRenderer {
         icons = new RenderBlocks(world);
     }
 
+    int partColor(Block block, int meta, Vec3DInt at) {
+        int tint = 0xffffff;
+        try {
+            tint = block.getRenderColor(meta) & 0xffffff;
+            if (tint == 0xffffff)
+                tint = block.colorMultiplier(new PartAccess(world, at, block, meta), at.x(), at.y(), at.z()) & 0xffffff;
+        } catch (RuntimeException | LinkageError unsupported) {
+        }
+        return tint;
+    }
+
     void material(Block block, int meta, Vec3DInt at, List<TileVisuals.Box> boxes, int start) {
         int[] sides = new int[6];
         int tint = 0xffffff;
@@ -50,6 +61,8 @@ final class ObjBlockRenderer {
                 int color = block == Blocks.grass && side != 1 ? 0xffffff : tint;
                 sides[side] = textures.sprite(icon, color);
                 if (sides[side] == 0) sides[side] = textures.sprite(block.getIcon(side, meta), color);
+                if (block.getMaterial() == net.minecraft.block.material.Material.water)
+                    sides[side] = textures.water(sides[side]);
             } catch (RuntimeException | LinkageError ignored) {
                 /* retain colour */
             }
@@ -103,7 +116,7 @@ final class ObjBlockRenderer {
         }
     }
 
-    boolean capture(Block block, Vec3DInt at, Vec3DInt relative) {
+    boolean capture(Block block, Vec3DInt at, Vec3DInt relative, int hidden) {
         int previous = net.minecraftforge.client.MinecraftForgeClient.getRenderPass();
         int previousWorld = ForgeHooksClient.getWorldRenderPass();
         boolean any = false;
@@ -122,7 +135,7 @@ final class ObjBlockRenderer {
                 if (!block.canRenderInPass(pass)) continue;
                 ForgeHooksClient.setRenderPass(pass);
                 worldPass(pass);
-                any |= capturePass(block, at, relative);
+                any |= capturePass(block, at, relative, hidden);
             }
         } catch (RuntimeException | LinkageError unsupported) {
             // Keep valid layers already captured.
@@ -133,7 +146,7 @@ final class ObjBlockRenderer {
         return any;
     }
 
-    private boolean capturePass(Block block, Vec3DInt at, Vec3DInt relative) {
+    private boolean capturePass(Block block, Vec3DInt at, Vec3DInt relative, int hidden) {
         boolean captured = false;
         var out = textures.batch.polygons;
         int mark = out.size();
@@ -157,6 +170,12 @@ final class ObjBlockRenderer {
                 if (!ok || quads.isEmpty() || quads.size() > 8192) return false;
                 boolean hasTexture = false;
                 for (var q : quads) {
+                    if (hidden != 0) {
+                        int shared = hidden;
+                        for (int i = 0; i < 4 && shared != 0; i++)
+                            shared &= ObjBatch.boundary(q.getX(i), q.getY(i), q.getZ(i));
+                        if (shared != 0) continue;
+                    }
                     float u = 0, v = 0;
                     for (int i = 0; i < 4; i++) {
                         u += q.getTexU(i);
@@ -172,10 +191,16 @@ final class ObjBlockRenderer {
                         blue += (color >>> 16) & 255;
                     }
                     int rgb = mask == 0 ? 0xffffff : ((red / 4) << 16) | ((green / 4) << 8) | (blue / 4);
+                    if (block.getMaterial() == net.minecraft.block.material.Material.glass) {
+                        int color = block.colorMultiplier(world, at.x(), at.y(), at.z()) & 0xffffff;
+                        if ((rgb >> 16) == (rgb & 255) && ((rgb >> 8) & 255) == (rgb & 255)) rgb = color;
+                    }
                     int texture = 0;
                     if (sprite != null && sprite.getMaxU() > sprite.getMinU() && sprite.getMaxV() > sprite.getMinV()) {
                         try {
                             texture = textures.sprite(sprite, rgb);
+                            if (block.getMaterial() == net.minecraft.block.material.Material.water)
+                                texture = textures.water(texture);
                         } catch (RuntimeException | LinkageError missing) {
                         }
                     }

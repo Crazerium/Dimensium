@@ -4,6 +4,12 @@ All notable changes to Dimensium will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com). Run `scripts/release.sh <version>` to cut a release.
 
 ## [Unreleased]
+### Editor changes for 0.27.0
+- Preserve portable OpenSecurity device settings and rotate side-specific GregTech pipe data. Verify restored settings and reject incomplete backups.
+- Add bulk replacements to the omission report, custom Stack vectors and freehand Lasso drafts. Keep sticky warnings visible across status updates.
+- Sample transformed volumes in Stamp, Pipeline and Path. Account for rotated dimensions when spacing different blueprints and reject overlapping saved devices.
+- Add optional OBJ face culling, water opacity, Blender import, improved material reuse and model handling for modded blocks.
+
 ### Editor changes for 0.26.0
 - Ignore temporary lamp light cells in blueprints. Preserve portable settings for OpenSecurity biometric readers, Railcraft smokers and supported GregTech pipes. Add explicit partial Copy and Cut shortcuts.
 - Add selection-only transforms, edge measurements, orthographic keypad views, air shapes, editable convex points and separate history for shape adjustments.

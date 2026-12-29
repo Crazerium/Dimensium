@@ -78,7 +78,7 @@ public class LassoBrushInput implements BrushInput {
                 if (!selected.isEmpty())
                     SelectionState.INSTANCE.applyOp(ToolMaskRegistry.INSTANCE.filterSelection(selected), operation());
                 lasso.cancel();
-            } else if (lasso.polygonPoints.size() >= (lasso.closed ? 3 : 2)) {
+            } else if (lasso.polygonPoints.size() >= (!lasso.polygon || lasso.closed ? 3 : 2)) {
                 Set<Long> blocks = LassoComputer.compute(
                         Minecraft.getMinecraft(),
                         lasso.polygonPoints,
@@ -86,7 +86,7 @@ public class LassoBrushInput implements BrushInput {
                         lasso.lassoIncludeNonSolid,
                         RenderUtils.scaledWidth(),
                         RenderUtils.scaledHeight(),
-                        lasso.closed);
+                        !lasso.polygon || lasso.closed);
                 SelectionState.INSTANCE.applyOp(ToolMaskRegistry.INSTANCE.filterSelection(blocks), operation());
                 lasso.cancel();
             }
@@ -105,14 +105,14 @@ public class LassoBrushInput implements BrushInput {
             lasso.dragging = true;
             float cx = fs.cursorX, cy = fs.cursorY;
             if (lasso.polygonPoints.isEmpty()) {
-                lasso.polygonPoints.add(new float[] {cx, cy});
+                lasso.addPoint(cx, cy);
             } else {
                 float[] last = lasso.polygonPoints.get(lasso.polygonPoints.size() - 1);
                 if (Vec2DFloat.from(cx - last[0], cy - last[1]).lengthSq() >= 4.0f) {
-                    lasso.polygonPoints.add(new float[] {cx, cy});
+                    lasso.addPoint(cx, cy);
                 }
             }
-        } else if (lasso.dragging) {
+        } else if (lasso.dragging && !lasso.waitForEnter()) {
             lasso.dragging = false;
             if (lasso.polygonPoints.size() >= 3) {
                 Set<Long> blocks = LassoComputer.compute(
@@ -124,7 +124,7 @@ public class LassoBrushInput implements BrushInput {
                         RenderUtils.scaledHeight());
                 SelectionState.INSTANCE.applyOp(ToolMaskRegistry.INSTANCE.filterSelection(blocks), operation());
             }
-            lasso.polygonPoints.clear();
+            lasso.cancel();
         }
         return true;
     }

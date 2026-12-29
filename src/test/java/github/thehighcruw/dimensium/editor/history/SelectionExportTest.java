@@ -238,6 +238,7 @@ public class SelectionExportTest {
                     Files.readAllBytes(temp.resolve("animations.json")), java.nio.charset.StandardCharsets.UTF_8);
             assertTrue(data.contains("\"t2\":[[2,3],[1,2]]"));
             assertTrue(Files.isRegularFile(temp.resolve("animate.py")));
+            assertTrue(Files.isRegularFile(temp.resolve("import_selection.py")));
             assertTrue(!Files.exists(temp.resolve("textures/t1_alpha.png")));
             assertEquals(
                     0x80204080,
@@ -341,5 +342,70 @@ public class SelectionExportTest {
                 }
         assertTrue(ink > 0);
         assertEquals(0, original.getRGB(12, 6));
+    }
+
+    @Test
+    public void cullOnlyFacesWhollyOnTheCoveredBoundary() {
+        int face = ObjBatch.boundary(0, 0, 1)
+                & ObjBatch.boundary(0, 1, 1)
+                & ObjBatch.boundary(1, 1, 1)
+                & ObjBatch.boundary(1, 0, 1);
+        assertEquals(8, face);
+        assertEquals(0, face & ObjBatch.boundary(0, 1, .998f));
+        assertEquals(0, face & 4);
+        assertEquals(1 | 16 | 4, ObjBatch.boundary(0, 0, 0));
+    }
+
+    @Test
+    public void arcLampKeepsItsMountAndAim() {
+        for (int mount = 0; mount < 6; mount++) {
+            var up = net.minecraftforge.common.util.ForgeDirection.getOrientation(mount ^ 1);
+            for (int facing = 0; facing < 4; facing++) {
+                var aim = net.minecraftforge.common.util.ForgeDirection.getOrientation(LampFixture.aim(mount, facing));
+                var tip = ObjModels.arcPoint(Vec3DDouble.from(0, 1.175, -1), mount, facing, false);
+                assertEquals(up.offsetX + aim.offsetX, tip.x(), .00001);
+                assertEquals(up.offsetY + aim.offsetY, tip.y(), .00001);
+                assertEquals(up.offsetZ + aim.offsetZ, tip.z(), .00001);
+            }
+        }
+    }
+
+    @Test
+    public void openDoorStacksPanelsUnderTheCeilingAndSignalKeepsItsAspect() {
+        for (int i = 0; i < 4; i++) {
+            var top = ExportFixtures.door("block", 8, 0, i, true);
+            var bottom = ExportFixtures.door("block", 0, 2, i, true);
+            assertEquals(top.y(), bottom.y() - 32);
+            assertEquals(3, bottom.maxY() - bottom.y());
+            assertEquals(32, Math.abs(top.x() - bottom.x()) + Math.abs(top.z() - bottom.z()));
+            assertEquals(0, ExportFixtures.door("block", 0, 2, i, false).y());
+            var lit = ExportFixtures.signal("signal", i + 2, "RED", true, false);
+            assertEquals(0xff251a, lit.parts().get(3).rgb());
+        }
+    }
+
+    @Test
+    public void duplicateSpritesShareAMaterialAndWaterKeepsSourceAlpha() throws Exception {
+        var folder = java.nio.file.Files.createTempDirectory("water-export");
+        try (var textures = new ObjTextures()) {
+            var image = new java.awt.image.BufferedImage(1, 1, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            image.setRGB(0, 0, 0x80001122);
+            int base = textures.staticSprite(image);
+            assertEquals(base, textures.staticSprite(image));
+            int water = textures.water(base);
+            assertEquals(water, textures.water(base));
+            textures.write(folder, new StringWriter());
+            assertEquals(0x80001122, image.getRGB(0, 0));
+            assertEquals(
+                    0x53001122,
+                    javax.imageio.ImageIO.read(folder.resolve("textures/t" + water + ".png")
+                                    .toFile())
+                            .getRGB(0, 0));
+        } finally {
+            try (var files = java.nio.file.Files.walk(folder)) {
+                for (var p : files.sorted(java.util.Comparator.reverseOrder()).toArray(java.nio.file.Path[]::new))
+                    java.nio.file.Files.delete(p);
+            }
+        }
     }
 }

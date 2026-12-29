@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# After importing selection.obj, run this text in Blender to connect PNG alpha and animate sprites.
+# Run import_selection.py in Blender for automatic import, or animate.py after manual import.
 # Only texture nodes which use this export's textures are updated. Re-run after reopening Blender.
 import json
 from pathlib import Path
@@ -36,6 +36,8 @@ def setup(root):
                 if shader.type == "BSDF_PRINCIPLED" and link.to_socket == shader.inputs["Base Color"]:
                     if not shader.inputs["Alpha"].is_linked:
                         material.node_tree.links.new(node.outputs["Alpha"], shader.inputs["Alpha"])
+                    if hasattr(material, "blend_method") and material.blend_method == "OPAQUE":
+                        material.blend_method = "HASHED"
             if name not in animations:
                 continue
             images = {}
@@ -75,4 +77,13 @@ if __name__ == "__main__":
     path = getattr(text, "filepath", "") or globals().get("__file__")
     if not path:
         raise RuntimeError("Open the exported animate.py file in Blender's Text Editor first.")
-    setup(Path(bpy.path.abspath(path)).resolve().parent)
+    script = Path(bpy.path.abspath(path)).resolve()
+    if script.name == "import_selection.py":
+        model = script.parent / "selection.obj"
+        if not model.is_file():
+            raise FileNotFoundError(model)
+        if hasattr(bpy.ops.wm, "obj_import"):
+            bpy.ops.wm.obj_import(filepath=str(model))
+        else:
+            bpy.ops.import_scene.obj(filepath=str(model))
+    setup(script.parent)

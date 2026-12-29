@@ -44,6 +44,7 @@ import org.apache.logging.log4j.Logger;
 public class BlueprintBrowserPopup {
 
     private final ImInt sort = new ImInt();
+    private boolean groupedFolders = true;
 
     private final Map<File, Long> timestamps = new HashMap<>();
 
@@ -246,6 +247,8 @@ public class BlueprintBrowserPopup {
             I18n.format("dimensium.library.size"),
             I18n.format("dimensium.library.frequency")
         });
+        if (ImGui.checkbox(I18n.format("dimensium.library.groupFolders"), groupedFolders))
+            groupedFolders = !groupedFolders;
         renderTagCloud();
         ImGui.separator();
 
@@ -290,13 +293,13 @@ public class BlueprintBrowserPopup {
             int column = 0;
             var grouped = new ArrayList<>(filtered);
             grouped.sort(sortOrder());
-            grouped.sort(java.util.Comparator.comparing(entry -> folderName(entry.getKey())));
+            if (groupedFolders) grouped.sort(java.util.Comparator.comparing(entry -> folderName(entry.getKey())));
             for (int i = 0; i < grouped.size(); i++) {
                 Map.Entry<File, Blueprint> entry = grouped.get(i);
                 File file = entry.getKey();
                 Blueprint meta = entry.getValue();
 
-                String group = folderName(file);
+                String group = groupedFolders ? folderName(file) : "";
                 if (!group.equals(previous)) {
                     column = 0;
                     previous = group;
@@ -356,10 +359,11 @@ public class BlueprintBrowserPopup {
                 }
 
                 dialogToOpen = context(file, meta, dialogToOpen);
-                if (hovered && (sort.get() == 3 || ImGui.calcTextSizeX(label) > cell - 4)) {
+                if (hovered && (!groupedFolders || sort.get() == 3 || ImGui.calcTextSizeX(label) > cell - 4)) {
                     ImGui.beginTooltip();
                     ImGui.pushTextWrapPos(ImGui.getFontSize() * 22f);
                     ImGui.textUnformatted(label);
+                    if (!groupedFolders && !folderName(file).isEmpty()) ImGui.textDisabled(folderName(file));
                     if (sort.get() == 3)
                         ImGui.textDisabled(
                                 I18n.format("dimensium.library.usage") + " " + BlueprintUsage.count(meta.name()));

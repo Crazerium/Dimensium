@@ -4,6 +4,7 @@
  */
 package github.thehighcruw.dimensium.editor.tool.selecting;
 
+import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import java.util.AbstractList;
 import java.util.List;
@@ -16,7 +17,46 @@ final class StackCopies extends AbstractList<int[]> {
     private final int nx, ny;
     private final int size;
 
+    private final boolean line;
+
+    StackCopies(List<int[]> source, Vec3DInt vector, int copies) {
+        this.source = source;
+        line = true;
+        step = vector;
+        nx = ny = 1;
+        size = Math.multiplyExact(source.size(), copies);
+    }
+
+    static Vec3DInt projectedStep(List<int[]> blocks, Vec3DFloat direction) {
+        int[] first = blocks.get(0);
+        float min = 0, max = 0;
+        for (int[] p : blocks) {
+            float t = (p[0] - first[0]) * direction.x()
+                    + (p[1] - first[1]) * direction.y()
+                    + (p[2] - first[2]) * direction.z();
+            min = Math.min(min, t);
+            max = Math.max(max, t);
+        }
+        return direction.times(max - min + 1).round();
+    }
+
+    static boolean overlaps(List<int[]> source, Vec3DInt step, int count) {
+        if (count == 0) return false;
+        if (step.equals(Vec3DInt.ZERO)) return true;
+        var occupied = new java.util.HashSet<Vec3DInt>();
+        for (var row : source) occupied.add(Vec3DInt.from(row[0], row[1], row[2]));
+        for (var point : occupied) {
+            var next = point;
+            for (int i = 0; i < count; i++) {
+                next = next.plus(step);
+                if (occupied.contains(next)) return true;
+            }
+        }
+        return false;
+    }
+
     StackCopies(List<int[]> source, Vec3DInt dimensions, Vec3DInt counts) {
+        line = false;
         this.source = source;
         this.step = dimensions.times(counts.signum());
         nx = Math.abs(counts.x()) + 1;
@@ -56,8 +96,8 @@ final class StackCopies extends AbstractList<int[]> {
         int[] block = source.get(index % source.size());
         int[] copy = block.length == 6 ? java.util.Arrays.copyOf(block, 8) : block.clone();
         if (copy.length == 8) copy[7] = n;
-        copy[0] += step.x() * (n % nx);
-        copy[1] += step.y() * (n / nx % ny);
+        copy[0] += step.x() * (line ? n : n % nx);
+        copy[1] += step.y() * (line ? n : n / nx % ny);
         copy[2] += step.z() * (n / nx / ny);
         return copy;
     }
