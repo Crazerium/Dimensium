@@ -14,6 +14,84 @@ import org.junit.Test;
 
 public class TileGroupsTest {
 
+    private static NBTTagCompound door(int x, int y, int meta) {
+        var tag = new NBTTagCompound();
+        tag.setString("block", "opensecurity:securityDoor");
+        tag.setString("type", SecurityDevices.DOOR);
+        tag.setInteger("meta", meta);
+        tag.setIntArray("offset", new int[] {x, y, -1});
+        return tag;
+    }
+
+    @Test
+    public void doorsAreRetainedAsPairsAcrossOmissionsAndArchiveBudgets() {
+        var entries = new NBTTagList();
+        entries.appendTag(door(-2, 0, 9));
+        entries.appendTag(row(4, 0));
+        entries.appendTag(door(-2, -1, 5));
+        entries.appendTag(door(-1, -1, 0));
+        entries.appendTag(door(-1, 0, 8));
+        var groups = new TileGroups(entries);
+        assertTrue(groups.excluded(new BitSet()).isEmpty());
+        for (int half : new int[] {0, 2}) {
+            var missing = new BitSet();
+            missing.set(half);
+            assertEquals(BitSet.valueOf(new long[] {5}), groups.excluded(missing));
+        }
+        assertEquals(BitSet.valueOf(new long[] {26}), groups.retain(new BitSet(), new int[] {2, 1, 2, 1, 1}, 3));
+    }
+
+    @Test
+    public void malformedDoorNeverCapturesAnIndependentNeighbour() {
+        var entries = new NBTTagList();
+        entries.appendTag(door(0, 0, 0));
+        var sign = row(0, 0);
+        sign.setIntArray("offset", new int[] {0, 1, -1});
+        sign.setString("type", TileSnapshots.SIGN);
+        entries.appendTag(sign);
+        entries.appendTag(door(1, 0, 0));
+        entries.appendTag(door(1, 1, 1));
+        entries.appendTag(door(2, 0, 0));
+        var other = door(2, 1, 8);
+        other.setString("block", "different:door");
+        entries.appendTag(other);
+        var groups = new TileGroups(entries);
+        assertEquals(BitSet.valueOf(new long[] {61}), groups.excluded(new BitSet()));
+        var ops = new java.util.ArrayList<int[]>();
+        for (int i = 0; i < 6; i++) ops.add(new int[] {i, 7, 0, 1, 0, 81 + i});
+        groups.index(81).keepComplete(ops);
+        assertEquals(1, ops.size());
+        assertEquals(82, ops.get(0)[5]);
+    }
+
+    @Test
+    public void doorClippedByAMaskDoesNotCancelTheOtherCopy() {
+        var entries = new NBTTagList();
+        entries.appendTag(door(0, 0, 2));
+        entries.appendTag(door(0, 1, 8));
+        var index = new TileGroups(entries).index(10);
+        var original = java.util.Arrays.asList(
+                new int[] {0, 4, 0, 1, 2, 10, 0, 1},
+                new int[] {0, 5, 0, 1, 8, 11, 0, 1},
+                new int[] {1, 4, 0, 1, 2, 10, 0, 2},
+                new int[] {1, 5, 0, 1, 8, 11, 0, 2},
+                new int[] {2, 4, 0, 1, 0});
+        var visible = ChangeProposal.fromBlockList(original);
+        visible.proposed.remove(ChangeProposal.packKey(0, 5, 0));
+        index.keepWhole(ChangeProposal.fromBlockList(original), visible);
+        assertEquals(3, visible.proposed.size());
+        assertFalse(visible.proposed.containsKey(ChangeProposal.packKey(0, 4, 0)));
+        var filtered = new java.util.ArrayList<int[]>();
+        for (var op : original) if (op != original.get(1)) filtered.add(SourceGuard.expectAir(op));
+        var stamped = new java.util.ArrayList<>(filtered);
+        index.keepWhole(original, filtered);
+        index.keepComplete(stamped);
+        assertEquals(3, filtered.size());
+        assertEquals(filtered, stamped);
+        assertEquals(1, filtered.get(0)[0]);
+        assertEquals(2, filtered.get(2)[0]);
+    }
+
     private static NBTTagCompound row(int x, long freq) {
         var tag = new NBTTagCompound();
         tag.setString("type", MachineSnapshot.PREFIX + GridSnapshot.CABLE);

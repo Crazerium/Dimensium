@@ -37,6 +37,13 @@ title: Fork updates
 | 0.28.0 | Chunk NBT limits, force mode permissions, spacing for transformed stamps and improved part previews and export. |
 | 0.29.0 | Existing chunk data checks, blueprint repair, Path flips, framed wire previews and cross-block LittleTiles face removal. |
 | 0.30.0 | Same-chunk moves, Anvil size checks, per-copy conflicts in Stamp and Path, special blocks and export improvements. |
+| 0.31.0 | Accurate gap counts after delayed server replies and paired OpenSecurity doors in partial placements. |
+
+## Changes in 0.31.0
+
+- Paste now reports new gaps even when you already replaced other blocks of the same material. Filling the remaining gaps keeps your earlier replacements. Removing replacements restores all gaps in that group.
+- Partial copies and placements keep both halves of an OpenSecurity door together. If a mask excludes one half, the other half is skipped in that copy. Independent blocks and complete copies remain eligible.
+- Switching partial placement on or off refreshes the masked preview immediately, even if you leave the cursor in place.
 
 ## Changes in 0.30.0
 

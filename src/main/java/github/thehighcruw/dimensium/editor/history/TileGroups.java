@@ -73,11 +73,38 @@ public final class TileGroups {
         else join(i, other);
     }
 
+    private void connectDoor(int i) {
+        var row = entries.getCompoundTagAt(i);
+        int meta = row.getInteger("meta");
+        boolean upper = (meta & 8) != 0;
+        var here = position(i);
+        int step = upper ? -1 : 1;
+        var other = positions.get(here.plus(0, step, 0));
+        if (!row.hasKey("meta", 3)
+                || (meta & ~15) != 0
+                || other == null
+                || (long) here.y() + step != position(other).y()) {
+            broken.set(i);
+            return;
+        }
+        var mate = entries.getCompoundTagAt(other);
+        // A non-door neighbour must remain eligible even when this half is damaged.
+        if (!SecurityDevices.DOOR.equals(mate.getString("type"))
+                || !row.getString("block").equals(mate.getString("block"))
+                || ((meta ^ mate.getInteger("meta")) & 8) == 0) {
+            broken.set(i);
+            return;
+        }
+        join(i, other);
+    }
+
     private void connect(int i) {
         var row = entries.getCompoundTagAt(i);
         var data = row.getCompoundTag("data");
         String type = row.getString("type");
-        if (TileSnapshots.LITTLE.equals(type)) {
+        if (SecurityDevices.DOOR.equals(type)) {
+            connectDoor(i);
+        } else if (TileSnapshots.LITTLE.equals(type)) {
             int n = data.getInteger("tilesCount");
             if (n < 1 || n > 4096) throw new IllegalArgumentException("Invalid tile count");
             for (int p = 0; p < n; p++) {
@@ -128,7 +155,7 @@ public final class TileGroups {
     public Index index(int first) {
         int[] ids = new int[parent.length];
         for (int i = 0; i < ids.length; i++) ids[i] = group(i);
-        return new Index(first, ids);
+        return new Index(first, ids, broken);
     }
 
     /** The preview retains only the group IDs, never the decoded archive. */
@@ -138,11 +165,13 @@ public final class TileGroups {
         private final int[] ids;
         private final int[] sizes;
 
-        private Index(int first, int[] ids) {
+        private Index(int first, int[] ids, BitSet broken) {
             this.first = first;
             this.ids = ids;
             sizes = new int[ids.length];
             for (int i : ids) sizes[i]++;
+            // A malformed component cannot be made complete by placing all its surviving rows.
+            for (int i = broken.nextSetBit(0); i >= 0; i = broken.nextSetBit(i + 1)) sizes[ids[i]] = 0;
         }
 
         private long key(int[] row, int offset) {
@@ -158,7 +187,7 @@ public final class TileGroups {
             for (int[] raw : rows) {
                 int[] op = SourceGuard.placement(raw);
                 long id = key(op, 5);
-                if (id >= 0 && sizes[(int) id] > 1)
+                if (id >= 0 && sizes[(int) id] != 1)
                     seen.computeIfAbsent(id, k -> new java.util.HashSet<>()).add(op[5]);
             }
             seen.entrySet()
@@ -170,7 +199,7 @@ public final class TileGroups {
             var rejected = new java.util.HashSet<Long>();
             original.proposed.forEach((pos, data) -> {
                 long id = key(data, 2);
-                if (id >= 0 && !accepted.proposed.containsKey(pos)) rejected.add(id);
+                if (id >= 0 && (sizes[(int) id] == 0 || !accepted.proposed.containsKey(pos))) rejected.add(id);
             });
             if (!rejected.isEmpty()) accepted.proposed.values().removeIf(data -> rejected.contains(key(data, 2)));
         }
@@ -180,8 +209,10 @@ public final class TileGroups {
             for (var op : accepted) if (op.length >= 6) included.add(ChangeProposal.packKey(op[0], op[1], op[2]));
             var rejected = new java.util.HashSet<Long>();
             for (var op : original) {
-                long id = key(op, 5);
-                if (id >= 0 && !included.contains(ChangeProposal.packKey(op[0], op[1], op[2]))) rejected.add(id);
+                long id = key(SourceGuard.placement(op), 5);
+                if (id >= 0
+                        && (sizes[(int) id] == 0 || !included.contains(ChangeProposal.packKey(op[0], op[1], op[2]))))
+                    rejected.add(id);
             }
             if (!rejected.isEmpty()) accepted.removeIf(row -> rejected.contains(key(SourceGuard.placement(row), 5)));
         }

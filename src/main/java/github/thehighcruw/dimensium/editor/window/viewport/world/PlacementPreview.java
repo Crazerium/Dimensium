@@ -41,6 +41,7 @@ final class PlacementPreview {
     private ChangeProposal candidate, previous;
     private Vec3DInt previousOrigin;
     private boolean protectTiles;
+    private boolean keepGroups;
 
     static final class Section {
 
@@ -101,9 +102,16 @@ final class PlacementPreview {
             return input;
         }
         String signature = masked ? mask.toMaskString() : "";
+        var paste = ClipboardPlacementState.INSTANCE;
+        boolean group = protect || (input == paste.preview && paste.allowPartial);
         long version = SelectionState.INSTANCE.renderVersion;
         long now = System.nanoTime();
-        boolean reuse = raw != null && input.geometryKey() == raw.geometryKey() && level == world && filtered != null;
+        // The same mask can keep an individual row in strict mode and drop its entire group in partial mode.
+        boolean reuse = raw != null
+                && input.geometryKey() == raw.geometryKey()
+                && level == world
+                && filtered != null
+                && group == keepGroups;
         boolean changed = !reuse
                 || raw != input
                 || protect != protectTiles
@@ -121,6 +129,7 @@ final class PlacementPreview {
             maskKey = signature;
             selectionVersion = version;
             protectTiles = protect;
+            keepGroups = group;
         }
         // Masks read mutable world state on the client thread. Publish only complete passes.
         int visited = 0;
@@ -143,9 +152,9 @@ final class PlacementPreview {
             if ((++visited & 255) == 0 && input.proposed.size() > 4096 && System.nanoTime() - now >= 2500000L)
                 return filtered;
         }
-        if (protect && candidate != filtered && candidate.proposed.size() < input.proposed.size()) {
+        if (group && candidate != filtered && candidate.proposed.size() < input.proposed.size()) {
             try {
-                var groups = ClipboardPlacementState.INSTANCE.groups();
+                var groups = paste.groups();
                 if (groups != null) {
                     groups.keepWhole(input, candidate);
                     if (filtered.proposed.equals(candidate.proposed)) candidate = filtered;

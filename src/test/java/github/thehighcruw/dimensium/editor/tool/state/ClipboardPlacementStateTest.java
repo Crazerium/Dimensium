@@ -16,6 +16,34 @@ import org.junit.Test;
 public class ClipboardPlacementStateTest {
 
     @Test
+    public void lateRejectionOfTheSameMaterialOnlyFillsNewPositions() {
+        var state = new ClipboardPlacementState();
+        var rows = new java.util.ArrayList<ClipboardBlock>();
+        String key = "test:device:3";
+        state.report.add("test:device", 3, Vec3DInt.ZERO, false);
+        state.report.add("test:sign", 0, Vec3DInt.from(2, 0, 0), true);
+        state.fillGaps(rows, key, "test:first", new int[] {1, 0});
+        assertTrue(state.allReplaced());
+        assertEquals(0, state.remainingGaps());
+
+        state.report.add("test:device", 3, Vec3DInt.ONE, false);
+        assertFalse(state.replaced(key));
+        assertFalse(state.allReplaced());
+        assertEquals(1, state.remainingGaps());
+        state.fillGaps(rows, null, "test:second", new int[] {2, 0});
+        assertEquals(2, rows.size());
+        assertEquals(new ClipboardBlock(Vec3DInt.ZERO, "test:first", 0), rows.get(0));
+        assertEquals(new ClipboardBlock(Vec3DInt.ONE, "test:second", 0), rows.get(1));
+        assertTrue(state.replaced(key));
+        assertTrue(state.allReplaced());
+        assertEquals(1, state.report.reset());
+        assertEquals(2, state.report.missing());
+        state.cancel();
+        assertFalse(state.allReplaced());
+        assertEquals(0, state.remainingGaps());
+    }
+
+    @Test
     public void previewUndoRestoresTransformsAndANewMoveClearsOnlyPreviewRedo() {
         PasteHistory history = new PasteHistory();
         Vec3DFloat rotation = Vec3DFloat.from(0, 45, 0);

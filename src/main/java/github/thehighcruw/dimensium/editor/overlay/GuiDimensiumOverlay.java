@@ -635,6 +635,7 @@ public final class GuiDimensiumOverlay {
         }
         var preview = cps.preview;
         boolean protect = cps.protectTiles;
+        boolean partial = cps.allowPartial || approximate;
         var selection = SelectionState.INSTANCE;
         int clipboardVersion = selection.clipboardVersion;
         RemoteSelection.filterDestinations(placing, false, protect, true, filtered -> {
@@ -643,8 +644,10 @@ public final class GuiDimensiumOverlay {
                     || cps.preparing()
                     || cps.preview != preview
                     || protect != cps.protectTiles
+                    || partial != (cps.allowPartial || approximate)
                     || clipboardVersion != selection.clipboardVersion) return;
-            if (protect && filtered.size() < placing.size()) {
+            boolean clipped = (protect || partial) && filtered.size() < placing.size();
+            if (clipped) {
                 try {
                     var groups = cps.groups();
                     if (groups != null) groups.keepWhole(placing, filtered);
@@ -666,7 +669,7 @@ public final class GuiDimensiumOverlay {
                 if (select != null) select.accept(0, filtered);
                 cps.cancel();
             });
-            if (protect && filtered.size() != placing.size())
+            if (clipped)
                 StatusBar.INSTANCE.showMessage("dimensium.clipboard.omitted_dest", placing.size() - filtered.size());
             else StatusBar.INSTANCE.showMessage("dimensium.clipboard.queued");
         });

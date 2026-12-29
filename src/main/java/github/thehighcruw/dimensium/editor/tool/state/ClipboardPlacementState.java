@@ -189,24 +189,28 @@ public class ClipboardPlacementState
         if (confirm != null) confirm.run();
     }
 
-    private final java.util.Map<String, List<Vec3DInt>> replacements = new java.util.HashMap<>();
+    // Reports append positions when the server rejects more handles. Only the prefix
+    // actually added to offsets is filled, even when the new rows have the same material.
+    private final java.util.Map<String, Integer> replacements = new java.util.HashMap<>();
 
     public boolean replaced(String group) {
-        return replacements.containsKey(group);
+        var positions = report.groups(false).get(group);
+        return positions != null && replacements.getOrDefault(group, 0) == positions.size();
     }
 
     public boolean replaceMissing(String group, net.minecraft.item.ItemStack stack) {
         if (!active || submitting() || offsets == null) return false;
         var missing = report.groups(false);
         if (missing.isEmpty() || group != null && !missing.containsKey(group)) return false;
-        boolean remove = group == null ? replacements.size() == missing.size() : replacements.containsKey(group);
+        boolean remove = group == null ? allReplaced() : replaced(group);
         var next = new ArrayList<>(offsets);
         if (remove) {
             var excluded = new java.util.HashSet<Vec3DInt>();
-            if (group == null) {
-                for (var positions : replacements.values()) excluded.addAll(positions);
-                replacements.clear();
-            } else excluded.addAll(replacements.remove(group));
+            replacements.entrySet().removeIf(entry -> {
+                if (group != null && !group.equals(entry.getKey())) return false;
+                excluded.addAll(missing.get(entry.getKey()).subList(0, entry.getValue()));
+                return true;
+            });
             next.removeIf(row -> excluded.contains(row.offset()));
         } else {
             var data = TileMaterial.data(stack);
@@ -219,12 +223,7 @@ public class ClipboardPlacementState
                 data = new int[] {data[0], data[1], 0, TileMaterial.EMPTY_FIXTURE};
             }
             String name = Block.blockRegistry.getNameForObject(block);
-            for (var entry : missing.entrySet()) {
-                if (group != null && !group.equals(entry.getKey()) || replacements.containsKey(entry.getKey()))
-                    continue;
-                for (var p : entry.getValue()) next.add(ClipboardBlock.material(p, name, data));
-                replacements.put(entry.getKey(), entry.getValue());
-            }
+            fillGaps(next, group, name, data);
         }
         offsets = next;
         source = null;
@@ -233,14 +232,28 @@ public class ClipboardPlacementState
         return true;
     }
 
+    void fillGaps(List<ClipboardBlock> next, String group, String name, int[] data) {
+        for (var entry : report.groups(false).entrySet()) {
+            if (group != null && !group.equals(entry.getKey())) continue;
+            var positions = entry.getValue();
+            for (int i = replacements.getOrDefault(entry.getKey(), 0); i < positions.size(); i++)
+                next.add(ClipboardBlock.material(positions.get(i), name, data));
+            replacements.put(entry.getKey(), positions.size());
+        }
+    }
+
+    public int remainingGaps() {
+        int gaps = report.missing();
+        for (int count : replacements.values()) gaps -= count;
+        return gaps;
+    }
+
     private void recountOmissions() {
-        missingTiles = report.missing() + report.reset();
-        for (var positions : replacements.values()) missingTiles -= positions.size();
+        missingTiles = remainingGaps() + report.reset();
     }
 
     public boolean allReplaced() {
-        return !replacements.isEmpty()
-                && replacements.size() == report.groups(false).size();
+        return !replacements.isEmpty() && remainingGaps() == 0;
     }
 
     public boolean worldAxes;

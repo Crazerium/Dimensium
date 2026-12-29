@@ -152,7 +152,8 @@ public class ClipboardWindow extends ToggleableWindow {
             ClipboardPlacementState preview = ClipboardPlacementState.INSTANCE;
             var report = preview.active ? preview.report : sel.clipboardReport();
             if (report.missing() + report.reset() > 0) {
-                ImGui.textWrapped(I18n.format("dimensium.clipboard.summary", report.missing(), report.reset()));
+                int gaps = preview.active ? preview.remainingGaps() : report.missing();
+                ImGui.textWrapped(I18n.format("dimensium.clipboard.summary", gaps, report.reset()));
                 if (ImGui.collapsingHeader(I18n.format("dimensium.clipboard.report"))) details(report);
             }
             if (preview.active) {

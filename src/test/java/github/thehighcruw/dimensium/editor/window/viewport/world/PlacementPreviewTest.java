@@ -6,12 +6,16 @@ package github.thehighcruw.dimensium.editor.window.viewport.world;
 
 import static org.junit.Assert.*;
 
+import github.thehighcruw.dimensium.editor.history.TileGroups;
 import github.thehighcruw.dimensium.editor.history.TileMaterial;
 import github.thehighcruw.dimensium.editor.tool.mask.MaskRole;
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMask;
+import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import github.thehighcruw.dimensium.tool.ChangeProposal;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
 import net.minecraft.world.World;
 import org.junit.Test;
 
@@ -112,6 +116,59 @@ public class PlacementPreviewTest {
         mask.setRole(MaskRole.SOURCE);
         assertSame(across, renderer.visible(across, null, mask));
         assertSame(across, renderer.displayed(across));
+    }
+
+    @Test
+    public void partialModeRechecksGroupsWithoutMovingThePreview() throws ReflectiveOperationException {
+        var entries = new NBTTagList();
+        var input = ChangeProposal.forPreview();
+        for (int half = 0; half < 2; half++) {
+            var tag = new NBTTagCompound();
+            tag.setString("type", "pcl.opensecurity.tileentity.TileEntitySecureDoor");
+            tag.setString("block", "opensecurity:securityDoor");
+            tag.setIntArray("offset", new int[] {0, half, 0});
+            tag.setInteger("meta", 8 * half);
+            entries.appendTag(tag);
+            input.proposed.put(ChangeProposal.packKey(0, 10 + half, 0), new int[] {1, 8 * half, 90 + half});
+        }
+        long neighbour = ChangeProposal.packKey(1, 10, 0);
+        input.proposed.put(neighbour, new int[] {2, 0});
+        var mask = new ToolMask("lower layer") {
+
+            @Override
+            public boolean test(World world, Vec3DInt pos) {
+                return pos.y() == 10;
+            }
+
+            @Override
+            public String toMaskString() {
+                return "y=10";
+            }
+        };
+        var renderer = new PlacementPreview();
+        var paste = ClipboardPlacementState.INSTANCE;
+        var groups = ClipboardPlacementState.class.getDeclaredField("groups");
+        groups.setAccessible(true);
+        var previousGroups = groups.get(paste);
+        var previousPreview = paste.preview;
+        boolean previousMode = paste.allowPartial;
+        try {
+            groups.set(paste, new TileGroups(entries).index(90));
+            paste.preview = input;
+            paste.allowPartial = false;
+            var strict = renderer.visible(input, null, mask);
+            assertEquals(2, strict.proposed.size());
+            paste.allowPartial = true;
+            var partial = renderer.visible(input, null, mask);
+            assertEquals(java.util.Collections.singleton(neighbour), partial.proposed.keySet());
+            assertEquals(2, strict.proposed.size());
+            paste.allowPartial = false;
+            assertEquals(strict.proposed, renderer.visible(input, null, mask).proposed);
+        } finally {
+            groups.set(paste, previousGroups);
+            paste.preview = previousPreview;
+            paste.allowPartial = previousMode;
+        }
     }
 
     @Test
