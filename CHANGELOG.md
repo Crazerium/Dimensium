@@ -4,6 +4,13 @@ All notable changes to Dimensium will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com). Run `scripts/release.sh <version>` to cut a release.
 
 ## [Unreleased]
+### Editor changes for 0.28.0
+- Keep ordinary creative edits available when force mode is enabled. Require operator permission and a verified backup for forced replacement. Apply partial placement defaults to Paste, Path and Stamp.
+- Bound incoming NBT per chunk and per edit, including repeated templates and terrain palettes. Show the coordinates of the first rejected placement.
+- Verify rotated GregTech pipe covers and contents, preserve inactive OpenSecurity turret poses and support explicitly listed decorative fields.
+- Retain full ArchitectureCraft shape IDs, avoid partial overlaps on multi-blueprint paths and account for transformed sizes in Stamp spacing.
+- Allow more small thumbnail frames within the PNG size limit. Improve Forge Multipart, ProjectRed, Galacticraft and Railcraft rendering. Omit fully covered rectangular LittleTiles faces in optimised OBJ exports.
+
 ### Editor changes for 0.27.0
 - Preserve portable OpenSecurity device settings and rotate side-specific GregTech pipe data. Verify restored settings and reject incomplete backups.
 - Add bulk replacements to the omission report, custom Stack vectors and freehand Lasso drafts. Keep sticky warnings visible across status updates.

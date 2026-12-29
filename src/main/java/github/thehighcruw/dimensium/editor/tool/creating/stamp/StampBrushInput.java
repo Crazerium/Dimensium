@@ -19,11 +19,9 @@ import github.thehighcruw.dimensium.editor.pipeline.PipelineContext;
 import github.thehighcruw.dimensium.editor.tool.BrushInput;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushState;
 import github.thehighcruw.dimensium.editor.tool.creating.path.StampVoxels;
-import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapeMath;
 import github.thehighcruw.dimensium.editor.tool.creating.stamp.StampScatter.StampInstance;
 import github.thehighcruw.dimensium.shared.BlockSender;
 import github.thehighcruw.dimensium.shared.InputHandler;
-import github.thehighcruw.dimensium.shared.math.Mat3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import github.thehighcruw.dimensium.shared.util.WorldUtils;
@@ -167,9 +165,8 @@ public final class StampBrushInput implements BrushInput {
             for (var inst : instances) {
                 var entry = state.blueprints.get(inst.entryIdx);
                 int index = ++group;
-                var turn = ShapeMath.buildRotationMatrix(0f, inst.yaw, 0f);
-                var options = state.options.sample(Mat3DFloat.IDENTITY, Vec3DInt.ZERO, inst.locationSeed);
-                var rotation = turn.mul(options.rotation());
+                var options = inst.transform;
+                var rotation = options.rotation();
                 var scale = options.scale()
                         .times(Vec3DFloat.from(inst.flipX ? -1 : 1, inst.flipY ? -1 : 1, inst.flipZ ? -1 : 1));
                 if (usage != null && !entry.isPipeline()) usage.begin(index, entry.usageName);

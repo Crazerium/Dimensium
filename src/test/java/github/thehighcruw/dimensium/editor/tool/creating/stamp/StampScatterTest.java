@@ -10,6 +10,9 @@ import github.thehighcruw.dimensium.editor.blueprint.Blueprint;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushShape;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushState;
 import github.thehighcruw.dimensium.editor.tool.brushes.BrushUtil;
+import github.thehighcruw.dimensium.editor.tool.creating.path.PathStampOptions;
+import github.thehighcruw.dimensium.shared.math.Mat3DFloat;
+import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -52,5 +55,38 @@ public class StampScatterTest {
         state.baseChance = 1;
         state.scatter = true;
         assertEquals(2, StampScatter.scatter(points, state, 9).size());
+    }
+
+    @Test
+    public void minimumSpacingUsesBothTransformedFootprintsAndOffsets() {
+        var size = Vec3DInt.from(2, 1, 2);
+        var large = new PathStampOptions.Transform(Mat3DFloat.IDENTITY, Vec3DFloat.from(3, 1, 1), Vec3DFloat.ZERO);
+        var small = new PathStampOptions.Transform(Mat3DFloat.IDENTITY, Vec3DFloat.ONE, Vec3DFloat.from(-1, 0, 0));
+        var origin = new StampScatter.StampInstance(0, Vec3DInt.ZERO, 0, false, false, false, 1, large, size, 1, false);
+        var near = new StampScatter.StampInstance(
+                1, Vec3DInt.from(4, 0, 0), 0, false, false, false, 1, small, size, 1, false);
+        var far = new StampScatter.StampInstance(
+                1, Vec3DInt.from(5, 0, 0), 0, false, false, false, 1, small, size, 1, false);
+        assertTrue(StampScatter.isTooClose(Collections.singletonList(origin), near));
+        assertTrue(StampScatter.isTooClose(Collections.singletonList(near), origin));
+        assertFalse(StampScatter.isTooClose(Collections.singletonList(origin), far));
+    }
+
+    @Test
+    public void indexedSpacingMatchesLinearSearchAcrossNegativeCellsAndChangingSizes() {
+        var rng = new java.util.Random(123);
+        var placed = new ArrayList<StampScatter.StampInstance>();
+        var spacing = new StampScatter.Spacing();
+        for (int i = 0; i < 500; i++) {
+            int size = 1 + rng.nextInt(1 + i / 30);
+            var t = new PathStampOptions.Transform(
+                    Mat3DFloat.IDENTITY, Vec3DFloat.ONE, Vec3DFloat.from(rng.nextFloat(), 0, rng.nextFloat()));
+            var pos = Vec3DInt.from(rng.nextInt(64) - 32, 0, rng.nextInt(64) - 32);
+            var stamp = new StampScatter.StampInstance(
+                    0, pos, 0, false, false, false, i, t, Vec3DInt.from(size, 1, 1), 1, false);
+            boolean expected = !StampScatter.isTooClose(placed, stamp);
+            assertEquals(expected, spacing.accept(placed, stamp));
+            if (expected) placed.add(stamp);
+        }
     }
 }

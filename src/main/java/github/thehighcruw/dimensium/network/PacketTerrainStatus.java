@@ -20,7 +20,9 @@ public final class PacketTerrainStatus implements IPacket {
             BLOCKED = 4,
             MISSING = 5,
             FAILED = 6,
-            FULL = 7;
+            FULL = 7,
+            NBT_LIMIT = 8,
+            CHECKING = 9;
     private long id;
     private int state, done, total;
     private int x, y, z;

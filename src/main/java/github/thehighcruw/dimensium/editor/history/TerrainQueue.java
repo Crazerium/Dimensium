@@ -60,7 +60,7 @@ public final class TerrainQueue {
             int state;
             try {
                 state = edit.advance();
-                if (state == PacketTerrainStatus.RUNNING) {
+                if (state == PacketTerrainStatus.RUNNING || state == PacketTerrainStatus.CHECKING) {
                     if (++edit.ticks % 5 == 0) edit.report(state);
                     continue;
                 }
@@ -135,8 +135,9 @@ public final class TerrainQueue {
                 for (int slot = 0; slot < header.materials.length; slot++)
                     if (header.kind[slot] == 0
                             ? !material(header.materials[slot])
-                            : !TileSnapshots.forPlayer(player)
-                                    .terrainMaterial(header.tileOperation(slot, header.x, header.y, header.z))) {
+                            : TileSnapshots.forPlayer(player)
+                                            .terrainBytes(header.tileOperation(slot, header.x, header.y, header.z))
+                                    < 0) {
                         refuse(player, id);
                         return;
                     }
@@ -181,6 +182,58 @@ public final class TerrainQueue {
         world.theChunkProviderServer.unloadChunksIfNotNearSpawn(cx, cz);
     }
 
+    static final class Cursor {
+
+        int slot, column = -1, dy;
+
+        int next(TerrainPlan plan) {
+            while (column < 0) {
+                if (slot >= plan.slots()) throw new IllegalStateException("Missing terrain column");
+                column = plan.column(slot++);
+            }
+            int top = plan.levels[column] & 255;
+            int index = column << 8 | (plan.fill ? dy : top);
+            if (!plan.fill || dy == top) {
+                column = -1;
+                dy = 0;
+            } else dy++;
+            return index;
+        }
+    }
+
+    // Terrain writes replay a single cell at a time. Validate the complete palette distribution first.
+    static final class TileCheck {
+
+        final Cursor cursor = new Cursor();
+        final ChunkNbtBudget budget;
+        final int[] paletteBytes;
+        int processed, x, y, z;
+
+        TileCheck(int[] paletteBytes, ChunkNbtBudget budget) {
+            this.paletteBytes = paletteBytes;
+            this.budget = budget;
+        }
+
+        int advance(TerrainPlan plan, int total, long deadline) {
+            for (int i = 0; i < 8192 && processed < total; i++) {
+                int index = cursor.next(plan);
+                int bytes = paletteBytes[plan.materialSlot(index)];
+                if (bytes > 0) {
+                    int col = index >>> 8;
+                    x = plan.x + col % plan.width;
+                    y = plan.y + (index & 255);
+                    z = plan.z + col / plan.width;
+                    if (!budget.reserve(x, z, bytes)) return PacketTerrainStatus.NBT_LIMIT;
+                }
+                processed++;
+                if ((i & 63) == 63 && System.nanoTime() >= deadline) break;
+            }
+            if (processed < total) return PacketTerrainStatus.CHECKING;
+
+            return PacketTerrainStatus.RUNNING;
+        }
+    }
+
     private static final class Edit {
 
         TerrainPlan plan;
@@ -190,7 +243,9 @@ public final class TerrainQueue {
         EntityPlayerMP player;
         TerrainJournal.Reader reader;
         boolean cancel, applied, borrowed;
-        int slot, column = -1, dy, action, ticks, processed, total, x, y, z;
+        TileCheck checking;
+        private final Cursor cursor = new Cursor();
+        int action, ticks, processed, total, x, y, z;
         int cx = Integer.MIN_VALUE, cz;
 
         Edit(EntityPlayerMP player, long id, TerrainPlan plan) throws IOException {
@@ -199,6 +254,16 @@ public final class TerrainQueue {
             this.player = player;
             world = (WorldServer) player.worldObj;
             total = plan.count();
+            if (plan.hasTiles()) {
+                int[] paletteBytes = new int[plan.kind.length];
+                var tiles = TileSnapshots.forPlayer(player);
+                for (int i = 0; i < paletteBytes.length; i++) {
+                    if (plan.kind[i] == 0) continue;
+                    paletteBytes[i] = tiles.terrainBytes(plan.tileOperation(i, plan.x, plan.y, plan.z));
+                    if (paletteBytes[i] < 0) throw new IllegalArgumentException("Invalid terrain template");
+                }
+                checking = new TileCheck(paletteBytes, ChunkNbtBudget.configured());
+            }
             journal = new TerrainJournal();
         }
 
@@ -233,20 +298,6 @@ public final class TerrainQueue {
             return world.blockExists(x, y, z);
         }
 
-        private int next() {
-            while (column < 0) {
-                if (slot >= plan.slots()) throw new IllegalStateException("Missing terrain column");
-                column = plan.column(slot++);
-            }
-            int top = plan.levels[column] & 255;
-            int index = column << 8 | (plan.fill ? dy : top);
-            if (!plan.fill || dy == top) {
-                column = -1;
-                dy = 0;
-            } else dy++;
-            return index;
-        }
-
         int advance() throws IOException {
             if (cancel
                     || player.worldObj != world
@@ -254,9 +305,18 @@ public final class TerrainQueue {
                     || !player.capabilities.isCreativeMode
                     || !player.canCommandSenderUseCommand(2, "dimensium")) return PacketTerrainStatus.STOPPED;
             long deadline = System.nanoTime() + 3500000;
+            if (checking != null) {
+                int result = checking.advance(plan, total, deadline);
+                x = checking.x;
+                y = checking.y;
+                z = checking.z;
+                processed = result == PacketTerrainStatus.CHECKING ? checking.processed : 0;
+                if (result != PacketTerrainStatus.CHECKING) checking = null;
+                return result;
+            }
             for (int i = 0; i < 2048 && processed < total; i++) {
                 int index;
-                if (reader == null) index = next();
+                if (reader == null) index = cursor.next(plan);
                 else {
                     reader.next();
                     index = reader.index;
@@ -302,7 +362,9 @@ public final class TerrainQueue {
         }
 
         void report(int state) {
-            int count = state == PacketTerrainStatus.RUNNING ? processed : journal.size();
+            int count = state == PacketTerrainStatus.RUNNING || state == PacketTerrainStatus.CHECKING
+                    ? processed
+                    : journal.size();
             PacketHandler.CHANNEL.sendTo(new PacketTerrainStatus(id, state, count, total).at(x, y, z), player);
         }
 

@@ -55,6 +55,11 @@ public class DimensiumConfig {
     public static boolean trustedTileNbt;
 
     @Config.Comment(
+            "Server limit for incoming uncompressed tile data per chunk and edit, in KiB. Does not measure the entire saved chunk.")
+    @Config.RangeInt(min = 64, max = 16384)
+    public static int editChunkNbtKiB = 4096;
+
+    @Config.Comment(
             "Operator fallback for tested, EMPTY inventory or tank blocks. Server-side comma-separated registry names. Requires trustedTileNbt.")
     public static String trustedEmptyContainers = "";
 
@@ -70,6 +75,10 @@ public class DimensiumConfig {
             "Comma-separated registry names of tested decorative blocks. No wildcards. Also configure on the server.")
     public static String extraTileBlocks = "";
 
+    @Config.Comment(
+            "Additional tested cosmetic field names on extraTileBlocks only. Comma-separated mod:block=finish|trim. No wildcards. Both sides must opt in.")
+    public static String extraVisualFields = "";
+
     public static boolean clearAfterMove = false;
 
     @Config.Comment("Stay in Move after a successful operation. When disabled, return to Box Select.")
@@ -79,13 +88,17 @@ public class DimensiumConfig {
     public static boolean enableMiEx;
 
     @Config.Comment(
-            "Use partial Copy and Cut, and the Shift+Delete fallback for ordinary Delete. Creative operators only.")
+            "Default to partial copies and placements. Allow forced plain edits after a server backup for creative operators.")
     public static boolean forceErase;
 
     @Config.Comment("Allow incomplete blueprints and safe default fixtures without confirming omissions each time.")
     public static boolean partialBlueprints;
 
-    @Config.Comment("Omit interior faces between selected opaque full blocks in OBJ exports.")
+    public static boolean partialByDefault() {
+        return forceErase || partialBlueprints;
+    }
+
+    @Config.Comment("Omit covered faces of selected opaque cubes and rectangular LittleTiles parts in OBJ exports.")
     public static boolean optimisedExport = true;
 
     @Config.Comment("Opacity multiplier for water textures in model exports.")

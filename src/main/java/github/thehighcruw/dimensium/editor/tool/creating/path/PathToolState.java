@@ -291,7 +291,7 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
     /** Extend each path column downward until a solid surface is reached. Only applied in BLOCKS fill mode. */
     public boolean extendToGround = false;
     /** When true, existing non-air blocks are not overridden. */
-    public boolean allowPartial = DimensiumConfig.partialBlueprints;
+    public boolean allowPartial = DimensiumConfig.partialByDefault();
 
     public ChangeProposal pendingStamp;
 

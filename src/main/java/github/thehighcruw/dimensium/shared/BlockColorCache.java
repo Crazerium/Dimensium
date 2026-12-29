@@ -140,7 +140,7 @@ public class BlockColorCache {
     public int materialColor(int[] data) {
         if (data == null) return -1;
         if (data.length > 3 && data[3] == TileMaterial.RGB) return data[2] & 0xffffff;
-        if (data.length > 3 && data[3] == TileMaterial.SHAPE) return blockColor(data[2] & 65535, data[2] >>> 16 & 15);
+        if (data.length > 3 && TileMaterial.shapeCode(data[3])) return blockColor(data[2] & 65535, data[2] >>> 16 & 15);
         var visual = data.length > 2 ? TileVisuals.INSTANCE.find(data[2], 0) : null;
         if (visual != null) {
             var shape = visual.shape();

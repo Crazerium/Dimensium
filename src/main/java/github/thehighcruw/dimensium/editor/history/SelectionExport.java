@@ -104,6 +104,12 @@ public final class SelectionExport {
                     if (visual == null && tile != null) visual = ExportFixtures.describe(tile);
                     int start = boxes.size();
                     if (tile != null
+                            && visual != null
+                            && ExportFixtures.nativeSignal(tile, at, relative, renderer, textures)) {
+                        nativeModel = true;
+                        if (region == null) return;
+                    }
+                    if (tile != null
                             && (tile.getClass().getName().equals(LampFixture.ARC)
                                     || tile.getClass().getName().equals(TileSnapshots.POTATO))) {
                         nativeModel = ObjEntities.tile(tile, relative, meta, textures);
@@ -120,13 +126,13 @@ public final class SelectionExport {
                         var parts = visual.shape() == null
                                 ? visual.parts()
                                 : shapeCache.computeIfAbsent(visual.shape(), ArchitectureThumbnail::boxes);
+                        boolean micro =
+                                tile != null && tile.getClass().getName().equals(TileSnapshots.LITTLE);
                         for (var b : parts) {
                             Block part = Block.getBlockFromName(b.material());
                             int tint = b.rgb();
-                            if (tile != null
-                                    && tile.getClass().getName().equals(TileSnapshots.LITTLE)
-                                    && (tint < 0 || tint == 0xffffff)
-                                    && part != null) tint = renderer.partColor(part, b.meta(), at);
+                            var access = micro && part != null ? new PartAccess(world, at, part, b.meta()) : null;
+                            if (access != null && (tint < 0 || tint == 0xffffff)) tint = access.color();
                             int rgb = tint < 0 || tint == 0xffffff ? color(part, b.meta()) : tint;
                             if (tile != null
                                     && tile.getClass().getName().startsWith("mods.railcraft.common.blocks.signals."))
@@ -144,8 +150,36 @@ public final class SelectionExport {
                                     0,
                                     rgb,
                                     b.mesh()));
-                            if (!nativeModel || region != null)
-                                textures.capture(boxes.get(boxes.size() - 1), part, b.meta(), tint);
+                            if (!nativeModel || region != null) {
+                                var box = boxes.get(boxes.size() - 1);
+                                if (tile != null
+                                        && ExportFixtures.GARAGE.equals(
+                                                tile.getClass().getName())) {
+                                    textures.batch.panels.put(
+                                            box, new ExportFixtures.Panel(b.meta() & 3, b.maxY() - b.y() == 3));
+                                }
+                                if (part == null || part == net.minecraft.init.Blocks.air) {
+                                    var icons = MicroMaterialIcons.lookup(b.material());
+                                    if (icons != null) {
+                                        int[] faces = new int[6];
+                                        for (int side = 0; side < 6; side++)
+                                            faces[side] = textures.sprite(
+                                                    icons.icon(side), icons.color(side, world, at.x(), at.y(), at.z()));
+                                        textures.assign(box, faces, false);
+                                    }
+                                } else textures.capture(box, part, b.meta(), tint, access);
+                            }
+                        }
+                        if (DimensiumConfig.optimisedExport && !nativeModel && micro) {
+                            ObjSubfaces.cull(
+                                    textures.batch,
+                                    start,
+                                    parts,
+                                    b -> {
+                                        Block material = Block.getBlockFromName(b.material());
+                                        return material != null && solid(material, b.meta());
+                                    },
+                                    hiddenFaces(world, sel, at));
                         }
                     }
                     if (boxes.size() == start) {
@@ -355,7 +389,13 @@ public final class SelectionExport {
                             ((index & 1) == 0 ? box.x() & 15 : (box.maxX() - 1 & 15) + 1) / 16.0,
                             ((index & 2) == 0 ? box.y() & 15 : (box.maxY() - 1 & 15) + 1) / 16.0,
                             ((index & 4) == 0 ? box.z() & 15 : (box.maxZ() - 1 & 15) + 1) / 16.0);
-                    obj.write("vt " + p.u(side) + " " + (1 - p.v(side)) + "\n");
+                    var panel = textures.panels.get(box);
+                    int source = side;
+                    if (panel != null) {
+                        source = panel.sourceSide(side);
+                        p = panel.local(p);
+                    }
+                    obj.write("vt " + p.u(source) + " " + (1 - p.v(source)) + "\n");
                     indices.append('/').append(vt++);
                 }
                 obj.write(indices + "\n");

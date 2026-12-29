@@ -181,7 +181,7 @@ final class PartGeometry {
         min[lens] = (aim & 1) == 0 ? 4 : 11;
         max[lens] = min[lens] + 1;
         parts.add(cuboid(min, max, "minecraft:glowstone", 0));
-        return new TileVisuals.Visual(block, parts, null);
+        return new TileVisuals.Visual(block, parts, null, false, false, -1, mount * 4 + facing);
     }
 
     static boolean projectRed(List<TileVisuals.Box> out, NBTTagCompound part, String id) {
@@ -221,6 +221,7 @@ final class PartGeometry {
         }
         int color = id.endsWith("insulated") ? part.getByte("colour") & 15 : id.endsWith("redwire") ? 14 : 7;
         String material = id.endsWith("redwire") ? "minecraft:redstone_block" : "minecraft:wool";
+        int start = out.size();
         out.add(cuboid(min, max, material, color));
         int mask = part.getInteger("connMap");
         for (int i = 0; i < (centre ? 6 : 4); i++) {
@@ -235,6 +236,25 @@ final class PartGeometry {
                 to[a] = 16;
             }
             out.add(cuboid(from, to, material, color));
+        }
+        if (!centre) {
+            var b = out.get(start);
+            var wire = new WirePreview(
+                    id, side, mask, part.getByte("colour"), part.getInteger("signal") != 0, out.size() - start);
+            out.set(
+                    start,
+                    new TileVisuals.Box(
+                            b.x(),
+                            b.y(),
+                            b.z(),
+                            b.maxX(),
+                            b.maxY(),
+                            b.maxZ(),
+                            b.material(),
+                            b.meta(),
+                            b.rgb(),
+                            null,
+                            wire));
         }
         return true;
     }

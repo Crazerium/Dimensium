@@ -16,6 +16,8 @@ import java.util.Map;
 import java.util.Set;
 import net.minecraft.client.model.ModelBase;
 import net.minecraft.client.model.ModelRenderer;
+import net.minecraft.client.renderer.tileentity.TileEntityRendererDispatcher;
+import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.client.model.IModelCustom;
 import net.minecraftforge.client.model.obj.WavefrontObject;
@@ -135,7 +137,65 @@ final class ObjModels {
         return up.times(p.y() - .175).plus(forward.cross(up).times(p.x())).plus(forward.times(-p.z()));
     }
 
-    void arc(Object renderer, net.minecraft.tileentity.TileEntity tile, Vec3DInt at, int mount, ObjTextures textures)
+    static List<TileVisuals.Box> arcPreview(int mount, int facing, List<TileVisuals.Box> fallback) {
+        try {
+            Class<?> type = Class.forName(LampFixture.ARC);
+            var renderer =
+                    TileEntityRendererDispatcher.instance.getSpecialRendererByClass(type.asSubclass(TileEntity.class));
+            if (renderer == null) return fallback;
+            var source = new ObjModels();
+            source.inspect(renderer);
+            var result = new ArrayList<TileVisuals.Box>();
+            for (String name : new String[] {"lampbase", "lampmetal", "lamplight"}) {
+                var model = source.meshes.get(name);
+                if (model == null) return fallback;
+                var faces = new ArrayList<LittleMesh.Triangle>();
+                for (var group : model.groupObjects)
+                    for (var face : group.faces) {
+                        if (faces.size() > 16384) return fallback;
+                        arcTriangles(faces, face, mount, facing, !name.equals("lampbase"));
+                    }
+                if (faces.isEmpty()) return fallback;
+                boolean bright = name.equals("lamplight");
+                result.add(new TileVisuals.Box(
+                        0,
+                        0,
+                        0,
+                        16,
+                        16,
+                        16,
+                        bright ? "minecraft:glowstone" : "minecraft:iron_block",
+                        0,
+                        bright ? 0xfff7dd : 0x999fa8,
+                        LittleMesh.surface(faces)));
+            }
+            return java.util.Collections.unmodifiableList(result);
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException unsupported) {
+            return fallback;
+        }
+    }
+
+    static void arcTriangles(
+            List<LittleMesh.Triangle> faces,
+            net.minecraftforge.client.model.obj.Face face,
+            int mount,
+            int facing,
+            boolean head) {
+        if (face.vertices == null || face.vertices.length < 3 || face.vertices.length > 4) return;
+        var vertices = new LittleMesh.Vertex[face.vertices.length];
+        for (int i = 0; i < vertices.length; i++) {
+            var v = face.vertices[i];
+            if (!Float.isFinite(v.x + v.y + v.z)) return;
+            var point = arcPoint(Vec3DDouble.from(v.x, v.y, v.z), mount, facing, head);
+            vertices[i] = new LittleMesh.Vertex(point.x() + .5, point.y() + .5, point.z() + .5);
+        }
+        for (int i = 2; i < vertices.length; i++) {
+            var t = LittleMesh.Triangle.of(vertices[0], vertices[i - 1], vertices[i]);
+            if (t != null) faces.add(t);
+        }
+    }
+
+    void arc(Object renderer, TileEntity tile, Vec3DInt at, int mount, ObjTextures textures)
             throws ReflectiveOperationException {
         inspect(renderer);
         int facing = tile.getClass().getField("facing").getInt(tile);

@@ -7,6 +7,7 @@ package github.thehighcruw.dimensium.editor.history;
 import static org.junit.Assert.*;
 
 import github.thehighcruw.dimensium.network.PacketTerrain;
+import github.thehighcruw.dimensium.network.PacketTerrainStatus;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import io.netty.buffer.Unpooled;
 import java.util.Arrays;
@@ -165,5 +166,37 @@ public class TerrainTest {
         assertFalse(TileSnapshots.matchesCompactColor(null, 0x123456));
         state.data.getCompoundTag("t0").setString("block", "minecraft:stone");
         assertFalse(TileSnapshots.matchesCompactColor(state, 0x123456));
+    }
+
+    @Test
+    public void terrainBudgetRejectsDenseTilesBeforeTheWriteCursorMoves() {
+        var plan = make(32, 32, 16, true);
+        int total = plan.count();
+        var write = new TerrainQueue.Cursor();
+        var check = new TerrainQueue.TileCheck(new int[] {512, 512}, new ChunkNbtBudget(64 * 1024));
+        int result;
+        do {
+            result = check.advance(plan, total, Long.MIN_VALUE);
+        } while (result == PacketTerrainStatus.CHECKING);
+        assertEquals(PacketTerrainStatus.NBT_LIMIT, result);
+        assertEquals(0, write.next(plan));
+        assertEquals(-32, check.x >> 4 << 4);
+        assertEquals(15, check.z);
+        assertEquals(0, check.y);
+    }
+
+    @Test
+    public void terrainPreflightSpansTicksWithoutConsumingWritePositions() {
+        var plan = make(32, 32, 16, true);
+        int total = plan.count();
+        var check = new TerrainQueue.TileCheck(new int[] {0, 32}, new ChunkNbtBudget(256 * 1024));
+        assertEquals(PacketTerrainStatus.CHECKING, check.advance(plan, total, Long.MAX_VALUE));
+        assertEquals(8192, check.processed);
+        assertEquals(PacketTerrainStatus.RUNNING, check.advance(plan, total, Long.MAX_VALUE));
+        assertEquals(total, check.processed);
+        var write = new TerrainQueue.Cursor();
+        var seen = new java.util.BitSet();
+        for (int i = 0; i < total; i++) seen.set(write.next(plan));
+        assertEquals(total, seen.cardinality());
     }
 }

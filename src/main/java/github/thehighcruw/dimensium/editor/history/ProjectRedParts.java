@@ -79,8 +79,11 @@ final class ProjectRedParts {
         int next = t.facing(face);
         part.setByte(key, (byte) (oriented ? 4 * next + rotation(t, face, original & 3) : next));
         if (part.hasKey("connMap", 3)) {
-            int old = part.getInteger("connMap"), mapped = old & ~0xffff;
-            for (int i = 0; i < 4; i++) mapped |= ((old >>> i) & 0x1111) << rotation(t, face, i);
+            int old = part.getInteger("connMap");
+            // Surface wire meshes use an additional four corner flags at bits 20..23.
+            int lanes = oriented ? 0x1111 : 0x101111;
+            int mapped = old & ~(lanes * 15);
+            for (int i = 0; i < 4; i++) mapped |= ((old >>> i) & lanes) << rotation(t, face, i);
             part.setInteger("connMap", mapped);
         }
         return true;

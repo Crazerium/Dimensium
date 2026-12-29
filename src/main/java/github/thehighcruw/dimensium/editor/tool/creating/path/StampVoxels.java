@@ -64,7 +64,7 @@ public final class StampVoxels {
         unit = scale.abs().equals(Vec3DFloat.ONE) && TileTransform.encode(rotation, scale) < 48;
     }
 
-    static Vec3DFloat extent(Mat3DFloat rotation, Vec3DFloat half) {
+    public static Vec3DFloat extent(Mat3DFloat rotation, Vec3DFloat half) {
         return rotation.mul(Vec3DFloat.from(half.x(), 0, 0))
                 .abs()
                 .plus(rotation.mul(Vec3DFloat.from(0, half.y(), 0)).abs())

@@ -984,14 +984,13 @@ public class SettingsModal {
         }
         if (ImGui.checkbox(I18n.format("dimensium.settings.forceErase"), DimensiumConfig.forceErase)) {
             DimensiumConfig.forceErase = !DimensiumConfig.forceErase;
+            updatePartialDefaults();
             saveConfig();
         }
         if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.settings.forceErase.hint"));
         if (ImGui.checkbox(I18n.format("dimensium.settings.partialBlueprints"), DimensiumConfig.partialBlueprints)) {
             DimensiumConfig.partialBlueprints = !DimensiumConfig.partialBlueprints;
-            StampToolState.INSTANCE.allowPartial = DimensiumConfig.partialBlueprints;
-            PathToolState.INSTANCE.allowPartial = DimensiumConfig.partialBlueprints;
-            ClipboardPlacementState.INSTANCE.allowPartial = DimensiumConfig.partialBlueprints;
+            updatePartialDefaults();
             saveConfig();
         }
         if (ImGui.checkbox(I18n.format("dimensium.settings.immediatePreviews"), DimensiumConfig.immediatePreviews)) {
@@ -1622,5 +1621,12 @@ public class SettingsModal {
         if (ImGui.smallButton(I18n.format("dimensium.settings.open_file")))
             EditorFiles.openLocal("config/dimensium.cfg", false);
         ImGui.endChild();
+    }
+
+    private static void updatePartialDefaults() {
+        boolean partial = DimensiumConfig.partialByDefault();
+        StampToolState.INSTANCE.allowPartial = partial;
+        PathToolState.INSTANCE.allowPartial = partial;
+        ClipboardPlacementState.INSTANCE.allowPartial = partial;
     }
 }

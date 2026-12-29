@@ -76,7 +76,7 @@ final class BlueprintPng {
     private static int locate(FileInputStream file) throws IOException {
         var in = new DataInputStream(file);
         if (in.readLong() != SIGNATURE) throw new IOException("Invalid blueprint PNG");
-        for (int i = 0; i < 4096; i++) {
+        for (int i = 0; i < MAX_PNG / 12; i++) {
             int size = in.readInt();
             int type = in.readInt();
             if (i == 0 && (type != 0x49484452 || size != 13)) break;

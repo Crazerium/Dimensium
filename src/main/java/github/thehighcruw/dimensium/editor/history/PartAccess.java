@@ -8,13 +8,35 @@ import com.github.bsideup.jabel.Desugar;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import net.minecraft.block.Block;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.IIcon;
 import net.minecraft.world.IBlockAccess;
 import net.minecraft.world.biome.BiomeGenBase;
 import net.minecraftforge.common.util.ForgeDirection;
 
 /** Supply the microblock material at the host position without changing the world. */
 @Desugar
-record PartAccess(IBlockAccess world, Vec3DInt at, Block material, int meta) implements IBlockAccess {
+public record PartAccess(IBlockAccess world, Vec3DInt at, Block material, int meta) implements IBlockAccess {
+
+    public int color() {
+        int tint = 0xffffff;
+        try {
+            tint = material.getRenderColor(meta) & 0xffffff;
+            if (tint == 0xffffff) tint = material.colorMultiplier(this, at.x(), at.y(), at.z()) & 0xffffff;
+        } catch (RuntimeException | LinkageError unsupported) {
+            // The renderer may require the real tile or a World.
+        }
+        return tint;
+    }
+
+    public IIcon icon(int side) {
+        try {
+            var icon = material.getIcon(this, at.x(), at.y(), at.z(), side);
+            if (icon != null && !"missingno".equals(icon.getIconName())) return icon;
+        } catch (RuntimeException | LinkageError unsupported) {
+            // Fall back to the inventory sprite.
+        }
+        return material.getIcon(side, meta);
+    }
 
     private boolean host(int x, int y, int z) {
         return at.x() == x && at.y() == y && at.z() == z;

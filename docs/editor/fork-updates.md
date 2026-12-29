@@ -34,6 +34,26 @@ title: Fork updates
 | 0.25.0 | Placement recovery, manual substitutions, distant preview simplification and larger textured exports. |
 | 0.26.0 | Selection-only transforms, partial copy shortcuts, multi-view blueprints, Path and Stamp variants and textured MiEx exports. |
 | 0.27.0 | Special block settings, bulk gap replacement, diagonal Stack, scaled stamps and additional model export options. |
+| 0.28.0 | Chunk NBT limits, force mode permissions, spacing for transformed stamps and improved part previews and export. |
+
+## Changes in 0.28.0
+
+Install the same version on client and server. The new shape orientation codes and terrain progress messages require support on both sides.
+
+### Copy, placement and safety
+
+- Force mode defaults Paste, Path and Stamp to partial placement. You can turn omissions off in the active tool. Ordinary creative edits work without operator permission. A forced replacement still needs a creative operator and a successful server backup. A protected source stays in place.
+- The server setting `editChunkNbtKiB` defaults to 4096 KiB per destination chunk for each edit. The total incoming tile budget is 96 MiB. Repeated instances count individually. Generated fixtures use a conservative 512-byte estimate. The budget measures incoming data and excludes pre-existing chunk contents. It cannot predict the compressed world save size.
+- Terrain with tile templates checks the planned distribution before loading destination chunks. Cancel during the check to leave the world unchanged. An over-budget edit reports the position that exceeded the limit.
+- For a tested decorative block, enable `extraDecorations`, list its exact registry name in `extraTileBlocks` and configure `extraVisualFields` on both sides. For example, `example:panel=finish|trim` adds those two field names only for that panel. The size, depth and protected-field checks still apply.
+- Empty, powered-down and disarmed OpenSecurity turrets can retain their pose. Protected devices and network identities remain restricted. Pipe covers and contents require an exact trusted GregTech machine rule and a creative operator. Restored covers are checked by side and contents, independent of list order.
+
+### Tools and exports
+
+- In Stamp and Path, use Random orientation to suspend all range settings without losing their values. Stamp uses the transformed horizontal span and offset of each neighbor. Multi-blueprint paths retry a conflicting instance farther along the curve. A remaining segment too short for a whole instance stays clear.
+- ArchitectureCraft palette shapes retain all 12 ID bits and all 24 discrete orientations. Blueprint frames share a resolution and a 16 MiB PNG budget.
+- Previews use available Forge Multipart sprites, ProjectRed surface wire models and Galacticraft arc lamp geometry. OBJ export can use the Railcraft housing and current signal sprites. Malisis garage door panel textures follow the open or closed pose. Optional renderer failures fall back to simplified geometry. Arc lamp preview materials are approximate.
+- The optimised OBJ option removes fully hidden faces within opaque LittleTiles boxes. Mesh cuts, transparent parts and partly covered faces are preserved. OBJ and MiEx can sample world-dependent icons for LittleTiles materials.
 
 ## Changes in 0.27.0
 

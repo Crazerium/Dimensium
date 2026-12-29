@@ -220,7 +220,7 @@ public final class TileSnapshots {
             case PIPE:
                 return pipeData(tag, replacing);
             default:
-                return DecorativeTiles.extract(tag);
+                return DecorativeTiles.extract(tile.getBlockType(), tag);
         }
     }
 
@@ -458,8 +458,8 @@ public final class TileSnapshots {
         } else if (MultipartTiles.TYPE.equals(type)) {
             if (!trusted && requiresTrust(type, entry.getCompoundTag("data"))) return null;
         } else if (!nativeAdapter(type)
-                && (!DecorativeTiles.accepts(block) || DecorativeTiles.extract(entry.getCompoundTag("data")) == null))
-            return null;
+                && (!DecorativeTiles.accepts(block)
+                        || DecorativeTiles.extract(block, entry.getCompoundTag("data")) == null)) return null;
         int meta = entry.getInteger("meta");
         if (!block.hasTileEntity(meta)) return null;
         if (FLOWER_POT.equals(type)
@@ -635,6 +635,14 @@ public final class TileSnapshots {
         };
     }
 
+    static boolean normalizePlainEdit(List<int[]> ops, int index, boolean operator) {
+        var row = ops.get(index);
+        if (!forceErase(row) && !forceReplace(row)) return false;
+        // A preference sent with all plain edits must not require OP for an ordinary edit.
+        ops.set(index, java.util.Arrays.copyOf(row, 5));
+        return operator;
+    }
+
     static boolean forceErase(int[] row) {
         return row.length == 7 && row[3] == 0 && row[4] == 0 && row[5] == 0 && row[6] == FORCE_ERASE;
     }
@@ -659,7 +667,8 @@ public final class TileSnapshots {
                 || type.startsWith("pcl.opensecurity.")) return false;
         var tag = new NBTTagCompound();
         tile.writeToNBT(tag);
-        if (tag.getString("id").isEmpty()
+        if (!SnapshotFields.DECORATION.safe(tag)
+                || tag.getString("id").isEmpty()
                 || tag.hasKey("owner")
                 || tag.hasKey("Owner")
                 || tag.hasKey("password")
@@ -928,7 +937,7 @@ public final class TileSnapshots {
     }
 
     private int[] failedOperation;
-    boolean cpuFailure, deviceFailure;
+    boolean cpuFailure, deviceFailure, budgetFailure;
     int missingSnapshot;
 
     private State snapshotForEdit(int handle) {
@@ -946,6 +955,8 @@ public final class TileSnapshots {
     /** Validate the entire batch before clearing even one source position. */
     int[][] prepare(World world, List<int[]> ops, Batch batch) {
         failedOperation = null;
+        budgetFailure = false;
+        var budget = ChunkNbtBudget.configured();
         cpuFailure = false;
         missingSnapshot = 0;
         deviceFailure = false;
@@ -988,15 +999,20 @@ public final class TileSnapshots {
                     if (expected != 0) batch.guarded.put(op, expected);
                     ops.set(i, op);
                 }
-                boolean forced = forceErase(op) || forceReplace(op) && !target.hasTileEntity(op[4]);
-                if (forced) {
-                    if (!canForce || expectedTile != 0) return null;
-                    op = java.util.Arrays.copyOf(op, 5);
-                    ops.set(i, op);
+                boolean forced = false;
+                if (forceErase(op) || forceReplace(op)) {
+                    if (expectedTile != 0 || target.hasTileEntity(op[4])) return null;
+                    forced = normalizePlainEdit(ops, i, canForce);
+                    op = ops.get(i);
                 }
                 boolean checkedCut = op.length > 6 && op[6] == 49 && op[3] == 0;
                 if (op.length > 6 && TileMaterial.generated(op[6])) {
                     if (!TileMaterial.valid(target, op[4], op[6], op[5])) return null;
+                    // Compact materials expand into a small tile at every destination.
+                    if (!batch.verifyWrites && !budget.reserve(x, z, ChunkNbtBudget.GENERATED_BYTES)) {
+                        budgetFailure = true;
+                        return null;
+                    }
                     if (op[6] == TileMaterial.EMPTY_FIXTURE) {
                         if (op.length != 7) return null;
                         if (op[5] != 0
@@ -1029,6 +1045,16 @@ public final class TileSnapshots {
                         }
                         batch.machines.add(here);
                     } else if (!batch.add(op, state, false)) return null;
+                    if (!batch.verifyWrites
+                            && !(batch.replay && op[5] < 0 && state.pos.equals(Vec3DInt.from(x, y, z)))) {
+                        var transformed = batch.transformed.get(op);
+                        int bytes = transformed == null ? state.payloadBytes() : SnapshotStore.encodedSize(transformed);
+                        if (!budget.reserve(op, bytes, transformed != null)
+                                || !budget.reserve(x, z, ChunkNbtBudget.COORDINATE_BYTES)) {
+                            budgetFailure = true;
+                            return null;
+                        }
+                    }
                 } else if (target.hasTileEntity(op[4] & 15)) {
                     Dimensium.logger.warn(
                             "Edit rejected at {},{},{} for {} meta {}. Missing target tile data",
@@ -1112,6 +1138,11 @@ public final class TileSnapshots {
                             "Edit rejected because the selection includes only part of a linked structure at {}", p);
                 return null;
             }
+            failedOperation = budget.overflow(batch.transformed);
+            if (failedOperation != null) {
+                budgetFailure = true;
+                return null;
+            }
             ready = true;
             return before;
         } catch (RuntimeException e) {
@@ -1126,16 +1157,19 @@ public final class TileSnapshots {
     }
 
     // Large terrain jobs send only references to server-validated, reusable palette entries.
-    boolean terrainMaterial(int[] row) {
+    int terrainBytes(int[] row) {
         Block block = Block.getBlockById(row[3]);
-        if (block == null || !block.hasTileEntity(row[4])) return false;
-        if (row.length == 7) return TileMaterial.valid(block, row[4], row[6], row[5]);
+        if (block == null || !block.hasTileEntity(row[4])) return -1;
+        if (row.length == 7)
+            return TileMaterial.valid(block, row[4], row[6], row[5]) ? ChunkNbtBudget.GENERATED_BYTES : -1;
         State state = saved.get(row[5]);
-        if (state == null || state.block != block || state.meta != row[4] || DATA.equals(state.type)) return false;
+        if (state == null || state.block != block || state.meta != row[4] || DATA.equals(state.type)) return -1;
         Batch batch = new Batch();
         batch.actor = actor;
         batch.trusted = trusted;
-        return batch.add(row, state, false) && batch.complete();
+        if (!batch.add(row, state, false) || !batch.complete()) return -1;
+        var tag = batch.transformed.get(row);
+        return (tag == null ? state.payloadBytes() : SnapshotStore.encodedSize(tag)) + ChunkNbtBudget.COORDINATE_BYTES;
     }
 
     static boolean matchesCompactColor(State template, int color) {
@@ -1152,8 +1186,8 @@ public final class TileSnapshots {
         State current = saved.get(before[5]);
         if (current == null) return false;
         if (row.length == 7) {
-            if (!ARCH.equals(current.type) || row[6] != TileMaterial.SHAPE) return false;
-            var expected = TileMaterial.shapeTag(row[5]);
+            if (!ARCH.equals(current.type) || !TileMaterial.shapeCode(row[6])) return false;
+            var expected = TileMaterial.shapeTag(row[5], row[6]);
             var actual = current.data;
             return actual.getInteger("Shape") == expected.getInteger("Shape")
                     && actual.getInteger("BaseData") == expected.getInteger("BaseData")
@@ -1226,7 +1260,7 @@ public final class TileSnapshots {
                     Block.getBlockById(op[3]),
                     op[4],
                     rgb ? LITTLE : ARCH,
-                    rgb ? TileMaterial.colorTag(op[5]) : TileMaterial.shapeTag(op[5]),
+                    rgb ? TileMaterial.colorTag(op[5]) : TileMaterial.shapeTag(op[5], op[6]),
                     Vec3DInt.from(op[0], op[1], op[2]));
         } else state = saved.get(op[5]);
         NBTTagCompound tag =
@@ -1254,7 +1288,11 @@ public final class TileSnapshots {
                             + tile.getClass().getName())
                     || !state.pos.equals(Vec3DInt.from(op[0], op[1], op[2])))
                 throw new IllegalStateException("Unexpected erase history target");
-            tile.readFromNBT(tag);
+            tile.readFromNBT((NBTTagCompound) tag.copy());
+            var restored = new NBTTagCompound();
+            tile.writeToNBT(restored);
+            if (!TrustedTile.restored(tag, restored))
+                throw new IllegalStateException("Erase backup failed verification");
             tile.markDirty();
             world.markBlockForUpdate(op[0], op[1], op[2]);
             return;
@@ -1295,6 +1333,12 @@ public final class TileSnapshots {
         }
         if (!DATA.equals(state.type) || tag.hasKey("oc:node"))
             tile.readFromNBT(opaque ? (NBTTagCompound) tag.copy() : tag);
+        if (!machine && !raw && !nativeAdapter(state.type)) {
+            NBTTagCompound actualFields = new NBTTagCompound();
+            tile.writeToNBT(actualFields);
+            if (!TrustedTile.restored(tag, actualFields))
+                throw new IllegalStateException("Decorative tile lost fields");
+        }
         if (opaque || machine) {
             var actualData = new NBTTagCompound();
             tile.writeToNBT(actualData);

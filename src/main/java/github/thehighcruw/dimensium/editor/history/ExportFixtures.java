@@ -4,18 +4,126 @@
  */
 package github.thehighcruw.dimensium.editor.history;
 
+import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import net.minecraft.block.Block;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.IIcon;
+import net.minecraftforge.common.util.ForgeDirection;
 
 /** Export stable poses for renderers which draw with their own animation system. */
 final class ExportFixtures {
 
     private ExportFixtures() {}
 
+    static final String GARAGE = "net.malisis.doors.entity.GarageDoorTileEntity";
+
+    // Malisis selects the top-panel texture on local X faces. Its UVs travel with the door.
+    @com.github.bsideup.jabel.Desugar
+    record Panel(int direction, boolean open) {
+
+        int sourceSide(int worldSide) {
+            var d = ForgeDirection.getOrientation(worldSide);
+            int normal =
+                    switch (direction) {
+                        case 0 -> d.offsetX;
+                        case 1 -> d.offsetZ;
+                        case 2 -> -d.offsetX;
+                        default -> -d.offsetZ;
+                    };
+            int across =
+                    switch (direction) {
+                        case 0 -> d.offsetZ;
+                        case 1 -> -d.offsetX;
+                        case 2 -> -d.offsetZ;
+                        default -> d.offsetX;
+                    };
+            int x = open ? -d.offsetY : normal;
+            int y = open ? normal : d.offsetY;
+            if (x != 0) return x > 0 ? 5 : 4;
+            if (y != 0) return y > 0 ? 1 : 0;
+            return across > 0 ? 3 : 2;
+        }
+
+        LittleMesh.Vertex local(LittleMesh.Vertex p) {
+            double normal =
+                    switch (direction) {
+                        case 0 -> p.x();
+                        case 1 -> p.z();
+                        case 2 -> 1 - p.x();
+                        default -> 1 - p.z();
+                    };
+            double across =
+                    switch (direction) {
+                        case 0 -> p.z();
+                        case 1 -> 1 - p.x();
+                        case 2 -> 1 - p.z();
+                        default -> p.x();
+                    };
+            return open
+                    ? new LittleMesh.Vertex(1 - p.y(), normal, across)
+                    : new LittleMesh.Vertex(normal, p.y(), across);
+        }
+    }
+
+    static boolean nativeSignal(
+            TileEntity tile, Vec3DInt at, Vec3DInt relative, ObjBlockRenderer renderer, ObjTextures textures) {
+        String name = tile.getClass().getName();
+        if (!name.startsWith("mods.railcraft.common.blocks.signals.TileSignal") || !name.endsWith("Signal"))
+            return false;
+        try {
+            var facing = (ForgeDirection) tile.getClass().getMethod("getFacing").invoke(tile);
+            int side = facing.ordinal();
+            if (side < 2 || side > 5) return false;
+            boolean dual = name.contains("DualHead");
+            var top = aspect(
+                    tile, dual ? "getTopAspect" : "getSignalAspect", "texturesLampTop", relative, side, textures);
+            var bottom = dual ? aspect(tile, "getBottomAspect", "texturesLampBottom", relative, side, textures) : null;
+            if (top == null || (dual && bottom == null)) return false;
+            textures.light(0);
+            if (!renderer.capture(tile.getBlockType(), at, relative, 0)) return false;
+            textures.batch.polygons.add(top);
+            if (bottom != null) textures.batch.polygons.add(bottom);
+            return true;
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException unsupported) {
+            return false;
+        }
+    }
+
+    private static ObjBatch.Polygon aspect(
+            TileEntity tile, String getter, String field, Vec3DInt at, int side, ObjTextures textures)
+            throws ReflectiveOperationException {
+        var aspect = tile.getClass().getMethod(getter).invoke(tile);
+        var type = ((Enum<?>) aspect).getDeclaringClass();
+        boolean lit = (boolean) type.getMethod("isLit").invoke(aspect);
+        if (!lit) aspect = type.getField("OFF").get(null);
+        int index = (int) type.getMethod("getTextureIndex").invoke(aspect);
+        var signal = Class.forName("mods.railcraft.common.blocks.signals.BlockSignalRailcraft");
+        var icons = (IIcon[]) signal.getField(field).get(null);
+        int texture = textures.sprite(icons[index], 0xffffff);
+        if (texture == 0) return null;
+        return new ObjBatch.Polygon("blocks", textures.material(texture, lit ? 15 : 0), signalFace(at, side));
+    }
+
+    // Railcraft draws the lamp sprite on a separate plane one eighth of a block from the face.
+    static float[] signalFace(Vec3DInt at, int side) {
+        var normal = ForgeDirection.getOrientation(side);
+        float[] data = new float[20];
+        for (int i = 0; i < 4; i++) {
+            int u = i == 1 || i == 2 ? 1 : 0;
+            int v = i > 1 ? 1 : 0;
+            data[i * 5] = at.x() + .5f + .375f * normal.offsetX + (u - .5f) * normal.offsetZ;
+            data[i * 5 + 1] = at.y() + v;
+            data[i * 5 + 2] = at.z() + .5f + .375f * normal.offsetZ - (u - .5f) * normal.offsetX;
+            data[i * 5 + 3] = u;
+            data[i * 5 + 4] = v;
+        }
+        return data;
+    }
+
     static TileVisuals.Visual describe(TileEntity tile) {
         String type = tile.getClass().getName();
         try {
-            if (type.equals("net.malisis.doors.entity.GarageDoorTileEntity")) {
+            if (type.equals(GARAGE)) {
                 var top = (TileEntity) tile.getClass().getMethod("getTopDoor").invoke(tile);
                 if (top == null) top = tile;
                 int distance = top.yCoord - tile.yCoord;
@@ -25,16 +133,25 @@ final class ExportFixtures {
                 int direction =
                         (Integer) top.getClass().getMethod("getDirection").invoke(top);
                 String name = Block.blockRegistry.getNameForObject(tile.getBlockType());
-                int meta = tile.getBlockMetadata() & 7;
+                int meta = (tile.getBlockMetadata() & 4) | (direction & 3);
+                int remaining = 0;
+                if (open) {
+                    var column = new java.util.HashSet<TileEntity>();
+                    top.getClass()
+                            .getMethod("addChildDoors", java.util.Set.class)
+                            .invoke(top, column);
+                    remaining = column.size() - distance - 1;
+                    if (remaining < 0 || remaining > 255) return null;
+                }
                 return new TileVisuals.Visual(
                         name,
                         java.util.Collections.singletonList(
-                                door(name, distance == 0 ? meta | 8 : meta, distance, direction, open)),
+                                door(name, distance == 0 ? meta | 8 : meta, distance, direction, open, remaining)),
                         null);
             }
             if (type.startsWith("mods.railcraft.common.blocks.signals.TileSignal") && type.endsWith("Signal")) {
-                var facing = (net.minecraftforge.common.util.ForgeDirection)
-                        tile.getClass().getMethod("getFacing").invoke(tile);
+                var facing =
+                        (ForgeDirection) tile.getClass().getMethod("getFacing").invoke(tile);
                 if (facing.ordinal() < 2 || facing.ordinal() > 5) return null;
                 Object aspect = tile.getClass().getMethod("getSignalAspect").invoke(tile);
                 String signal = ((Enum<?>) aspect).name();
@@ -53,10 +170,10 @@ final class ExportFixtures {
         return null;
     }
 
-    static TileVisuals.Box door(String block, int meta, int distance, int direction, boolean open) {
+    static TileVisuals.Box door(String block, int meta, int distance, int direction, boolean open, int remaining) {
         int side = direction & 3;
         int d = distance * 16;
-        int lo = open ? (side < 2 ? -d : d) : side < 2 ? 13 : 0;
+        int lo = open ? (side < 2 ? remaining : -remaining) * 16 : side < 2 ? 13 : 0;
         int hi = lo + (open ? 16 : 3);
         int y = open ? d + 13 : 0;
         return (side & 1) == 0

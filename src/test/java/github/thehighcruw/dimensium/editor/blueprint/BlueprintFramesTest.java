@@ -43,4 +43,13 @@ public class BlueprintFramesTest {
         var b = frame(32, -1);
         assertThrows(IOException.class, () -> BlueprintFrames.join(Arrays.asList(a, b)));
     }
+
+    @Test
+    public void smallFramesAreLimitedByBytesInsteadOfCount() throws IOException {
+        var small = frame(16, 1);
+        var frames = java.util.Collections.nCopies(4200, small);
+        assertTrue(BlueprintFrames.fits(frames, small));
+        assertEquals(4200, BlueprintFrames.split(BlueprintFrames.join(frames)).size());
+        assertFalse(BlueprintFrames.fits(frames, new byte[BlueprintPng.MAX_PNG]));
+    }
 }

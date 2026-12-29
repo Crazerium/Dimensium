@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.history;
 
 import java.util.Locale;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
 import net.minecraft.tileentity.TileEntity;
 
 /**
@@ -117,9 +118,44 @@ final class GregTechParts {
 
     static boolean retainedPipe(NBTTagCompound expected, NBTTagCompound actual) {
         for (String key : new String[] {
-            "mID", "mColor", "mWorks", "mConnections", "mDisableInput", "mStrongRedstone", "mRedstoneSided", "gt.covers"
+            "mID",
+            "mColor",
+            "mWorks",
+            "mConnections",
+            "mDisableInput",
+            "mStrongRedstone",
+            "mRedstoneSided",
+            "mLastReceivedFrom",
+            "mInventory"
         }) {
             if (expected.hasKey(key) && !expected.getTag(key).equals(actual.getTag(key))) return false;
+        }
+        for (Object key : expected.func_150296_c()) {
+            String field = key.toString();
+            if (field.startsWith("mFluid") && !expected.getTag(field).equals(actual.getTag(field))) return false;
+        }
+        if (!expected.hasKey("gt.covers")) return true;
+        return sameCovers(expected, actual);
+    }
+
+    // GT serializes covers in side order, which changes after a rotation or mirror.
+    private static boolean sameCovers(NBTTagCompound expected, NBTTagCompound actual) {
+        if (!expected.hasKey("gt.covers", 9) || !actual.hasKey("gt.covers", 9)) return false;
+        var left = (NBTTagList) expected.getTag("gt.covers");
+        var right = (NBTTagList) actual.getTag("gt.covers");
+        if (left.tagCount() != right.tagCount() || left.tagCount() > 6) return false;
+        if (left.tagCount() == 0) return true;
+        if (left.func_150303_d() != 10 || right.func_150303_d() != 10) return false;
+        int seen = 0;
+        for (int i = 0; i < left.tagCount(); i++) {
+            var cover = left.getCompoundTagAt(i);
+            if (!cover.hasKey("s", 1)) return false;
+            int side = cover.getByte("s");
+            if (side < 0 || side >= 6 || (seen & (1 << side)) != 0) return false;
+            seen |= 1 << side;
+            boolean found = false;
+            for (int j = 0; j < right.tagCount(); j++) if (cover.equals(right.getCompoundTagAt(j))) found = true;
+            if (!found) return false;
         }
         return true;
     }

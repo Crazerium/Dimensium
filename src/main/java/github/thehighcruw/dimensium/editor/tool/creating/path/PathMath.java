@@ -510,8 +510,19 @@ public class PathMath {
                 var point = SplinePoint.of(prev.pos().plus(delta.times(t)), t);
                 var transform = options(state, spline, i - 1, group - 1);
                 var size = dimensions.get(choice);
-                state.usage.begin(group, names.get(choice));
-                placeStamp(budget, out, variants.get(choice), size, point, transform, group++, state.usage);
+                if (variants.size() > 1) {
+                    // A projected length alone is insufficient on bends or with lateral jitter.
+                    Map<Long, int[]> candidate = new HashMap<>();
+                    placeStamp(budget, candidate, variants.get(choice), size, point, transform, group, null);
+                    if (!appendInstance(out, candidate, state.usage, group, names.get(choice))) {
+                        nextStamp += 0.5;
+                        continue;
+                    }
+                } else {
+                    state.usage.begin(group, names.get(choice));
+                    placeStamp(budget, out, variants.get(choice), size, point, transform, group, state.usage);
+                }
+                group++;
                 int next = random.nextInt(variants.size());
                 var n = dimensions.get(next);
                 var nextTransform = options(state, spline, i, group - 1);
@@ -577,6 +588,15 @@ public class PathMath {
         return state.options.sample(tangent, state.stampOffset, state.interpSeed + index * 0x9E3779B97F4A7C15L);
     }
 
+    static boolean appendInstance(
+            Map<Long, int[]> out, Map<Long, int[]> candidate, BlueprintUsage.Batch usage, int group, String name) {
+        for (Long key : candidate.keySet()) if (out.containsKey(key)) return false;
+        usage.begin(group, name);
+        for (Long key : candidate.keySet()) usage.mark(group, key);
+        out.putAll(candidate);
+        return true;
+    }
+
     private static void placeStamp(
             StampVoxels.Budget budget,
             Map<Long, int[]> out,
@@ -606,7 +626,7 @@ public class PathMath {
                     if (tile) throw new StampVoxels.Overlap();
                     return;
                 }
-                usage.mark(group, key);
+                if (usage != null) usage.mark(group, key);
                 out.put(key, data);
             });
         }

@@ -34,17 +34,6 @@ final class ObjBlockRenderer {
         icons = new RenderBlocks(world);
     }
 
-    int partColor(Block block, int meta, Vec3DInt at) {
-        int tint = 0xffffff;
-        try {
-            tint = block.getRenderColor(meta) & 0xffffff;
-            if (tint == 0xffffff)
-                tint = block.colorMultiplier(new PartAccess(world, at, block, meta), at.x(), at.y(), at.z()) & 0xffffff;
-        } catch (RuntimeException | LinkageError unsupported) {
-        }
-        return tint;
-    }
-
     void material(Block block, int meta, Vec3DInt at, List<TileVisuals.Box> boxes, int start) {
         int[] sides = new int[6];
         int tint = 0xffffff;

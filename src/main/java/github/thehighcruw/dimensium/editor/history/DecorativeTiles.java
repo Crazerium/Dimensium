@@ -93,7 +93,30 @@ final class DecorativeTiles {
     }
 
     static NBTTagCompound extract(NBTTagCompound tag) {
-        if (!visual(tag, 0, new int[] {128})) return null;
+        return extract(tag, java.util.Collections.emptySet());
+    }
+
+    static NBTTagCompound extract(Block block, NBTTagCompound tag) {
+        if (!accepts(block)) return null;
+        return extract(
+                tag, customFields(DimensiumConfig.extraVisualFields, Block.blockRegistry.getNameForObject(block)));
+    }
+
+    static Set<String> customFields(String rules, String block) {
+        Set<String> names = new HashSet<>();
+        for (String rule : rules.split(",")) {
+            int split = rule.indexOf('=');
+            if (split < 1 || !rule.substring(0, split).trim().equals(block)) continue;
+            for (String field : rule.substring(split + 1).split("[|]")) {
+                String name = field.trim();
+                if (name.matches("[a-zA-Z0-9_.:-]{1,64}")) names.add(name);
+            }
+        }
+        return names;
+    }
+
+    static NBTTagCompound extract(NBTTagCompound tag, Set<String> extra) {
+        if (!visual(tag, 0, new int[] {128}, extra) || !SnapshotFields.DECORATION.safe(tag)) return null;
         var out = new NBTTagCompound();
         for (Object key : tag.func_150296_c()) {
             String name = key.toString();
@@ -107,19 +130,20 @@ final class DecorativeTiles {
     }
 
     // Validate the entire tree before copying it. Never strip a nonvisual child silently.
-    private static boolean visual(NBTTagCompound tag, int depth, int[] remaining) {
+    private static boolean visual(NBTTagCompound tag, int depth, int[] remaining, Set<String> extra) {
         if (depth > 4 || tag.func_150296_c().size() > 128) return false;
         for (Object key : tag.func_150296_c()) {
             String name = key.toString();
             if (depth == 0 && location(name)) continue;
-            if (--remaining[0] < 0 || !VISUAL.contains(name.toLowerCase(Locale.ROOT))) return false;
+            if (--remaining[0] < 0 || !VISUAL.contains(name.toLowerCase(Locale.ROOT)) && !extra.contains(name))
+                return false;
             if (tag.hasKey(name, 10)) {
-                if (!visual(tag.getCompoundTag(name), depth + 1, remaining)) return false;
+                if (!visual(tag.getCompoundTag(name), depth + 1, remaining, extra)) return false;
             } else if (tag.hasKey(name, 9)) {
                 var list = tag.getTagList(name, 10);
                 if (list.tagCount() == 0 || list.tagCount() > 16) return false;
                 for (int i = 0; i < list.tagCount(); i++)
-                    if (!visual(list.getCompoundTagAt(i), depth + 1, remaining)) return false;
+                    if (!visual(list.getCompoundTagAt(i), depth + 1, remaining, extra)) return false;
             } else if (tag.hasKey(name, 11)) {
                 if (tag.getIntArray(name).length > 16) return false;
             } else if (tag.hasKey(name, 7)) {

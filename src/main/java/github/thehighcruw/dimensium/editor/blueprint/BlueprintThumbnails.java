@@ -6,8 +6,10 @@ package github.thehighcruw.dimensium.editor.blueprint;
 
 import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.DimensiumConfig;
+import github.thehighcruw.dimensium.editor.history.MicroMaterialIcons;
 import github.thehighcruw.dimensium.editor.history.TileArchive;
 import github.thehighcruw.dimensium.editor.history.TileVisuals;
+import github.thehighcruw.dimensium.editor.history.WirePreview;
 import github.thehighcruw.dimensium.shared.BlockColorCache;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import java.awt.Color;
@@ -31,6 +33,7 @@ public final class BlueprintThumbnails {
         final long version;
         final Blueprint blueprint;
         final Map<Integer, Integer> colors;
+        final Map<String, Integer> materialColors = new java.util.HashMap<>();
         final Map<Integer, TileVisuals.Visual> visuals;
         final java.util.Iterator<Map.Entry<Integer, TileVisuals.Visual>> iterator;
         final Map<net.minecraft.nbt.NBTTagCompound, List<TileVisuals.Box>> cache = new java.util.HashMap<>();
@@ -49,12 +52,28 @@ public final class BlueprintThumbnails {
             while (iterator.hasNext() && budget > 0) {
                 var entry = iterator.next();
                 var visual = entry.getValue();
+                if (visual.lampPose() >= 0) {
+                    entry.setValue(
+                            new TileVisuals.Visual(visual.block(), TileVisuals.INSTANCE.geometry(visual), null, false));
+                    budget--;
+                    continue;
+                }
                 if (visual.shape() == null) {
-                    for (var box : visual.parts())
+                    var parts = WirePreview.thumbnail(visual.parts());
+                    if (parts != visual.parts())
+                        entry.setValue(new TileVisuals.Visual(visual.block(), parts, null, false));
+                    for (var box : parts) {
+                        if (box.rgb() < 0 && !Block.blockRegistry.containsKey(box.material())) {
+                            materialColors.computeIfAbsent(box.material(), name -> {
+                                var custom = MicroMaterialIcons.lookup(name);
+                                return custom == null ? -1 : custom.average();
+                            });
+                        }
                         if (box.mesh() != null) {
                             box.prepare();
                             budget--;
                         }
+                    }
                     continue;
                 }
                 var parts = cache.get(visual.shape());
@@ -132,7 +151,7 @@ public final class BlueprintThumbnails {
         var file = job.file;
         long version = job.version;
         try {
-            var image = render(job.blueprint, job.colors, job.visuals);
+            var image = render(job.blueprint, job.colors, job.visuals, job.materialColors);
             if (!file.isFile() || version != file.lastModified()) return;
             var out = BlueprintIO.sidecarFor(file).toPath();
             var data = new java.io.ByteArrayOutputStream();
@@ -193,7 +212,10 @@ public final class BlueprintThumbnails {
     }
 
     private static BufferedImage render(
-            Blueprint bp, Map<Integer, Integer> colors, Map<Integer, TileVisuals.Visual> visuals) {
+            Blueprint bp,
+            Map<Integer, Integer> colors,
+            Map<Integer, TileVisuals.Visual> visuals,
+            Map<String, Integer> materialColors) {
         var image = new BufferedImage(256, 256, BufferedImage.TYPE_INT_ARGB);
         var graphics = image.createGraphics();
         try {
@@ -210,6 +232,7 @@ public final class BlueprintThumbnails {
                     var shapes = visual.parts();
                     for (var box : shapes) {
                         int tint = box.rgb();
+                        if (tint < 0) tint = materialColors.getOrDefault(box.material(), -1);
                         if (tint < 0) {
                             int material = ids.computeIfAbsent(
                                     box.material(), name -> Block.getIdFromBlock(Block.getBlockFromName(name)));

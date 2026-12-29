@@ -52,6 +52,7 @@ public final class TerrainClient {
     }
 
     public static void reset() {
+        checking = false;
         preview = null;
         upload = null;
         transaction = 0;
@@ -188,6 +189,8 @@ public final class TerrainClient {
         }
     }
 
+    private static boolean checking;
+
     public static float fraction() {
         if (upload != null) return (float) offset / upload.levels.length;
         return total == 0 ? 0 : (float) processed / total;
@@ -195,12 +198,13 @@ public final class TerrainClient {
 
     public static String progress() {
         if (upload != null) return I18n.format("dimensium.terrain.upload", offset, upload.levels.length);
-        return I18n.format("dimensium.terrain.progress", processed, total);
+        return I18n.format(checking ? "dimensium.terrain.checking" : "dimensium.terrain.progress", processed, total);
     }
 
     public static void status(long id, int state, int count, int size, int bx, int by, int bz) {
         if (transaction != id) return;
-        if (state == PacketTerrainStatus.RUNNING) {
+        checking = state == PacketTerrainStatus.CHECKING;
+        if (state == PacketTerrainStatus.RUNNING || checking) {
             processed = count;
             total = size;
             return;
@@ -209,6 +213,11 @@ public final class TerrainClient {
         reset();
         if (callback == null && count > 0)
             ClientEditHistory.INSTANCE.recordTerrain(id, I18n.format("dimensium.terrain.entry", count));
+        if (state == PacketTerrainStatus.DONE) StatusBar.INSTANCE.clearWarning();
+        if (state == PacketTerrainStatus.NBT_LIMIT) {
+            StatusBar.INSTANCE.showMessage("dimensium.work.nbt_limit_at", bx, by, bz);
+            return;
+        }
         if (callback != null && state == PacketTerrainStatus.DONE) callback.run();
         String key =
                 switch (state) {

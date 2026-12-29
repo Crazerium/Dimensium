@@ -33,7 +33,7 @@ public record ClipboardBlock(Vec3DInt offset, String registryName, int meta, int
 
     public int[] blockData(int id) {
         if (kind == TileMaterial.RGB) return new int[] {id, meta, snapshot & 0xffffff, kind};
-        if (kind == TileMaterial.SHAPE || kind == TileMaterial.EMPTY_FIXTURE)
+        if (TileMaterial.shapeCode(kind) || kind == TileMaterial.EMPTY_FIXTURE)
             return new int[] {id, meta, snapshot, kind};
         return snapshot == 0 ? new int[] {id, meta} : new int[] {id, meta, snapshot};
     }

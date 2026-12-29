@@ -16,6 +16,28 @@ public final class TileMaterial {
 
     public static final int RGB = 50;
     public static final int SHAPE = 51;
+    // Keep all 12 shape ID bits for large shapes. Codes below 124 fit the compact packet format.
+    private static final int LARGE_SHAPE = 64;
+
+    public static boolean shapeCode(int code) {
+        return code == SHAPE || code >= LARGE_SHAPE && code < LARGE_SHAPE + 24;
+    }
+
+    static int shapeId(int value, int code) {
+        return code == SHAPE ? shapeId(value) : value >>> 20;
+    }
+
+    static int orientation(int value, int code) {
+        return code == SHAPE ? orientation(value) : code - LARGE_SHAPE;
+    }
+
+    static int[] shapeData(int blockId, int raw, NBTTagCompound tag) {
+        if ((raw >>> 20) <= 127) return new int[] {blockId, 0, oriented(raw, tag), SHAPE};
+        int side = tag.getByte("side"), turn = tag.getByte("turn");
+        int index = side >= 0 && side < 6 && turn >= 0 && turn < 4 ? side * 4 + turn : 0;
+        return new int[] {blockId, 0, raw, LARGE_SHAPE + index};
+    }
+
     public static final int EMPTY_FIXTURE = 54;
 
     public static boolean auxiliaryLight(String name) {
@@ -51,14 +73,14 @@ public final class TileMaterial {
     private TileMaterial() {}
 
     public static int[] orientFixture(int[] data, int code, Block block) {
-        if (code != 0 && data.length >= 4 && data[3] == SHAPE && shape(block)) {
-            int orientation = orientation(data[2]);
-            if (shapeId(data[2]) > 127) return data;
+        if (code != 0 && data.length >= 4 && shapeCode(data[3]) && shape(block)) {
+            int orientation = orientation(data[2], data[3]);
             var tag = new NBTTagCompound();
             tag.setByte("side", (byte) (orientation / 4));
             tag.setByte("turn", (byte) (orientation % 4));
             new TileTransform(TileTransform.orthogonal(code)).architecture(tag);
-            return new int[] {data[0], data[1], oriented(data[2], tag), SHAPE};
+            int raw = (shapeId(data[2], data[3]) << 20) | (data[2] & 0xfffff);
+            return shapeData(data[0], raw, tag);
         }
         if (code == 0
                 || block == null
@@ -67,7 +89,7 @@ public final class TileMaterial {
     }
 
     public static boolean generated(int code) {
-        return code == RGB || code == SHAPE || code == EMPTY_FIXTURE;
+        return code == RGB || shapeCode(code) || code == EMPTY_FIXTURE;
     }
 
     public static boolean shape(Block block) {
@@ -116,9 +138,8 @@ public final class TileMaterial {
                     && nbt.hasKey("Shape", 99)
                     && shape >= 0
                     && shape < 4096) {
-                return new int[] {
-                    pos.x(), pos.y(), pos.z(), id, 0, oriented((shape << 20) | (meta << 16) | base, nbt), SHAPE
-                };
+                var data = shapeData(id, (shape << 20) | (meta << 16) | base, nbt);
+                return new int[] {pos.x(), pos.y(), pos.z(), id, 0, data[2], data[3]};
             }
         }
         return pos.toBlockOp(id, stack.getItemDamage());
@@ -137,13 +158,13 @@ public final class TileMaterial {
             return (value & 0xff000000) == 0
                     && "com.creativemd.littletiles.common.blocks.BlockTile"
                             .equals(block.getClass().getName());
-        if (!shape(block) || code != SHAPE) return false;
+        if (!shape(block) || !shapeCode(code)) return false;
         Block material = Block.getBlockById(value & 65535);
         if (material == null || material == Blocks.air || material.hasTileEntity((value >>> 16) & 15)) return false;
         try {
             Class<?> type = Class.forName("gcewing.architecture.common.shape.Shape");
-            Object shape = type.getMethod("forId", int.class).invoke(null, shapeId(value));
-            return shape != null && type.getField("id").getInt(shape) == shapeId(value);
+            Object shape = type.getMethod("forId", int.class).invoke(null, shapeId(value, code));
+            return shape != null && type.getField("id").getInt(shape) == shapeId(value, code);
         } catch (ReflectiveOperationException e) {
             return false;
         }
@@ -165,10 +186,10 @@ public final class TileMaterial {
         return value & 0x07ffffff | (index == 0 ? 0 : (index + 8) << 27);
     }
 
-    static NBTTagCompound shapeTag(int value) {
+    static NBTTagCompound shapeTag(int value, int code) {
         NBTTagCompound tag = new NBTTagCompound();
-        tag.setInteger("Shape", shapeId(value));
-        int index = orientation(value);
+        tag.setInteger("Shape", shapeId(value, code));
+        int index = orientation(value, code);
         if (index != 0) {
             tag.setByte("side", (byte) (index / 4));
             tag.setByte("turn", (byte) (index % 4));

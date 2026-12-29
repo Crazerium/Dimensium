@@ -82,7 +82,7 @@ public final class TerrainPlan {
         for (int i = 0; i < weights.length; i++) {
             if (weights[i] < 1 || weights[i] > 100 || materials[i] <= 15 || materials[i] > 0xfffff)
                 throw new IllegalArgumentException("Invalid terrain material");
-            if (kind[i] == 0 ? detail[i] != 0 : kind[i] == SNAPSHOT ? detail[i] <= 0 : kind[i] != TileMaterial.SHAPE)
+            if (kind[i] == 0 ? detail[i] != 0 : kind[i] == SNAPSHOT ? detail[i] <= 0 : !TileMaterial.shapeCode(kind[i]))
                 throw new IllegalArgumentException("Invalid terrain snapshot");
             sum += weights[i];
         }
@@ -158,7 +158,7 @@ public final class TerrainPlan {
     int[] tileOperation(int slot, int px, int py, int pz) {
         int value = materials[slot];
         if (kind[slot] == SNAPSHOT) return new int[] {px, py, pz, value >>> 4, value & 15, detail[slot]};
-        if (kind[slot] == TileMaterial.SHAPE)
+        if (TileMaterial.shapeCode(kind[slot]))
             return new int[] {px, py, pz, value >>> 4, value & 15, detail[slot], kind[slot]};
         throw new IllegalArgumentException("Missing terrain snapshot");
     }

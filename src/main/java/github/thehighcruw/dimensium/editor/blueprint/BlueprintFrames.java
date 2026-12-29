@@ -31,7 +31,7 @@ public final class BlueprintFrames {
     public static boolean fits(List<byte[]> frames, byte[] next) {
         long total = next.length;
         for (byte[] frame : frames) total += frame.length + 12;
-        return total <= BlueprintPng.MAX_PNG && frames.size() < 4000;
+        return total <= BlueprintPng.MAX_PNG;
     }
 
     public static byte[] join(List<byte[]> frames) throws IOException {
@@ -44,7 +44,7 @@ public final class BlueprintFrames {
         out.write(first, 0, first.length - 12);
         for (int i = 1; i < frames.size(); i++) {
             var frame = frames.get(i);
-            if (size(frame) != size || bytes.size() + frame.length + 24 > BlueprintPng.MAX_PNG || i >= 4000)
+            if (size(frame) != size || bytes.size() + frame.length + 24 > BlueprintPng.MAX_PNG)
                 throw new IOException("Invalid preview sequence");
             out.writeInt(frame.length);
             out.writeInt(FRAME);
@@ -71,8 +71,7 @@ public final class BlueprintFrames {
                 if (first == end) first = i;
                 var crc = new CRC32();
                 crc.update(image, i + 4, len + 4);
-                if (in.getInt(i + 8 + len) != (int) crc.getValue() || frames.size() >= 3999)
-                    throw new IOException("Damaged preview frame");
+                if (in.getInt(i + 8 + len) != (int) crc.getValue()) throw new IOException("Damaged preview frame");
                 byte[] frame = Arrays.copyOfRange(image, i + 8, i + 8 + len);
                 if (size(frame) != in.getInt(16)) throw new IOException("Inconsistent frame size");
                 frames.add(frame);

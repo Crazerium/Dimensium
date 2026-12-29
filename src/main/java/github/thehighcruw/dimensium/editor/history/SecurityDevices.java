@@ -19,7 +19,7 @@ final class SecurityDevices {
     static String defaultType(String block) {
         if (!block.startsWith(BLOCK)) return null;
         String type = PREFIX + block.substring(BLOCK.length());
-        return supported(type) ? type : null;
+        return supported(type) && !type.equals(PREFIX + "EnergyTurret") ? type : null;
     }
 
     static boolean supported(String type) {
@@ -32,6 +32,7 @@ final class SecurityDevices {
                     PREFIX + "DisplayPanel",
                     PREFIX + "CardWriter",
                     PREFIX + "KVM",
+                    PREFIX + "EnergyTurret",
                     PREFIX + "SwitchableHub" -> true;
             default -> false;
         };
@@ -47,6 +48,15 @@ final class SecurityDevices {
                 || source.hasKey("Items")
                         && (!(source.getTag("Items") instanceof NBTTagList list) || list.tagCount() != 0)) return null;
         var result = TileSnapshots.fields(source, "eventName", "shouldBeep", "fbText", "fbColor", "btn:colors");
+        if (type.equals(PREFIX + "EnergyTurret")) {
+            if (source.getBoolean("powered") || source.getBoolean("armed") || source.getInteger("cool") != 0)
+                return null;
+            result = TileSnapshots.fields(source, "yaw", "syaw", "pitch", "spitch", "shaft", "sshaft", "barrel");
+            for (Object field : result.func_150296_c()) {
+                String name = field.toString();
+                if (!result.hasKey(name, 5) || !Float.isFinite(result.getFloat(name))) return null;
+            }
+        }
         if (type.equals(PREFIX + "KeypadLock")) {
             for (int i = 0; i < 12; i++) {
                 String key = "btn:" + i;

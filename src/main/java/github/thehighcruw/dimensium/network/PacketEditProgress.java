@@ -42,6 +42,12 @@ public class PacketEditProgress implements IPacket {
         return packet;
     }
 
+    public static PacketEditProgress nbtRejected(int txId, Vec3DInt failure) {
+        var packet = rejected(txId, failure);
+        packet.total = 4;
+        return packet;
+    }
+
     public static PacketEditProgress missing(int txId, Vec3DInt failure, int handle) {
         var packet = rejected(txId, failure);
         packet.total = 3;
@@ -54,6 +60,7 @@ public class PacketEditProgress implements IPacket {
     }
 
     String rejectionKey() {
+        if (total == 4) return "dimensium.work.nbt_limit_at";
         if (craftingFailure()) return "dimensium.work.cpu_at";
         return total == 2 ? "dimensium.work.bound_device_at" : "dimensium.work.unsupported_at";
     }

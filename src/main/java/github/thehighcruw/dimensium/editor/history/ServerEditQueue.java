@@ -436,6 +436,10 @@ public class ServerEditQueue {
 
     public static void rejectInvalidData(EntityPlayerMP player, int txId, boolean supportsProgress) {
         var tiles = TileSnapshots.forPlayer(player);
+        if (supportsProgress && tiles.budgetFailure) {
+            PacketHandler.CHANNEL.sendTo(PacketEditProgress.nbtRejected(txId, tiles.failurePosition()), player);
+            return;
+        }
         if (supportsProgress && tiles.missingSnapshot > 0) {
             PacketHandler.CHANNEL.sendTo(
                     PacketEditProgress.missing(txId, tiles.failurePosition(), tiles.missingSnapshot), player);

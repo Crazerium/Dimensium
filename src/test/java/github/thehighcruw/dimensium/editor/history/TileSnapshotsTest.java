@@ -8,6 +8,7 @@ import static org.junit.Assert.*;
 
 import github.thehighcruw.dimensium.shared.BlockColorCache;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
 import org.junit.Test;
 
 public class TileSnapshotsTest {
@@ -249,9 +250,10 @@ public class TileSnapshotsTest {
             assertEquals(6, fluid.getByteArray("mRedstoneSided")[transform.facing(5)]);
             GregTechParts.turn(tag, transform, GregTechParts.Kind.ITEM_PIPE);
             assertEquals(transform.facing(4), tag.getByte("mLastReceivedFrom"));
-            assertTrue(GregTechParts.retainedPipe(tag, fluid));
+            var same = (NBTTagCompound) fluid.copy();
+            assertTrue(GregTechParts.retainedPipe(same, fluid));
             fluid.setByte("mDisableInput", (byte) 0);
-            assertFalse(GregTechParts.retainedPipe(tag, fluid));
+            assertFalse(GregTechParts.retainedPipe(same, fluid));
         }
     }
 
@@ -319,5 +321,136 @@ public class TileSnapshotsTest {
             layer = next;
         }
         assertNull(DecorativeTiles.extract(tag));
+    }
+
+    @Test
+    public void chunkBudgetCountsEveryInstanceAcrossSignedChunkBoundaries() {
+        var budget = new ChunkNbtBudget(100);
+        assertTrue(budget.reserve(-1, -1, 50));
+        assertTrue(budget.reserve(-16, -16, 50));
+        assertFalse(budget.reserve(-2, -3, 1));
+        assertTrue(budget.reserve(0, -1, 100));
+        assertTrue(budget.reserve(-1, 0, 100));
+        assertFalse(budget.reserve(5, -16, Integer.MAX_VALUE));
+        assertFalse(budget.reserve(0, 0, -1));
+        assertTrue(budget.reserve(0, 0, 100));
+    }
+
+    @Test
+    public void chunkBudgetAlsoBoundsTheEditTotal() {
+        var budget = new ChunkNbtBudget(TileArchive.MAX_PAYLOAD);
+        assertTrue(budget.reserve(0, 0, TileArchive.MAX_PAYLOAD));
+        assertFalse(budget.reserve(16, 0, 1));
+    }
+
+    @Test
+    public void cosmeticExtensionsAreExactAndCannotIncludeProtectedData() {
+        var keys = DecorativeTiles.customFields("mod:a=Trim|decals,mod:ab=more,mod:a=owner|*", "mod:a");
+        var tag = new NBTTagCompound();
+        tag.setInteger("Trim", 5);
+        assertEquals(tag, DecorativeTiles.extract(tag, keys));
+        tag.setInteger("more", 2);
+        assertNull(DecorativeTiles.extract(tag, keys));
+        tag.removeTag("more");
+        tag.setString("owner", "name");
+        assertNull(DecorativeTiles.extract(tag, keys));
+    }
+
+    @Test
+    public void onlyInertEmptyTurretPosesArePortable() {
+        var tag = new NBTTagCompound();
+        String type = SecurityDevices.PREFIX + "EnergyTurret";
+        tag.setFloat("yaw", 15f);
+        tag.setTag("oc:node", new NBTTagCompound());
+        var pose = SecurityDevices.snapshot(type, tag, false);
+        assertEquals(15f, pose.getFloat("yaw"), 0f);
+        assertFalse(pose.hasKey("oc:node"));
+        for (String key : new String[] {"armed", "powered", "cool"}) {
+            tag.setByte(key, (byte) 1);
+            assertNull(SecurityDevices.snapshot(type, tag, false));
+            tag.removeTag(key);
+        }
+        tag.setFloat("yaw", Float.NaN);
+        assertNull(SecurityDevices.snapshot(type, tag, true));
+    }
+
+    @Test
+    public void rotatedPipeCoversMayChangeOrderButNotContentsOrSide() {
+        var saved = new NBTTagCompound();
+        var actual = new NBTTagCompound();
+        var a = new NBTTagCompound();
+        var b = new NBTTagCompound();
+        a.setByte("s", (byte) 5);
+        b.setByte("s", (byte) 0);
+        var left = new NBTTagList();
+        left.appendTag(a);
+        left.appendTag(b);
+        var right = new NBTTagList();
+        right.appendTag(b.copy());
+        right.appendTag(a.copy());
+        saved.setTag("gt.covers", left);
+        actual.setTag("gt.covers", right);
+        assertTrue(GregTechParts.retainedPipe(saved, actual));
+        saved.setByte("mLastReceivedFrom", (byte) 2);
+        assertFalse(GregTechParts.retainedPipe(saved, actual));
+        actual.setByte("mLastReceivedFrom", (byte) 2);
+        a.setInteger("data", 10);
+        assertFalse(GregTechParts.retainedPipe(saved, actual));
+        a.removeTag("data");
+        saved.setTag("mFluid0", new NBTTagCompound());
+        assertFalse(GregTechParts.retainedPipe(saved, actual));
+    }
+
+    @Test
+    public void surfaceWireCornerFlagsFollowArmsAndPreserveOtherBits() {
+        for (int code = 0; code < 48; code++) {
+            var transform = new TileTransform(code);
+            var wire = new WirePreview("pr_insulated", 1, 0x4111111, 11, false, 3);
+            var mapped = wire.transform(transform);
+            int bits = mapped.mask();
+            assertEquals(transform.facing(1), mapped.side());
+            assertEquals(0x4010000, bits & 0x40f0000);
+            assertEquals(bits & 15, (bits >>> 20) & 15);
+            assertEquals(
+                    transform.facing(ProjectRedParts.tangent(1, 0)),
+                    ProjectRedParts.tangent(mapped.side(), Integer.numberOfTrailingZeros(bits & 15)));
+        }
+    }
+
+    @Test
+    public void wireThumbnailQuadsRetainTheirThickness() {
+        var mesh = WirePreview.surface(
+                new double[] {0, .125, 0, 0, 0, 1, .125, 0, 1, 0, 1, .125, 1, 1, 1, 0, .125, 1, 0, 1});
+        assertEquals(2, mesh.triangles().size());
+        assertEquals(.125, mesh.triangles().get(0).b().y(), 0);
+    }
+
+    @Test
+    public void budgetRechecksLateGrowthFromLinkedStructures() {
+        var op = new int[] {-1, 64, -17, 1, 0, 1};
+        var tag = new NBTTagCompound();
+        int size = SnapshotStore.encodedSize(tag);
+        var budget = new ChunkNbtBudget(size + 10);
+        assertTrue(budget.reserve(op, size, true));
+        tag.setByteArray("links", new byte[32]);
+        assertSame(op, budget.overflow(java.util.Collections.singletonMap(op, tag)));
+    }
+
+    @Test
+    public void forcePreferenceIsOptionalForOrdinaryEditsAndStillRequiresOperatorForFallback() {
+        for (int id : new int[] {0, 3}) {
+            for (boolean operator : new boolean[] {true, false}) {
+                var ops = new java.util.ArrayList<int[]>();
+                ops.add(new int[] {
+                    2, 64, -3, id, 0, 0, id == 0 ? TileSnapshots.FORCE_ERASE : TileSnapshots.FORCE_REPLACE
+                });
+                assertEquals(operator, TileSnapshots.normalizePlainEdit(ops, 0, operator));
+                assertArrayEquals(new int[] {2, 64, -3, id, 0}, ops.get(0));
+            }
+        }
+        var preserved = new java.util.ArrayList<int[]>();
+        preserved.add(new int[] {2, 64, -3, 3, 0, 42, TileSnapshots.FORCE_REPLACE});
+        assertFalse(TileSnapshots.normalizePlainEdit(preserved, 0, true));
+        assertEquals(42, preserved.get(0)[5]);
     }
 }

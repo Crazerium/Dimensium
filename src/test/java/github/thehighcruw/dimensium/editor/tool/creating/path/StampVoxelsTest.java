@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.tool.creating.path;
 
 import static org.junit.Assert.*;
 
+import github.thehighcruw.dimensium.editor.blueprint.BlueprintUsage;
 import github.thehighcruw.dimensium.shared.math.Mat3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
@@ -73,5 +74,22 @@ public class StampVoxelsTest {
                 Vec3DFloat.from(0, 4, 3));
         sampler.cell(Vec3DFloat.ZERO, false, result::add);
         assertEquals(12, result.size());
+    }
+
+    @Test
+    public void pathRetriesAWholeInstanceWithoutLeavingPartialBlocks() {
+        var out = new java.util.HashMap<Long, int[]>();
+        var first = new int[] {1, 0, 21, 0, 1};
+        out.put(2L, first);
+        var part = new java.util.HashMap<Long, int[]>();
+        part.put(1L, new int[] {1, 0});
+        part.put(2L, new int[] {2, 0});
+        var usage = new BlueprintUsage.Batch();
+        assertFalse(PathMath.appendInstance(out, part, usage, 2, "arch"));
+        assertEquals(1, out.size());
+        assertSame(first, out.get(2L));
+        part.put(3L, part.remove(2L));
+        assertTrue(PathMath.appendInstance(out, part, usage, 2, "arch"));
+        assertEquals(3, out.size());
     }
 }

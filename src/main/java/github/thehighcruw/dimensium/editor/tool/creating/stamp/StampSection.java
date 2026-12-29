@@ -140,25 +140,37 @@ public class StampSection implements ToolSection {
         ImGui.spacing();
 
         ImGui.endDisabled();
-        ImBoolean cbYaw = new ImBoolean(state.randomYaw);
-        if (ImGui.checkbox(I18n.format("dimensium.stamp.random_yaw") + "##ry", cbYaw)) state.randomYaw = cbYaw.get();
+        if (ImGui.checkbox("##stampRandom", state.options.enabled())) state.options.toggle();
+        ImGui.sameLine();
+        boolean flips = state.flipsEnabled && (state.randomXFlip || state.randomYFlip || state.randomZFlip);
+        boolean active = state.options.enabled() && (flips || state.randomYaw || state.options.hasVariation());
+        if (ImGui.collapsingHeader(
+                I18n.format("dimensium.stamp.orientation") + (active ? " [x]" : "") + "###stampOrientation")) {
+            ImGui.beginDisabled(!state.options.enabled());
+            ImBoolean cbYaw = new ImBoolean(state.randomYaw);
+            if (ImGui.checkbox(I18n.format("dimensium.stamp.random_yaw") + "##ry", cbYaw))
+                state.randomYaw = cbYaw.get();
 
-        if (ImGui.collapsingHeader(I18n.format("dimensium.stamp.flip")
-                + (state.randomXFlip || state.randomYFlip || state.randomZFlip ? " [x]" : "")
-                + "###stampFlip")) {
-            ImBoolean cbFlipX = new ImBoolean(state.randomXFlip);
-            if (ImGui.checkbox(I18n.format("dimensium.stamp.random_x_flip") + "##rx", cbFlipX))
-                state.randomXFlip = cbFlipX.get();
+            if (ImGui.checkbox("##flipsEnabled", state.flipsEnabled)) state.flipsEnabled = !state.flipsEnabled;
+            ImGui.sameLine();
+            if (ImGui.collapsingHeader(I18n.format("dimensium.stamp.flip") + (flips ? " [x]" : "") + "###stampFlip")) {
+                ImGui.beginDisabled(!state.flipsEnabled);
+                ImBoolean cbFlipX = new ImBoolean(state.randomXFlip);
+                if (ImGui.checkbox(I18n.format("dimensium.stamp.random_x_flip") + "##rx", cbFlipX))
+                    state.randomXFlip = cbFlipX.get();
 
-            ImBoolean cbFlipY = new ImBoolean(state.randomYFlip);
-            if (ImGui.checkbox(I18n.format("dimensium.stamp.random_y_flip") + "##ry", cbFlipY))
-                state.randomYFlip = cbFlipY.get();
+                ImBoolean cbFlipY = new ImBoolean(state.randomYFlip);
+                if (ImGui.checkbox(I18n.format("dimensium.stamp.random_y_flip") + "##ryFlip", cbFlipY))
+                    state.randomYFlip = cbFlipY.get();
 
-            ImBoolean cbFlipZ = new ImBoolean(state.randomZFlip);
-            if (ImGui.checkbox(I18n.format("dimensium.stamp.random_z_flip") + "##rz", cbFlipZ))
-                state.randomZFlip = cbFlipZ.get();
+                ImBoolean cbFlipZ = new ImBoolean(state.randomZFlip);
+                if (ImGui.checkbox(I18n.format("dimensium.stamp.random_z_flip") + "##rz", cbFlipZ))
+                    state.randomZFlip = cbFlipZ.get();
+                ImGui.endDisabled();
+            }
+            state.options.renderRanges(null, radius[0]);
+            ImGui.endDisabled();
         }
-        state.options.renderRanges(null, radius[0]);
         ImBoolean cbKeep = new ImBoolean(state.keepExisting);
         if (ImGui.checkbox(I18n.format("dimensium.stamp.keep_existing") + "##ke", cbKeep))
             state.keepExisting = cbKeep.get();

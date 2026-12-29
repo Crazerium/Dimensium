@@ -506,4 +506,24 @@ public class TileTransformTest {
             assertEquals(base & 0xfffff, encoded & 0xfffff);
         }
     }
+
+    @Test
+    public void highArchitectureIdsAndOrientationNeverOverlap() {
+        var tag = new NBTTagCompound();
+        for (int index = 0; index < 24; index++) {
+            tag.setByte("side", (byte) (index / 4));
+            tag.setByte("turn", (byte) (index % 4));
+            for (int id : new int[] {0, 127, 128, 145, 1151, 1152, 4095}) {
+                int raw = (id << 20) | 0xfdaba;
+                int[] data = TileMaterial.shapeData(3, raw, tag);
+                assertTrue(TileMaterial.generated(data[3]));
+                assertTrue(data[3] < 124);
+                assertEquals(id, TileMaterial.shapeId(data[2], data[3]));
+                assertEquals(index, TileMaterial.orientation(data[2], data[3]));
+                assertEquals(0xfdaba, data[2] & 0xfffff);
+            }
+        }
+        assertFalse(TileMaterial.generated(88));
+        assertFalse(TileMaterial.generated(124));
+    }
 }

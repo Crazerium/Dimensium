@@ -6,6 +6,8 @@ package github.thehighcruw.dimensium.editor.window.viewport.world;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.editor.history.MicroMaterialIcons;
+import github.thehighcruw.dimensium.editor.history.PartAccess;
 import github.thehighcruw.dimensium.editor.history.TileMaterial;
 import github.thehighcruw.dimensium.editor.history.TileVisuals;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
@@ -37,7 +39,12 @@ public abstract class PreviewBlockAccess implements IBlockAccess {
         }
         var parts = TileVisuals.INSTANCE.geometry(data);
         try {
-            for (var box : parts) draw(renderer, x, y, z, box);
+            for (int i = 0; i < parts.size(); i++) {
+                var box = parts.get(i);
+                var wire = box.wire();
+                if (wire != null && wire.render(x, y, z)) i += wire.boxes() - 1;
+                else draw(renderer, x, y, z, box);
+            }
         } finally {
             renderer.setRenderBounds(0, 0, 0, 1, 1, 1);
         }
@@ -49,18 +56,25 @@ public abstract class PreviewBlockAccess implements IBlockAccess {
 
     private void draw(RenderBlocks rb, int x, int y, int z, TileVisuals.Box box) {
         Block material = Block.getBlockFromName(box.material());
+        var custom = material == null || material == Blocks.air ? MicroMaterialIcons.lookup(box.material()) : null;
         if (material == null || material == Blocks.air) material = Blocks.stone;
         rb.setRenderBounds(
                 box.x() / 16d, box.y() / 16d, box.z() / 16d, box.maxX() / 16d, box.maxY() / 16d, box.maxZ() / 16d);
-        int color = box.rgb() < 0 ? material.getRenderColor(box.meta()) : box.rgb();
+        var access = new PartAccess(this, Vec3DInt.from(x, y, z), material, box.meta());
+        int color = box.rgb() < 0 || box.rgb() == 0xffffff ? access.color() : box.rgb();
         var t = Tessellator.instance;
         t.setBrightness(0xf000f0);
         box.prepare();
         if (box.mesh() != null && !box.mesh().triangles().isEmpty()) {
+            var sprites = new net.minecraft.util.IIcon[6];
             for (var face : box.mesh().triangles()) {
                 int side = face.side();
-                var icon = material.getIcon(side, box.meta());
-                if (icon == null) icon = Blocks.stone.getIcon(side, 0);
+                var icon = sprites[side];
+                if (icon == null) {
+                    icon = access.icon(side);
+                    if (icon == null) icon = Blocks.stone.getIcon(side, 0);
+                    sprites[side] = icon;
+                }
                 float shade = (side == 0 ? .5f : side == 1 ? 1f : side < 4 ? .8f : .6f) / 255;
                 t.setColorOpaque_F(((color >> 16) & 255) * shade, ((color >> 8) & 255) * shade, (color & 255) * shade);
                 // The caller owns a GL_QUADS batch. Repeat the last vertex of each triangle.
@@ -79,8 +93,10 @@ public abstract class PreviewBlockAccess implements IBlockAccess {
         for (int side = 0; side < 6; side++) {
             if (hiddenFace(x, y, z, side)) continue;
             float shade = (side == 0 ? .5f : side == 1 ? 1f : side < 4 ? .8f : .6f) / 255;
-            t.setColorOpaque_F(((color >> 16) & 255) * shade, ((color >> 8) & 255) * shade, (color & 255) * shade);
-            var icon = material.getIcon(side, box.meta());
+            int tint = custom == null ? color : custom.color(side, this, x, y, z);
+            t.setColorOpaque_F(((tint >> 16) & 255) * shade, ((tint >> 8) & 255) * shade, (tint & 255) * shade);
+            var icon = custom == null ? null : custom.icon(side);
+            if (icon == null) icon = access.icon(side);
             if (icon == null) continue;
             switch (side) {
                 case 0 -> rb.renderFaceYNeg(material, x, y, z, icon);

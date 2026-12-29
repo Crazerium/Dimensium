@@ -381,7 +381,7 @@ public class ClipboardPlacementState
         firstHandle = sel.firstTile;
         report.merge(sel.clipboardReport());
         refreshOmissions();
-        allowPartial = DimensiumConfig.partialBlueprints;
+        allowPartial = DimensiumConfig.partialByDefault();
         missingTiles = report.missing() + report.reset();
     }
 
@@ -399,7 +399,7 @@ public class ClipboardPlacementState
             if (BlueprintMaterials.rejected(o.handle())) report.add(o.registryName(), o.meta(), o.offset(), false);
             else kept.add(o);
         if (kept.size() == offsets.size()) return;
-        allowPartial = DimensiumConfig.partialBlueprints;
+        allowPartial = DimensiumConfig.partialByDefault();
         missingTiles = report.missing() + report.reset();
         offsets = kept;
         source = null;
@@ -417,7 +417,7 @@ public class ClipboardPlacementState
 
     private void startBlocks(List<ClipboardBlock> blocks, Vec3DInt size, Vec3DInt pos, World world, boolean image) {
         pending = null;
-        allowPartial = DimensiumConfig.partialBlueprints;
+        allowPartial = DimensiumConfig.partialByDefault();
         protectTiles = false;
         missingTiles = 0;
         report = new ClipboardReport();

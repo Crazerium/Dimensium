@@ -33,7 +33,31 @@ public final class TileVisuals {
 
     @Desugar
     public record Box(
-            int x, int y, int z, int maxX, int maxY, int maxZ, String material, int meta, int rgb, LittleMesh mesh) {
+            int x,
+            int y,
+            int z,
+            int maxX,
+            int maxY,
+            int maxZ,
+            String material,
+            int meta,
+            int rgb,
+            LittleMesh mesh,
+            WirePreview wire) {
+
+        public Box(
+                int x,
+                int y,
+                int z,
+                int maxX,
+                int maxY,
+                int maxZ,
+                String material,
+                int meta,
+                int rgb,
+                LittleMesh mesh) {
+            this(x, y, z, maxX, maxY, maxZ, material, meta, rgb, mesh, null);
+        }
 
         public Box(int x, int y, int z, int maxX, int maxY, int maxZ, String material, int meta, int rgb) {
             this(x, y, z, maxX, maxY, maxZ, material, meta, rgb, null);
@@ -59,13 +83,25 @@ public final class TileVisuals {
                     material,
                     meta,
                     rgb,
-                    mesh == null ? null : mesh.turn(bounds(), transform));
+                    mesh == null ? null : mesh.turn(bounds(), transform),
+                    wire == null ? null : wire.transform(transform));
         }
     }
 
     @Desugar
     public record Visual(
-            String block, List<Box> parts, NBTTagCompound shape, boolean simple, boolean linked, int itemMeta) {
+            String block,
+            List<Box> parts,
+            NBTTagCompound shape,
+            boolean simple,
+            boolean linked,
+            int itemMeta,
+            int lampPose) {
+
+        public Visual(
+                String block, List<Box> parts, NBTTagCompound shape, boolean simple, boolean linked, int itemMeta) {
+            this(block, parts, shape, simple, linked, itemMeta, -1);
+        }
 
         public Visual(String block, List<Box> parts, NBTTagCompound shape, boolean simple, boolean linked) {
             this(block, parts, shape, simple, linked, -1);
@@ -111,6 +147,12 @@ public final class TileVisuals {
             code = TileTransform.orthogonal(code);
             if (code <= 0 || code >= 48) return this;
             var orientation = new TileTransform(code);
+            if (lampPose >= 0) {
+                var tag = new NBTTagCompound();
+                tag.setInteger("Facing", lampPose % 4);
+                int mount = LampFixture.rotateArc(tag, lampPose / 4, orientation);
+                return PartGeometry.arc(block, mount, tag.getInteger("Facing"));
+            }
             if (shape != null) {
                 var out = (NBTTagCompound) shape.copy();
                 orientation.architecture(out);
@@ -126,7 +168,13 @@ public final class TileVisuals {
     private int rotatedBoxes;
     private final Map<NBTTagCompound, List<Box>> shapeGeometry = new LinkedHashMap<>();
 
+    private final Map<Integer, List<Box>> lampGeometry = new HashMap<>();
+
     public List<Box> geometry(Visual visual) {
+        if (visual.lampPose() >= 0) {
+            return lampGeometry.computeIfAbsent(
+                    visual.lampPose(), pose -> ObjModels.arcPreview(pose / 4, pose % 4, visual.parts()));
+        }
         var shape = visual.shape();
         if (shape == null) return visual.parts();
         if (shapeGeometry.size() >= 512 && !shapeGeometry.containsKey(shape))
@@ -141,6 +189,9 @@ public final class TileVisuals {
     }
 
     public void clear() {
+        WirePreview.clear();
+        MicroMaterialIcons.clear();
+        lampGeometry.clear();
         shapeGeometry.clear();
         revision.incrementAndGet();
         rotated.clear();
@@ -194,7 +245,7 @@ public final class TileVisuals {
                     name,
                     Collections.singletonList(new Box(0, 0, 0, 16, 16, 16, "minecraft:quartz_block", 0, value)),
                     null);
-        return new Visual(name, Collections.emptyList(), TileMaterial.shapeTag(value));
+        return new Visual(name, Collections.emptyList(), TileMaterial.shapeTag(value, code));
     }
 
     private void put(int key, Visual visual) {

@@ -98,16 +98,36 @@ public final class StatusBar {
         ImGui.end();
     }
 
-    public void showMessage(String key, Object... args) {
-        message = I18n.format(key, args);
-        warning = key.contains("unsupported")
+    static boolean isWarning(String key) {
+        return key.contains("unsupported")
                 || key.contains("unloaded")
                 || key.contains("missing")
                 || key.contains("rejected")
                 || key.contains("conflict")
                 || key.contains("failed")
                 || key.contains("special_transform")
-                || key.contains("tile_archive");
+                || key.contains("tile_archive")
+                || switch (key) {
+                    case "dimensium.terrain.blocked",
+                            "dimensium.terrain.full",
+                            "dimensium.terrain.refused",
+                            "dimensium.work.cpu_at",
+                            "dimensium.work.bound_device_at",
+                            "dimensium.work.nbt_limit_at",
+                            "dimensium.work.reverted",
+                            "dimensium.stamp.limit",
+                            "dimensium.stamp.overlap",
+                            "dimensium.clipboard.too_large",
+                            "dimensium.clipboard.height",
+                            "dimensium.clipboard.box_height",
+                            "dimensium.stamp.approximate" -> true;
+                    default -> false;
+                };
+    }
+
+    public void showMessage(String key, Object... args) {
+        message = I18n.format(key, args);
+        warning = isWarning(key);
         if (key.startsWith("dimensium.work.unsupported"))
             message += " "
                     + I18n.format(

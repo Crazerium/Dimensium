@@ -113,7 +113,7 @@ final class ObjTextures implements AutoCloseable {
         images.close();
     }
 
-    void capture(TileVisuals.Box box, Block block, int meta, int color) {
+    void capture(TileVisuals.Box box, Block block, int meta, int color, PartAccess access) {
         if (block == null) return;
         long key = (long) Block.getIdFromBlock(block) << 32 | (meta & 0xffffffffL);
         int[] sides = blocks.computeIfAbsent(key, k -> {
@@ -129,6 +129,17 @@ final class ObjTextures implements AutoCloseable {
             }
             return result;
         });
+        if (access != null) {
+            sides = sides.clone();
+            for (int side = 0; side < 6; side++) {
+                try {
+                    int worldSprite = sprite(access.icon(side), 0xffffff);
+                    if (worldSprite != 0) sides[side] = worldSprite;
+                } catch (RuntimeException | LinkageError unsupported) {
+                    // Keep the cached per-metadata sprite for this face.
+                }
+            }
+        }
         if (color < 0)
             try {
                 color = block.getRenderColor(meta) & 0xffffff;
@@ -142,6 +153,12 @@ final class ObjTextures implements AutoCloseable {
         if (block.getMaterial() == net.minecraft.block.material.Material.water) {
             sides = sides.clone();
             for (int i = 0; i < sides.length; i++) sides[i] = water(sides[i]);
+        }
+        var panel = batch.panels.get(box);
+        if (panel != null) {
+            int[] local = sides;
+            sides = new int[6];
+            for (int side = 0; side < 6; side++) sides[side] = local[panel.sourceSide(side)];
         }
         assign(box, sides, false);
     }

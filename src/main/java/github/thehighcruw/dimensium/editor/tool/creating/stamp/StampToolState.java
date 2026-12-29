@@ -31,11 +31,12 @@ public class StampToolState {
     /** Fraction of max(clipW, clipD) used as minimum distance between stamp anchors. */
     public float minSpacingPct = 1.0f;
 
+    public boolean flipsEnabled = true;
     public boolean randomYaw = false;
     public boolean randomXFlip = false;
     public boolean randomYFlip = false;
     public boolean randomZFlip = false;
-    public boolean allowPartial = DimensiumConfig.partialBlueprints;
+    public boolean allowPartial = DimensiumConfig.partialByDefault();
     public boolean keepExisting = false;
 
     public final List<StampEntry> blueprints = new ArrayList<>();

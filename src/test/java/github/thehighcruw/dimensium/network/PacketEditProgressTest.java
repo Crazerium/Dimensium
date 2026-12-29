@@ -79,4 +79,20 @@ public class PacketEditProgressTest {
             buf.release();
         }
     }
+
+    @Test
+    public void nbtLimitCannotTriggerSnapshotRetry() {
+        var buf = new PacketBuffer(Unpooled.buffer());
+        try {
+            var at = Vec3DInt.from(-16, 8, 32);
+            PacketEditProgress.nbtRejected(9, at).encode(buf);
+            var received = new PacketEditProgress();
+            received.decode(buf);
+            org.junit.Assert.assertEquals(at, received.failurePosition());
+            org.junit.Assert.assertEquals("dimensium.work.nbt_limit_at", received.rejectionKey());
+            org.junit.Assert.assertFalse(received.craftingFailure());
+        } finally {
+            buf.release();
+        }
+    }
 }

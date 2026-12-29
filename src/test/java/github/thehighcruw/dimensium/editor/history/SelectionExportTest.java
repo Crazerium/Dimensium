@@ -373,12 +373,12 @@ public class SelectionExportTest {
     @Test
     public void openDoorStacksPanelsUnderTheCeilingAndSignalKeepsItsAspect() {
         for (int i = 0; i < 4; i++) {
-            var top = ExportFixtures.door("block", 8, 0, i, true);
-            var bottom = ExportFixtures.door("block", 0, 2, i, true);
+            var top = ExportFixtures.door("block", 8, 0, i, true, 2);
+            var bottom = ExportFixtures.door("block", 0, 2, i, true, 0);
             assertEquals(top.y(), bottom.y() - 32);
             assertEquals(3, bottom.maxY() - bottom.y());
             assertEquals(32, Math.abs(top.x() - bottom.x()) + Math.abs(top.z() - bottom.z()));
-            assertEquals(0, ExportFixtures.door("block", 0, 2, i, false).y());
+            assertEquals(0, ExportFixtures.door("block", 0, 2, i, false, 0).y());
             var lit = ExportFixtures.signal("signal", i + 2, "RED", true, false);
             assertEquals(0xff251a, lit.parts().get(3).rgb());
         }
@@ -405,6 +405,101 @@ public class SelectionExportTest {
             try (var files = java.nio.file.Files.walk(folder)) {
                 for (var p : files.sorted(java.util.Comparator.reverseOrder()).toArray(java.nio.file.Path[]::new))
                     java.nio.file.Files.delete(p);
+            }
+        }
+    }
+
+    @Test
+    public void onlyCompletelyCoveredOpaqueMicroFacesAreCulled() {
+        var left = new TileVisuals.Box(0, 0, 0, 8, 16, 16, "a", 0, 0);
+        var lower = new TileVisuals.Box(8, 0, 0, 16, 8, 16, "b", 0, 0);
+        var upper = new TileVisuals.Box(8, 8, 0, 16, 16, 16, "c", 0, 0);
+        var batch = new ObjBatch();
+        batch.boxes.addAll(java.util.Arrays.asList(left, lower, upper));
+        ObjSubfaces.cull(batch, 0, batch.boxes, b -> b != upper, 0);
+        assertEquals(1, batch.hidden.size());
+        assertEquals(16, batch.hidden.get(lower).intValue());
+        batch.hidden.clear();
+        ObjSubfaces.cull(batch, 0, batch.boxes, b -> true, 4);
+        assertEquals(32 | 4, batch.hidden.get(left).intValue());
+        assertEquals(16 | 2 | 4, batch.hidden.get(lower).intValue());
+        assertEquals(16 | 1 | 4, batch.hidden.get(upper).intValue());
+    }
+
+    @Test
+    public void sharedZFacesUseLocalBoundsAndTranslatedBatchIdentity() {
+        var front = new TileVisuals.Box(0, 0, 0, 16, 16, 2, "a", 0, 0);
+        var back = new TileVisuals.Box(0, 0, 2, 16, 16, 16, "a", 0, 0);
+        var batch = new ObjBatch();
+        batch.boxes.add(front);
+        batch.boxes.add(new TileVisuals.Box(-16, 0, 0, 0, 16, 2, "", 0, 0));
+        batch.boxes.add(new TileVisuals.Box(-16, 0, 2, 0, 16, 16, "", 0, 0));
+        ObjSubfaces.cull(batch, 1, java.util.Arrays.asList(front, back), b -> true, 0);
+        assertEquals(8, batch.hidden.get(batch.boxes.get(1)).intValue());
+        assertEquals(4, batch.hidden.get(batch.boxes.get(2)).intValue());
+        assertEquals(2, batch.hidden.size());
+    }
+
+    @Test
+    public void lampPreviewRetainsAimThroughMirrorsAndUsesModelFaces() {
+        var lamp = PartGeometry.arc("lamp", 3, 2);
+        for (int code = 0; code < 48; code++) {
+            var transform = new TileTransform(code);
+            int pose = lamp.transform(code).lampPose();
+            assertEquals(transform.facing(3), pose / 4);
+            assertEquals(transform.facing(LampFixture.aim(3, 2)), LampFixture.aim(pose / 4, pose % 4));
+        }
+        var quad = new Face();
+        quad.vertices =
+                new Vertex[] {new Vertex(0, 0, 0), new Vertex(0, 1, 0), new Vertex(1, 1, 0), new Vertex(1, 0, 0)};
+        var faces = new java.util.ArrayList<LittleMesh.Triangle>();
+        ObjModels.arcTriangles(faces, quad, 0, 0, false);
+        assertEquals(2, faces.size());
+        assertEquals(.325, faces.get(0).a().y(), .0001);
+    }
+
+    @Test
+    public void customMaterialThumbnailsIgnoreTransparentBackground() {
+        assertEquals(0x7f007f, MicroMaterialIcons.average(new int[] {0xffff0000, 0xff0000ff, 0x00ffffff}));
+        assertEquals(-1, MicroMaterialIcons.average(new int[] {0x00ffffff}));
+    }
+
+    @Test
+    public void signalLensPlanesFaceOutwardWithUprightUv() {
+        for (int side = 2; side <= 5; side++) {
+            var normal = net.minecraftforge.common.util.ForgeDirection.getOrientation(side);
+            var data = ExportFixtures.signalFace(Vec3DInt.from(-3, 10, 9), side);
+            int axis = side < 4 ? 2 : 0;
+            float center = axis == 2 ? 9.5f : -2.5f;
+            for (int i = 0; i < 4; i++) {
+                assertEquals(center + ((side & 1) == 0 ? -.375f : .375f), data[5 * i + axis], .0001f);
+                assertEquals(10 + data[5 * i + 4], data[5 * i + 1], .0001f);
+            }
+            assertEquals(normal.offsetZ, data[5] - data[0], .0001f);
+            assertEquals(-normal.offsetX, data[7] - data[2], .0001f);
+        }
+    }
+
+    @Test
+    public void raisedDoorTextureUsesTheOriginalLocalFaceAndUvOrientation() {
+        for (int i = 0; i < 4; i++) {
+            var closed = new ExportFixtures.Panel(i, false);
+            var raised = new ExportFixtures.Panel(i, true);
+            int front = new int[] {5, 3, 4, 2}[i];
+            assertEquals(5, closed.sourceSide(front));
+            assertEquals(5, raised.sourceSide(0));
+            assertEquals(1, raised.sourceSide(front));
+            for (var pose : new ExportFixtures.Panel[] {closed, raised}) {
+                var seen = new java.util.HashSet<Integer>();
+                for (int side = 0; side < 6; side++) {
+                    int local = pose.sourceSide(side);
+                    assertTrue(seen.add(local));
+                    var direction = net.minecraftforge.common.util.ForgeDirection.getOrientation(side);
+                    var p = pose.local(new LittleMesh.Vertex(
+                            .5 + direction.offsetX * .5, .5 + direction.offsetY * .5, .5 + direction.offsetZ * .5));
+                    assertEquals(.5, p.u(local), 0);
+                    assertEquals(.5, p.v(local), 0);
+                }
             }
         }
     }
