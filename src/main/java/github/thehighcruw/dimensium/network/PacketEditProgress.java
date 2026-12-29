@@ -99,6 +99,7 @@ public class PacketEditProgress implements IPacket {
     @Override
     @SideOnly(Side.CLIENT)
     public IPacket executeClient(NetHandlerPlayClient handler) {
+        if (phase == REPLAYED || phase == DONE && completed > 0) StatusBar.INSTANCE.clearWarning();
         if (phase == ROLLED_BACK || phase == ROLLBACK_CONFLICT) {
             var history = ClientEditHistory.INSTANCE;
             history.updateProgress(txId, CANCELLED, completed, total);

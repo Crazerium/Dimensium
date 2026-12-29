@@ -86,6 +86,11 @@ public final class SelectionExport {
                     if (Block.getIdFromBlock(block) == 0
                             || TileMaterial.auxiliaryLight(Block.blockRegistry.getNameForObject(block))) return;
                     int meta = world.getBlockMetadata(at.x(), at.y(), at.z());
+                    try {
+                        textures.light(block.getLightValue(world, at.x(), at.y(), at.z()));
+                    } catch (RuntimeException | LinkageError unavailable) {
+                        textures.light(0);
+                    }
                     var relative = at.minus(origin);
                     int x = relative.x() * 16, y = relative.y() * 16, z = relative.z() * 16;
                     var tile = block.hasTileEntity(meta) ? world.getTileEntity(at.x(), at.y(), at.z()) : null;
@@ -118,7 +123,7 @@ public final class SelectionExport {
                                     0,
                                     rgb,
                                     b.mesh()));
-                            if (!nativeModel)
+                            if (!nativeModel || region != null)
                                 textures.capture(
                                         boxes.get(boxes.size() - 1),
                                         Block.getBlockFromName(b.material()),
@@ -136,7 +141,7 @@ public final class SelectionExport {
                             collisionShape(world, block, at, x, y, z, rgb, boxes);
                         if (boxes.size() == start)
                             boxes.add(new TileVisuals.Box(x, y, z, x + 16, y + 16, z + 16, "", 0, rgb));
-                        if (!nativeModel) {
+                        if (!nativeModel || region != null) {
                             renderer.material(block, meta, at, boxes, start);
                             if (hidden != 0 && boxes.size() == start + 1)
                                 textures.batch.hidden.put(boxes.get(start), hidden);
@@ -146,6 +151,7 @@ public final class SelectionExport {
                         var biome = world.getBiomeGenForCoords(at.x(), at.z());
                         region.sampleBiome(biome, at.x(), at.y(), at.z());
                         region.add(
+                                textures.batch,
                                 relative.x(),
                                 at.y(),
                                 relative.z(),
@@ -168,6 +174,7 @@ public final class SelectionExport {
                     }
                 },
                 () -> {
+                    textures.light(0);
                     entities.capture(world, sel, origin, textures);
                     if (stream.empty()) {
                         stream.abort();

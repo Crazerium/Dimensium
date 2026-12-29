@@ -41,6 +41,7 @@ public class EntityRendererTransformer implements IClassTransformer {
     @Override
     public byte[] transform(String name, String transformedName, byte[] bytes) {
         if (bytes == null) return null;
+        if (transformedName.equals("net.minecraft.client.renderer.RenderBlocks")) return maskFaces(bytes);
         if (transformedName.equals("net.minecraft.client.renderer.WorldRenderer")) return maskMesh(bytes, false);
         if (transformedName.equals("com.gtnewhorizons.angelica.rendering.celeritas.AngelicaChunkBuilderMeshingTask"))
             return maskMesh(bytes, true);
@@ -83,6 +84,40 @@ public class EntityRendererTransformer implements IClassTransformer {
     }
 
     /** Filter the mesher's result. LiquidLogged wraps the original ChunkCache.getBlock call. */
+    // The mesher skips hidden cells, but the adjacent block still sees a solid neighbour
+    // through its IBlockAccess. Override only the renderer's face decision, never world reads.
+    private static byte[] maskFaces(byte[] bytes) {
+        ClassNode node = new ClassNode();
+        new ClassReader(bytes).accept(node, 0);
+        boolean patched = false;
+        for (MethodNode method : node.methods) {
+            int xyz = method.maxLocals;
+            for (var instruction : method.instructions.toArray()) {
+                if (!(instruction instanceof MethodInsnNode call) || call.getOpcode() != Opcodes.INVOKEVIRTUAL)
+                    continue;
+                boolean notch = call.owner.equals("aji") && call.name.equals("a") && call.desc.equals("(Lahl;IIII)Z");
+                boolean mapped = call.owner.equals("net/minecraft/block/Block")
+                        && (call.name.equals("shouldSideBeRendered") || call.name.equals("func_149646_a"))
+                        && call.desc.equals("(Lnet/minecraft/world/IBlockAccess;IIII)Z");
+                if ((!notch && !mapped) || alreadyFiltered(call)) continue;
+                var before = new InsnList();
+                var after = new InsnList();
+                for (int i = 3; i >= 0; i--) before.add(new VarInsnNode(Opcodes.ISTORE, xyz + i));
+                for (int i = 0; i < 4; i++) before.add(new VarInsnNode(Opcodes.ILOAD, xyz + i));
+                for (int i = 0; i < 3; i++) after.add(new VarInsnNode(Opcodes.ILOAD, xyz + i));
+                after.add(new MethodInsnNode(Opcodes.INVOKESTATIC, MOVE_MASK, "visibleFace", "(ZIII)Z", false));
+                method.maxLocals = xyz + 4;
+                method.instructions.insertBefore(call, before);
+                method.instructions.insert(call, after);
+                patched = true;
+            }
+        }
+        if (!patched) return bytes;
+        ClassWriter writer = new ClassWriter(0);
+        node.accept(writer);
+        return writer.toByteArray();
+    }
+
     private static byte[] maskMesh(byte[] bytes, boolean angelica) {
         ClassNode node = new ClassNode();
         new ClassReader(bytes).accept(node, 0);
@@ -135,7 +170,9 @@ public class EntityRendererTransformer implements IClassTransformer {
             if (next == null || next.getOpcode() != Opcodes.ILOAD) return false;
             next = next.getNext();
         }
-        return next instanceof MethodInsnNode call && MOVE_MASK.equals(call.owner) && call.name.equals("filter");
+        return next instanceof MethodInsnNode call
+                && MOVE_MASK.equals(call.owner)
+                && (call.name.equals("filter") || call.name.equals("visibleFace"));
     }
 
     /** Keep the original argument stack. Only wrap the world-space call, leaving inventory renderers alone. */

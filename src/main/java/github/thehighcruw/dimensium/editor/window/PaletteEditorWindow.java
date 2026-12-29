@@ -247,7 +247,7 @@ public class PaletteEditorWindow extends ToggleableWindow {
             ImGui.spacing();
             if (ImGui.button(I18n.format("dimensium.palette.add_block") + "##paled_add_block")) {
                 final int ci = selectedCategory;
-                OverlayRenderer.picker.open(picked -> {
+                OverlayRenderer.picker.openPalette(picked -> {
                     if (picked != null) PaletteRegistry.INSTANCE.addBlock(ci, picked);
                 });
             }

@@ -5,8 +5,10 @@
 package github.thehighcruw.dimensium.editor.tool.creating.path;
 
 import com.github.bsideup.jabel.Desugar;
+import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.blueprint.Blueprint;
 import github.thehighcruw.dimensium.editor.blueprint.BlueprintMaterials;
+import github.thehighcruw.dimensium.editor.blueprint.BlueprintUsage;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardBlock;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardUtils;
 import github.thehighcruw.dimensium.editor.overlay.StatusBar;
@@ -114,6 +116,8 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
             boolean sameMaterial,
             PathStampOptions stampOptions,
             Blueprint blueprint,
+            List<Blueprint> others,
+            boolean square,
             float spacing,
             boolean yaw,
             boolean pitch) {}
@@ -129,6 +133,8 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
                 sameMaterial,
                 options.copy(),
                 stampBlueprint,
+                new ArrayList<>(otherBlueprints),
+                square,
                 stampSpacing,
                 orientYaw,
                 orientPitch);
@@ -171,6 +177,9 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
         stampOffset = target.offset();
         options.restore(target.stampOptions());
         stampBlueprint = target.blueprint();
+        otherBlueprints.clear();
+        otherBlueprints.addAll(target.others());
+        square = target.square();
         stampSpacing = target.spacing();
         orientYaw = target.yaw();
         orientPitch = target.pitch();
@@ -282,13 +291,40 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
     /** Extend each path column downward until a solid surface is reached. Only applied in BLOCKS fill mode. */
     public boolean extendToGround = false;
     /** When true, existing non-air blocks are not overridden. */
-    public boolean allowPartial;
+    public boolean allowPartial = DimensiumConfig.partialBlueprints;
 
     public ChangeProposal pendingStamp;
 
     public boolean keepExisting = false;
     /** Blueprint to stamp along path. Null means use current clipboard. */
     public Blueprint stampBlueprint = null;
+
+    public final List<Blueprint> otherBlueprints = new ArrayList<>();
+    public boolean square;
+    public BlueprintUsage.Batch usage = new BlueprintUsage.Batch();
+
+    public void clearBlueprints() {
+        stampBlueprint = null;
+        otherBlueprints.clear();
+        invalidatePath();
+    }
+
+    public void addBlueprints(List<Blueprint> added) {
+        remember();
+        for (var bp : added) {
+            if (stampBlueprint == null) stampBlueprint = bp;
+            else otherBlueprints.add(bp);
+        }
+        invalidatePath();
+    }
+
+    public void removeBlueprint(int index) {
+        remember();
+        if (index == 0) stampBlueprint = otherBlueprints.isEmpty() ? null : otherBlueprints.remove(0);
+        else otherBlueprints.remove(index - 1);
+        invalidatePath();
+    }
+
     /** Arc-length distance between stamp placements in blocks. */
     public float stampSpacing = 4;
 
@@ -318,6 +354,7 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
 
     public void invalidatePath() {
         cachedKey = "";
+        usage = new BlueprintUsage.Batch();
         preview = null;
         curve.clear();
     }
@@ -400,6 +437,9 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
             curveType = type;
             fillMode = mode;
             stampBlueprint = blueprint;
+            otherBlueprints.clear();
+            otherBlueprints.addAll(saved.others());
+            square = saved.square();
             interp = interpolation;
             interpSeed = seed;
             looped = loop;
@@ -445,6 +485,7 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
         String key = buildKey(activeBlock, activeClipboard, activeClipDim);
         if (key.equals(cachedKey)) return;
         cachedKey = key;
+        usage = new BlueprintUsage.Batch();
         curve.clear();
         firstRotation = Mat3DFloat.IDENTITY;
         List<SplinePoint> spline = PathMath.buildFullSpline(this);
@@ -475,6 +516,7 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
 
     private String buildKey(ItemStack activeBlock, List<ClipboardBlock> activeClipboard, Vec3DInt activeClipDim) {
         StringBuilder sb = new StringBuilder();
+        sb.append(square).append(options.signature()).append(allowPartial);
         sb.append(curveType.ordinal())
                 .append(',')
                 .append(looped)
@@ -498,7 +540,8 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
                 .append(extendToGround)
                 .append(',');
         if (fillMode == PathFillMode.STAMP) {
-            sb.append(options.signature())
+            for (var bp : otherBlueprints) sb.append(':').append(System.identityHashCode(bp));
+            sb.append(System.identityHashCode(stampBlueprint))
                     .append(stampOffset)
                     .append(':')
                     .append(System.identityHashCode(activeClipboard))

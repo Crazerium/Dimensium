@@ -4,6 +4,8 @@
  */
 package github.thehighcruw.dimensium.editor.tool.creating.stamp;
 
+import github.thehighcruw.dimensium.DimensiumConfig;
+import github.thehighcruw.dimensium.editor.tool.creating.path.PathStampOptions;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
@@ -15,7 +17,7 @@ public class StampToolState {
     public static final float BASE_CHANCE_MIN = 0.0f;
     public static final float BASE_CHANCE_MAX = 1.0f;
     public static final float MIN_SPACING_MIN = 0.0f;
-    public static final float MIN_SPACING_MAX = 4.0f;
+    public final PathStampOptions options = new PathStampOptions();
     public static final float ENTRY_CHANCE_MIN = 0.0f;
     public static final float ENTRY_CHANCE_MAX = 1.0f;
     public static final int OFFSET_Y_MIN = -64;
@@ -33,7 +35,7 @@ public class StampToolState {
     public boolean randomXFlip = false;
     public boolean randomYFlip = false;
     public boolean randomZFlip = false;
-    public boolean allowPartial;
+    public boolean allowPartial = DimensiumConfig.partialBlueprints;
     public boolean keepExisting = false;
 
     public final List<StampEntry> blueprints = new ArrayList<>();

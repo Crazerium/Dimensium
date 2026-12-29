@@ -25,7 +25,9 @@ public class CameraTargetTest {
         assertArrayEquals(
                 new float[] {90, 90}, CameraTarget.viewAngles(org.lwjgl.input.Keyboard.KEY_NUMPAD7, false, 80, 40), 0);
         assertArrayEquals(
-                new float[] {180, 90}, CameraTarget.viewAngles(org.lwjgl.input.Keyboard.KEY_NUMPAD6, false, 90, 90), 0);
+                new float[] {105, 90}, CameraTarget.viewAngles(org.lwjgl.input.Keyboard.KEY_NUMPAD6, false, 90, 90), 0);
+        assertArrayEquals(
+                new float[] {180, 90}, CameraTarget.viewAngles(org.lwjgl.input.Keyboard.KEY_NUMPAD6, true, 90, 90), 0);
         assertArrayEquals(
                 new float[] {180, 0}, CameraTarget.viewAngles(org.lwjgl.input.Keyboard.KEY_NUMPAD1, true, 90, 90), 0);
         assertArrayEquals(

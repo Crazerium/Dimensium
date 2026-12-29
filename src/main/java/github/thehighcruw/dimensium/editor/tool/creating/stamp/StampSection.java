@@ -89,7 +89,8 @@ public class StampSection implements ToolSection {
         if (removeIdx >= 0) state.blueprints.remove(removeIdx);
 
         if (ImGui.button(I18n.format("dimensium.stamp.add_blueprint") + "##ab")) {
-            BlueprintBrowserPopup.INSTANCE.open(bp -> state.blueprints.add(new StampEntry(bp)));
+            BlueprintBrowserPopup.INSTANCE.openMany(
+                    list -> list.forEach(bp -> state.blueprints.add(new StampEntry(bp))));
         }
         ImGui.sameLine();
         if (ImGui.button(I18n.format("dimensium.stamp.add_clipboard") + "##ac")) {
@@ -132,7 +133,7 @@ public class StampSection implements ToolSection {
                 I18n.format("dimensium.stamp.min_spacing") + "##ms",
                 minSpacing,
                 StampToolState.MIN_SPACING_MIN,
-                StampToolState.MIN_SPACING_MAX)) {
+                Math.max(4, radius[0]))) {
             state.minSpacingPct = minSpacing[0];
         }
 
@@ -142,18 +143,22 @@ public class StampSection implements ToolSection {
         ImBoolean cbYaw = new ImBoolean(state.randomYaw);
         if (ImGui.checkbox(I18n.format("dimensium.stamp.random_yaw") + "##ry", cbYaw)) state.randomYaw = cbYaw.get();
 
-        ImBoolean cbFlipX = new ImBoolean(state.randomXFlip);
-        if (ImGui.checkbox(I18n.format("dimensium.stamp.random_x_flip") + "##rx", cbFlipX))
-            state.randomXFlip = cbFlipX.get();
+        if (ImGui.collapsingHeader(I18n.format("dimensium.stamp.flip")
+                + (state.randomXFlip || state.randomYFlip || state.randomZFlip ? " [x]" : "")
+                + "###stampFlip")) {
+            ImBoolean cbFlipX = new ImBoolean(state.randomXFlip);
+            if (ImGui.checkbox(I18n.format("dimensium.stamp.random_x_flip") + "##rx", cbFlipX))
+                state.randomXFlip = cbFlipX.get();
 
-        ImBoolean cbFlipY = new ImBoolean(state.randomYFlip);
-        if (ImGui.checkbox(I18n.format("dimensium.stamp.random_y_flip") + "##ry", cbFlipY))
-            state.randomYFlip = cbFlipY.get();
+            ImBoolean cbFlipY = new ImBoolean(state.randomYFlip);
+            if (ImGui.checkbox(I18n.format("dimensium.stamp.random_y_flip") + "##ry", cbFlipY))
+                state.randomYFlip = cbFlipY.get();
 
-        ImBoolean cbFlipZ = new ImBoolean(state.randomZFlip);
-        if (ImGui.checkbox(I18n.format("dimensium.stamp.random_z_flip") + "##rz", cbFlipZ))
-            state.randomZFlip = cbFlipZ.get();
-
+            ImBoolean cbFlipZ = new ImBoolean(state.randomZFlip);
+            if (ImGui.checkbox(I18n.format("dimensium.stamp.random_z_flip") + "##rz", cbFlipZ))
+                state.randomZFlip = cbFlipZ.get();
+        }
+        state.options.renderRanges(null, radius[0]);
         ImBoolean cbKeep = new ImBoolean(state.keepExisting);
         if (ImGui.checkbox(I18n.format("dimensium.stamp.keep_existing") + "##ke", cbKeep))
             state.keepExisting = cbKeep.get();
@@ -170,6 +175,8 @@ public class StampSection implements ToolSection {
 
         Blueprint bp = Blueprint.fromClipboard(
                 I18n.format("dimensium.stamp.clipboard_name"), new ArrayList<>(), sel.clipboard, sel.clipDim, null);
-        state.blueprints.add(new StampEntry(bp));
+        var entry = new StampEntry(bp);
+        entry.usageName = sel.blueprintSource();
+        state.blueprints.add(entry);
     }
 }

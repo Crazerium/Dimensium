@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# After importing selection.obj, run this text in Blender to preview Minecraft sprite timing.
+# After importing selection.obj, run this text in Blender to connect PNG alpha and animate sprites.
 # Only texture nodes which use this export's textures are updated. Re-run after reopening Blender.
 import json
 from pathlib import Path
@@ -17,8 +17,8 @@ def frame_id(sequence, ticks):
 
 
 def setup(root):
-    with (root / "animations.json").open(encoding="utf-8") as file:
-        animations = json.load(file)
+    metadata = root / "animations.json"
+    animations = json.loads(metadata.read_text(encoding="utf-8")) if metadata.is_file() else {}
     folder = (root / "textures").resolve()
     targets = []
     for material in bpy.data.materials:
@@ -31,20 +31,21 @@ def setup(root):
             if source.parent != folder:
                 continue
             name = node.get("dimensium_animation", source.stem)
-            suffix = "_alpha" if name.endswith("_alpha") else ""
-            key = name[:-6] if suffix else name
-            if key not in animations:
+            for link in list(node.outputs["Color"].links):
+                shader = link.to_node
+                if shader.type == "BSDF_PRINCIPLED" and link.to_socket == shader.inputs["Base Color"]:
+                    if not shader.inputs["Alpha"].is_linked:
+                        material.node_tree.links.new(node.outputs["Alpha"], shader.inputs["Alpha"])
+            if name not in animations:
                 continue
             images = {}
-            sequence = animations[key]
+            sequence = animations[name]
             for index, duration in sequence:
                 if not isinstance(index, int) or index < 1 or not isinstance(duration, int) or duration < 1:
                     raise ValueError("Invalid frame in animations.json")
-                path = folder / f"t{index}{suffix}.png"
+                path = folder / f"t{index}.png"
                 if path.is_file():
                     images[index] = bpy.data.images.load(str(path), check_existing=True)
-                    if suffix:
-                        images[index].colorspace_settings.name = "Non-Color"
             node["dimensium_animation"] = name
             targets.append((node, sequence, images, node.image))
 

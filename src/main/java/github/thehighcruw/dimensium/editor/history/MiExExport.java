@@ -35,7 +35,8 @@ final class MiExExport {
     private static final int VERSION = 1343;
 
     @Desugar
-    private record Variant(int original, int meta, String registry, List<TileVisuals.Box> parts) {}
+    private record Variant(
+            int original, int meta, String registry, List<TileVisuals.Box> parts, List<Integer> textures) {}
 
     @Desugar
     private record Cell(int x, int y, int z, int id, int data, int biome) {}
@@ -122,9 +123,28 @@ final class MiExExport {
             int oz,
             int biome,
             String biomeName) {
+        add(null, x, y, z, id, data, name, boxes, ox, oy, oz, biome, biomeName);
+    }
+
+    void add(
+            ObjBatch batch,
+            int x,
+            int y,
+            int z,
+            int id,
+            int data,
+            String name,
+            List<TileVisuals.Box> boxes,
+            int ox,
+            int oy,
+            int oz,
+            int biome,
+            String biomeName) {
         if (!name.startsWith("minecraft:") || id > 255 || data > 15) {
             var parts = new ArrayList<TileVisuals.Box>();
+            var faces = new ArrayList<Integer>(6 * boxes.size());
             for (var b : boxes) {
+                for (int side = 0; side < 6; side++) faces.add(batch == null ? 0 : batch.face(b, side));
                 parts.add(new TileVisuals.Box(
                         b.x() - ox,
                         b.y() - oy,
@@ -137,7 +157,7 @@ final class MiExExport {
                         b.rgb() & 0xffffff,
                         b.mesh()));
             }
-            var variant = new Variant(id, data, name, parts);
+            var variant = new Variant(id, data, name, parts, faces);
             int index = variants.computeIfAbsent(variant, k -> variants.size());
             id = 256 + (index >> 4);
             data = index & 15;
@@ -192,6 +212,9 @@ final class MiExExport {
                 Files.copy(path, zip);
                 zip.closeEntry();
             }
+        }
+        try (var paths = Files.walk(pack)) {
+            for (var file : paths.sorted(java.util.Comparator.reverseOrder()).toArray(Path[]::new)) Files.delete(file);
         }
         Files.write(
                 folder.resolve("README-MiEx.txt"),
@@ -262,7 +285,7 @@ final class MiExExport {
     }
 
     private void writePack(Path folder) throws IOException {
-        Path pack = Files.createDirectories(folder.resolve("Dimensium-MiEx"));
+        Path pack = Files.createDirectory(folder.resolve("Dimensium-MiEx"));
         Path translation = Files.createDirectories(pack.resolve("translation/minecraft/java"));
         Path assets = pack.resolve("assets/dimensium");
         Files.createDirectories(assets.resolve("blockstates"));
@@ -296,7 +319,7 @@ final class MiExExport {
             original.addProperty("id", pair.getKey().original);
             original.addProperty("meta", pair.getKey().meta);
             originals.add(original);
-            model(assets, name, pair.getKey().parts);
+            model(folder, assets, name, pair.getKey().parts, pair.getKey().textures);
         }
         var data = new JsonObject();
         data.addProperty("minDataVersion", 0);
@@ -321,7 +344,8 @@ final class MiExExport {
         return coords;
     }
 
-    private void model(Path assets, String name, List<TileVisuals.Box> parts) throws IOException {
+    private void model(Path folder, Path assets, String name, List<TileVisuals.Box> parts, List<Integer> ids)
+            throws IOException {
         var state = new JsonObject();
         var reference = new JsonObject();
         reference.addProperty("model", "dimensium:block/" + name);
@@ -332,9 +356,11 @@ final class MiExExport {
         var output = new JsonObject();
         var textures = new JsonObject();
         var elements = new JsonArray();
+        int index = 0;
         for (var p : parts) {
             String swatch = "c" + Integer.toHexString(p.rgb());
-            if (colors.add(p.rgb())) {
+            boolean fallback = ids.subList(index, index + 6).contains(0);
+            if (fallback && colors.add(p.rgb())) {
                 var image = new BufferedImage(16, 16, BufferedImage.TYPE_INT_RGB);
                 for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) image.setRGB(x, y, p.rgb());
                 if (!ImageIO.write(
@@ -343,15 +369,25 @@ final class MiExExport {
                         assets.resolve("textures/block/" + swatch + ".png").toFile()))
                     throw new IOException("PNG writer unavailable");
             }
-            textures.addProperty(swatch, "dimensium:block/" + swatch);
+            if (fallback) textures.addProperty(swatch, "dimensium:block/" + swatch);
             // Convert each distinct model only once. Vanilla model coordinates accept half units.
             List<int[]> pieces = p.mesh() == null
                     ? java.util.Collections.emptyList()
                     : LittleMesh.voxelize(p.mesh().triangles(), 32);
             var faces = new JsonObject();
-            var face = new JsonObject();
-            face.addProperty("texture", "#" + swatch);
-            for (String side : new String[] {"up", "down", "north", "south", "west", "east"}) faces.add(side, face);
+            for (String side : new String[] {"down", "up", "north", "south", "west", "east"}) {
+                int id = ids.get(index++);
+                String key = swatch;
+                if (id != 0) {
+                    key = "t" + id;
+                    Path file = assets.resolve("textures/block/" + key + ".png");
+                    if (!Files.exists(file)) Files.copy(folder.resolve("textures/" + key + ".png"), file);
+                    textures.addProperty(key, "dimensium:block/" + key);
+                }
+                var face = new JsonObject();
+                face.addProperty("texture", "#" + key);
+                faces.add(side, face);
+            }
             if (pieces.isEmpty()) {
                 var element = new JsonObject();
                 element.add("from", xyz(p.x(), p.y(), p.z()));

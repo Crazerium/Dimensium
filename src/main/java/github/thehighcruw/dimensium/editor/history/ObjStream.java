@@ -4,6 +4,7 @@
  */
 package github.thehighcruw.dimensium.editor.history;
 
+import github.thehighcruw.dimensium.editor.blueprint.ExportNames;
 import github.thehighcruw.dimensium.editor.handler.EditorWork;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -82,7 +83,7 @@ final class ObjStream {
                         if (region != null) region.write(folder);
                         Files.move(folder.resolve("selection.mtl.part"), folder.resolve("selection.mtl"));
                         Files.move(folder.resolve("selection.obj.part"), folder.resolve("selection.obj"));
-                        return folder;
+                        return ExportNames.publish(folder, region == null ? "model" : "miex", "");
                     } catch (IOException e) {
                         throw new UncheckedIOException(e);
                     }

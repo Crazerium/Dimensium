@@ -129,9 +129,9 @@ public class ToolWindow extends ToggleableWindow {
         float available = ImGui.getContentRegionAvailX();
         int cols = Math.max(
                 1, Math.min(Math.min(DimensiumConfig.toolGridColumns, DimensiumConfig.toolGridColumnsMax), (int)
-                        (available / 10)));
+                        (available / Math.max(28f, ImGui.getFrameHeight() * 1.3f))));
         float gap = 2f;
-        float iconSize = (available - gap * (cols - 1)) / cols - DeferredItemRender.ITEM_PAD * 2f;
+        float iconSize = Math.max(1f, (available - gap * (cols - 1)) / cols - DeferredItemRender.ITEM_PAD * 2f);
         Tool selectedTool = DimensiumEditorMode.INSTANCE.getSelectedTool();
         Tool hovered = null;
 

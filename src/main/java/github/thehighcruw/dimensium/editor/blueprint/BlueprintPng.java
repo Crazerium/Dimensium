@@ -28,7 +28,7 @@ final class BlueprintPng {
     private static final long SIGNATURE = 0x89504e470d0a1a0aL;
     private static final int DATA = 0x64694250; // diBP
     private static final long END = 0x49454e44ae426082L;
-    private static final int MAX_PNG = 16 * 1024 * 1024;
+    static final int MAX_PNG = 16 * 1024 * 1024;
     private static final int MAX_DATA = 256 * 1024 * 1024;
 
     private BlueprintPng() {}

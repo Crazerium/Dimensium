@@ -78,8 +78,30 @@ public class DimensiumConfig {
     @Config.Comment("Show the experimental MiEx export in Operations.")
     public static boolean enableMiEx;
 
-    @Config.Comment("Use Shift+Delete fallback for ordinary Delete. Creative operators only.")
+    @Config.Comment(
+            "Use partial Copy and Cut, and the Shift+Delete fallback for ordinary Delete. Creative operators only.")
     public static boolean forceErase;
+
+    @Config.Comment("Allow incomplete blueprints and safe default fixtures without confirming omissions each time.")
+    public static boolean partialBlueprints;
+
+    public static boolean countStampOnce;
+    public static boolean countPathOnce;
+
+    @Config.Comment("Build placement geometry immediately. This can stall large transforms.")
+    public static boolean immediatePreviews;
+
+    public static boolean viewportWarnings = true;
+    public static boolean stickyWarnings;
+
+    @Config.RangeFloat(min = 0.5f, max = 30f)
+    public static float statusSeconds = 3f;
+
+    public static boolean deselectAfterStack;
+    public static boolean showMeasurements;
+
+    @Config.RangeInt(min = 1, max = 4096)
+    public static int stampOffsetLimit = 100;
 
     public static boolean rmbConfirmPaste = true;
     public static boolean cancelOperatorShortcut;

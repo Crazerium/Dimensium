@@ -15,6 +15,7 @@ import github.thehighcruw.dimensium.editor.freecam.FreecamUtils;
 import github.thehighcruw.dimensium.editor.handler.EditorWork;
 import github.thehighcruw.dimensium.editor.handler.ExtrudeHelper;
 import github.thehighcruw.dimensium.editor.handler.TickHandler;
+import github.thehighcruw.dimensium.editor.history.TileMaterial;
 import github.thehighcruw.dimensium.editor.overlay.EditingModeScreen;
 import github.thehighcruw.dimensium.editor.overlay.EditorMatrices;
 import github.thehighcruw.dimensium.editor.overlay.GuiDimensiumOverlay;
@@ -209,7 +210,7 @@ public class SelectionRenderer {
                 || MenuBar.INSTANCE.containsMouse(_mx, _my, mc.displayWidth);
         boolean _cursorOnViewport = !_mouseOverOtherPanel
                 && (!ImGuiManager.INSTANCE.wantCaptureMouse() || ViewportPanel.INSTANCE.isHovered());
-        if (!cameraMoving) {
+        if (!cameraMoving || _previewTool == Tool.LASSO_SELECT) {
             if (DimensiumEditorMode.INSTANCE.isActive()
                     && _previewTool != Tool.FREEHAND_SELECT
                     && !_anyModal
@@ -243,8 +244,6 @@ public class SelectionRenderer {
                 renderElevationPreview(mc, camPos);
             }
         }
-
-        if (DimensiumEditorMode.INSTANCE.isActive()) RulerToolRenderer.renderLines(mc, camPos);
 
         // ── Gradient pos1 → cursor / pos2 line ───────────────────────────────
         if (DimensiumEditorMode.INSTANCE.isActive()
@@ -487,6 +486,7 @@ public class SelectionRenderer {
                     hologram.render(mc, sel, bts, camPos);
                     PerfTrace.pop();
                 }
+
                 PerfTrace.end(16);
             } else {
                 bts.smearPreview = null;
@@ -673,6 +673,10 @@ public class SelectionRenderer {
             renderOrbitPivot(FreecamState.INSTANCE.pivot, camPos);
         }
 
+        if (DimensiumEditorMode.INSTANCE.isActive()) {
+            RulerToolRenderer.renderLines(mc, camPos);
+            if (DimensiumConfig.showMeasurements) RulerToolRenderer.measure(mc, sel, camPos);
+        }
         PerfTrace.end(16);
     }
 
@@ -746,7 +750,7 @@ public class SelectionRenderer {
         if (ms.preview != null && ViewState.INSTANCE.showSelection) {
             renderProposalPreview(mc, camPos, ms.preview);
         }
-        if (ViewState.INSTANCE.showSelection && !ms.hideSource) {
+        if (ViewState.INSTANCE.showSelection && !ms.hidingSource()) {
             float movePulse = 0.5f + 0.5f * (float) Math.sin(System.currentTimeMillis() / 400.0);
             GL11.glPushMatrix();
             try {
@@ -789,7 +793,7 @@ public class SelectionRenderer {
     private void renderSelection(Minecraft mc, SelectionState sel, Vec3DDouble camPos) {
         if (sel.hasSelection()
                 && ViewState.INSTANCE.showSelection
-                && !(MoveToolState.INSTANCE.active && MoveToolState.INSTANCE.hideSource)) {
+                && !(MoveToolState.INSTANCE.active && MoveToolState.INSTANCE.hidingSource())) {
             float pulse = 0.5f + 0.5f * (float) Math.sin(System.currentTimeMillis() / 500.0);
             int count = sel.size();
 
@@ -814,8 +818,11 @@ public class SelectionRenderer {
 
                     Tessellator t = Tessellator.instance;
                     List<Vec3DInt> selPositions = new ArrayList<>(count);
-                    for (long key : selBlocks)
-                        selPositions.add(SelectionState.unpack(key).minus(selOrigin));
+                    for (long key : selBlocks) {
+                        var at = SelectionState.unpack(key);
+                        if (!TileMaterial.shape(WorldUtils.getBlock(mc.theWorld, at)))
+                            selPositions.add(at.minus(selOrigin));
+                    }
                     GhostRenderer.renderBlocksPass(t, new OffsetBlockAccess(mc.theWorld, selOrigin), selPositions);
                     GL11.glDisable(GL11.GL_TEXTURE_2D);
 
@@ -831,7 +838,7 @@ public class SelectionRenderer {
                     for (long key : selBlocks) {
                         Vec3DInt bv = SelectionState.unpack(key);
                         Block b = WorldUtils.getBlock(mc.theWorld, bv);
-                        if (b == null || b == Blocks.air) continue;
+                        if (b == null || b == Blocks.air || TileMaterial.shape(b)) continue;
                         Vec3DInt local = bv.minus(selOrigin);
                         for (int face = 0; face < 6; face++) {
                             long nk = SelectionState.pack(
@@ -1320,6 +1327,8 @@ public class SelectionRenderer {
         var placement = ClipboardPlacementState.INSTANCE;
         var move = MoveToolState.INSTANCE;
         boolean moving = drag == move.preview;
+        if (moving && move.selectionOnly) previewMask = null;
+        if (drag == placement.preview && previewMask != null && previewMask.sourceNonAir()) previewMask = null;
         var cache = drag == placement.preview ? PLACEMENT : moving ? MOVEMENT : null;
         var visible = cache == null
                 ? drag
@@ -1333,8 +1342,9 @@ public class SelectionRenderer {
 
         float pulse = 0.5f + 0.5f * (float) Math.sin(System.currentTimeMillis() / 300.0);
         boolean largeImport = cache != null && proposed.size() > 4096;
-        boolean outlineOnly =
-                drag == placement.preview ? placement.outlineOnly : moving && ViewState.INSTANCE.outlineOnly;
+        boolean outlineOnly = drag == placement.preview
+                ? placement.outlineOnly
+                : moving && (move.selectionOnly || ViewState.INSTANCE.outlineOnly);
         boolean wire = (!largeImport || outlineOnly) && (!moving || ViewState.INSTANCE.showSelection);
         if (wire || !largeImport) rebuildProposalWireIfNeeded(visible);
         Vec3DInt origin =
@@ -1346,7 +1356,7 @@ public class SelectionRenderer {
             var access = largeImport ? new GhostBlockAccess(proposed, origin) : null;
             boolean cached = largeImport
                     && cache.draw(visible, origin, moving ? move.layout : placement.layout, positions -> {
-                        if (moving && !move.hideSource) {
+                        if (moving && !move.hidingSource()) {
                             GL11.glDisable(GL11.GL_TEXTURE_2D);
                             GL11.glColor4f(1, .4f, .1f, .7f);
                             GhostRenderer.removals(t, proposed, positions, origin);

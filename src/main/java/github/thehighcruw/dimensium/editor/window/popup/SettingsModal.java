@@ -19,9 +19,12 @@ import github.thehighcruw.dimensium.editor.overlay.OverlayRenderer;
 import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.overlay.ViewState;
 import github.thehighcruw.dimensium.editor.tool.Tool;
+import github.thehighcruw.dimensium.editor.tool.creating.path.PathToolState;
+import github.thehighcruw.dimensium.editor.tool.creating.stamp.StampToolState;
 import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMaskRegistry;
 import github.thehighcruw.dimensium.editor.tool.selecting.box.BoxSelectSection;
+import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.tool.state.EditorFiles;
 import github.thehighcruw.dimensium.editor.window.BrushLimits;
 import github.thehighcruw.dimensium.editor.window.SidebarAction;
@@ -348,7 +351,7 @@ public class SettingsModal {
         selectedCategory = 2;
     }
 
-    private String buttonName(int key, int mods) {
+    public String buttonName(int key, int mods) {
         return key == Keyboard.KEY_NONE
                 ? I18n.format("dimensium.menu.view.not_bound")
                 : UIUtils.getKeyShortcutName(key, mods)
@@ -984,6 +987,41 @@ public class SettingsModal {
             saveConfig();
         }
         if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.settings.forceErase.hint"));
+        if (ImGui.collapsingHeader(I18n.format("dimensium.library.usage"))) {
+            if (ImGui.checkbox(I18n.format("dimensium.library.onceStamp"), DimensiumConfig.countStampOnce)) {
+                DimensiumConfig.countStampOnce = !DimensiumConfig.countStampOnce;
+                saveConfig();
+            }
+            if (ImGui.checkbox(I18n.format("dimensium.library.oncePath"), DimensiumConfig.countPathOnce)) {
+                DimensiumConfig.countPathOnce = !DimensiumConfig.countPathOnce;
+                saveConfig();
+            }
+        }
+        if (ImGui.checkbox(I18n.format("dimensium.settings.partialBlueprints"), DimensiumConfig.partialBlueprints)) {
+            DimensiumConfig.partialBlueprints = !DimensiumConfig.partialBlueprints;
+            StampToolState.INSTANCE.allowPartial = DimensiumConfig.partialBlueprints;
+            PathToolState.INSTANCE.allowPartial = DimensiumConfig.partialBlueprints;
+            ClipboardPlacementState.INSTANCE.allowPartial = DimensiumConfig.partialBlueprints;
+            saveConfig();
+        }
+        if (ImGui.checkbox(I18n.format("dimensium.settings.immediatePreviews"), DimensiumConfig.immediatePreviews)) {
+            DimensiumConfig.immediatePreviews = !DimensiumConfig.immediatePreviews;
+            saveConfig();
+        }
+        if (ImGui.checkbox(I18n.format("dimensium.settings.viewportWarnings"), DimensiumConfig.viewportWarnings)) {
+            DimensiumConfig.viewportWarnings = !DimensiumConfig.viewportWarnings;
+            saveConfig();
+        }
+        if (ImGui.checkbox(I18n.format("dimensium.settings.stickyWarnings"), DimensiumConfig.stickyWarnings)) {
+            DimensiumConfig.stickyWarnings = !DimensiumConfig.stickyWarnings;
+            saveConfig();
+        }
+        if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.settings.stickyWarnings.hint"));
+        float[] seconds = {DimensiumConfig.statusSeconds};
+        if (EditorSlider.sliderFloat(I18n.format("dimensium.settings.statusSeconds"), seconds, .5f, 30f, "%.1f")) {
+            DimensiumConfig.statusSeconds = seconds[0];
+            saveConfig();
+        }
         if (ImGui.checkbox(I18n.format("dimensium.settings.enableMiEx"), DimensiumConfig.enableMiEx)) {
             DimensiumConfig.enableMiEx = !DimensiumConfig.enableMiEx;
             saveConfig();

@@ -16,6 +16,8 @@ public class StampEntry {
 
     /** Non-null when in blueprint mode. */
     public final Blueprint blueprint;
+
+    public String usageName;
     /** Non-null when in pipeline mode. */
     public final PipelineGraph pipeline;
 
@@ -24,6 +26,7 @@ public class StampEntry {
 
     public StampEntry(Blueprint blueprint) {
         this.blueprint = blueprint;
+        usageName = blueprint == null ? null : blueprint.name();
         this.pipeline = null;
     }
 

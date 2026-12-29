@@ -241,7 +241,7 @@ final class ObjEntities {
                 emit(
                         sign.boxList,
                         e,
-                        textures.resource(new ResourceLocation("textures/entity/sign.png")),
+                        textures.sign(((net.minecraft.tileentity.TileEntitySign) tile).signText),
                         e.yaw,
                         textures);
             } else if (tile.getClass() == net.minecraft.tileentity.TileEntityChest.class

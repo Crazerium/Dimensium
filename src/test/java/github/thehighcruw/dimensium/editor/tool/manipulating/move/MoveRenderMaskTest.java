@@ -62,6 +62,20 @@ public class MoveRenderMaskTest {
     }
 
     @Test
+    public void exposesNeighbourFacesWithoutDuplicatingHooks() throws Exception {
+        var transformer = new EntityRendererTransformer();
+        String type = "net.minecraft.client.renderer.RenderBlocks";
+        try (var stream = getClass().getResourceAsStream("/" + type.replace('.', '/') + ".class")) {
+            byte[] original = org.apache.commons.io.IOUtils.toByteArray(stream);
+            var patched = transformer.transform(type, type, original);
+            assertNotSame(original, patched);
+            assertSame(patched, transformer.transform(type, type, patched));
+            assertFalse(MoveRenderMask.visibleFace(false, 1, 1, 1));
+            assertTrue(MoveRenderMask.visibleFace(true, 1, 1, 1));
+        }
+    }
+
+    @Test
     public void hooksTheCameraProjection() throws Exception {
         var transformer = new EntityRendererTransformer();
         String type = "net.minecraft.client.renderer.EntityRenderer";

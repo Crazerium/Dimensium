@@ -161,21 +161,33 @@ public class PathSection implements ToolSection {
                 state.allowPartial = !state.allowPartial;
                 state.invalidatePath();
             }
-            String stampLabel = state.stampBlueprint != null
-                    ? state.stampBlueprint.name()
-                    : I18n.format("dimensium.ui.path.stamp_clipboard");
-            ImGui.textDisabled(stampLabel);
+            String stampLabel =
+                    state.stampBlueprint != null && !state.stampBlueprint.name().isEmpty()
+                            ? state.stampBlueprint.name()
+                            : I18n.format("dimensium.ui.path.stamp_clipboard");
+            if (state.stampBlueprint == null) ImGui.textDisabled(stampLabel);
+            else
+                for (int n = 0; n <= state.otherBlueprints.size(); n++) {
+                    ImGui.pushID(n + 900);
+                    boolean remove = ImGui.smallButton("x");
+                    ImGui.sameLine();
+                    ImGui.textUnformatted(
+                            n == 0
+                                    ? stampLabel
+                                    : state.otherBlueprints.get(n - 1).name());
+                    ImGui.popID();
+                    if (remove) {
+                        state.removeBlueprint(n);
+                        break;
+                    }
+                }
             if (state.stampBlueprint == null
                     && (SelectionState.INSTANCE.clipboard == null || SelectionState.INSTANCE.clipboard.isEmpty())) {
                 ImGui.textWrapped(I18n.format("dimensium.status.no_clipboard"));
             }
 
             if (ImGui.button(I18n.format("dimensium.ui.path.stamp_pick_blueprint") + "##path_stamp_bp")) {
-                BlueprintBrowserPopup.INSTANCE.open(bp -> {
-                    state.remember();
-                    state.stampBlueprint = bp;
-                    state.invalidatePath();
-                });
+                BlueprintBrowserPopup.INSTANCE.openMany(state::addBlueprints);
             }
             ImGui.sameLine();
             if (ImGui.button(I18n.format("dimensium.ui.path.stamp_use_clipboard") + "##path_stamp_clip")) {
@@ -186,8 +198,9 @@ public class PathSection implements ToolSection {
                                 sel2.tileArchive == null ? "dimensium.stamp.pending" : "dimensium.work.tile_archive");
                     } else {
                         state.remember();
+                        state.clearBlueprints();
                         state.stampBlueprint = Blueprint.fromClipboard(
-                                I18n.format("dimensium.stamp.clipboard_name"),
+                                sel2.blueprintSource() == null ? "" : sel2.blueprintSource(),
                                 new ArrayList<>(),
                                 sel2.clipboard,
                                 sel2.clipDim,
@@ -199,7 +212,7 @@ public class PathSection implements ToolSection {
 
             if (state.stampBlueprint != null && ImGui.button(I18n.format("dimensium.ui.path.clear_blueprint"))) {
                 state.remember();
-                state.stampBlueprint = null;
+                state.clearBlueprints();
                 state.invalidatePath();
             }
             ImBoolean move = new ImBoolean(state.adjustStamp);
@@ -229,25 +242,31 @@ public class PathSection implements ToolSection {
                 state.invalidatePath();
             }
 
-            ImBoolean orientYaw = new ImBoolean(state.orientYaw);
-            if (ImGui.checkbox(I18n.format("dimensium.ui.path.stamp_orient_yaw") + "##path_orient_yaw", orientYaw)) {
+        } else {
+            if (ImGui.checkbox(I18n.format("dimensium.path.square"), state.square)) {
                 state.remember();
-                state.orientYaw = orientYaw.get();
-                if (!state.orientYaw) state.orientPitch = false;
+                state.square = !state.square;
                 state.invalidatePath();
             }
-
-            if (state.orientYaw) {
-                ImBoolean orientPitch = new ImBoolean(state.orientPitch);
-                if (ImGui.checkbox(
-                        I18n.format("dimensium.ui.path.stamp_orient_pitch") + "##path_orient_pitch", orientPitch)) {
-                    state.remember();
-                    state.orientPitch = orientPitch.get();
-                    state.invalidatePath();
-                }
-            }
+            if (ImGui.collapsingHeader(I18n.format("dimensium.path.rotation"))) state.options.render(state);
+        }
+        ImBoolean orientYaw = new ImBoolean(state.orientYaw);
+        if (ImGui.checkbox(I18n.format("dimensium.ui.path.stamp_orient_yaw") + "##path_orient_yaw", orientYaw)) {
+            state.remember();
+            state.orientYaw = orientYaw.get();
+            if (!state.orientYaw) state.orientPitch = false;
+            state.invalidatePath();
         }
 
+        if (state.orientYaw) {
+            ImBoolean orientPitch = new ImBoolean(state.orientPitch);
+            if (ImGui.checkbox(
+                    I18n.format("dimensium.ui.path.stamp_orient_pitch") + "##path_orient_pitch", orientPitch)) {
+                state.remember();
+                state.orientPitch = orientPitch.get();
+                state.invalidatePath();
+            }
+        }
         PathToolState.PathPoint sel = state.selectedPoint();
         if (sel != null) {
             ImGui.dummy(0f, 3f);

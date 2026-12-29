@@ -81,14 +81,13 @@ public class ShapeSection implements ToolSection {
         SelectedBlockState paint = SelectedBlockState.INSTANCE;
         ImGui.textWrapped(I18n.format(
                 paint.selectedIsAir
-                        ? "dimensium.ui.shape.no_material"
+                        ? "dimensium.ui.shape.erase"
                         : paint.selectedBlock == null
                                 ? "dimensium.ui.shape.default_material"
                                 : "dimensium.ui.shape.hint"));
         if (placement.active) {
-            ImGui.beginDisabled(paint.selectedIsAir);
+
             if (ImGui.button(I18n.format("dimensium.ui.shape.place"))) GuiDimensiumOverlay.confirmPlacement();
-            ImGui.endDisabled();
         }
 
         boolean is3D = true;
@@ -123,7 +122,8 @@ public class ShapeSection implements ToolSection {
             ShapeType selected = currentShapes[shapeIdx.get()];
             if (selected != state.shapeType) {
                 state.shapeType = selected;
-                state.shapeSeparateAxes = false;
+                state.shapeSeparateAxes = selected == ShapeType.CYLINDER;
+                if (state.shapeSeparateAxes) state.shapeDepth = state.shapeWidth;
             }
         }
 

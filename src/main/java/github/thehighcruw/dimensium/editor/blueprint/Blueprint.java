@@ -9,6 +9,7 @@ import github.thehighcruw.dimensium.editor.clipboard.ClipboardBlock;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardReport;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardUtils;
 import github.thehighcruw.dimensium.editor.history.TileGroups;
+import github.thehighcruw.dimensium.editor.history.TileMaterial;
 import github.thehighcruw.dimensium.editor.history.TileVisuals;
 import github.thehighcruw.dimensium.network.PacketTileArchive;
 import github.thehighcruw.dimensium.network.PacketTileCapture;
@@ -197,7 +198,7 @@ public record Blueprint(
         for (ClipboardBlock o : offsets) {
             Block block = Block.getBlockFromName(o.registryName());
             if (block == null || block == Blocks.air || o.snapshot() > 0 && absent.get(o.snapshot() - 1)) {
-                if (!"minecraft:air".equals(o.registryName())) {
+                if (!"minecraft:air".equals(o.registryName()) && !TileMaterial.auxiliaryLight(o.registryName())) {
                     missing.omittedTiles().add(o);
                     missing.add(o.registryName(), o.meta(), o.offset(), false);
                 }
@@ -213,6 +214,7 @@ public record Blueprint(
         sel.clipDim = clipDim;
         sel.clipboardVersion++;
         sel.markMissingBlocks(missing);
+        sel.blueprintSource(name);
         return true;
     }
 }

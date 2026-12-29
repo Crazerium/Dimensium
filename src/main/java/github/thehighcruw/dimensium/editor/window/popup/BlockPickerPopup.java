@@ -128,12 +128,27 @@ public class BlockPickerPopup {
 
     // ── Public API ────────────────────────────────────────────────────────────
 
+    private boolean multi;
+    private final Map<Integer, ItemStack> marked = new LinkedHashMap<>();
+
+    public void openPalette(Consumer<ItemStack> cb) {
+        open(cb);
+        multi = true;
+    }
+
+    private void toggle(ItemStack stack) {
+        int key = blockKey(stack);
+        if (marked.remove(key) == null) marked.put(key, stack);
+    }
+
     public void open(Consumer<ItemStack> cb) {
         open(cb, null);
     }
 
     public void open(Consumer<ItemStack> cb, ItemStack initial) {
         expanded.clear();
+        marked.clear();
+        multi = false;
         open = true;
         pendingOpen = true;
         callback = cb;
@@ -168,6 +183,8 @@ public class BlockPickerPopup {
         grid = Collections.emptyList();
         pendingOpen = false;
         callback = null;
+        marked.clear();
+        multi = false;
         initialSelection = null;
         initialIsAir = false;
         if (!rememberInput.get() || blocks == null) resetFilter();
@@ -321,9 +338,22 @@ public class BlockPickerPopup {
                             showing ? "dimensium.ui.block_picker.collapse" : "dimensium.ui.block_picker.expand",
                             family.size())
                     : null;
+            if (multi && grouped && !showing) hint += "\n" + I18n.format("dimensium.picker.group_all");
             boolean pick = DeferredItemRender.placeButton(
-                    "##bpg_" + (first + i), stack, _cell, selectedIndex == first + i, hint, showing);
-            if (grouped && (ImGui.isItemClicked(1) || (pick && !showing))) {
+                    "##bpg_" + (first + i),
+                    stack,
+                    _cell,
+                    selectedIndex == first + i || marked.containsKey(blockKey(stack)),
+                    hint,
+                    showing);
+            if (pick && multi && ImGui.getIO().getKeyCtrl()) {
+                if (grouped && ImGui.getIO().getKeyShift()) {
+                    boolean remove = family.stream().allMatch(s -> marked.containsKey(blockKey(s)));
+                    for (var member : family)
+                        if (remove) marked.remove(blockKey(member));
+                        else marked.put(blockKey(member), member);
+                } else toggle(stack);
+            } else if (grouped && (ImGui.isItemClicked(1) || (pick && !showing))) {
                 if (showing) expanded.remove(id);
                 else expanded.add(id);
                 gridDirty = true;
@@ -343,6 +373,16 @@ public class BlockPickerPopup {
         }
 
         ImGui.separator();
+        if (multi && !marked.isEmpty()) {
+            if (ImGui.smallButton(I18n.format("dimensium.picker.multi", marked.size()))) {
+                for (var value : marked.values()) callback.accept(value.copy());
+                ImGui.closeCurrentPopup();
+                close();
+                ImGui.endPopup();
+                return;
+            }
+            ImGui.sameLine();
+        }
         ImGui.textDisabled(I18n.format("dimensium.ui.block_picker.recent"));
 
         // Recent blocks grid

@@ -46,6 +46,7 @@ public final class CornerStretch {
             vertices[i] =
                     center.plus(rotation.mul(offset.plus(local.times(size))).times(worldFactors));
         }
+        for (int i = 0; i < 8; i++) verticesForMeasurement[i] = vertices[i].toDouble();
         for (int i = 0; i < count; i++) {
             var p = count == 8
                     ? vertices[i]
@@ -57,6 +58,15 @@ public final class CornerStretch {
     }
 
     private final ViewPlaneGizmo[] handles = new ViewPlaneGizmo[12];
+    private final Vec3DDouble[] verticesForMeasurement = new Vec3DDouble[8];
+
+    public Vec3DDouble edgeCenter(int axis, int index) {
+        int i = (index & 1) << ((axis + 1) % 3) | (index >> 1) << ((axis + 2) % 3);
+        var left = verticesForMeasurement[i];
+        if (left == null) return null;
+        return left.plus(verticesForMeasurement[i | (1 << axis)]).times(.5);
+    }
+
     private final Vec3DDouble[] corners = new Vec3DDouble[12];
     private Vec3DFloat dimensions, baseScale, baseDelta;
     private Mat3DFloat axes;
@@ -82,7 +92,7 @@ public final class CornerStretch {
             count = 8;
         }
         for (int i = 0; i < 8; i++)
-            corners[i] = center.plus(rotation.mul(offset.plus(halfSize.times(sign(i)))))
+            verticesForMeasurement[i] = corners[i] = center.plus(rotation.mul(offset.plus(halfSize.times(sign(i)))))
                     .toDouble();
     }
 

@@ -38,14 +38,16 @@ public final class BlueprintMaterials {
         List<ClipboardBlock> filtered = null;
         for (int i = 0; i < rows.size(); i++) {
             var row = rows.get(i);
+            if (TileMaterial.auxiliaryLight(row.registryName())) {
+                if (filtered == null) filtered = new java.util.ArrayList<>(rows.subList(0, i));
+                continue;
+            }
             if (row.kind() != 0) {
                 if (filtered != null) filtered.add(row);
                 continue;
             }
             var block = Block.getBlockFromName(row.registryName());
-            boolean missing = block == null
-                    || block == Blocks.air && !"minecraft:air".equals(row.registryName())
-                    || TileMaterial.auxiliaryLight(row.registryName());
+            boolean missing = block == null || block == Blocks.air && !"minecraft:air".equals(row.registryName());
             if (!missing && !rejected(row.handle()) && (row.handle() > 0 || !block.hasTileEntity(row.meta() & 15))) {
                 if (filtered != null) filtered.add(row);
                 continue;

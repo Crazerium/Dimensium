@@ -15,8 +15,10 @@ import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.tool.Tool;
 import github.thehighcruw.dimensium.editor.tool.creating.modelling.ModellingToolState;
 import github.thehighcruw.dimensium.editor.tool.creating.path.PathToolState;
+import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapePlacementState;
 import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
 import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
+import github.thehighcruw.dimensium.editor.tool.selecting.lasso.LassoSelectToolState;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.imgui.ToggleableWindow;
@@ -187,6 +189,17 @@ public class HistoryWindow extends ToggleableWindow {
             String title = I18n.format(stack.expanding() ? "dimensium.select.extend" : "dimensium.op.stack");
             int count = stack.steps(true) + stack.steps(false);
             return steps(title, stack.steps(false), count, count * 32L, i -> title);
+        }
+        var shape = ShapePlacementState.INSTANCE;
+        if (shape.active) {
+            String label = I18n.format(Tool.SHAPE.label);
+            return steps(label, shape.index(), shape.steps(), 128L * (shape.steps() + 1), i -> label);
+        }
+        var lasso = LassoSelectToolState.INSTANCE;
+        if (tool == Tool.LASSO_SELECT && lasso.editing()) {
+            String label = I18n.format(tool.label);
+            int past = lasso.steps(false), all = past + lasso.steps(true);
+            return steps(label, past, all, 32L * all, i -> label);
         }
         var move = MoveToolState.INSTANCE;
         if (move.active && move.history.steps() > 0) {

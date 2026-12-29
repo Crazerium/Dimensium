@@ -62,6 +62,12 @@ public final class MoveRenderMask {
         return mask != null && mask.hidden(x, y, z) ? Blocks.air : block;
     }
 
+    public static boolean visibleFace(boolean visible, int x, int y, int z) {
+        if (visible) return true;
+        var mask = current;
+        return mask != null && mask.hidden(x, y, z);
+    }
+
     static void publish(Set<Long> source) {
         var before = current;
         var after = source == null || source.isEmpty() ? null : new MoveRenderMask(source);
@@ -76,7 +82,13 @@ public final class MoveRenderMask {
         for (long section : sections) {
             var p = SelectionState.unpack(section);
             if (world.blockExists(p.x(), p.y(), p.z()))
-                world.markBlockRangeForRenderUpdate(p.x(), p.y(), p.z(), p.x() + 15, p.y() + 15, p.z() + 15);
+                world.markBlockRangeForRenderUpdate(
+                        p.x() - 1,
+                        Math.max(0, p.y() - 1),
+                        p.z() - 1,
+                        p.x() + 16,
+                        Math.min(255, p.y() + 16),
+                        p.z() + 16);
         }
     }
 }

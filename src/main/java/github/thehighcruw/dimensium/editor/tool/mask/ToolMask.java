@@ -48,6 +48,19 @@ public class ToolMask implements MaskEntry {
         return root == null || root.test(world, coord);
     }
 
+    // A BOTH mask consisting solely of "not air" has already excluded source air.
+    // Explicit destination masks still test the world at the target coordinates.
+    public boolean sourceNonAir() {
+        if (role != MaskRole.BOTH) return false;
+        MaskNode n = root;
+        while (n instanceof AndNode && n.children().size() == 1)
+            n = n.children().get(0);
+        return n instanceof NotNode
+                && n.children().size() == 1
+                && n.children().get(0) instanceof BlockMask block
+                && block.blockId == 0;
+    }
+
     public String toMaskString() {
         return root == null ? "(empty)" : nodeToString(root);
     }

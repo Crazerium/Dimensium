@@ -28,25 +28,34 @@ public class MoveSection implements ToolSection {
         } else {
             ImGui.textDisabled(I18n.format("dimensium.ui.move.hint"));
             MoveToolState move = MoveToolState.INSTANCE;
-            if (ImGui.button(I18n.format("dimensium.move.available"))) move.activateAvailable(SelectionState.INSTANCE);
-            if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.move.available_hint"));
-            if (move.skippedCount() > 0) ImGui.textWrapped(I18n.format("dimensium.move.skipped", move.skippedCount()));
-            if (move.failedVersion == SelectionState.INSTANCE.renderVersion) {
-                if (ImGui.button(I18n.format("dimensium.move.retry")))
-                    move.activate(SelectionState.INSTANCE, Minecraft.getMinecraft().theWorld);
-                return;
+            if (ImGui.checkbox(I18n.format("dimensium.move.selectionOnly"), move.selectionOnly)) {
+                move.cancel();
+                move.selectionOnly = !move.selectionOnly;
+                move.activate(SelectionState.INSTANCE, Minecraft.getMinecraft().theWorld);
             }
-            if (ImGui.checkbox(I18n.format("dimensium.move.auto"), DimensiumConfig.moveAutoConfirm)) {
-                DimensiumConfig.moveAutoConfirm = !DimensiumConfig.moveAutoConfirm;
-                DimensiumConfig.save();
-            }
-            if (ImGui.checkbox(I18n.format("dimensium.move.keep"), DimensiumConfig.keepMoving)) {
-                DimensiumConfig.keepMoving = !DimensiumConfig.keepMoving;
-                DimensiumConfig.save();
-            }
-            if (ImGui.checkbox(I18n.format("dimensium.move.clear"), DimensiumConfig.clearAfterMove)) {
-                DimensiumConfig.clearAfterMove = !DimensiumConfig.clearAfterMove;
-                DimensiumConfig.save();
+            if (!move.selectionOnly) {
+                if (ImGui.button(I18n.format("dimensium.move.available")))
+                    move.activateAvailable(SelectionState.INSTANCE);
+                if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.move.available_hint"));
+                if (move.skippedCount() > 0)
+                    ImGui.textWrapped(I18n.format("dimensium.move.skipped", move.skippedCount()));
+                if (move.failedVersion == SelectionState.INSTANCE.renderVersion) {
+                    if (ImGui.button(I18n.format("dimensium.move.retry")))
+                        move.activate(SelectionState.INSTANCE, Minecraft.getMinecraft().theWorld);
+                    return;
+                }
+                if (ImGui.checkbox(I18n.format("dimensium.move.auto"), DimensiumConfig.moveAutoConfirm)) {
+                    DimensiumConfig.moveAutoConfirm = !DimensiumConfig.moveAutoConfirm;
+                    DimensiumConfig.save();
+                }
+                if (ImGui.checkbox(I18n.format("dimensium.move.keep"), DimensiumConfig.keepMoving)) {
+                    DimensiumConfig.keepMoving = !DimensiumConfig.keepMoving;
+                    DimensiumConfig.save();
+                }
+                if (ImGui.checkbox(I18n.format("dimensium.move.clear"), DimensiumConfig.clearAfterMove)) {
+                    DimensiumConfig.clearAfterMove = !DimensiumConfig.clearAfterMove;
+                    DimensiumConfig.save();
+                }
             }
             var mirror = move.pivot.controls(move.scale);
             if (!mirror.equals(move.scale)) {
@@ -76,7 +85,7 @@ public class MoveSection implements ToolSection {
                         move.corners.clear(move);
                 }
             }
-            if (ImGui.checkbox(I18n.format("dimensium.move.hide"), move.hideSource)) {
+            if (!move.selectionOnly && ImGui.checkbox(I18n.format("dimensium.move.hide"), move.hideSource)) {
                 move.hideSource = !move.hideSource;
                 move.updateMask();
                 move.invalidateGhost();

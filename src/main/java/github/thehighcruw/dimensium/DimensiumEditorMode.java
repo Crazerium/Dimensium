@@ -81,7 +81,11 @@ public class DimensiumEditorMode {
             BuilderToolState.INSTANCE.fillPreview = null;
             if (MirrorOrigin.editing() != null) MirrorOrigin.editing().cancel();
             GradientToolState.INSTANCE.clearAxis();
-            if (selectedTool == Tool.LASSO_SELECT) LassoSelectToolState.INSTANCE.cancel();
+            if (selectedTool == Tool.LASSO_SELECT) {
+                LassoSelectToolState.INSTANCE.stopMoving();
+                LassoSelectToolState.INSTANCE.dragging = false;
+            }
+            if (tool == Tool.LASSO_SELECT) LassoSelectToolState.INSTANCE.resume();
             if (selectedTool == Tool.RULER) RulerToolState.INSTANCE.pin();
             StackPlacement.INSTANCE.cancel();
             ExtrudeHelper.INSTANCE.cancelHold();

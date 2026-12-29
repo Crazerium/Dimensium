@@ -14,11 +14,12 @@ import imgui.ImGui;
 import java.util.Arrays;
 import java.util.Random;
 
-final class PathStampOptions {
+public final class PathStampOptions {
 
     private final float[] angles = new float[3];
     private final float[] low = {0, 0, 0, 0, 0, 0, 1, 1, 1}, high = low.clone();
-    private boolean random;
+    private final boolean[] random = new boolean[3];
+    private int radiusLimit = Integer.MAX_VALUE;
     private static final String[] LABELS = {"dimensium.path.rotate", "dimensium.path.position", "dimensium.path.scale"};
 
     PathStampOptions copy() {
@@ -31,11 +32,11 @@ final class PathStampOptions {
         System.arraycopy(saved.angles, 0, angles, 0, angles.length);
         System.arraycopy(saved.low, 0, low, 0, low.length);
         System.arraycopy(saved.high, 0, high, 0, high.length);
-        random = saved.random;
+        System.arraycopy(saved.random, 0, random, 0, 3);
     }
 
     String signature() {
-        return Arrays.toString(angles) + random + Arrays.toString(low) + Arrays.toString(high);
+        return Arrays.toString(angles) + Arrays.toString(random) + Arrays.toString(low) + Arrays.toString(high);
     }
 
     private static Vec3DFloat vec(float[] values, int i) {
@@ -43,13 +44,16 @@ final class PathStampOptions {
     }
 
     @com.github.bsideup.jabel.Desugar
-    record Transform(Mat3DFloat rotation, Vec3DFloat scale, Vec3DFloat shift) {}
+    public record Transform(Mat3DFloat rotation, Vec3DFloat scale, Vec3DFloat shift) {}
 
-    Transform sample(Mat3DFloat tangent, Vec3DInt shift, long seed) {
-        float[] values = random ? low.clone() : new float[] {0, 0, 0, 0, 0, 0, 1, 1, 1};
-        if (random) {
-            var rng = new Random(seed);
-            for (int i = 0; i < values.length; i++) values[i] += rng.nextFloat() * (high[i] - low[i]);
+    public Transform sample(Mat3DFloat tangent, Vec3DInt shift, long seed) {
+        float[] values = {0, 0, 0, 0, 0, 0, 1, 1, 1};
+        var rng = new Random(seed);
+        for (int i = 0; i < 9; i++) {
+            float t = rng.nextFloat();
+            if (!random[i / 3]) continue;
+            values[i] = low[i] + t * (high[i] - low[i]);
+            if (i >= 3 && i < 6) values[i] = Math.max(-radiusLimit, Math.min(radiusLimit, values[i]));
         }
         var a = vec(angles, 0).plus(vec(values, 0));
         var rot = tangent.mul(Mat3DFloat.fromEulerDeg(a.x(), a.y(), a.z()));
@@ -58,16 +62,37 @@ final class PathStampOptions {
 
     void render(PathToolState state) {
         for (int i = 0; i < 3; i++) slider(state, angles, i, "", -360, 360);
-        if (ImGui.checkbox(I18n.format("dimensium.path.random"), random)) {
-            state.remember();
-            random = !random;
-        }
-        if (!random) return;
-        for (int i = 0; i < 9; i++) {
-            int min = i < 3 ? -360 : i < 6 ? DimensiumConfig.pathPositionMin : DimensiumConfig.pathScaleMin;
-            int max = i < 3 ? 360 : i < 6 ? DimensiumConfig.pathPositionMax : DimensiumConfig.pathScaleMax;
-            slider(state, low, i, " min", Math.min(min, max), Math.max(min, max));
-            slider(state, high, i, " max", Math.min(min, max), Math.max(min, max));
+        renderRanges(state, Integer.MAX_VALUE);
+    }
+
+    public void renderRanges(PathToolState state, int radius) {
+        radiusLimit = state == null ? Math.min(radius, DimensiumConfig.stampOffsetLimit) : Integer.MAX_VALUE;
+        for (int group = 0; group < 3; group++) {
+            ImGui.pushID(14000 + group);
+            if (ImGui.checkbox("##enable", random[group])) {
+                if (state != null) state.remember();
+                random[group] = !random[group];
+            }
+            ImGui.sameLine();
+            if (ImGui.collapsingHeader(I18n.format("dimensium.stamp.range" + group))) {
+                ImGui.beginDisabled(!random[group]);
+                int min = group == 0
+                        ? -360
+                        : group == 1
+                                ? state == null ? -radiusLimit : DimensiumConfig.pathPositionMin
+                                : DimensiumConfig.pathScaleMin;
+                int max = group == 0
+                        ? 360
+                        : group == 1
+                                ? state == null ? radiusLimit : DimensiumConfig.pathPositionMax
+                                : DimensiumConfig.pathScaleMax;
+                for (int i = group * 3; i < group * 3 + 3; i++) {
+                    slider(state, low, i, " min", Math.min(min, max), Math.max(min, max));
+                    slider(state, high, i, " max", Math.min(min, max), Math.max(min, max));
+                }
+                ImGui.endDisabled();
+            }
+            ImGui.popID();
         }
     }
 
@@ -77,7 +102,7 @@ final class PathStampOptions {
         float[] value = {values[j]};
         String label = I18n.format(LABELS[i / 3]) + " " + "XYZ".charAt(i % 3) + suffix;
         boolean changed = EditorSlider.sliderFloat(label, value, min, max, "%.2f");
-        if (ImGui.isItemActivated()) state.remember();
+        if (state != null && ImGui.isItemActivated()) state.remember();
         if (changed) values[j] = value[0];
     }
 }

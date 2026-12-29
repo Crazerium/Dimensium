@@ -51,6 +51,15 @@ public final class TileMaterial {
     private TileMaterial() {}
 
     public static int[] orientFixture(int[] data, int code, Block block) {
+        if (code != 0 && data.length >= 4 && data[3] == SHAPE && shape(block)) {
+            int orientation = orientation(data[2]);
+            if (shapeId(data[2]) > 127) return data;
+            var tag = new NBTTagCompound();
+            tag.setByte("side", (byte) (orientation / 4));
+            tag.setByte("turn", (byte) (orientation % 4));
+            new TileTransform(TileTransform.orthogonal(code)).architecture(tag);
+            return new int[] {data[0], data[1], oriented(data[2], tag), SHAPE};
+        }
         if (code == 0
                 || block == null
                 || !LampFixture.directional(defaultTile(block.getClass().getName()))) return data;
@@ -107,7 +116,9 @@ public final class TileMaterial {
                     && nbt.hasKey("Shape", 99)
                     && shape >= 0
                     && shape < 4096) {
-                return new int[] {pos.x(), pos.y(), pos.z(), id, 0, (shape << 20) | (meta << 16) | base, SHAPE};
+                return new int[] {
+                    pos.x(), pos.y(), pos.z(), id, 0, oriented((shape << 20) | (meta << 16) | base, nbt), SHAPE
+                };
             }
         }
         return pos.toBlockOp(id, stack.getItemDamage());
@@ -131,16 +142,37 @@ public final class TileMaterial {
         if (material == null || material == Blocks.air || material.hasTileEntity((value >>> 16) & 15)) return false;
         try {
             Class<?> type = Class.forName("gcewing.architecture.common.shape.Shape");
-            Object shape = type.getMethod("forId", int.class).invoke(null, value >>> 20);
-            return shape != null && type.getField("id").getInt(shape) == (value >>> 20);
+            Object shape = type.getMethod("forId", int.class).invoke(null, shapeId(value));
+            return shape != null && type.getField("id").getInt(shape) == shapeId(value);
         } catch (ReflectiveOperationException e) {
             return false;
         }
     }
 
+    // The 1.7.10 shapes fit in seven bits. Reserve the top 23 pages for the other side/turn pairs.
+    static int orientation(int value) {
+        return Math.max(0, (value >>> 27) - 8);
+    }
+
+    static int shapeId(int value) {
+        return orientation(value) == 0 ? value >>> 20 : value >>> 20 & 127;
+    }
+
+    static int oriented(int value, NBTTagCompound tag) {
+        int side = tag.getByte("side"), turn = tag.getByte("turn");
+        if (shapeId(value) > 127 || turn < 0 || turn > 3 || side < 0 || side > 5) return value;
+        int index = 4 * side + turn;
+        return value & 0x07ffffff | (index == 0 ? 0 : (index + 8) << 27);
+    }
+
     static NBTTagCompound shapeTag(int value) {
         NBTTagCompound tag = new NBTTagCompound();
-        tag.setInteger("Shape", value >>> 20);
+        tag.setInteger("Shape", shapeId(value));
+        int index = orientation(value);
+        if (index != 0) {
+            tag.setByte("side", (byte) (index / 4));
+            tag.setByte("turn", (byte) (index % 4));
+        }
         tag.setInteger("BaseData", (value >>> 16) & 15);
         tag.setString("BaseName", Block.blockRegistry.getNameForObject(Block.getBlockById(value & 65535)));
         return tag;

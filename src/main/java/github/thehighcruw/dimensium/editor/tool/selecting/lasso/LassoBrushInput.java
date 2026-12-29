@@ -39,6 +39,15 @@ public class LassoBrushInput implements BrushInput {
     @Override
     public void onMouseClick(int button, Minecraft mc, net.minecraft.util.MovingObjectPosition hit) {
         var lasso = LassoSelectToolState.INSTANCE;
+        if (lasso.convex && button == KeyConstants.LMB) {
+            var camera = FreecamState.INSTANCE;
+            if (lasso.beginMove((int) camera.cursorX, (int) camera.cursorY)) return;
+            lasso.hull.editing = hit != null
+                            && hit.typeOfHit == net.minecraft.util.MovingObjectPosition.MovingObjectType.BLOCK
+                    ? lasso.hull.points.indexOf(Vec3DInt.from(hit.blockX, hit.blockY, hit.blockZ))
+                    : -1;
+            return;
+        }
         if (button != KeyConstants.RMB) return;
         if (lasso.convex) {
             if (hit != null && hit.typeOfHit == net.minecraft.util.MovingObjectPosition.MovingObjectType.BLOCK)

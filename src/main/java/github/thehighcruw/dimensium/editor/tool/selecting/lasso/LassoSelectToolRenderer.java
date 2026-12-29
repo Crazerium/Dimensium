@@ -11,6 +11,7 @@ import github.thehighcruw.dimensium.editor.tool.ToolRenderer;
 import github.thehighcruw.dimensium.editor.window.viewport.world.GizmoProjection;
 import github.thehighcruw.dimensium.shared.InputHandler;
 import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
+import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import imgui.ImGui;
 import net.minecraft.client.Minecraft;
@@ -29,6 +30,17 @@ public class LassoSelectToolRenderer implements ToolRenderer {
     @Override
     public void renderWorldPreview(Minecraft mc, Vec3DDouble camPos) {
         if (LassoSelectToolState.INSTANCE.convex) {
+            var lasso = LassoSelectToolState.INSTANCE;
+            if (lasso.editingPoint()) {
+                int x = (int) FreecamState.INSTANCE.cursorX, y = (int) FreecamState.INSTANCE.cursorY;
+                if (lasso.arrows.isDragging()) {
+                    var point = lasso.arrows.updateDrag(x, y);
+                    if (point != null && point.y() >= 0 && point.y() < 256)
+                        lasso.moving = Vec3DInt.floor(point.toFloat());
+                } else if (mc.renderViewEntity != null)
+                    lasso.arrows.updateHover(x, y, mc.renderViewEntity, lasso.center(), Vec3DFloat.ZERO);
+                lasso.arrows.render(lasso.center(), camPos, Vec3DFloat.ZERO);
+            }
             PROJECTION.capture(camPos);
             captured = true;
         }
@@ -37,15 +49,20 @@ public class LassoSelectToolRenderer implements ToolRenderer {
     private static void drawHull(ConvexDraft hull, float scale) {
         if (!captured) return;
         var draw = ImGui.getForegroundDrawList();
+        var moving = LassoSelectToolState.INSTANCE.moving;
         for (int i = 0; i < hull.points.size(); i++) {
             var a = hull.points.get(i);
-            var screen = PROJECTION.project(a.toDouble().plus(.5));
+            var screen = PROJECTION.project((i == hull.editing && moving != null ? moving : a)
+                    .toDouble()
+                    .plus(.5));
             if (screen == null) continue;
             float x = (float) screen.x() * scale, y = (float) screen.y() * scale;
             for (int j = 0; j < i; j++) {
                 var b = hull.points.get(j);
                 if (!hull.edge(a, b)) continue;
-                var other = PROJECTION.project(b.toDouble().plus(.5));
+                var other = PROJECTION.project((j == hull.editing && moving != null ? moving : b)
+                        .toDouble()
+                        .plus(.5));
                 if (other != null)
                     draw.addLine(x, y, (float) other.x() * scale, (float) other.y() * scale, 0xffcbec65, 2f);
             }

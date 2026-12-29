@@ -5,6 +5,7 @@
 package github.thehighcruw.dimensium.editor.tool.manipulating.move;
 
 import github.thehighcruw.dimensium.Dimensium;
+import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.DimensiumEditorMode;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardReport;
 import github.thehighcruw.dimensium.editor.handler.EditorActions;
@@ -43,6 +44,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import net.minecraft.init.Blocks;
 import net.minecraft.world.World;
 
 /**
@@ -95,6 +98,20 @@ public class MoveToolState
     }
 
     public boolean worldAxes;
+    public boolean selectionOnly;
+
+    public boolean hidingSource() {
+        return hideSource && !selectionOnly;
+    }
+
+    public Set<Long> transformedSelection() {
+        if (!selectionOnly || clipped || ghostBlocks == null || ghostBlocks.isEmpty())
+            return java.util.Collections.emptySet();
+        var result = new java.util.HashSet<Long>();
+        for (var row : ghostBlocks) result.add(SelectionState.pack(Vec3DInt.from(row[0], row[1], row[2])));
+        return result;
+    }
+
     public boolean worldScale, hideSource = true;
     public final CornerStretch corners = new CornerStretch();
 
@@ -230,7 +247,7 @@ public class MoveToolState
     }
 
     /** A capture can complete asynchronously. Start the requested transform only after the snapshot is ready. */
-    private final java.util.Set<Long> protectedCells = new java.util.HashSet<>();
+    private final Set<Long> protectedCells = new java.util.HashSet<>();
 
     public int skippedCount() {
         return protectedCells.size();
@@ -259,6 +276,12 @@ public class MoveToolState
         if (!sel.hasSelection()) return;
         computeCoM(sel);
         snapshot = new HashMap<>();
+        if (selectionOnly) {
+            var cell = new SelectionState.BlockData(Blocks.stone, 0, 0);
+            for (long key : sel.getSelectedBlocks()) snapshot.put(key, cell);
+            start(sel, transformKey);
+            return;
+        }
         var result = sel.readSelection(world, (pos, data) -> snapshot.put(SelectionState.pack(pos), data));
         if (result != SelectionState.CaptureResult.SUCCESS) {
             cancel();
@@ -303,7 +326,7 @@ public class MoveToolState
 
         final int version = snapshotVersion;
         final Map<net.minecraft.block.Block, Integer> ids = new java.util.IdentityHashMap<>();
-        final java.util.Set<Integer> linked = new java.util.HashSet<>(), solids = new java.util.HashSet<>();
+        final Set<Integer> linked = new java.util.HashSet<>(), solids = new java.util.HashSet<>();
 
         int[] operation(SelectionState.BlockData data, Vec3DInt pos, int meta) {
             int id = ids.get(data.block());
@@ -357,7 +380,7 @@ public class MoveToolState
         if (!protectedCells.isEmpty())
             for (var row : ghostBlocks)
                 if (protectedCells.contains(SelectionState.pack(Vec3DInt.from(row[0], row[1], row[2])))) return false;
-        java.util.Set<Integer> handles = new java.util.HashSet<>();
+        Set<Integer> handles = new java.util.HashSet<>();
         for (var entry : snapshot.entrySet()) {
             Vec3DInt pos = SelectionState.unpack(entry.getKey());
             var source = entry.getValue();
@@ -372,8 +395,8 @@ public class MoveToolState
     }
 
     /** Place first. Overlapping positions must have only one before/after pair for Undo. */
-    static List<int[]> plan(java.util.Set<Long> sources, List<int[]> destinations) {
-        java.util.Set<Long> remaining = new java.util.HashSet<>(sources);
+    static List<int[]> plan(Set<Long> sources, List<int[]> destinations) {
+        Set<Long> remaining = new java.util.HashSet<>(sources);
         for (int[] op : destinations) remaining.remove(SelectionState.pack(Vec3DInt.from(op[0], op[1], op[2])));
         List<int[]> ops = new ArrayList<>(destinations.size() + remaining.size());
         ops.addAll(destinations);
@@ -391,7 +414,7 @@ public class MoveToolState
     }
 
     public void updateMask() {
-        MoveRenderMask.publish(active && hideSource && snapshot != null ? snapshot.keySet() : null);
+        MoveRenderMask.publish(active && hidingSource() && snapshot != null ? snapshot.keySet() : null);
     }
 
     public void cancel() {
@@ -434,7 +457,7 @@ public class MoveToolState
                 && !clipped
                 && lastRot.equals(rot)
                 && lastScale.equals(scale)
-                && hideSource
+                && hidingSource()
                 && translatable
                 && !MirrorOrigin.MOVE.enabled()
                 && !corners.deformed();
@@ -540,7 +563,7 @@ public class MoveToolState
                 return;
             }
         }
-        translatable = hideSource && !MirrorOrigin.MOVE.enabled() && cage == null;
+        translatable = hidingSource() && !MirrorOrigin.MOVE.enabled() && cage == null;
 
         if (!plain && (double) (wMaxX - wMinX) * (wMaxY - wMinY) * (wMaxZ - wMinZ) > 32_000_000) {
             preview = null;
@@ -554,7 +577,7 @@ public class MoveToolState
         var requestedDelta = delta;
         var requestedScale = scale;
         var centerOfMass = cm;
-        boolean hide = hideSource;
+        boolean hide = hidingSource();
         var nextOrigin = Vec3DInt.from(wMinX, wMinY, wMinZ);
         var previous = preview;
         var priorOrigin = origin;
@@ -662,7 +685,9 @@ public class MoveToolState
                 result.layout = new PreviewLayout(result.proposal, nextOrigin, previous, priorOrigin, basis.solids);
             return result;
         };
-        if (active && (captured.size() > 4096 || (long) scaledW * scaledD * scaledH > 32768 && !plain)) {
+        if (active
+                && !DimensiumConfig.immediatePreviews
+                && (captured.size() > 4096 || (long) scaledW * scaledD * scaledH > 32768 && !plain)) {
             ghostBlocks = null;
             work = BAKER.submit(compute::get);
         } else publish(compute.get());
@@ -757,7 +782,7 @@ public class MoveToolState
             if (!MirrorOrigin.MOVE.expand(mirrored, null)) clipped = true;
             else {
                 ghostBlocks = mirrored.toOps();
-                preview = proposal(ghostBlocks, hideSource, snapshot);
+                preview = proposal(ghostBlocks, hidingSource(), snapshot);
             }
             layout = null;
         }

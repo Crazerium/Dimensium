@@ -4,6 +4,12 @@ All notable changes to Dimensium will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com). Run `scripts/release.sh <version>` to cut a release.
 
 ## [Unreleased]
+### Editor changes for 0.26.0
+- Ignore temporary lamp light cells in blueprints. Preserve portable settings for OpenSecurity biometric readers, Railcraft smokers and supported GregTech pipes. Add explicit partial Copy and Cut shortcuts.
+- Add selection-only transforms, edge measurements, orthographic keypad views, air shapes, editable convex points and separate history for shape adjustments.
+- Add multiple blueprint views, multi-select for Path and Stamp, usage sorting, name suggestions and random transform ranges.
+- Keep alpha in the diffuse PNG, export sign text and emissive materials, and use block textures in the generated MiEx pack.
+
 ### Editor changes for 0.25.0
 - Recover independent records from verified blueprint archives. Review missing groups in Paste, replace a group with a plain block or explicitly allow omissions in Paste, Stamp and Path.
 - Roll back failed placements in reverse order and report conflicts. Preserve flower pots and Et Futurum signs and banners.

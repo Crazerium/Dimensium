@@ -214,9 +214,12 @@ public final class CameraTarget {
             case Keyboard.KEY_NUMPAD3 -> new float[] {reverse ? -90 : 90, 0};
             case Keyboard.KEY_NUMPAD7 -> new float[] {Math.round(yaw / 90f) * 90f, reverse ? -90 : 90};
             case Keyboard.KEY_NUMPAD4, Keyboard.KEY_NUMPAD6 ->
-                new float[] {yaw + (key == Keyboard.KEY_NUMPAD4 ? -90 : 90), pitch};
+                new float[] {yaw + (key == Keyboard.KEY_NUMPAD4 ? -1 : 1) * (reverse ? 90 : 15), pitch};
             case Keyboard.KEY_NUMPAD2, Keyboard.KEY_NUMPAD8 ->
-                new float[] {yaw, Math.max(-90, Math.min(90, pitch + (key == Keyboard.KEY_NUMPAD2 ? 90 : -90)))};
+                new float[] {
+                    yaw,
+                    Math.max(-90, Math.min(90, pitch + (key == Keyboard.KEY_NUMPAD2 ? 1 : -1) * (reverse ? 90 : 15)))
+                };
             default -> null;
         };
     }
@@ -231,6 +234,11 @@ public final class CameraTarget {
             fs.orbitDist = DimensiumConfig.directionalRadius;
             fs.pivot = Vec3DDouble.from(cam.posX, cam.posY, cam.posZ)
                     .plus(FreecamUtils.cameraBasis(cam.rotationYaw, cam.rotationPitch)[0].times(fs.orbitDist));
+        }
+        if (!fs.orthographic) {
+            fs.halfHeight = (float) Math.max(1, Math.min(256, fs.orbitDist * fs.projTanHY));
+            fs.orthographic = true;
+            fs.fixedProjection = true;
         }
         cam.rotationYaw = angles[0];
         cam.rotationPitch = angles[1];

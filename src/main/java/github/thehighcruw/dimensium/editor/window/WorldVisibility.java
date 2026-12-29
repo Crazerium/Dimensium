@@ -69,7 +69,10 @@ public final class WorldVisibility extends ToggleableWindow {
                 DimensiumConfig.save();
             }
             FreecamState fs = FreecamState.INSTANCE;
-            if (toggle("ortho", fs.orthographic)) fs.orthographic = !fs.orthographic;
+            if (toggle("ortho", fs.orthographic)) {
+                fs.fixedProjection = false;
+                fs.orthographic = !fs.orthographic;
+            }
             if (fs.orthographic) {
                 float[] height = {fs.halfHeight * 2};
                 if (EditorSlider.sliderFloat(I18n.format("dimensium.visibility.height"), height, 2, 512, "%.1f"))

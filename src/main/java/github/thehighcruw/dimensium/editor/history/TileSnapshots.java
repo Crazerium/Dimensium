@@ -30,6 +30,8 @@ public final class TileSnapshots {
     static final String POTATO = "vazkii.botania.common.block.tile.TileTinyPotato";
     static final String SAWBENCH = "gcewing.architecture.common.tile.TileSawbench";
     private static final String PR_LAMP = "mrtjp.projectred.illumination.TileLamp";
+    static final String BIOMETRIC = "pcl.opensecurity.tileentity.TileEntityBiometricReader";
+    static final String SMOKER = "mods.railcraft.common.blocks.machine.alpha.TileSmoker";
     static final String ALARM = "pcl.opensecurity.tileentity.TileEntityAlarm";
     private static final String DATA = "pcl.opensecurity.tileentity.TileEntityDataBlock";
     private static final String CARPENTER = "com.carpentersblocks.tileentity.TEBase";
@@ -91,6 +93,8 @@ public final class TileSnapshots {
                     || POTATO.equals(name)
                     || SAWBENCH.equals(name)
                     || PR_LAMP.equals(name)
+                    || BIOMETRIC.equals(name)
+                    || SMOKER.equals(name)
                     || ALARM.equals(name)
                     || DATA.equals(name)
                     || MultipartTiles.isMultipart(tile.getClass())
@@ -101,7 +105,10 @@ public final class TileSnapshots {
         try {
             Object pipe = tile.getClass().getMethod("getMetaTileEntity").invoke(tile);
             return pipe != null
-                    && pipe.getClass().getName().equals("gregtech.api.metatileentity.implementations.MTECable");
+                    && switch (GregTechParts.known(pipe.getClass().getName())) {
+                        case CABLE, ITEM_PIPE, FLUID_PIPE -> true;
+                        default -> false;
+                    };
         } catch (ReflectiveOperationException e) {
             return false;
         }
@@ -164,6 +171,10 @@ public final class TileSnapshots {
                 return fields(tag, "name");
             case PR_LAMP:
                 return fields(tag, "inv", "pow");
+            case SMOKER:
+                return fields(tag, "powered");
+            case BIOMETRIC:
+                return replacing ? fields(tag, "oc:node", "eventName") : fields(tag, "eventName");
             case ALARM:
                 return fields(tag, "alarmName", "volume", "isPlayingSound");
             case DATA:
@@ -206,12 +217,7 @@ public final class TileSnapshots {
                 // Only duplicate the fixture, never owner, inventory, stored energy or active light sources.
                 return fixture(tag, replacing);
             case PIPE:
-                if (tag.getInteger("mID") <= 0) return null;
-                if (replacing) {
-                    for (Object field : tag.func_150296_c())
-                        if (field.toString().toLowerCase(java.util.Locale.ROOT).contains("cover")) return null;
-                }
-                return fields(tag, "mID", "mConnections", "mColor", "mWorks");
+                return pipeData(tag, replacing);
             default:
                 return DecorativeTiles.extract(tag);
         }
@@ -219,6 +225,29 @@ public final class TileSnapshots {
 
     // Never discard sawbench contents. A populated inventory needs the separate
     // operator-approved full machine path, including the original item and result slots.
+    static NBTTagCompound pipeData(NBTTagCompound tag, boolean replacing) {
+        if (tag.getInteger("mID") <= 0) return null;
+        // A portable copy is empty. Never overwrite a loaded pipe if undo would discard its contents.
+        if (replacing)
+            for (Object field : tag.func_150296_c()) {
+                String name = field.toString();
+                String key = name.toLowerCase(java.util.Locale.ROOT);
+                if (key.contains("cover")
+                        || key.contains("fluid")
+                        || key.contains("inventory")
+                        || key.contains("item")) {
+                    var value = tag.getTag(name);
+                    if (value instanceof NBTTagList list && list.tagCount() == 0) continue;
+                    if (value instanceof NBTTagCompound compound && compound.hasNoTags()) continue;
+                    if (tag.hasKey(name, 11)
+                            && java.util.Arrays.stream(tag.getIntArray(name)).allMatch(v -> v == 0)) continue;
+                    if (tag.hasKey(name, 99) && tag.getLong(name) == 0) continue;
+                    return null;
+                }
+            }
+        return fields(tag, "mID", "mConnections", "mColor", "mWorks");
+    }
+
     static NBTTagCompound emptySawbench(NBTTagCompound tag) {
         if (!tag.hasKey("inventory", 9)
                 || !tag.hasKey("Slots", 11)
@@ -570,7 +599,9 @@ public final class TileSnapshots {
     /** Each queued edit owns its transformed data. Undo always uses the unmodified snapshot. */
     private static boolean nativeAdapter(String type) {
         return switch (type) {
-            case BANNER,
+            case BIOMETRIC,
+                    SMOKER,
+                    BANNER,
                     WOOD_SIGN,
                     FLOWER_POT,
                     SIGN,
@@ -680,6 +711,8 @@ public final class TileSnapshots {
                     && GregTechParts.kind(live.type.substring(MachineSnapshot.PREFIX.length()))
                             == GregTechParts.Kind.LINKED_BUS) devices.source(handle);
             if (DATA.equals(live.type) || expected.data.equals(live.data)) return true;
+            if (BIOMETRIC.equals(live.type))
+                return expected.data.getString("eventName").equals(live.data.getString("eventName"));
             if (live.type.equals(MachineSnapshot.PREFIX + GridSnapshot.SECURITY)
                     || live.type.equals(MachineSnapshot.PREFIX + GridSnapshot.ACCESS)) {
                 var sanitized = (NBTTagCompound) live.data.copy();
@@ -804,7 +837,8 @@ public final class TileSnapshots {
             }
             if (before && LampFixture.directional(state.type)) lightSources.add(Vec3DInt.from(op[0], op[1], op[2]));
             // Recreate Data Blocks even on replacement so a copy cannot inherit a live OC address.
-            if (DATA.equals(state.type)) machines.add(Vec3DInt.from(op[0], op[1], op[2]));
+            if (DATA.equals(state.type) || BIOMETRIC.equals(state.type) || PIPE.equals(state.type))
+                machines.add(Vec3DInt.from(op[0], op[1], op[2]));
             NBTTagCompound tag = state.data;
             if (MultipartTiles.TYPE.equals(state.type)) {
                 if (before) return true;
@@ -845,7 +879,7 @@ public final class TileSnapshots {
                     }
                     case ARCH -> transform.architecture(tag);
                     case SAWBENCH -> rotateSawbench(tag, transform);
-                    case FLOWER_POT, POTATO, ALARM, DATA, PR_LAMP, CARPENTER -> {
+                    case BIOMETRIC, SMOKER, FLOWER_POT, POTATO, ALARM, DATA, PR_LAMP, CARPENTER -> {
                         /* no tile orientation */
                     }
                     case LampFixture.ARC -> mounts.put(op, LampFixture.rotateArc(tag, state.meta, transform));
@@ -1084,8 +1118,8 @@ public final class TileSnapshots {
             return actual.getInteger("Shape") == expected.getInteger("Shape")
                     && actual.getInteger("BaseData") == expected.getInteger("BaseData")
                     && actual.getString("BaseName").equals(expected.getString("BaseName"))
-                    && actual.getInteger("side") == 0
-                    && actual.getInteger("turn") == 0
+                    && actual.getInteger("side") == expected.getInteger("side")
+                    && actual.getInteger("turn") == expected.getInteger("turn")
                     && actual.getInteger("offsetX") == 0
                     && actual.getInteger("Disconnected") == 0
                     && actual.getString("Name2").isEmpty();
@@ -1236,7 +1270,7 @@ public final class TileSnapshots {
             throw new IllegalStateException("LittleTiles could not restore all microblocks");
         }
         if (PIPE.equals(state.type) && !supported(tile)) {
-            throw new IllegalStateException("GregTech could not restore the cable");
+            throw new IllegalStateException("GregTech could not restore the pipe or cable");
         }
         tile.markDirty();
         world.markBlockForUpdate(op[0], op[1], op[2]);

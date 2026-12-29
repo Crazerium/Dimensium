@@ -5,11 +5,13 @@
 package github.thehighcruw.dimensium.editor.history;
 
 import cpw.mods.fml.relauncher.ReflectionHelper;
+import java.awt.Color;
+import java.awt.Font;
+import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 import javax.imageio.ImageIO;
@@ -25,6 +27,25 @@ final class ObjTextures implements AutoCloseable {
 
     private final Map<String, Integer> sprites = new HashMap<>();
     private final TextureStore images;
+    private final Map<Integer, Integer> emissions = new HashMap<>();
+    private final Map<Long, Integer> lit = new HashMap<>();
+    private int emission;
+
+    void light(int value) {
+        emission = Math.max(0, Math.min(15, value));
+    }
+
+    int material(int texture) {
+        if (emission == 0 || texture == 0) return texture;
+        return lit.computeIfAbsent(((long) texture << 4) | emission, key -> {
+            int id = add(images.get(texture - 1));
+            emissions.put(id, emission);
+            var frames = animations.get("t" + texture);
+            if (frames != null) animations.put("t" + id, frames);
+            return id;
+        });
+    }
+
     private final Map<Long, int[]> blocks = new HashMap<>();
     ObjBatch batch = new ObjBatch();
     private final Map<String, int[][]> animations = new HashMap<>();
@@ -60,7 +81,13 @@ final class ObjTextures implements AutoCloseable {
             }
             return result;
         });
-        if (color >= 0) {
+        if (color < 0)
+            try {
+                color = block.getRenderColor(meta) & 0xffffff;
+            } catch (RuntimeException | LinkageError unsupported) {
+                color = -1;
+            }
+        if (color >= 0 && color != 0xffffff) {
             sides = sides.clone();
             for (int side = 0; side < sides.length; side++) sides[side] = tint(sides[side], color);
         }
@@ -68,8 +95,44 @@ final class ObjTextures implements AutoCloseable {
     }
 
     void assign(TileVisuals.Box box, int[] sides, boolean plant) {
+        if (emission != 0) {
+            sides = sides.clone();
+            for (int i = 0; i < sides.length; i++) sides[i] = material(sides[i]);
+        }
         batch.faces.put(box, sides);
         if (plant) batch.plants.add(box);
+    }
+
+    int sign(String[] text) {
+        int id = resource(new ResourceLocation("textures/entity/sign.png"));
+        if (id == 0 || text == null || java.util.Arrays.stream(text).allMatch(line -> line == null || line.isEmpty()))
+            return id;
+        return sprites.computeIfAbsent(
+                "sign:" + java.util.Arrays.toString(text), key -> add(signTexture(images.get(id - 1), text)));
+    }
+
+    static BufferedImage signTexture(BufferedImage original, String[] text) {
+        // ModelSign's front board occupies the 24 x 12 rectangle at (2,2) in a 64 x 32 sheet.
+        var image = new BufferedImage(512, 256, BufferedImage.TYPE_INT_ARGB);
+        var graphics = image.createGraphics();
+        try {
+            graphics.drawImage(original, 0, 0, 512, 256, null);
+            graphics.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            graphics.setColor(Color.BLACK);
+            graphics.setClip(16, 16, 192, 96);
+            for (int i = 0; i < Math.min(4, text.length); i++) {
+                if (text[i] == null) continue;
+                var line = text[i].replaceAll("§[0-9a-fk-orA-FK-OR]", "");
+                int size = 19;
+                do {
+                    graphics.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, size--));
+                } while (size > 5 && graphics.getFontMetrics().stringWidth(line) > 186);
+                graphics.drawString(line, 112 - graphics.getFontMetrics().stringWidth(line) / 2, 35 + i * 24);
+            }
+        } finally {
+            graphics.dispose();
+        }
+        return image;
     }
 
     int resource(ResourceLocation location) {
@@ -207,34 +270,19 @@ final class ObjTextures implements AutoCloseable {
             try (var out = Files.newBufferedWriter(root.resolve("animations.json"))) {
                 new com.google.gson.Gson().toJson(animations, out);
             }
-            try (var script = ObjTextures.class.getResourceAsStream("/assets/dimensium/export/animate.py")) {
-                if (script != null) Files.copy(script, root.resolve("animate.py"));
-            }
         }
-        var animated = new java.util.BitSet();
-        for (var sequence : animations.values()) for (var frame : sequence) animated.set(frame[0]);
+        try (var script = ObjTextures.class.getResourceAsStream("/assets/dimensium/export/animate.py")) {
+            if (script != null) Files.copy(script, root.resolve("animate.py"));
+        }
         int id = 0;
         while (id < images.size()) {
             var image = images.get(id);
             String key = "t" + (++id);
             ImageIO.write(image, "png", dir.resolve(key + ".png").toFile());
             mtl.write("newmtl " + key + "\nKd 1 1 1\nmap_Kd textures/" + key + ".png\n");
-            BufferedImage mask = null;
-            for (int y = 0; y < image.getHeight(); y++) {
-                for (int x = 0; x < image.getWidth(); x++) {
-                    int a = image.getRGB(x, y) >>> 24;
-                    if (a == 255 && (mask != null || !animated.get(id))) continue;
-                    if (mask == null) {
-                        mask = new BufferedImage(image.getWidth(), image.getHeight(), BufferedImage.TYPE_INT_RGB);
-                        Arrays.fill(
-                                ((java.awt.image.DataBufferInt) mask.getRaster().getDataBuffer()).getData(), 0xffffff);
-                    }
-                    mask.setRGB(x, y, a * 0x010101);
-                }
-            }
-            if (mask != null) {
-                ImageIO.write(mask, "png", dir.resolve(key + "_alpha.png").toFile());
-                mtl.write("map_d textures/" + key + "_alpha.png\n");
+            if (emissions.containsKey(id)) {
+                float light = emissions.get(id) / 15f;
+                mtl.write("Ke " + light + " " + light + " " + light + "\nmap_Ke textures/" + key + ".png\n");
             }
         }
     }

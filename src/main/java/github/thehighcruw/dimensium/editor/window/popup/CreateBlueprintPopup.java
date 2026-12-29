@@ -8,9 +8,11 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.editor.blueprint.Blueprint;
+import github.thehighcruw.dimensium.editor.blueprint.BlueprintFrames;
 import github.thehighcruw.dimensium.editor.blueprint.BlueprintIO;
 import github.thehighcruw.dimensium.editor.blueprint.BlueprintRegistry;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
+import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.viewport.world.ClipboardRenderer;
 import github.thehighcruw.dimensium.shared.SelectionState;
@@ -22,6 +24,8 @@ import imgui.flag.ImGuiMouseButton;
 import imgui.flag.ImGuiWindowFlags;
 import imgui.type.ImBoolean;
 import imgui.type.ImString;
+import java.io.File;
+import java.io.IOException;
 import java.nio.file.FileAlreadyExistsException;
 import java.util.ArrayList;
 import java.util.List;
@@ -33,6 +37,80 @@ public class CreateBlueprintPopup {
 
     private boolean pendingOpen = false;
     private boolean focusName;
+    private final List<byte[]> frames = new ArrayList<>();
+    private final int[] resolution = {512};
+    private final ClipboardRenderer editRenderer = new ClipboardRenderer();
+    private File editing;
+    private SelectionState previewSelection;
+
+    public void edit(File file) throws IOException {
+        var blueprint = BlueprintIO.load(file, 1000000);
+        var preview = new SelectionState();
+        var stored = BlueprintIO.previewFile(file);
+        var images =
+                stored.exists() ? BlueprintFrames.split(BlueprintIO.previewBytes(stored)) : new ArrayList<byte[]>();
+        int size = images.isEmpty() ? 512 : BlueprintFrames.size(images.get(0));
+        if (!blueprint.copyToClipboard(preview)) throw new IOException("No blocks available for preview");
+        open(editRenderer);
+        editing = file;
+        previewSelection = preview;
+        frames.addAll(images);
+        resolution[0] = size;
+        nameField.set(blueprint.name());
+        focusName = false;
+        editRenderer.resetCamera();
+    }
+
+    public void prebake() {
+        if (!open || clipRenderer == null) return;
+        clipRenderer.resolution(resolution[0]);
+        clipRenderer.maybeRebake(previewSelection);
+    }
+
+    private void frameControls() {
+        ImGui.setNextItemWidth(FORM_W);
+        ImGui.beginDisabled(!frames.isEmpty());
+        EditorSlider.sliderInt(I18n.format("dimensium.library.resolution"), resolution, 16, 1024);
+        resolution[0] = Math.max(16, Math.min(1024, resolution[0]));
+        ImGui.endDisabled();
+        if (ImGui.button(I18n.format("dimensium.library.addFrame") + " (" + frames.size() + ")")) {
+            clipRenderer.capturePng();
+            byte[] png = clipRenderer.getLatestPng();
+            if (png != null && BlueprintFrames.fits(frames, png)) {
+                frames.add(png);
+                statusMsg = null;
+            } else statusMsg = I18n.format("dimensium.library.frameLimit");
+        }
+        if (!frames.isEmpty()) {
+            ImGui.sameLine();
+            if (ImGui.button(I18n.format("dimensium.library.removeFrame"))) frames.remove(frames.size() - 1);
+        }
+        ImGui.textDisabled(I18n.format("dimensium.library.frameHint"));
+    }
+
+    private int suggestion;
+
+    private void suggestName() {
+        if (!ImGui.isItemActive() || nameField.get().isEmpty()) return;
+        var prefix = nameField.get();
+        var matches = new ArrayList<String>();
+        for (var entry : BlueprintRegistry.INSTANCE.getAll()) {
+            String candidate = entry.getValue().name();
+            if (candidate.length() > prefix.length() && candidate.regionMatches(true, 0, prefix, 0, prefix.length()))
+                matches.add(candidate);
+        }
+        if (matches.isEmpty()) return;
+        if (ImGui.isKeyPressed(ImGuiKey.DownArrow)) suggestion++;
+        if (ImGui.isKeyPressed(ImGuiKey.UpArrow)) suggestion--;
+        suggestion = Math.floorMod(suggestion, matches.size());
+        String candidate = matches.get(suggestion);
+        ImGui.textDisabled(candidate + " [" + (suggestion + 1) + "/" + matches.size() + "]  Tab");
+        if (ImGui.isKeyPressed(ImGuiKey.Tab, false)) {
+            nameField.set(candidate);
+            suggestion = 0;
+        }
+    }
+
     private boolean open = false;
     private final ImString nameField = new ImString(256);
     private final ImString tagsField = new ImString(512);
@@ -56,6 +134,10 @@ public class CreateBlueprintPopup {
         tagsField.set("");
         statusMsg = null;
         clipRenderer = renderer;
+        previewSelection = SelectionState.INSTANCE;
+        frames.clear();
+        resolution[0] = 512;
+        editing = null;
         previewAzim = 225f;
         previewElev = 28f;
         previewZoom = 1.0f;
@@ -71,6 +153,9 @@ public class CreateBlueprintPopup {
         open = false;
         pendingOpen = false;
         clipRenderer = null;
+        previewSelection = null;
+        frames.clear();
+        editing = null;
         statusMsg = null;
     }
 
@@ -98,7 +183,7 @@ public class CreateBlueprintPopup {
             }
 
             // ── Left column: thumbnail viewport ──────────────────────────────
-            int texId = clipRenderer != null ? clipRenderer.getTexture(SelectionState.INSTANCE) : -1;
+            int texId = clipRenderer != null ? clipRenderer.getTexture(previewSelection) : -1;
 
             ImVec2 thumbPos = new ImVec2();
             ImGui.getCursorScreenPos(thumbPos);
@@ -166,24 +251,29 @@ public class CreateBlueprintPopup {
 
             ImGui.beginGroup();
 
-            ImGui.text(I18n.format("dimensium.blueprint.create.name"));
-            ImGui.setNextItemWidth(FORM_W);
-            if (focusName) {
-                ImGui.setKeyboardFocusHere();
-                focusName = false;
+            if (editing != null) ImGui.textUnformatted(nameField.get());
+            else {
+                ImGui.text(I18n.format("dimensium.blueprint.create.name"));
+                ImGui.setNextItemWidth(FORM_W);
+                if (focusName) {
+                    ImGui.setKeyboardFocusHere();
+                    focusName = false;
+                }
+                if (ImGui.inputText("##bp_name", nameField)) {
+                    suggestion = 0;
+                    ImGuiManager.INSTANCE.requestGlyphs(nameField.get());
+                    statusMsg = null;
+                }
+
+                suggestName();
+                ImGui.spacing();
+
+                ImGui.text(I18n.format("dimensium.blueprint.create.tags"));
+                ImGui.setNextItemWidth(FORM_W);
+                if (ImGui.inputText("##bp_tags", tagsField)) ImGuiManager.INSTANCE.requestGlyphs(tagsField.get());
+                ImGui.textDisabled(I18n.format("dimensium.blueprint.create.tags.hint"));
             }
-            if (ImGui.inputText("##bp_name", nameField)) {
-                ImGuiManager.INSTANCE.requestGlyphs(nameField.get());
-                statusMsg = null;
-            }
-
-            ImGui.spacing();
-
-            ImGui.text(I18n.format("dimensium.blueprint.create.tags"));
-            ImGui.setNextItemWidth(FORM_W);
-            if (ImGui.inputText("##bp_tags", tagsField)) ImGuiManager.INSTANCE.requestGlyphs(tagsField.get());
-            ImGui.textDisabled(I18n.format("dimensium.blueprint.create.tags.hint"));
-
+            frameControls();
             if (statusMsg != null) {
                 ImGui.textColored(1.0f, 0.4f, 0.26f, 1.0f, statusMsg);
             }
@@ -191,7 +281,7 @@ public class CreateBlueprintPopup {
             ImGui.endGroup();
 
             // ── Suggested tag toggles ─────────────────────────────────────────
-            renderSuggestedTags(tagsField, suggestedTags);
+            if (editing == null) renderSuggestedTags(tagsField, suggestedTags);
 
             ImGui.separator();
 
@@ -228,7 +318,7 @@ public class CreateBlueprintPopup {
             focusName = true;
             return;
         }
-        SelectionState sel = SelectionState.INSTANCE;
+        SelectionState sel = previewSelection;
         if (sel.clipboard == null || sel.clipboard.isEmpty()) {
             statusMsg = I18n.format("dimensium.blueprint.create.error.noclipboard");
             return;
@@ -238,14 +328,27 @@ public class CreateBlueprintPopup {
             statusMsg = I18n.format("dimensium.blueprint.create.error.tile");
             return;
         }
-        byte[] thumbnail = null;
-        if (clipRenderer != null) {
-            clipRenderer.capturePng();
-            thumbnail = clipRenderer.getLatestPng();
+        byte[] thumbnail;
+        try {
+            if (frames.isEmpty()) {
+                clipRenderer.capturePng();
+                thumbnail = clipRenderer.getLatestPng();
+            } else thumbnail = BlueprintFrames.join(frames);
+            if (editing != null) {
+                BlueprintIO.replacePreview(editing, thumbnail);
+                BlueprintBrowserPopup.INSTANCE.refreshPreview(editing);
+                close();
+                ImGui.closeCurrentPopup();
+                return;
+            }
+        } catch (IOException failed) {
+            statusMsg = I18n.format("dimensium.blueprint.create.error.save");
+            return;
         }
 
         List<String> tags = parseTags(tagsField.get().trim());
 
+        name = BlueprintIO.availableName(BlueprintIO.getBlueprintsDir(), name);
         Blueprint bp = Blueprint.fromClipboard(name, tags, sel.clipboard, sel.clipDim, thumbnail);
 
         try {

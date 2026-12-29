@@ -112,7 +112,7 @@ public class PathToolStateTest {
         var fields = PathStampOptions.class;
         var random = fields.getDeclaredField("random");
         random.setAccessible(true);
-        random.setBoolean(path.options, true);
+        ((boolean[]) random.get(path.options))[0] = true;
         String start = path.options.signature();
         path.remember();
         for (String name : new String[] {"angles", "low", "high"}) {
@@ -120,6 +120,7 @@ public class PathToolStateTest {
             field.setAccessible(true);
             ((float[]) field.get(path.options))[1] = 37;
         }
+        ((boolean[]) random.get(path.options))[2] = true;
         path.stampSpacing = 15.5f;
         path.orientYaw = true;
         String changed = path.options.signature();
@@ -134,8 +135,21 @@ public class PathToolStateTest {
         assertTrue(path.orientYaw);
         assertEquals(15.5f, path.stampSpacing, 0f);
         path.finishPath();
-        random.setBoolean(path.options, false);
+        ((boolean[]) random.get(path.options))[0] = false;
         restore.run();
         assertEquals(changed, path.options.signature());
+    }
+
+    @Test
+    public void radiusTwoHasDistinctRoundAndSquareCrossSections() {
+        int round = 0, square = 0;
+        for (int x = -2; x <= 2; x++)
+            for (int y = -2; y <= 2; y++) {
+                if (PathMath.inside(x, y, 0, 2, false)) round++;
+                if (PathMath.inside(x, y, 0, 2, true)) square++;
+            }
+        assertEquals(13, round);
+        assertEquals(25, square);
+        assertFalse(PathMath.inside(1.5f, 1.5f, 0, 2, false));
     }
 }

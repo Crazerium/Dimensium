@@ -8,6 +8,7 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.blueprint.BlueprintMaterials;
+import github.thehighcruw.dimensium.editor.blueprint.BlueprintUsage;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardBlock;
 import github.thehighcruw.dimensium.editor.handler.RemoteSelection;
 import github.thehighcruw.dimensium.editor.history.TileMaterial;
@@ -96,7 +97,8 @@ public final class StampBrushInput implements BrushInput {
         strokeSet.clear();
         strokePositions.clear();
         if (instances.isEmpty()) return true;
-        List<int[]> ops = buildOps(instances, state, true);
+        var usage = new BlueprintUsage.Batch();
+        List<int[]> ops = buildOps(instances, state, true, usage);
         if (!approximate
                 && !DimensiumConfig.approximateTiles
                 && ops.stream().anyMatch(TileTransform::requiresApproval)) {
@@ -121,7 +123,9 @@ public final class StampBrushInput implements BrushInput {
                     StatusBar.INSTANCE.showMessage("dimensium.work.filtered");
                     return;
                 }
+                var accepted = usage.accepted(rows, DimensiumConfig.countStampOnce);
                 BlockSender.sendPlacement(rows, "Stamp", ok -> {
+                    if (ok) accepted.run();
                     if (!ok) StatusBar.INSTANCE.showMessage("dimensium.stamp.missing");
                 });
             });
@@ -152,15 +156,17 @@ public final class StampBrushInput implements BrushInput {
             dragPreview = null;
             return;
         }
-        dragPreview = ChangeProposal.fromBlockList(buildOps(instances, state, false));
+        dragPreview = ChangeProposal.fromBlockList(buildOps(instances, state, false, null));
     }
 
-    private List<int[]> buildOps(List<StampInstance> instances, StampToolState state, boolean placing) {
+    private List<int[]> buildOps(
+            List<StampInstance> instances, StampToolState state, boolean placing, BlueprintUsage.Batch usage) {
         List<int[]> ops = new ArrayList<>();
         int group = 0;
         var resolved = new java.util.IdentityHashMap<StampEntry, List<ClipboardBlock>>();
         for (StampInstance inst : instances) {
             group++;
+            int start = ops.size();
             StampEntry entry = state.blueprints.get(inst.entryIdx);
 
             if (entry.isPipeline()) {
@@ -207,6 +213,7 @@ public final class StampBrushInput implements BrushInput {
                     if (turn != null) meta = BlockMetaRotator.rotateOrKeep(material, meta, turn);
                     ops.add(worldPos.toBlockOp(id, meta));
                 }
+                if (usage != null) mark(usage, ops, start, group);
                 group = context.lastGroup();
                 continue;
             }
@@ -219,8 +226,10 @@ public final class StampBrushInput implements BrushInput {
             }
             Vec3DInt dim = entry.blueprint.clipDim();
 
-            boolean rotated = inst.yaw != 0f;
-            Mat3DFloat R = rotated ? ShapeMath.buildRotationMatrix(0f, inst.yaw, 0f) : null;
+            var transformOptions = state.options.sample(Mat3DFloat.IDENTITY, Vec3DInt.ZERO, inst.locationSeed);
+            Mat3DFloat R = ShapeMath.buildRotationMatrix(0f, inst.yaw, 0f).mul(transformOptions.rotation());
+            var scale = transformOptions.scale();
+            var translation = transformOptions.shift();
             Vec3DFloat center = dim.toFloat().divide(2f);
             int transform = -1;
 
@@ -231,13 +240,9 @@ public final class StampBrushInput implements BrushInput {
                 if (inst.flipY) ly = (dim.y() - 1) - ly;
                 if (inst.flipZ) lz = (dim.z() - 1) - lz;
 
-                Vec3DInt worldPos;
-                if (rotated) {
-                    Vec3DFloat local = Vec3DFloat.from(lx, ly, lz).plus(0.5f).minus(center);
-                    worldPos = inst.anchor.plus(Vec3DInt.floor(R.mul(local).plus(center)));
-                } else {
-                    worldPos = inst.anchor.plus(lx, ly, lz);
-                }
+                var local = Vec3DFloat.from(lx, ly, lz).plus(0.5f).minus(center);
+                Vec3DInt worldPos = inst.anchor.plus(
+                        Vec3DInt.floor(R.mul(local.times(scale)).plus(center).plus(translation)));
 
                 if (worldPos.y() < 0 || worldPos.y() > 255 || !ChangeProposal.withinSelection(worldPos)) continue;
                 if (!placing && state.keepExisting) {
@@ -250,7 +255,9 @@ public final class StampBrushInput implements BrushInput {
                 if (o.handle() != 0 || o.kind() != 0) {
                     if (transform < 0)
                         transform = TileTransform.stamp(
-                                R, Vec3DFloat.from(inst.flipX ? -1 : 1, inst.flipY ? -1 : 1, inst.flipZ ? -1 : 1));
+                                R,
+                                scale.times(Vec3DFloat.from(
+                                        inst.flipX ? -1 : 1, inst.flipY ? -1 : 1, inst.flipZ ? -1 : 1)));
                     if (o.kind() != 0) {
                         ops.add(TileMaterial.operation(
                                 worldPos,
@@ -270,13 +277,24 @@ public final class StampBrushInput implements BrushInput {
                     continue;
                 }
                 int meta = o.meta();
-                if (inst.flipX) meta = BlockMetaMirror.mirrorX(blk, meta);
-                if (inst.flipY) meta = BlockMetaMirror.mirrorY(blk, meta);
-                if (inst.flipZ) meta = BlockMetaMirror.mirrorZ(blk, meta);
-                if (rotated) meta = BlockMetaRotator.rotate(blk, meta, R);
+                if (inst.flipX != (scale.x() < 0)) meta = BlockMetaMirror.mirrorX(blk, meta);
+                if (inst.flipY != (scale.y() < 0)) meta = BlockMetaMirror.mirrorY(blk, meta);
+                if (inst.flipZ != (scale.z() < 0)) meta = BlockMetaMirror.mirrorZ(blk, meta);
+                meta = BlockMetaRotator.rotateOrKeep(blk, meta, R);
                 ops.add(worldPos.toBlockOp(Block.getIdFromBlock(blk), meta));
+            }
+            if (usage != null) {
+                usage.begin(group, entry.usageName);
+                mark(usage, ops, start, group);
             }
         }
         return ops;
+    }
+
+    private static void mark(BlueprintUsage.Batch usage, List<int[]> ops, int start, int group) {
+        for (int i = start; i < ops.size(); i++) {
+            var op = ops.get(i);
+            usage.mark(group, ChangeProposal.packKey(op[0], op[1], op[2]));
+        }
     }
 }

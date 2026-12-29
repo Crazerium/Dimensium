@@ -57,6 +57,10 @@ public class SelectionWindow extends ToggleableWindow {
 
         if (visible && pOpen.get()) {
             SelectionState sel = SelectionState.INSTANCE;
+            if (ImGui.checkbox(I18n.format("dimensium.select.measurements"), DimensiumConfig.showMeasurements)) {
+                DimensiumConfig.showMeasurements = !DimensiumConfig.showMeasurements;
+                DimensiumConfig.save();
+            }
             boolean hasSel = sel.hasSelection();
             var paste = ClipboardPlacementState.INSTANCE;
             float w = ImGui.getContentRegionAvailX();

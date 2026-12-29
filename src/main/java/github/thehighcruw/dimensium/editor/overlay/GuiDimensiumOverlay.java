@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.overlay;
 
 import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.DimensiumEditorMode;
+import github.thehighcruw.dimensium.editor.blueprint.BlueprintUsage;
 import github.thehighcruw.dimensium.editor.freecam.CameraTarget;
 import github.thehighcruw.dimensium.editor.freecam.FreecamState;
 import github.thehighcruw.dimensium.editor.handler.ExtrudeHelper;
@@ -33,6 +34,7 @@ import github.thehighcruw.dimensium.editor.tool.selecting.MoveSelectionState;
 import github.thehighcruw.dimensium.editor.tool.selecting.SelectedBlockState;
 import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
 import github.thehighcruw.dimensium.editor.tool.selecting.box.BoxSelectToolState;
+import github.thehighcruw.dimensium.editor.tool.selecting.lasso.LassoSelectToolState;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.tool.state.MirrorOrigin;
 import github.thehighcruw.dimensium.editor.tool.state.PaletteTiles;
@@ -247,6 +249,7 @@ public final class GuiDimensiumOverlay {
     }
 
     public static void handleRelease(int button) {
+        if (button == KeyConstants.LMB && LassoSelectToolState.INSTANCE.releasePoint()) return;
         var pivot = TransformPivot.editing();
         if (button == KeyConstants.LMB && pivot != null && pivot.arrows.isDragging()) {
             pivot.stopPicking();
@@ -425,6 +428,17 @@ public final class GuiDimensiumOverlay {
                 || ms.submittedVersion == sel.renderVersion) return;
         ms.rebuildIfNeeded();
         if (ms.whenReady(() -> confirmMove(approximate))) return;
+        if (ms.selectionOnly) {
+            var destination = ms.transformedSelection();
+            if (destination.isEmpty()) {
+                StatusBar.INSTANCE.showMessage("dimensium.move.invalid");
+                return;
+            }
+            ms.cancel();
+            sel.applyOp(destination, BooleanOp.REPLACE);
+            DimensiumEditorMode.INSTANCE.selectTool(DimensiumEditorMode.initialTool());
+            return;
+        }
         if (!ms.validMove(Minecraft.getMinecraft().theWorld, approximate || DimensiumConfig.approximateTiles)) {
             StatusBar.INSTANCE.showMessage("dimensium.move.invalid");
             return;
@@ -481,7 +495,14 @@ public final class GuiDimensiumOverlay {
         ShapeToolState toolState = ShapeToolState.INSTANCE;
         SelectedBlockState sbs = SelectedBlockState.INSTANCE;
         if (sbs.selectedIsAir) {
-            StatusBar.INSTANCE.showMessage("dimensium.ui.shape.no_material");
+            var volume = ps.preview;
+            if (volume == null || volume.proposed.isEmpty()) return;
+            RemoteSelection.filterDestinations(volume.toOps(), false, rows -> {
+                if (!ps.active || ps.preview != volume || !sbs.selectedIsAir || rows.isEmpty()) return;
+                BlockSender.sendPlacement(rows, I18n.format("dimensium.action.erase"), success -> {
+                    if (success && ps.preview == volume) ps.cancel();
+                });
+            });
             return;
         }
 
@@ -589,7 +610,7 @@ public final class GuiDimensiumOverlay {
         ClipboardPlacementState cps = ClipboardPlacementState.INSTANCE;
         if (!cps.active || cps.submitting()) return;
         if (cps.whenReady(() -> confirmClipboardPlacement(approximate))) return;
-        if (cps.missingTiles > 0 && (!cps.allowPartial || cps.offsets.isEmpty())) {
+        if (cps.missingTiles > 0 && (!cps.allowPartial && !approximate || cps.offsets.isEmpty())) {
             StatusBar.INSTANCE.showMessage(
                     cps.offsets.isEmpty() ? "dimensium.clipboard.empty" : "dimensium.clipboard.missingTiles",
                     cps.missingTiles);
@@ -612,9 +633,9 @@ public final class GuiDimensiumOverlay {
         boolean protect = cps.protectTiles;
         var selection = SelectionState.INSTANCE;
         int clipboardVersion = selection.clipboardVersion;
-        RemoteSelection.filterDestinations(placing, false, protect, filtered -> {
+        RemoteSelection.filterDestinations(placing, false, protect, true, filtered -> {
             if (!cps.active
-                    || cps.missingTiles > 0 && !cps.allowPartial
+                    || cps.missingTiles > 0 && !cps.allowPartial && !approximate
                     || cps.preparing()
                     || cps.preview != preview
                     || protect != cps.protectTiles
@@ -634,7 +655,9 @@ public final class GuiDimensiumOverlay {
             }
             if (!cps.beginSubmit(preview)) return;
             var select = DimensiumConfig.selectOnPaste ? BlockSender.selectAfter(false) : null;
+            var source = selection.blueprintSource();
             BlockSender.sendPlacement(filtered, I18n.format("dimensium.action.paste"), success -> {
+                if (success) BlueprintUsage.record(source);
                 if (!cps.finishSubmit(preview, success)) return;
                 if (select != null) select.accept(0, filtered);
                 cps.cancel();
@@ -705,6 +728,10 @@ public final class GuiDimensiumOverlay {
                                             .index(sel.firstTile)
                                     : null;
                     if (index != null) index.keepComplete(filtered);
+                    for (var bp : pts.otherBlueprints) {
+                        var extra = bp.placementGroups();
+                        if (extra != null) extra.keepComplete(filtered);
+                    }
                 } catch (java.io.IOException | IllegalArgumentException invalid) {
                     StatusBar.INSTANCE.showMessage("dimensium.work.tile_archive");
                     return;
@@ -714,10 +741,12 @@ public final class GuiDimensiumOverlay {
                 return;
             }
             if (pts.fillMode == PathToolState.PathFillMode.STAMP) {
+                var usage = pts.usage.accepted(filtered, DimensiumConfig.countPathOnce);
                 pts.pendingStamp = p;
                 BlockSender.sendPathPlacement(filtered, pathAction, (tx, done) -> {
                     if (pts.pendingStamp == p) pts.pendingStamp = null;
                     if (!done) return;
+                    usage.run();
                     ClientEditHistory.INSTANCE.rememberPath(tx, restore);
                     if (p == pts.preview) pts.finishPath();
                 });

@@ -5,6 +5,7 @@
 package github.thehighcruw.dimensium.editor.tool.state;
 
 import github.thehighcruw.dimensium.Dimensium;
+import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.blueprint.BlueprintMaterials;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardBlock;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardReport;
@@ -362,6 +363,7 @@ public class ClipboardPlacementState
         firstHandle = sel.firstTile;
         report.merge(sel.clipboardReport());
         refreshOmissions();
+        allowPartial = DimensiumConfig.partialBlueprints;
         missingTiles = report.missing() + report.reset();
     }
 
@@ -379,7 +381,7 @@ public class ClipboardPlacementState
             if (BlueprintMaterials.rejected(o.handle())) report.add(o.registryName(), o.meta(), o.offset(), false);
             else kept.add(o);
         if (kept.size() == offsets.size()) return;
-        allowPartial = false;
+        allowPartial = DimensiumConfig.partialBlueprints;
         missingTiles = report.missing() + report.reset();
         offsets = kept;
         source = null;
@@ -397,7 +399,7 @@ public class ClipboardPlacementState
 
     private void startBlocks(List<ClipboardBlock> blocks, Vec3DInt size, Vec3DInt pos, World world, boolean image) {
         pending = null;
-        allowPartial = false;
+        allowPartial = DimensiumConfig.partialBlueprints;
         protectTiles = false;
         missingTiles = 0;
         report = new ClipboardReport();
@@ -431,9 +433,13 @@ public class ClipboardPlacementState
         List<ClipboardBlock> supported = null;
         for (int i = 0; i < blocks.size(); i++) {
             var row = blocks.get(i);
+            if (TileMaterial.auxiliaryLight(row.registryName())) {
+                if (supported == null) supported = new ArrayList<>(blocks.subList(0, i));
+                continue;
+            }
             if (row.kind() == 0 && row.snapshot() == 0) {
                 Block b = Block.getBlockFromName(row.registryName());
-                if (b == null || b.hasTileEntity(row.meta() & 15) || TileMaterial.auxiliaryLight(row.registryName())) {
+                if (b == null || b.hasTileEntity(row.meta() & 15)) {
                     if (supported == null) supported = new ArrayList<>(blocks.subList(0, i));
                     boolean empty = TileMaterial.recoverable(b, row.meta());
                     report.add(row.registryName(), row.meta(), row.offset(), empty);
@@ -497,6 +503,7 @@ public class ClipboardPlacementState
             source = new PasteBake.Source(offsets, clipDim);
         var request = new PasteBake(source, anchor, scale, rot);
         if (background
+                && !DimensiumConfig.immediatePreviews
                 && (offsets.size() > 4096
                         || preview != null && preview.proposed.size() > 4096
                         || offsets.size() * Math.abs(scale.x() * scale.y() * scale.z()) > 4096)) {

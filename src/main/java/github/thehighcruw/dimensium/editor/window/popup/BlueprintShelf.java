@@ -38,6 +38,8 @@ public final class BlueprintShelf extends ToggleableWindow {
     private final Set<String> cloud = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
     private final Set<String> closed = new LinkedHashSet<>();
     private final Map<String, List<Map.Entry<File, Blueprint>>> folders = new TreeMap<>();
+    private final Map<File, Blueprint> metadata = new java.util.HashMap<>();
+    private String request;
     private long revision = -1, nextRefresh;
 
     private BlueprintShelf() {
@@ -67,6 +69,8 @@ public final class BlueprintShelf extends ToggleableWindow {
             renderSearch();
             BlueprintBrowserPopup.INSTANCE.prepareThumbnails();
             renderTree();
+            BlueprintBrowserPopup.INSTANCE.dialogs(request);
+            request = null;
             transfers.renderActions(this::load);
         }
         ImGui.end();
@@ -83,6 +87,7 @@ public final class BlueprintShelf extends ToggleableWindow {
         if (revision == registry.revision()) return;
         revision = registry.revision();
         folders.clear();
+        metadata.clear();
         cloud.clear();
         var root = dir.toPath().toAbsolutePath().normalize();
         var entries = registry.getAll();
@@ -94,6 +99,7 @@ public final class BlueprintShelf extends ToggleableWindow {
                     .toString();
             folders.computeIfAbsent(folder, ignored -> new ArrayList<>()).add(entry);
             cloud.addAll(entry.getValue().tags());
+            metadata.put(entry.getKey(), entry.getValue());
             ImGuiManager.INSTANCE.requestGlyphs(folder + entry.getValue().name());
         }
         selected.retainAll(present);
@@ -169,19 +175,22 @@ public final class BlueprintShelf extends ToggleableWindow {
         for (int i = 0; i < files.size(); i++) {
             if (i % count != 0) ImGui.sameLine(0, BlueprintTransfers.GAP);
             var file = files.get(i);
+            var meta = metadata.get(file);
+            String title = meta == null ? file.getName().replaceFirst("\\.(dbp\\.png|dblueprint)$", "") : meta.name();
             float x = ImGui.getCursorScreenPosX(), y = ImGui.getCursorScreenPosY();
             ImGui.invisibleButton("##shelf" + i, size, size);
             if (!ImGui.isItemVisible()) continue;
             var draw = ImGui.getWindowDrawList();
             draw.addRectFilled(x, y, x + size, y + size, 0xff272534);
-            int texture = BlueprintBrowserPopup.INSTANCE.thumbnail(file);
+            int texture = BlueprintBrowserPopup.INSTANCE.thumbnail(file, x, size);
             if (texture != -1) draw.addImage(texture, x + 2, y + 2, x + size - 2, y + size - 2);
             else {
                 draw.pushClipRect(x + 2, y, x + size - 2, y + size, true);
-                draw.addText(x + 4, y + size / 2 - ImGui.getTextLineHeight() / 2, 0xffcccccc, file.getName());
+                draw.addText(x + 4, y + size / 2 - ImGui.getTextLineHeight() / 2, 0xffcccccc, title);
                 draw.popClipRect();
             }
-            if (ImGui.isItemHovered()) ImGui.setTooltip(file.getName());
+            if (ImGui.isItemHovered()) ImGui.setTooltip(title);
+            if (meta != null) request = BlueprintBrowserPopup.INSTANCE.context(file, meta, request);
             if (ImGui.isItemClicked()) {
                 transfers.select(file, InputHandler.isCtrlDown());
                 if (ImGui.isMouseDoubleClicked(0)) load();

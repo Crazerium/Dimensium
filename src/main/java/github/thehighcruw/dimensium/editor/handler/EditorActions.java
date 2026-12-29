@@ -20,6 +20,7 @@ import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.tool.Tool;
 import github.thehighcruw.dimensium.editor.tool.creating.modelling.ModellingToolState;
 import github.thehighcruw.dimensium.editor.tool.creating.path.PathToolState;
+import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapePlacementState;
 import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
 import github.thehighcruw.dimensium.editor.tool.selecting.BooleanOp;
 import github.thehighcruw.dimensium.editor.tool.selecting.SelectedBlockState;
@@ -60,6 +61,9 @@ public final class EditorActions {
                     : null;
         ClipboardPlacementState preview = ClipboardPlacementState.INSTANCE;
         if (preview.active) return preview.stepName(preview.currentStep() + (forward ? 1 : 0));
+        var shape = ShapePlacementState.INSTANCE;
+        if (shape.active)
+            return (forward ? shape.index() < shape.steps() : shape.index() > 0) ? I18n.format(Tool.SHAPE.label) : null;
         var move = MoveToolState.INSTANCE;
         if (move.active && move.history.steps() > 0) return move.stepName(move.history.current() + (forward ? 1 : 0));
         if (editingLasso())
@@ -81,6 +85,10 @@ public final class EditorActions {
             }
             if (!StackPlacement.INSTANCE.canReplay()) return;
             StackPlacement.INSTANCE.cancel();
+        }
+        if (!ClipboardPlacementState.INSTANCE.active && ShapePlacementState.INSTANCE.active) {
+            ShapePlacementState.INSTANCE.step(false);
+            return;
         }
         if (!ClipboardPlacementState.INSTANCE.active && MoveToolState.INSTANCE.step(false)) return;
         if (editingLasso()) {
@@ -127,6 +135,10 @@ public final class EditorActions {
             }
             if (!StackPlacement.INSTANCE.canReplay()) return;
             StackPlacement.INSTANCE.cancel();
+        }
+        if (!ClipboardPlacementState.INSTANCE.active && ShapePlacementState.INSTANCE.active) {
+            ShapePlacementState.INSTANCE.step(true);
+            return;
         }
         if (!ClipboardPlacementState.INSTANCE.active && MoveToolState.INSTANCE.step(true)) return;
         if (editingLasso()) {
@@ -197,6 +209,10 @@ public final class EditorActions {
 
     private static boolean copy(boolean cutting) {
         if (!prepareCopySelection()) return false;
+        if (DimensiumConfig.forceErase) {
+            if (!RemoteSelection.copyAvailable(cutting)) StatusBar.INSTANCE.showMessage("dimensium.remote.failed");
+            return false;
+        }
         SelectionState sel = SelectionState.INSTANCE;
         var result = sel.captureFromWorld(Minecraft.getMinecraft().theWorld);
         if (result != SelectionState.CaptureResult.SUCCESS) {

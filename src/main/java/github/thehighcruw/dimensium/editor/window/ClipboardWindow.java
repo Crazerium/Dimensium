@@ -56,11 +56,39 @@ public class ClipboardWindow extends ToggleableWindow {
 
     /** Rebake clipboard FBO after ImGui has rendered. Also handles deferred PNG capture for blueprints. */
     public void prebake() {
-        clipRenderer.maybeRebake(SelectionState.INSTANCE);
+        if (!CreateBlueprintPopup.INSTANCE.isOpen()) {
+            clipRenderer.resolution(512);
+            clipRenderer.maybeRebake(SelectionState.INSTANCE);
+        }
         if (pendingBlueprintOpen) {
             pendingBlueprintOpen = false;
             clipRenderer.resetCamera();
             CreateBlueprintPopup.INSTANCE.open(clipRenderer);
+        }
+        CreateBlueprintPopup.INSTANCE.prebake();
+    }
+
+    public static void placementOptions(ClipboardPlacementState preview) {
+        var mirror = preview.pivot.controls(preview.scale);
+        if (!mirror.equals(preview.scale)) {
+            preview.resize(mirror);
+            preview.recordPose();
+        }
+        ImBoolean worldAxes = new ImBoolean(preview.worldAxes);
+        if (ImGui.checkbox(I18n.format("dimensium.preview.world_axes"), worldAxes)) preview.worldAxes = worldAxes.get();
+        ImBoolean rotate = new ImBoolean(preview.worldRotation);
+        if (ImGui.checkbox(I18n.format("dimensium.preview.world_rotation"), rotate))
+            preview.worldRotation = rotate.get();
+        ImBoolean select = new ImBoolean(DimensiumConfig.selectOnPaste);
+        if (ImGui.checkbox(I18n.format("dimensium.settings.general.selectOnPaste"), select))
+            DimensiumConfig.selectOnPaste = select.get();
+        ImBoolean snap = new ImBoolean(preview.snapToGround);
+        if (ImGui.checkbox(I18n.format("dimensium.preview.snap_ground"), snap)) {
+            preview.snapToGround = snap.get();
+            if (preview.snapToGround) {
+                preview.dropToGround(Minecraft.getMinecraft().theWorld);
+                preview.recordPose();
+            }
         }
     }
 
@@ -136,28 +164,7 @@ public class ClipboardWindow extends ToggleableWindow {
                     if (ImGui.checkbox(I18n.format("dimensium.clipboard.partial"), preview.allowPartial))
                         preview.allowPartial = !preview.allowPartial;
                 }
-                var mirror = preview.pivot.controls(preview.scale);
-                if (!mirror.equals(preview.scale)) {
-                    preview.resize(mirror);
-                    preview.recordPose();
-                }
-                ImBoolean worldAxes = new ImBoolean(preview.worldAxes);
-                if (ImGui.checkbox(I18n.format("dimensium.preview.world_axes"), worldAxes))
-                    preview.worldAxes = worldAxes.get();
-                ImBoolean rotate = new ImBoolean(preview.worldRotation);
-                if (ImGui.checkbox(I18n.format("dimensium.preview.world_rotation"), rotate))
-                    preview.worldRotation = rotate.get();
-                ImBoolean select = new ImBoolean(DimensiumConfig.selectOnPaste);
-                if (ImGui.checkbox(I18n.format("dimensium.settings.general.selectOnPaste"), select))
-                    DimensiumConfig.selectOnPaste = select.get();
-                ImBoolean snap = new ImBoolean(preview.snapToGround);
-                if (ImGui.checkbox(I18n.format("dimensium.preview.snap_ground"), snap)) {
-                    preview.snapToGround = snap.get();
-                    if (preview.snapToGround) {
-                        preview.dropToGround(Minecraft.getMinecraft().theWorld);
-                        preview.recordPose();
-                    }
-                }
+                placementOptions(preview);
                 SidebarAction.CANCEL.button(w);
                 ImGui.separator();
             }

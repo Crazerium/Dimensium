@@ -7,8 +7,13 @@ package github.thehighcruw.dimensium.editor.tool.utility.ruler;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.editor.tool.ToolRenderer;
+import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapeMath;
+import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
+import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
+import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.window.viewport.world.BrushPreviewRenderer;
 import github.thehighcruw.dimensium.editor.window.viewport.world.GizmoProjection;
+import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Mat3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
 import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
@@ -92,15 +97,82 @@ public class RulerToolRenderer implements ToolRenderer {
             double distance = to.minus(from).toDouble().length();
             String label =
                     distance == (int) distance ? Integer.toString((int) distance) : String.format("%.2f", distance);
-            float scale = (float) Math.max(0.008, mid.length() * 0.0022);
-            GL11.glPushMatrix();
-            GL11.glTranslated(mid.x(), mid.y(), mid.z());
-            GL11.glRotatef(-mc.renderViewEntity.rotationYaw, 0, 1, 0);
-            GL11.glRotatef(mc.renderViewEntity.rotationPitch, 1, 0, 0);
-            GL11.glScalef(-scale, -scale, scale);
-            mc.fontRenderer.drawStringWithShadow(label, -mc.fontRenderer.getStringWidth(label) / 2, -11, 0xFFDE60);
-            GL11.glPopMatrix();
+            label(mc, mid, label);
         }
+    }
+
+    public static void measure(Minecraft mc, SelectionState sel, Vec3DDouble eye) {
+        var stack = StackPlacement.INSTANCE;
+        var paste = ClipboardPlacementState.INSTANCE;
+        var move = MoveToolState.INSTANCE;
+        boolean box = sel.boxConfirmed || sel.pendingPos1;
+        if (!sel.hasSelection() && !box && !paste.active) return;
+        Vec3DInt origin = paste.active ? paste.anchor : box ? sel.pendingPos.min(sel.pendingPos2) : sel.min();
+        Vec3DInt size = paste.active
+                ? paste.clipDim
+                : box
+                        ? sel.pendingPos.minus(sel.pendingPos2).abs().plus(1)
+                        : sel.max().minus(sel.min()).plus(1);
+        var factor = paste.active ? paste.scale : move.active ? move.scale : null;
+
+        boolean extending = stack.active() && stack.expanding();
+        var initial = size;
+        if (extending) {
+            origin = sel.min().plus(stack.lowerOffset());
+            size = stack.previewSize();
+        }
+        GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_CURRENT_BIT | GL11.GL_DEPTH_BUFFER_BIT);
+        try {
+            GL11.glDisable(GL11.GL_DEPTH_TEST);
+            GL11.glDepthMask(false);
+            GL11.glEnable(GL11.GL_TEXTURE_2D);
+            for (int axis = 0; axis < 3; axis++) {
+                int length = size.get(axis), delta = length - initial.get(axis);
+                if (length <= 1 && delta == 0 && factor == null) continue;
+                String name = "XYZ".substring(axis, axis + 1) + " " + length;
+                if (extending && delta != 0) name += " (" + (delta > 0 ? "+" : "") + delta + ")";
+                if (factor != null)
+                    name += " ×"
+                            + String.format(
+                                    java.util.Locale.ROOT,
+                                    "%.2f",
+                                    axis == 0 ? factor.x() : axis == 1 ? factor.y() : factor.z());
+                for (int i = 0; i < 4; i++) {
+                    double[] off = {0, 0, 0};
+                    off[axis] = length * .5;
+                    for (int j = 1; j < 3; j++) {
+                        int side = (axis + j) % 3;
+                        if ((i & (1 << (j - 1))) != 0) off[side] = size.get(side);
+                    }
+                    var point = origin.toDouble().plus(Vec3DDouble.from(off[0], off[1], off[2]));
+                    if (paste.active) {
+                        var rotation = ShapeMath.buildRotationMatrix(paste.rot.x(), paste.rot.y(), paste.rot.z());
+                        var local = Vec3DFloat.from((float) off[0], (float) off[1], (float) off[2])
+                                .minus(size.toFloat().times(.5f));
+                        point = paste.center()
+                                .plus(rotation.mul(local.times(paste.scale.abs()))
+                                        .toDouble());
+                    } else if (move.active && !extending) {
+                        var mid = move.corners.edgeCenter(axis, i);
+                        if (mid != null) point = mid;
+                    }
+                    label(mc, point.minus(eye), name);
+                }
+            }
+        } finally {
+            GL11.glPopAttrib();
+        }
+    }
+
+    private static void label(Minecraft mc, Vec3DDouble mid, String label) {
+        float scale = (float) Math.max(0.012, mid.length() * 0.0033);
+        GL11.glPushMatrix();
+        GL11.glTranslated(mid.x(), mid.y(), mid.z());
+        GL11.glRotatef(-mc.renderViewEntity.rotationYaw, 0, 1, 0);
+        GL11.glRotatef(mc.renderViewEntity.rotationPitch, 1, 0, 0);
+        GL11.glScalef(-scale, -scale, scale);
+        mc.fontRenderer.drawStringWithShadow(label, -mc.fontRenderer.getStringWidth(label) / 2, -11, 0xFFDE60);
+        GL11.glPopMatrix();
     }
 
     @Override

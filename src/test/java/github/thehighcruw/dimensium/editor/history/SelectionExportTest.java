@@ -70,9 +70,17 @@ public class SelectionExportTest {
         var temp = java.nio.file.Files.createTempDirectory("portable");
         try {
             var export = new MiExExport();
+            var batch = new ObjBatch();
+            Files.createDirectory(temp.resolve("textures"));
+            var image = new BufferedImage(2, 2, BufferedImage.TYPE_INT_ARGB);
+            image.setRGB(1, 0, 0x80432112);
+            javax.imageio.ImageIO.write(
+                    image, "png", temp.resolve("textures/t1.png").toFile());
             var box = new TileVisuals.Box(0, 0, 0, 16, 8, 2, "", 0, 0xff0000);
+            batch.faces.put(box, new int[] {0, 1, 0, 1, 0, 1});
             for (int i = 0; i < 2; i++)
                 export.add(
+                        batch,
                         i,
                         32,
                         0,
@@ -89,6 +97,15 @@ public class SelectionExportTest {
             try (var zip =
                     new java.util.zip.ZipFile(temp.resolve("Dimensium-MiEx.zip").toFile())) {
                 assertTrue(zip.getEntry("pack.mcmeta") != null);
+                assertTrue(zip.getEntry("data/dimensium/worldgen/biome/biome_854.json") != null);
+                assertTrue(zip.getEntry("assets/dimensium/models/block/part_1.json") != null);
+                assertTrue(zip.getEntry("assets/dimensium/textures/block/t1.png") != null);
+                try (var in = zip.getInputStream(zip.getEntry("translation/minecraft/java/biome_ids.json"))) {
+                    assertTrue(new String(
+                                    com.google.common.io.ByteStreams.toByteArray(in),
+                                    java.nio.charset.StandardCharsets.UTF_8)
+                            .contains("dimensium:biome_854"));
+                }
                 assertTrue(zip.getEntry("translation/minecraft/java/block_ids.json") != null);
             }
             var region = new net.minecraft.world.chunk.storage.RegionFile(
@@ -106,22 +123,13 @@ public class SelectionExportTest {
                 region.close();
             }
             assertTrue(java.nio.file.Files.exists(temp.resolve("world/level.dat")));
-            assertTrue(java.nio.file.Files.exists(
-                    temp.resolve("Dimensium-MiEx/data/dimensium/worldgen/biome/biome_854.json")));
-            assertTrue(new String(
-                            java.nio.file.Files.readAllBytes(
-                                    temp.resolve("Dimensium-MiEx/translation/minecraft/java/biome_ids.json")),
-                            java.nio.charset.StandardCharsets.UTF_8)
-                    .contains("dimensium:biome_854"));
+            assertTrue(!Files.exists(temp.resolve("Dimensium-MiEx")));
             assertEquals(
                     "[[0,0,854],[1,0,854]]",
                     new String(
                             java.nio.file.Files.readAllBytes(temp.resolve("extended-biomes.json")),
                             java.nio.charset.StandardCharsets.UTF_8));
-            assertTrue(java.nio.file.Files.exists(
-                    temp.resolve("Dimensium-MiEx/assets/dimensium/models/block/part_1.json")));
-            assertTrue(java.nio.file.Files.exists(
-                    temp.resolve("Dimensium-MiEx/translation/minecraft/java/block_ids.json")));
+
             assertTrue(new String(
                             java.nio.file.Files.readAllBytes(temp.resolve("variants.json")),
                             java.nio.charset.StandardCharsets.UTF_8)
@@ -170,7 +178,8 @@ public class SelectionExportTest {
             textures.write(temp, mtl);
             SelectionExport.write(java.util.Collections.singletonList(box), obj, mtl, textures);
             assertTrue(mtl.toString().contains("map_Kd textures/t1.png"));
-            assertTrue(mtl.toString().contains("map_d textures/t1_alpha.png"));
+            assertTrue(!mtl.toString().contains("map_d"));
+            assertTrue(!Files.exists(temp.resolve("textures/t1_alpha.png")));
             assertEquals(
                     0xff123456,
                     javax.imageio.ImageIO.read(temp.resolve("textures/t1.png").toFile())
@@ -229,12 +238,7 @@ public class SelectionExportTest {
                     Files.readAllBytes(temp.resolve("animations.json")), java.nio.charset.StandardCharsets.UTF_8);
             assertTrue(data.contains("\"t2\":[[2,3],[1,2]]"));
             assertTrue(Files.isRegularFile(temp.resolve("animate.py")));
-            assertEquals(
-                    0xffffff,
-                    javax.imageio.ImageIO.read(temp.resolve("textures/t1_alpha.png")
-                                            .toFile())
-                                    .getRGB(0, 0)
-                            & 0xffffff);
+            assertTrue(!Files.exists(temp.resolve("textures/t1_alpha.png")));
             assertEquals(
                     0x80204080,
                     javax.imageio.ImageIO.read(
@@ -322,5 +326,20 @@ public class SelectionExportTest {
         assertEquals(0, ObjModels.polygon(face, description, 15).texture);
         face.vertices[0].x = Float.NaN;
         assertTrue(ObjModels.polygon(face, description, 15) == null);
+    }
+
+    @Test
+    public void signTextOnlyChangesFrontOfACopy() {
+        var original = new java.awt.image.BufferedImage(64, 32, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        var written = ObjTextures.signTexture(original, new String[] {"Тест", "Hello", "", "123"});
+        int ink = 0;
+        for (int y = 0; y < written.getHeight(); y++)
+            for (int x = 0; x < written.getWidth(); x++)
+                if (written.getRGB(x, y) != 0) {
+                    assertTrue(x >= 16 && x < 208 && y >= 16 && y < 112);
+                    ink++;
+                }
+        assertTrue(ink > 0);
+        assertEquals(0, original.getRGB(12, 6));
     }
 }

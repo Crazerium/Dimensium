@@ -29,6 +29,20 @@ import org.lwjgl.util.glu.GLU;
 public class ClipboardRenderer {
 
     public static final int TEX_SIZE = 512;
+    private int textureSize = TEX_SIZE;
+    private int depthId = -1;
+
+    public void resolution(int size) {
+        if (size == textureSize) return;
+        if (fboId != -1) EXTFramebufferObject.glDeleteFramebuffersEXT(fboId);
+        if (depthId != -1) EXTFramebufferObject.glDeleteRenderbuffersEXT(depthId);
+        if (texId != -1) GL11.glDeleteTextures(texId);
+        if (whiteLightmap != -1) GL11.glDeleteTextures(whiteLightmap);
+        texId = depthId = fboId = whiteLightmap = -1;
+        fboFailed = false;
+        lastVersion = -2;
+        textureSize = size;
+    }
 
     private int fboId = -1;
     private int texId = -1;
@@ -49,6 +63,7 @@ public class ClipboardRenderer {
     }
 
     public void resetCamera() {
+        lastVersion = -2;
         this.previewAzim = 225f;
         this.previewElev = 28f;
         this.previewZoom = 1.0f;
@@ -90,15 +105,15 @@ public class ClipboardRenderer {
             GL11.glBindTexture(GL11.GL_TEXTURE_2D, 0);
             fboId = EXTFramebufferObject.glGenFramebuffersEXT();
             texId = GL11.glGenTextures();
-            int depthId = EXTFramebufferObject.glGenRenderbuffersEXT();
+            depthId = EXTFramebufferObject.glGenRenderbuffersEXT();
 
             GL11.glBindTexture(GL11.GL_TEXTURE_2D, texId);
             GL11.glTexImage2D(
                     GL11.GL_TEXTURE_2D,
                     0,
                     GL11.GL_RGBA8,
-                    TEX_SIZE,
-                    TEX_SIZE,
+                    textureSize,
+                    textureSize,
                     0,
                     GL11.GL_RGBA,
                     GL11.GL_UNSIGNED_BYTE,
@@ -109,7 +124,7 @@ public class ClipboardRenderer {
 
             EXTFramebufferObject.glBindRenderbufferEXT(EXTFramebufferObject.GL_RENDERBUFFER_EXT, depthId);
             EXTFramebufferObject.glRenderbufferStorageEXT(
-                    EXTFramebufferObject.GL_RENDERBUFFER_EXT, GL14.GL_DEPTH_COMPONENT24, TEX_SIZE, TEX_SIZE);
+                    EXTFramebufferObject.GL_RENDERBUFFER_EXT, GL14.GL_DEPTH_COMPONENT24, textureSize, textureSize);
             EXTFramebufferObject.glBindRenderbufferEXT(EXTFramebufferObject.GL_RENDERBUFFER_EXT, 0);
 
             EXTFramebufferObject.glBindFramebufferEXT(EXTFramebufferObject.GL_FRAMEBUFFER_EXT, fboId);
@@ -159,7 +174,7 @@ public class ClipboardRenderer {
         try {
             // Bind FBO and set viewport
             EXTFramebufferObject.glBindFramebufferEXT(EXTFramebufferObject.GL_FRAMEBUFFER_EXT, fboId);
-            GL11.glViewport(0, 0, TEX_SIZE, TEX_SIZE);
+            GL11.glViewport(0, 0, textureSize, textureSize);
 
             GL11.glClearColor(0.05f, 0.05f, 0.07f, 1f);
             GL11.glClear(GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT);
@@ -262,6 +277,7 @@ public class ClipboardRenderer {
      * (e.g. blueprint creation), never every frame or on every copy.
      */
     public void capturePng() {
+        latestPng = null;
         if (fboId == -1 || fboFailed) return;
         int previous = GL11.glGetInteger(EXTFramebufferObject.GL_FRAMEBUFFER_BINDING_EXT);
         try {
@@ -274,20 +290,20 @@ public class ClipboardRenderer {
 
     private byte[] readPixelsAsPng() {
         try {
-            ByteBuffer buf = ByteBuffer.allocateDirect(TEX_SIZE * TEX_SIZE * 4);
-            GL11.glReadPixels(0, 0, TEX_SIZE, TEX_SIZE, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, buf);
-            int[] pixels = new int[TEX_SIZE * TEX_SIZE];
-            for (int y = 0; y < TEX_SIZE; y++) {
-                for (int x = 0; x < TEX_SIZE; x++) {
+            ByteBuffer buf = ByteBuffer.allocateDirect(textureSize * textureSize * 4);
+            GL11.glReadPixels(0, 0, textureSize, textureSize, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, buf);
+            int[] pixels = new int[textureSize * textureSize];
+            for (int y = 0; y < textureSize; y++) {
+                for (int x = 0; x < textureSize; x++) {
                     int r = buf.get() & 0xFF;
                     int g = buf.get() & 0xFF;
                     int b = buf.get() & 0xFF;
                     int a = buf.get() & 0xFF;
-                    pixels[(TEX_SIZE - 1 - y) * TEX_SIZE + x] = (a << 24) | (r << 16) | (g << 8) | b;
+                    pixels[(textureSize - 1 - y) * textureSize + x] = (a << 24) | (r << 16) | (g << 8) | b;
                 }
             }
-            BufferedImage img = new BufferedImage(TEX_SIZE, TEX_SIZE, BufferedImage.TYPE_INT_ARGB);
-            img.setRGB(0, 0, TEX_SIZE, TEX_SIZE, pixels, 0, TEX_SIZE);
+            BufferedImage img = new BufferedImage(textureSize, textureSize, BufferedImage.TYPE_INT_ARGB);
+            img.setRGB(0, 0, textureSize, textureSize, pixels, 0, textureSize);
             ByteArrayOutputStream baos = new ByteArrayOutputStream();
             ImageIO.write(img, "PNG", baos);
             return baos.toByteArray();

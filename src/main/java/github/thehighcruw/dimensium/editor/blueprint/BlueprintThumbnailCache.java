@@ -48,9 +48,13 @@ public class BlueprintThumbnailCache {
     @Desugar
     private record DecodedImage(int w, int h, ByteBuffer buf) {}
 
-    private final Map<File, Integer> cache = new LinkedHashMap<>(MAX_ENTRIES, 0.75f, true) {
+    @Desugar
+    private record Key(File file, int frame) {}
 
-        protected boolean removeEldestEntry(Map.Entry<File, Integer> eldest) {
+    private final Map<File, Integer> counts = new ConcurrentHashMap<>();
+    private final Map<Key, Integer> cache = new LinkedHashMap<>(MAX_ENTRIES, 0.75f, true) {
+
+        protected boolean removeEldestEntry(Map.Entry<Key, Integer> eldest) {
             if (size() > MAX_ENTRIES) {
                 GL11.glDeleteTextures(eldest.getValue());
                 return true;
@@ -59,14 +63,28 @@ public class BlueprintThumbnailCache {
         }
     };
 
-    private final Set<File> pending = ConcurrentHashMap.newKeySet();
-    private final Map<File, DecodedImage> ready = new ConcurrentHashMap<>();
+    private final Set<Key> pending = ConcurrentHashMap.newKeySet();
+    private final Map<Key, DecodedImage> ready = new ConcurrentHashMap<>();
 
     /**
      * Returns GL texture ID for the blueprint file, or -1 while loading / unavailable.
      * Reads the sidecar PNG (blueprintFile + ".png") lazily on a background thread.
      */
-    public int get(File blueprintFile) {
+    public int get(File file) {
+        return get(new Key(file, 0));
+    }
+
+    public int hover(File file, float fraction) {
+        int count = counts.getOrDefault(file, 1);
+        int frame = Math.max(0, Math.min(count - 1, (int) (fraction * count)));
+        if (frame > 0) {
+            int chosen = get(new Key(file, frame));
+            if (chosen != -1) return chosen;
+        }
+        return get(file);
+    }
+
+    private int get(Key blueprintFile) {
         Integer cached = cache.get(blueprintFile);
         if (cached != null) return cached;
 
@@ -80,8 +98,14 @@ public class BlueprintThumbnailCache {
         if (!pending.add(blueprintFile)) return -1;
 
         DECODE_POOL.submit(() -> {
-            DecodedImage img = decode(BlueprintIO.previewFile(blueprintFile));
-            if (img != null) ready.put(blueprintFile, img);
+            DecodedImage img = decode(blueprintFile);
+            if (img != null) {
+                if (ready.size() >= 32) {
+                    var oldest = ready.keySet().iterator();
+                    if (oldest.hasNext()) ready.remove(oldest.next());
+                }
+                ready.put(blueprintFile, img);
+            }
             pending.remove(blueprintFile);
         });
         return -1;
@@ -89,16 +113,22 @@ public class BlueprintThumbnailCache {
 
     /** Removes the cached texture for a single file so it can be re-loaded or skipped after deletion. */
     public void invalidate(File blueprintFile) {
-        Integer texId = cache.remove(blueprintFile);
-        if (texId != null) GL11.glDeleteTextures(texId);
-        pending.remove(blueprintFile);
-        ready.remove(blueprintFile);
+        counts.remove(blueprintFile);
+        cache.entrySet().removeIf(entry -> {
+            if (!entry.getKey().file().equals(blueprintFile)) return false;
+            GL11.glDeleteTextures(entry.getValue());
+            return true;
+        });
+        ready.keySet().removeIf(key -> key.file().equals(blueprintFile));
     }
 
-    private static DecodedImage decode(File sidecar) {
+    private DecodedImage decode(Key key) {
+        File sidecar = BlueprintIO.previewFile(key.file());
         if (!sidecar.exists()) return null;
         try {
-            byte[] bytes = BlueprintIO.previewBytes(sidecar);
+            var frames = BlueprintFrames.split(BlueprintIO.previewBytes(sidecar));
+            if (frames.size() > 1) counts.put(key.file(), frames.size());
+            byte[] bytes = frames.get(key.frame());
             BufferedImage img = ImageIO.read(new ByteArrayInputStream(bytes));
             if (img == null) return null;
             int w = img.getWidth(), h = img.getHeight();

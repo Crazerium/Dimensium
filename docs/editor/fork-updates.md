@@ -32,6 +32,30 @@ title: Fork updates
 | 0.23.0 | Partial Copy and fixture recovery, section-based previews, part inspection and streaming OBJ export. |
 | 0.24.0 | Partial Cut and Move, destination protection, background Paste transforms and additional OBJ geometry. |
 | 0.25.0 | Placement recovery, manual substitutions, distant preview simplification and larger textured exports. |
+| 0.26.0 | Selection-only transforms, partial copy shortcuts, multi-view blueprints, Path and Stamp variants and textured MiEx exports. |
+
+## Changes in 0.26.0
+
+### Copy and placement
+
+- Use Ctrl+Shift+C or Ctrl+Shift+X to copy or cut the recoverable part of a selection. Unsupported blocks stay in place. Check the omission report before pasting. Ctrl+Enter accepts omissions for a single placement. Settings also offers a persistent option. The setting for approximate transforms is separate.
+- Temporary Galacticraft bright air and FloodLights phantom light are skipped. The lamp recreates these cells. A blueprint without the original machine data cannot recover that data from the block name.
+- OpenSecurity readers keep the event name, smokers keep the powered state and supported GregTech pipes keep connections and colour. A portable pipe copy excludes contents and covers. Test in a copy of the world before moving machines.
+- In Move, enable **Transform selection only** to adjust the selected cells without changing the world. Enable measurements in Selection to see dimensions. During Paste, the transform controls also appear in Tool Options.
+- Keypad views in Blender mode use orthographic projection. Turn by 15 degrees with 2, 4, 6 or 8, or hold Ctrl for 90 degrees. Scroll to leave automatic orthographic projection. A manually enabled orthographic camera keeps its regular zoom.
+- Immediate preview updates can stall the client on large selections. Background preparation remains the default.
+
+### Blueprints and brushes
+
+- Drag the preview to rotate, scroll to zoom and add a view. Hover across a thumbnail to see the sequence. Right-click a blueprint to edit its frames. Frames share one resolution from 16 to 1024 pixels. Remove all frames to change resolution. The complete preview must fit within 16 MiB.
+- Use the arrow keys and Tab for name completion. Duplicate names receive a numeric suffix. Sort by date, name, bounding volume or usage within each folder.
+- Ctrl-click several blueprints and choose **Add selected blueprints** in Stamp or Path. Path spaces different variants according to their size. Random transformations have separate ranges per axis. Use the square cross section for rectangular paths.
+- Usage counts are local. Each instance with surviving cells counts after the server accepts the operation. Settings can count each blueprint once per stroke or path instead.
+- In convex Lasso, left-click a point's block to select the point and drag an arrow to reposition it. Right-click adds a point or replaces the selected point.
+
+### Export
+
+The diffuse PNG includes its alpha channel. After importing OBJ into Blender, run the exported `animate.py` to link alpha and play animated sprites. The MiEx resource pack is delivered as a ZIP. Custom tile renderers and resource-pack-specific connected textures may still differ from the game.
 
 ## Changes in 0.25.0
 

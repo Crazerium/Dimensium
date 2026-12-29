@@ -12,6 +12,7 @@ import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.overlay.MenuBar;
 import github.thehighcruw.dimensium.editor.tool.Tool;
 import github.thehighcruw.dimensium.editor.tool.ToolSection;
+import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.imgui.ToggleableWindow;
 import imgui.ImGui;
@@ -53,23 +54,31 @@ public class ToolOptionsWindow extends ToggleableWindow {
             return;
         }
 
-        Tool tool = DimensiumEditorMode.INSTANCE.getSelectedTool();
-        if (BrushLimits.TOOLS.contains(tool)) {
-            if (ImGui.checkbox(
-                    I18n.format("dimensium.settings.general.limitBrushToSelection"), BrushLimits.restricted())) {
-                if (!DimensiumConfig.limitBrushToSelection) {
-                    String disabled = "";
-                    for (Tool t : BrushLimits.TOOLS) if (t != tool) disabled = BrushLimits.toggle(disabled, t);
-                    DimensiumConfig.unrestrictedBrushes = disabled;
-                    DimensiumConfig.limitBrushToSelection = true;
-                } else
-                    DimensiumConfig.unrestrictedBrushes = BrushLimits.toggle(DimensiumConfig.unrestrictedBrushes, tool);
-                DimensiumConfig.save();
+        if (ClipboardPlacementState.INSTANCE.active) {
+            ImGui.pushID("pasteTransform");
+            ImGui.text(I18n.format("dimensium.ui.section.move"));
+            ClipboardWindow.placementOptions(ClipboardPlacementState.INSTANCE);
+            ImGui.popID();
+        } else {
+            Tool tool = DimensiumEditorMode.INSTANCE.getSelectedTool();
+            if (BrushLimits.TOOLS.contains(tool)) {
+                if (ImGui.checkbox(
+                        I18n.format("dimensium.settings.general.limitBrushToSelection"), BrushLimits.restricted())) {
+                    if (!DimensiumConfig.limitBrushToSelection) {
+                        String disabled = "";
+                        for (Tool t : BrushLimits.TOOLS) if (t != tool) disabled = BrushLimits.toggle(disabled, t);
+                        DimensiumConfig.unrestrictedBrushes = disabled;
+                        DimensiumConfig.limitBrushToSelection = true;
+                    } else
+                        DimensiumConfig.unrestrictedBrushes =
+                                BrushLimits.toggle(DimensiumConfig.unrestrictedBrushes, tool);
+                    DimensiumConfig.save();
+                }
             }
-        }
-        ToolSection section = toolWindow.sectionMap.get(tool);
-        if (section != null) {
-            section.render();
+            ToolSection section = toolWindow.sectionMap.get(tool);
+            if (section != null) {
+                section.render();
+            }
         }
 
         ImGui.end();

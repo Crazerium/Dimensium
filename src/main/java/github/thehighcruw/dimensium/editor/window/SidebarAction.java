@@ -15,6 +15,7 @@ import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.overlay.ViewState;
 import github.thehighcruw.dimensium.editor.tool.Tool;
 import github.thehighcruw.dimensium.editor.tool.creating.path.PathToolState;
+import github.thehighcruw.dimensium.editor.tool.mask.ToolMaskRegistry;
 import github.thehighcruw.dimensium.editor.tool.selecting.BooleanOp;
 import github.thehighcruw.dimensium.editor.tool.selecting.MoveSelectionState;
 import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
@@ -78,7 +79,7 @@ public enum SidebarAction {
                         && !ClipboardPlacementState.INSTANCE.active;
             case STACK, EXTEND -> StackPlacement.INSTANCE.available();
             case CLEAR ->
-                !StackPlacement.INSTANCE.active() && (sel.hasSelection() || sel.boxConfirmed || sel.pendingPos1);
+                !StackPlacement.INSTANCE.active() && !sel.pendingPos1 && (sel.hasSelection() || sel.boxConfirmed);
             case LOAD_CUT -> ClientEditHistory.INSTANCE.hasLastCut();
             case CANCEL -> ClipboardPlacementState.INSTANCE.active;
             case CANCEL_WORK -> EditorWork.active() || ClientEditHistory.INSTANCE.canCancel();
@@ -144,9 +145,30 @@ public enum SidebarAction {
 
     public void button(float width) {
         ImGui.beginDisabled(!available());
-        if (ImGui.button(I18n.format(label) + "##" + name(), width, 0)) run();
+        boolean masked =
+                switch (this) {
+                    case STACK,
+                            FILL_DIALOG,
+                            NEAREST,
+                            REPLACE,
+                            TYPE_REPLACE,
+                            AUTOSHADE,
+                            DRAIN,
+                            GRAVITY,
+                            UPDATES,
+                            HOLLOW,
+                            GAPS,
+                            COLOUR -> true;
+                    default -> false;
+                };
+        if (ImGui.button((masked ? operator(label) : I18n.format(label)) + "##" + name(), width, 0)) run();
         ImGui.endDisabled();
         SettingsModal.INSTANCE.bindingHint(label);
+    }
+
+    public static String operator(String key) {
+        return I18n.format(key)
+                + (ToolMaskRegistry.INSTANCE.getActiveMask() == null ? "" : I18n.format("dimensium.op.masked"));
     }
 
     public boolean shortcutEnabled() {

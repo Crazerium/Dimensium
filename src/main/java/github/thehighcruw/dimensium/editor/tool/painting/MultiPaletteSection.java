@@ -92,7 +92,7 @@ public class MultiPaletteSection {
         }
 
         if (ImGui.button(I18n.format("dimensium.ui.palette.add") + "##pal_add")) {
-            OverlayRenderer.picker.open(picked -> {
+            OverlayRenderer.picker.openPalette(picked -> {
                 if (picked == null) return;
                 ps.palette.add(picked);
                 ps.setWeight(ps.palette.size() - 1, 50);

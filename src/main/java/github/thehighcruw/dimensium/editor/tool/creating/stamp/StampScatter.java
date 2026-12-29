@@ -62,6 +62,10 @@ public class StampScatter {
         for (StampEntry e : state.blueprints) weightSum += Math.max(0f, e.chance);
         if (weightSum <= 0f) return result;
 
+        if (state.scatter && state.minSpacingPct > 0) {
+            stroke = new ArrayList<>(stroke);
+            java.util.Collections.shuffle(stroke, new Random(toolSeed));
+        }
         for (Vec3DInt pos : stroke) {
             long locationSeed = mixLocationSeed(toolSeed, pos.x(), pos.z());
             Random locationRng = new Random(locationSeed);

@@ -60,6 +60,17 @@ public class BlueprintIO {
         return dir;
     }
 
+    public static String availableName(File dir, String requested) {
+        String candidate = requested;
+        for (int suffix = 1; ; suffix++) {
+            var legacy = blueprintFile(dir, candidate, false);
+            if (!legacy.exists()
+                    && !blueprintFile(dir, candidate, true).exists()
+                    && !sidecarFor(legacy).exists()) return candidate;
+            candidate = requested + "-" + suffix;
+        }
+    }
+
     public static void save(Blueprint bp, File dir) throws IOException {
         String name = bp.name().isEmpty() ? "blueprint" : bp.name();
         boolean embedded = BlueprintPng.usable(bp.thumbnailPng());
@@ -332,6 +343,28 @@ public class BlueprintIO {
 
     public static boolean isBlueprint(String name) {
         return name.endsWith(".dblueprint") || name.endsWith(BlueprintPng.EXTENSION);
+    }
+
+    public static void replacePreview(File file, byte[] png) throws IOException {
+        if (!BlueprintPng.usable(png)) throw new IOException("Invalid preview");
+        Path target = previewFile(file).toPath().toAbsolutePath();
+        var temp = Files.createTempFile(target.getParent(), "frames-", ".tmp");
+        try {
+            if (BlueprintPng.embedded(file)) {
+                try (var input = BlueprintPng.open(file, true);
+                        var out = Files.newOutputStream(temp)) {
+                    ByteStreams.copy(input, out);
+                }
+                BlueprintPng.wrap(temp, png);
+            } else Files.write(temp, png);
+            try {
+                Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException ex) {
+                Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            Files.deleteIfExists(temp);
+        }
     }
 
     public static File previewFile(File file) {

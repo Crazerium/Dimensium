@@ -712,13 +712,14 @@ public class OverlayRenderer {
     // Draw with ImGui's foreground layer, above popup dimming and independent of the last GL viewport or scissor.
     private void renderCursor(float cx, float cy, int scale) {
         ImDrawList draw = ImGui.getForegroundDrawList();
+        int color = picker.pickingWorld() ? 0xff209aff : MagicSelectToolState.INSTANCE.picking ? 0xffffb024 : -1;
         float radius = 7f * scale;
         int shadow = ImGui.colorConvertFloat4ToU32(0, 0, 0, 0.75f);
         draw.addLine(cx - radius, cy, cx + radius, cy, shadow, 3f);
         draw.addLine(cx, cy - radius, cx, cy + radius, shadow, 3f);
-        draw.addLine(cx - radius, cy, cx + radius, cy, -1, 1.4f);
-        draw.addLine(cx, cy - radius, cx, cy + radius, -1, 1.4f);
-        draw.addCircleFilled(cx, cy, 1.4f * scale, -1);
+        draw.addLine(cx - radius, cy, cx + radius, cy, color, 1.4f);
+        draw.addLine(cx, cy - radius, cx, cy + radius, color, 1.4f);
+        draw.addCircleFilled(cx, cy, 1.4f * scale, color);
     }
 
     private static boolean defaultLayoutApplied = false;

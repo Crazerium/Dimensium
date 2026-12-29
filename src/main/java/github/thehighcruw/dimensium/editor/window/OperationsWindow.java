@@ -80,11 +80,17 @@ public class OperationsWindow extends ToggleableWindow {
                 DimensiumConfig.stackConfirmRelease = auto.get();
                 DimensiumConfig.save();
             }
-            ImBoolean select = new ImBoolean(DimensiumConfig.selectOnStack);
+            if (ImGui.checkbox(I18n.format("dimensium.stack.deselect"), DimensiumConfig.deselectAfterStack)) {
+                DimensiumConfig.deselectAfterStack = !DimensiumConfig.deselectAfterStack;
+                DimensiumConfig.save();
+            }
+            ImGui.beginDisabled(DimensiumConfig.deselectAfterStack);
+            ImBoolean select = new ImBoolean(DimensiumConfig.selectOnStack && !DimensiumConfig.deselectAfterStack);
             if (ImGui.checkbox(I18n.format("dimensium.settings.general.selectOnStack"), select)) {
                 DimensiumConfig.selectOnStack = select.get();
                 DimensiumConfig.save();
             }
+            ImGui.endDisabled();
         } else {
             if (ImGui.checkbox(
                     I18n.format("dimensium.settings.general.expandOnRelease"), DimensiumConfig.expandOnRelease)) {
@@ -129,13 +135,13 @@ public class OperationsWindow extends ToggleableWindow {
 
             ImGui.beginDisabled(!hasSel || stack.active());
 
-            if (ImGui.button(I18n.format("dimensium.ui.op.delete"), w, 0)) {
+            if (ImGui.button(SidebarAction.operator("dimensium.ui.op.delete"), w, 0)) {
                 EditorActions.erase();
             }
             if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.settings.forceErase.hint"));
             SettingsModal.INSTANCE.bindingHint("dimensium.settings.keybind.erase");
             ImGui.separator();
-            if (ImGui.button(I18n.format("dimensium.ui.op.fill"), w, 0)) EditorActions.fillActive();
+            if (ImGui.button(SidebarAction.operator("dimensium.ui.op.fill"), w, 0)) EditorActions.fillActive();
             SettingsModal.INSTANCE.bindingHint("dimensium.settings.keybind.fill");
             SidebarAction.FILL_DIALOG.button(w);
             SidebarAction.NEAREST.button(w);

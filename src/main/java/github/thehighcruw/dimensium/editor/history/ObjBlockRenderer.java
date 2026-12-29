@@ -140,7 +140,8 @@ final class ObjBlockRenderer {
         try {
 
             var renderer = new RenderBlocks(world);
-            renderer.renderAllFaces = true;
+            renderer.renderAllFaces = !(block instanceof net.minecraft.block.BlockGlass
+                    || block.getMaterial() == net.minecraft.block.material.Material.glass);
             var tess = TessellatorManager.startCapturingAndGet();
             try {
                 boolean ok;
@@ -193,7 +194,7 @@ final class ObjBlockRenderer {
                                     1 - (q.getTexV(i) - sprite.getMinV()) / (sprite.getMaxV() - sprite.getMinV());
                         }
                     }
-                    out.add(new ObjBatch.Polygon("blocks", texture, data));
+                    out.add(new ObjBatch.Polygon("blocks", textures.material(texture), data));
                 }
                 captured = hasTexture;
                 return captured;

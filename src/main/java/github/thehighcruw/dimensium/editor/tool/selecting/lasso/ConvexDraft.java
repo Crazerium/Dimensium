@@ -36,6 +36,10 @@ final class ConvexDraft {
         editing = -1;
     }
 
+    int steps(boolean forward) {
+        return (forward ? redo : undo).size();
+    }
+
     boolean hasStep(boolean forward) {
         return !(forward ? redo : undo).isEmpty();
     }

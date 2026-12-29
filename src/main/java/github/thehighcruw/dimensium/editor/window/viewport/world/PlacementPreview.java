@@ -4,6 +4,7 @@
  */
 package github.thehighcruw.dimensium.editor.window.viewport.world;
 
+import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.history.TileMaterial;
 import github.thehighcruw.dimensium.editor.history.TileVisuals;
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMask;
@@ -331,7 +332,7 @@ final class PlacementPreview {
                 GL11.glCallList(loaded);
                 continue;
             }
-            if (built && System.nanoTime() >= deadline) continue;
+            if (!DimensiumConfig.immediatePreviews && built && System.nanoTime() >= deadline) continue;
             while (cells + s.positions.size() > MAX_CACHED_CELLS || resident.size() >= MAX_LISTS) {
                 var it = resident.entrySet().iterator();
                 var victim = it.next();

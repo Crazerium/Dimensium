@@ -188,4 +188,24 @@ public class TileSnapshotsTest {
                 }
             }
     }
+
+    @Test
+    public void pipeCopyKeepsConnectionsAndCannotOverwriteContentsOrCovers() {
+        var tag = new NBTTagCompound();
+        assertNull(TileSnapshots.pipeData(tag, false));
+        tag.setShort("mID", (short) 330);
+        tag.setByte("mConnections", (byte) 35);
+        tag.setInteger("mColor", 6);
+        tag.setInteger("mFluidAmount", 500);
+        var payload = TileSnapshots.pipeData(tag, false);
+        assertEquals(35, payload.getByte("mConnections"));
+        assertEquals(6, payload.getInteger("mColor"));
+        assertFalse(payload.hasKey("mFluidAmount"));
+        assertNull(TileSnapshots.pipeData(tag, true));
+        tag.removeTag("mFluidAmount");
+        tag.setIntArray("mCoverSides", new int[6]);
+        assertNotNull(TileSnapshots.pipeData(tag, true));
+        tag.setIntArray("mCoverSides", new int[] {0, 0, 0, 4, 0, 0});
+        assertNull(TileSnapshots.pipeData(tag, true));
+    }
 }

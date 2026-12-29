@@ -4,13 +4,16 @@
  */
 package github.thehighcruw.dimensium.editor.tool.creating.path;
 
-import github.thehighcruw.dimensium.DimensiumConfig;
+import github.thehighcruw.dimensium.editor.blueprint.BlueprintMaterials;
+import github.thehighcruw.dimensium.editor.blueprint.BlueprintUsage;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardBlock;
 import github.thehighcruw.dimensium.editor.history.TileMaterial;
 import github.thehighcruw.dimensium.editor.history.TileTransform;
+import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.tool.creating.modelling.ModellingMath;
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapeMath;
 import github.thehighcruw.dimensium.editor.tool.state.PaletteState;
+import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Mat3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
 import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
@@ -64,7 +67,8 @@ public class PathMath {
                             case CATENARY -> densify(catenarySegment(a, b, state.catenarySlack));
                         };
 
-                for (SplinePoint pos : centerline) {
+                for (int idx = 0; idx < centerline.size(); idx++) {
+                    var pos = centerline.get(idx);
                     int cx = blockCoord(pos.x(), state.curveType);
                     int cy = blockCoord(pos.y(), state.curveType);
                     int cz = blockCoord(pos.z(), state.curveType);
@@ -83,7 +87,9 @@ public class PathMath {
                                 r,
                                 material,
                                 activeBlock,
-                                state.interpSeed);
+                                state.interpSeed,
+                                state.square,
+                                options(state, centerline, idx, seg).rotation());
                 }
             }
         }
@@ -143,7 +149,9 @@ public class PathMath {
                         r,
                         material,
                         activeBlock,
-                        state.interpSeed);
+                        state.interpSeed,
+                        state.square,
+                        options(state, positions, i, segIdx).rotation());
         }
     }
 
@@ -406,22 +414,21 @@ public class PathMath {
             float radius,
             PathToolState.PathPoint point,
             ItemStack activeBlock,
-            long seed) {
+            long seed,
+            boolean square,
+            Mat3DFloat rotation) {
         PaletteState palette = point.palette;
         int[] bm = palette == null ? TileMaterial.data(point.block != null ? point.block : activeBlock) : null;
         if (palette == null && bm == null) return;
         if (radius <= 0f) {
             if (palette != null) bm = sample(palette, Vec3DInt.from(cx, cy, cz), seed);
-            if (bm != null) out.put(ChangeProposal.packKey(cx, cy, cz), bm);
+            if (bm != null) out.put(ChangeProposal.packKey(cx, cy, cz), orient(bm, rotation));
             // Effective radius 0.5 means all 8 sub-voxels (±0.25 from center) are inside.
             sphereSamples.add(new SphereSample(Vec3DFloat.from(fx, fy, fz), 0.5f));
             return;
         }
         // Apply the global shape threshold (same passL2 logic as ShapeMath).
-        float voxelHalfR = (float) (Math.sqrt(3.0) / (2.0 * radius));
-        float cutoff = 1f - voxelHalfR * (1f - DimensiumConfig.shapeThreshold);
-        float effectiveRadius = radius * cutoff;
-        float effectiveRadiusSq = effectiveRadius * effectiveRadius;
+        float effectiveRadius = radius;
 
         // Clamp so the sphere sample always covers all 8 sub-voxels of the center block.
         // Without this, small interpolated radii produce a SphereSample so small that smooth()
@@ -435,10 +442,11 @@ public class PathMath {
         Vec3DInt radiusVec = Vec3DInt.from(iRadius);
         int[] fixed = bm;
         Vec3DInt.forEachInclusive(radiusVec.negate(), radiusVec, offset -> {
-            if (offset.toFloat().lengthSq() <= effectiveRadiusSq) {
-                Vec3DInt world = center.plus(offset);
+            Vec3DInt world = center.plus(offset);
+            float dx = world.x() - fx, dy = world.y() - fy, dz = world.z() - fz;
+            if (offset.equals(Vec3DInt.ZERO) || inside(dx, dy, dz, effectiveRadius, square)) {
                 int[] value = palette == null ? fixed : sample(palette, world, seed);
-                if (value != null) out.put(ChangeProposal.packKey(world), value);
+                if (value != null) out.put(ChangeProposal.packKey(world), orient(value, rotation));
             }
         });
     }
@@ -447,6 +455,23 @@ public class PathMath {
      * Stamps a blueprint (or clipboard) at evenly-spaced arc-length intervals along the path.
      * Null or empty offsets → returns empty list.
      */
+    static boolean inside(float dx, float dy, float dz, float radius, boolean square) {
+        return square
+                ? Math.max(Math.max(Math.abs(dx), Math.abs(dy)), Math.abs(dz)) <= radius
+                : dx * dx + dy * dy + dz * dz <= radius * radius;
+    }
+
+    private static int[] orient(int[] value, Mat3DFloat rotation) {
+        if (rotation.equals(Mat3DFloat.IDENTITY)) return value;
+        Block block = Block.getBlockById(value[0]);
+        if (value.length == 2) return new int[] {value[0], BlockMetaRotator.rotateOrKeep(block, value[1], rotation)};
+        int transform = TileTransform.stamp(rotation, Vec3DFloat.ONE);
+        if (value.length >= 4 && TileMaterial.generated(value[3]))
+            return TileMaterial.orientFixture(value, transform, block);
+        if (value.length == 3) return new int[] {value[0], value[1], value[2], transform};
+        return value;
+    }
+
     static List<int[]> computeStampPathBlocks(
             PathToolState state, List<ClipboardBlock> offsets, Vec3DInt clipDim, List<SplinePoint> spline) {
         if (offsets == null || offsets.isEmpty() || spline.isEmpty()) return new ArrayList<>();
@@ -454,10 +479,30 @@ public class PathMath {
         Map<Long, int[]> out = new HashMap<>();
         double arcSoFar = 0;
         double spacing = Math.max(.5, state.stampSpacing);
-        double nextStamp = spacing;
+        var names = new ArrayList<String>();
+        names.add(
+                state.stampBlueprint == null ? SelectionState.INSTANCE.blueprintSource() : state.stampBlueprint.name());
+        var variants = new ArrayList<List<ClipboardBlock>>();
+        variants.add(offsets);
+        var dimensions = new ArrayList<Vec3DInt>();
+        dimensions.add(clipDim);
+        for (var bp : state.otherBlueprints) {
+            var rows = BlueprintMaterials.resolve(bp.placementOffsets(), state.allowPartial);
+            if (rows == null) {
+                StatusBar.INSTANCE.showMessage("dimensium.stamp.missing");
+                return new ArrayList<>();
+            }
+            if (!rows.isEmpty()) {
+                names.add(bp.name());
+                variants.add(rows);
+                dimensions.add(bp.clipDim());
+            }
+        }
+        Random random = new Random(state.interpSeed);
+        int choice = random.nextInt(variants.size());
+        double nextStamp = 0;
         int group = 1;
         SplinePoint prev = spline.get(0);
-        placeStamp(out, offsets, clipDim, prev, options(state, spline, 0, group - 1), group++);
         for (int i = 1; i < spline.size(); i++) {
             SplinePoint cur = spline.get(i);
             var delta = cur.pos().minus(prev.pos());
@@ -465,11 +510,31 @@ public class PathMath {
             while (segment > 0 && nextStamp <= arcSoFar + segment) {
                 double t = (nextStamp - arcSoFar) / segment;
                 var point = SplinePoint.of(prev.pos().plus(delta.times(t)), t);
-                placeStamp(out, offsets, clipDim, point, options(state, spline, i, group - 1), group++);
-                nextStamp += spacing;
+                var transform = options(state, spline, i - 1, group - 1);
+                var size = dimensions.get(choice);
+                state.usage.begin(group, names.get(choice));
+                placeStamp(out, variants.get(choice), size, point, transform, group++, state.usage);
+                int next = random.nextInt(variants.size());
+                var n = dimensions.get(next);
+                var nextScale = options(state, spline, i, group - 1).scale();
+                nextStamp += variants.size() == 1
+                        ? spacing
+                        : Math.max(spacing, (extent(size, transform.scale()) + extent(n, nextScale)) * .5);
+                choice = next;
             }
             arcSoFar += segment;
             prev = cur;
+        }
+        if (group == 1) {
+            state.usage.begin(1, names.get(choice));
+            placeStamp(
+                    out,
+                    variants.get(choice),
+                    dimensions.get(choice),
+                    prev,
+                    options(state, spline, 0, 0),
+                    1,
+                    state.usage);
         }
         return ChangeProposal.mapToOps(out);
     }
@@ -478,6 +543,10 @@ public class PathMath {
      * Computes a rotation matrix aligning the stamp's +Z axis with the path tangent at index i.
      * If orientPitch is true also tilts around X to follow vertical slope.
      */
+    private static double extent(Vec3DInt size, Vec3DFloat scale) {
+        return Math.max(Math.abs(size.x() * scale.x()), Math.abs(size.z() * scale.z()));
+    }
+
     static Mat3DFloat tangentRotation(List<SplinePoint> spline, int i, boolean orientPitch) {
         int prev = Math.max(0, i - 1);
         int next = Math.min(spline.size() - 1, i + 1);
@@ -510,7 +579,8 @@ public class PathMath {
             Vec3DInt clipDim,
             SplinePoint center,
             PathStampOptions.Transform options,
-            int group) {
+            int group,
+            BlueprintUsage.Batch usage) {
         Mat3DFloat axes = options.rotation();
         Vec3DFloat centerOffset = clipDim.minus(1).toFloat().times(.5f);
         int transform = -1;
@@ -521,6 +591,7 @@ public class PathMath {
             var position = Vec3DInt.round(
                     center.pos().plus(axes.mul(offset).plus(options.shift()).toDouble()));
             if (position.y() < 0 || position.y() > 255) continue;
+            usage.mark(group, ChangeProposal.packKey(position));
             if (cb.kind() != 0) {
                 if (transform < 0) transform = TileTransform.stamp(axes, options.scale());
                 out.put(

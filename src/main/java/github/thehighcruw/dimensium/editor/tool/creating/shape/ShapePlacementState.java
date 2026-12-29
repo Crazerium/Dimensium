@@ -101,8 +101,104 @@ public class ShapePlacementState
 
     private String shapeKey = "";
 
+    @com.github.bsideup.jabel.Desugar
+    private record Pose(
+            Vec3DFloat anchor,
+            Vec3DFloat rot,
+            Vec3DFloat scale,
+            ShapeToolState.ShapeType type,
+            int width,
+            int height,
+            int depth,
+            boolean separate,
+            boolean hollow,
+            float exponent,
+            int ring,
+            int ringZ,
+            int tube,
+            int wall,
+            int sides,
+            float spacing,
+            float turns,
+            boolean torusSeparate) {}
+
+    private final List<Pose> poses = new ArrayList<>();
+    private int cursor;
+
+    private Pose current() {
+        var s = ShapeToolState.INSTANCE;
+        return new Pose(
+                anchorF,
+                rot,
+                scale,
+                s.shapeType,
+                s.shapeWidth,
+                s.shapeHeight,
+                s.shapeDepth,
+                s.shapeSeparateAxes,
+                s.shapeHollow,
+                s.shapeExponent,
+                s.torusRingRadius,
+                s.torusRingRadiusZ,
+                s.torusTubeRadius,
+                s.tubeWallThickness,
+                s.shapePolygonSides,
+                s.shapeSpiralSpacing,
+                s.shapeSpiralTurns,
+                s.torusSeparateAxes);
+    }
+
+    public int index() {
+        return cursor;
+    }
+
+    public int steps() {
+        return Math.max(0, poses.size() - 1);
+    }
+
+    private void remember() {
+        var next = current();
+        if (!poses.isEmpty() && poses.get(cursor).equals(next)) return;
+        if (!poses.isEmpty()) poses.subList(cursor + 1, poses.size()).clear();
+        poses.add(next);
+        if (poses.size() > 129) poses.remove(0);
+        cursor = poses.size() - 1;
+    }
+
+    public void step(boolean forward) {
+        remember();
+        int target = cursor + (forward ? 1 : -1);
+        if (target < 0 || target >= poses.size()) return;
+        cursor = target;
+        var p = poses.get(cursor);
+        var s = ShapeToolState.INSTANCE;
+        anchorF = p.anchor;
+        anchor = Vec3DInt.floor(anchorF);
+        rot = p.rot;
+        scale = p.scale;
+        s.shapeType = p.type;
+        s.shapeWidth = p.width;
+        s.shapeHeight = p.height;
+        s.shapeDepth = p.depth;
+        s.shapeSeparateAxes = p.separate;
+        s.shapeHollow = p.hollow;
+        s.shapeExponent = p.exponent;
+        s.torusRingRadius = p.ring;
+        s.torusRingRadiusZ = p.ringZ;
+        s.torusTubeRadius = p.tube;
+        s.tubeWallThickness = p.wall;
+        s.shapePolygonSides = p.sides;
+        s.shapeSpiralSpacing = p.spacing;
+        s.shapeSpiralTurns = p.turns;
+        s.torusSeparateAxes = p.torusSeparate;
+        invalidateGhost();
+        rebuildIfNeeded();
+    }
+
     public void start(Vec3DInt pos) {
         active = true;
+        poses.clear();
+        cursor = 0;
         anchor = pos;
         anchorF = pos.toFloat();
         rot = Vec3DFloat.ZERO;
@@ -114,6 +210,7 @@ public class ShapePlacementState
         viewPlaneGizmo.reset();
         shapeKey = "";
         ghostBlocks = null;
+        remember();
         rebuildIfNeeded();
     }
 
@@ -143,6 +240,9 @@ public class ShapePlacementState
      * No-op if nothing changed since last call.
      */
     public void rebuildIfNeeded() {
+        if (active
+                && !isAnyGizmoDragging()
+                && (!org.lwjgl.input.Mouse.isCreated() || !org.lwjgl.input.Mouse.isButtonDown(0))) remember();
         ShapeToolState s = ShapeToolState.INSTANCE;
         String key = buildKey(s);
         if (key.equals(shapeKey) && ghostBlocks != null) return;
@@ -169,10 +269,7 @@ public class ShapePlacementState
             return;
         }
         SelectedBlockState sbs = SelectedBlockState.INSTANCE;
-        if (sbs.selectedIsAir) {
-            preview = null;
-            return;
-        }
+
         int[] material = sbs.material();
         if (material == null) {
             preview = null;
@@ -185,7 +282,7 @@ public class ShapePlacementState
         }
 
         ShapeToolState toolState = ShapeToolState.INSTANCE;
-        if (toolState.useStairsAndSlabs) {
+        if (!sbs.selectedIsAir && toolState.useStairsAndSlabs) {
             StairSlabSmoother.InsidePredicate insideFn = ShapeMath.buildInsidePredicate(
                     toolState.shapeType,
                     baseDims,
@@ -208,7 +305,7 @@ public class ShapePlacementState
         ChangeProposal p = ChangeProposal.forPreview();
         p.proposed.putAll(blockMap);
 
-        if (toolState.metaballBlend && toolState.metaballBlendRadius > 0) {
+        if (!sbs.selectedIsAir && toolState.metaballBlend && toolState.metaballBlendRadius > 0) {
             int blendRadius = toolState.metaballBlendRadius;
             Vec3DInt blendMin = anchor.plus(boundsMin).minus(Vec3DInt.from(blendRadius, blendRadius, blendRadius));
             Vec3DInt blendMax = anchor.plus(boundsMax).plus(Vec3DInt.from(blendRadius, blendRadius, blendRadius));

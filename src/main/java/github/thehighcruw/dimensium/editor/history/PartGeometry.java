@@ -133,6 +133,35 @@ final class PartGeometry {
 
     private static TileVisuals.Box material(TileVisuals.Box box) {
         String id = box.material();
+        if (!Block.blockRegistry.containsKey(id)) {
+            try {
+                var registry = Class.forName("codechicken.microblock.MicroMaterialRegistry$");
+                var entry = registry.getMethod("getMaterial", String.class)
+                        .invoke(registry.getField("MODULE$").get(null), id);
+                if (entry != null) {
+                    var stack = (net.minecraft.item.ItemStack)
+                            entry.getClass().getMethod("getItem").invoke(entry);
+                    if (stack != null) {
+                        var block = Block.getBlockFromItem(stack.getItem());
+                        if (block != null && block != net.minecraft.init.Blocks.air) {
+                            var name = Block.blockRegistry.getNameForObject(block);
+                            return new TileVisuals.Box(
+                                    box.x(),
+                                    box.y(),
+                                    box.z(),
+                                    box.maxX(),
+                                    box.maxY(),
+                                    box.maxZ(),
+                                    name,
+                                    stack.getItemDamage() & 15,
+                                    box.rgb());
+                        }
+                    }
+                }
+            } catch (ReflectiveOperationException | LinkageError ignored) {
+                // Multipart is optional. Older saves also use the registry_name_meta convention.
+            }
+        }
         int split = id.lastIndexOf('_');
         if (split <= 0 || split + 1 >= id.length() || id.length() - split > 3) return box;
         int meta = 0;

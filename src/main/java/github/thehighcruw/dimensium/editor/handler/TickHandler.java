@@ -616,6 +616,13 @@ public class TickHandler {
                         ps.scale = Vec3DFloat.from(ps.scale.x(), result[0], ps.scale.z());
                     else ps.scale = Vec3DFloat.from(ps.scale.x(), ps.scale.y(), result[0]);
                     ShapeToolState sts = ShapeToolState.INSTANCE;
+                    if (!sts.shapeSeparateAxes
+                            && sts.shapeType == ShapeToolState.ShapeType.CYLINDER
+                            && axis != ScalingGizmo.Axis.Y) {
+                        sts.shapeSeparateAxes = true;
+                        sts.shapeDepth = ps.scaleDragBase.x();
+                        ps.scaleDragBase = ps.scaleDragBase.withAxis(2, ps.scaleDragBase.x());
+                    }
                     if (axis == ScalingGizmo.Axis.X) {
                         sts.shapeWidth = Math.max(1, Math.round(ps.scaleDragBase.x() * ps.scale.x()));
                         ps.scale = Vec3DFloat.from(1f, ps.scale.y(), ps.scale.z());

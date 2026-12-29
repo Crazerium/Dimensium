@@ -9,6 +9,7 @@ import github.thehighcruw.dimensium.DimensiumEditorMode;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardReport;
 import github.thehighcruw.dimensium.editor.history.TileArchive;
 import github.thehighcruw.dimensium.editor.history.TileGroups;
+import github.thehighcruw.dimensium.editor.history.TileMaterial;
 import github.thehighcruw.dimensium.editor.history.TileVisuals;
 import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.tool.Tool;
@@ -75,9 +76,23 @@ public final class RemoteSelection {
 
     public static boolean filterDestinations(
             List<int[]> rows, boolean keep, boolean protect, Consumer<List<int[]>> send) {
+        return filterDestinations(rows, keep, protect, false, send);
+    }
+
+    public static boolean filterDestinations(
+            List<int[]> rows, boolean keep, boolean protect, boolean clipboard, Consumer<List<int[]>> send) {
         if (rows.isEmpty()) return false;
         var active = ToolMaskRegistry.INSTANCE.getActiveMask();
-        var root = active != null && active.getRole().appliesToDestination() ? active.getRoot() : null;
+        boolean incoming = clipboard && active != null && active.sourceNonAir();
+        if (incoming) {
+            rows = new java.util.ArrayList<>(rows);
+            rows.removeIf(op -> op[3] == 0);
+            if (rows.isEmpty()) {
+                StatusBar.INSTANCE.showMessage("dimensium.work.filtered");
+                return false;
+            }
+        }
+        var root = !incoming && active != null && active.getRole().appliesToDestination() ? active.getRoot() : null;
         if (root == null && !keep && !protect) {
             send.accept(rows);
             return true;
@@ -455,6 +470,7 @@ public final class RemoteSelection {
                     return;
                 }
                 request.requested.clear(local.toIndex(SIZE));
+                if (TileMaterial.auxiliaryLight(Block.blockRegistry.getNameForObject(block)) && handle <= 0) continue;
                 if (handle == -1) {
                     request.partial.add(
                             Block.blockRegistry.getNameForObject(block),

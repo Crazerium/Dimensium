@@ -4,6 +4,10 @@
  */
 package github.thehighcruw.dimensium.editor.tool.selecting.lasso;
 
+import github.thehighcruw.dimensium.editor.window.viewport.world.TranslationGizmo;
+import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
+import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
+import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -19,6 +23,42 @@ public class LassoSelectToolState {
 
     public boolean dragging = false;
     public boolean polygon, convex;
+    final TranslationGizmo arrows = new TranslationGizmo();
+    Vec3DInt moving;
+
+    boolean editingPoint() {
+        return convex && hull.editing >= 0 && hull.editing < hull.points.size();
+    }
+
+    Vec3DDouble center() {
+        return (moving != null ? moving : hull.points.get(hull.editing))
+                .toDouble()
+                .plus(.5);
+    }
+
+    boolean beginMove(int x, int y) {
+        if (!editingPoint() || arrows.hoveredAxis == TranslationGizmo.Axis.NONE) return false;
+        arrows.startDrag(x, y, center(), center(), Vec3DFloat.ZERO);
+        return arrows.isDragging();
+    }
+
+    public boolean releasePoint() {
+        if (!arrows.isDragging()) return false;
+        arrows.endDrag();
+        if (moving != null && editingPoint() && !hull.points.contains(moving)) {
+            int selected = hull.editing;
+            hull.place(moving);
+            hull.editing = selected;
+        }
+        moving = null;
+        return true;
+    }
+
+    public void stopMoving() {
+        arrows.reset();
+        moving = null;
+    }
+
     final ConvexDraft hull = new ConvexDraft();
     public boolean closed = true;
 
@@ -42,6 +82,7 @@ public class LassoSelectToolState {
 
     public void step(boolean forward) {
         if (convex) {
+            stopMoving();
             hull.step(forward);
             return;
         }
@@ -51,7 +92,16 @@ public class LassoSelectToolState {
         dragging = !polygonPoints.isEmpty();
     }
 
+    public void resume() {
+        dragging = polygon && !polygonPoints.isEmpty();
+    }
+
+    public int steps(boolean forward) {
+        return convex ? hull.steps(forward) : forward ? redo.size() : polygonPoints.size();
+    }
+
     public void cancel() {
+        stopMoving();
         hull.reset();
         redo.clear();
         dragging = false;

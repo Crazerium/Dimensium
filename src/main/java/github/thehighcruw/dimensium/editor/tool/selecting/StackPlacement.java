@@ -552,7 +552,8 @@ public final class StackPlacement {
                 singleLayer,
                 DimensiumConfig.stackIncludeAir);
         long originalVersion = selection.renderVersion;
-        boolean keep = DimensiumConfig.stackKeep;
+        boolean deselect = DimensiumConfig.deselectAfterStack;
+        boolean keep = DimensiumConfig.stackKeep && !deselect;
         var onSelect = DimensiumConfig.selectOnStack ? BlockSender.selectAfter(true) : null;
         java.util.function.BiConsumer<Integer, List<int[]>> select = (tx, rows) -> {
             ClientEditHistory.INSTANCE.rememberStack(tx, draft);
@@ -564,7 +565,9 @@ public final class StackPlacement {
                     && count() == 0
                     && !typing()
                     && !arrows.isDragging();
-            if (onSelect != null) onSelect.accept(tx, rows);
+            if (deselect) {
+                if (selection.renderVersion == originalVersion) selection.clearSelection();
+            } else if (onSelect != null) onSelect.accept(tx, rows);
             if (restart && selection.renderVersion != originalVersion) {
                 cancel();
                 start();

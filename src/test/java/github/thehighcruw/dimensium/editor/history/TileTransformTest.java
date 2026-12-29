@@ -492,4 +492,18 @@ public class TileTransformTest {
         assertNull(blocked[2]);
         assertEquals(Vec3DInt.from(1, 64, 0), blocked[0]);
     }
+
+    @Test
+    public void generatedShapeKeepsAllOrientationAndMaterialBits() {
+        var tag = new NBTTagCompound();
+        int base = 116 << 20 | 13 << 16 | 418;
+        for (int index = 0; index < 24; index++) {
+            tag.setByte("side", (byte) (index / 4));
+            tag.setByte("turn", (byte) (index % 4));
+            int encoded = TileMaterial.oriented(base, tag);
+            assertEquals(index, TileMaterial.orientation(encoded));
+            assertEquals(116, TileMaterial.shapeId(encoded));
+            assertEquals(base & 0xfffff, encoded & 0xfffff);
+        }
+    }
 }

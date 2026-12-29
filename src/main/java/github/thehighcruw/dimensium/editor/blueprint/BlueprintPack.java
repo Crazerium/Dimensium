@@ -73,8 +73,7 @@ public final class BlueprintPack {
                     }
                 }
             }
-            Path target = folder.resolve(archive.getFileName().toString().replace(".tmp", ".zip"));
-            Files.move(archive, target);
+            Path target = ExportNames.publish(archive, "pack", "-" + selected.size() + ".zip");
             return target.getFileName().toString();
         } finally {
             Files.deleteIfExists(archive);

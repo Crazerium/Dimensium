@@ -9,6 +9,7 @@ import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.clipboard.ClipboardReport;
 import github.thehighcruw.dimensium.editor.history.TileArchive;
+import github.thehighcruw.dimensium.editor.history.TileMaterial;
 import github.thehighcruw.dimensium.editor.history.TileSnapshots;
 import github.thehighcruw.dimensium.editor.history.TileTransform;
 import github.thehighcruw.dimensium.editor.history.TileVisuals;
@@ -157,6 +158,20 @@ public class SelectionState {
      * Incremented when the clipboard content changes; renderers use this to cache hologram wireframes.
      */
     public int clipboardVersion = 0;
+
+    private String blueprintName;
+    private int sourceVersion;
+    private long sourceSelection;
+
+    public void blueprintSource(String name) {
+        blueprintName = name;
+        sourceVersion = clipboardVersion;
+        sourceSelection = renderVersion;
+    }
+
+    public String blueprintSource() {
+        return clipboardVersion == sourceVersion && renderVersion == sourceSelection ? blueprintName : null;
+    }
 
     private int incompleteVersion = -1;
     private ClipboardReport skipped = new ClipboardReport();
@@ -582,6 +597,7 @@ public class SelectionState {
                 return CaptureResult.UNLOADED;
             }
             if (filter != null && !filter.test(pos)) continue;
+            if (TileMaterial.auxiliaryLight(Block.blockRegistry.getNameForObject(block))) continue;
             if (block == Blocks.air && includeAir) {
                 sink.accept(pos, BlockData.AIR);
                 empty = false;

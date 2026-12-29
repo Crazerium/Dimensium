@@ -140,6 +140,46 @@ public class KeyHandler {
                 || ClipboardPlacementState.INSTANCE.command.active();
     }
 
+    private static boolean handleStackAndPartialCopy(int key, int mods, char ch) {
+        boolean copyPartial = matches(key, mods, Dimensium.actionCopy, Dimensium.actionCopyMods | Dimensium.MOD_SHIFT);
+        boolean cutPartial = matches(key, mods, Dimensium.actionCut, Dimensium.actionCutMods | Dimensium.MOD_SHIFT);
+        var stack = StackPlacement.INSTANCE;
+        if (stack.active()
+                && stack.expanding()
+                && (copyPartial || cutPartial || matches(key, mods, Dimensium.actionCopy, Dimensium.actionCopyMods))) {
+            if (stack.count() != 0) {
+                stack.confirm();
+                if (stack.active() && stack.count() != 0) return true;
+            }
+            if (stack.active()) stack.cancel();
+            if (!copyPartial && !cutPartial) {
+                EditorActions.copy();
+                return true;
+            }
+        }
+        if ((copyPartial || cutPartial) && EditorActions.canCopy()) {
+            if (EditorActions.prepareCopySelection() && !RemoteSelection.copyAvailable(cutPartial))
+                StatusBar.INSTANCE.showMessage("dimensium.remote.failed");
+            return true;
+        }
+        if (StackPlacement.INSTANCE.active()) {
+            var stackAction = StackPlacement.INSTANCE.expanding() ? SidebarAction.EXTEND : SidebarAction.STACK;
+            if (key == Keyboard.KEY_ESCAPE
+                    || (DimensiumConfig.cancelOperatorShortcut
+                            && !Keyboard.isRepeatEvent()
+                            && key == stackAction.key()
+                            && mods == stackAction.mods())) StackPlacement.INSTANCE.cancel();
+            else if (matches(key, mods, Dimensium.actionConfirm, Dimensium.actionConfirmMods)
+                    || key == Keyboard.KEY_NUMPADENTER) StackPlacement.INSTANCE.confirm();
+            else if ((mods == 0 || mods == Dimensium.MOD_SHIFT)
+                    && !Keyboard.isRepeatEvent()
+                    && StackPlacement.INSTANCE.inputKey(key, ch)) heldShortcut = key;
+            return true;
+        }
+
+        return false;
+    }
+
     private static boolean pathClearEnabled() {
         return (DimensiumConfig.clearPathShortcut
                 || SidebarAction.CLEAR.key() != Keyboard.KEY_D
@@ -503,21 +543,7 @@ public class KeyHandler {
                 EditorActions.redo();
                 return;
             }
-            if (StackPlacement.INSTANCE.active()) {
-                var stackAction = StackPlacement.INSTANCE.expanding() ? SidebarAction.EXTEND : SidebarAction.STACK;
-                if (key == Keyboard.KEY_ESCAPE
-                        || (DimensiumConfig.cancelOperatorShortcut
-                                && !Keyboard.isRepeatEvent()
-                                && key == stackAction.key()
-                                && mods == stackAction.mods())) StackPlacement.INSTANCE.cancel();
-                else if (matches(key, mods, Dimensium.actionConfirm, Dimensium.actionConfirmMods)
-                        || key == Keyboard.KEY_NUMPADENTER) StackPlacement.INSTANCE.confirm();
-                else if ((mods == 0 || mods == Dimensium.MOD_SHIFT)
-                        && !Keyboard.isRepeatEvent()
-                        && StackPlacement.INSTANCE.inputKey(key, ch)) heldShortcut = key;
-                return;
-            }
-
+            if (handleStackAndPartialCopy(key, mods, ch)) return;
             if (reservedMotion(key, mods)) return;
             if (movement.movingFirst() && movementKey(key) && (mods & Dimensium.MOD_CTRL) != 0) return;
             if (Keyboard.isRepeatEvent() && mods != 0) return;
@@ -589,13 +615,13 @@ public class KeyHandler {
                 }
                 if (MoveToolState.INSTANCE.active) {
                     MoveToolState.INSTANCE.cancel();
-                    editor.selectTool(Tool.POINTER);
+                    editor.selectTool(DimensiumEditorMode.initialTool());
                     return;
                 }
                 if (editor.getSelectedTool() == Tool.PATH
                         && PathToolState.INSTANCE.fillMode == PathToolState.PathFillMode.STAMP) {
                     PathToolState.INSTANCE.fillMode = PathToolState.PathFillMode.BLOCKS;
-                    PathToolState.INSTANCE.stampBlueprint = null;
+                    PathToolState.INSTANCE.clearBlueprints();
                     PathToolState.INSTANCE.invalidatePath();
                     return;
                 }
@@ -700,7 +726,7 @@ public class KeyHandler {
                         && !sel.clipboard.isEmpty()) {
                     var path = PathToolState.INSTANCE;
                     path.fillMode = PathToolState.PathFillMode.STAMP;
-                    path.stampBlueprint = null;
+                    path.clearBlueprints();
                     path.invalidatePath();
                     return;
                 }
