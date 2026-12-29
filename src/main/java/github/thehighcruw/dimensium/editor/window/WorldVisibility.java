@@ -6,17 +6,14 @@ package github.thehighcruw.dimensium.editor.window;
 
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import github.thehighcruw.dimensium.DimensiumConfig;
-import github.thehighcruw.dimensium.editor.freecam.FreecamEntity;
 import github.thehighcruw.dimensium.editor.freecam.FreecamState;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
 import github.thehighcruw.dimensium.editor.window.imgui.ToggleableWindow;
 import imgui.ImGui;
 import imgui.type.ImBoolean;
-import net.minecraft.block.material.Material;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.WorldClient;
-import net.minecraft.client.renderer.ActiveRenderInfo;
 import net.minecraft.world.WorldProvider;
 import net.minecraftforge.client.IRenderHandler;
 import net.minecraftforge.client.event.EntityViewRenderEvent;
@@ -89,57 +86,9 @@ public final class WorldVisibility extends ToggleableWindow {
         return ImGui.checkbox(I18n.format("dimensium.visibility." + key), active);
     }
 
-    private boolean eyeInGlass;
-    private boolean shifted;
-    private float previousX, previousY, previousZ;
-
-    private void restoreProjection() {
-        if (!shifted) return;
-        shifted = false;
-        if (ActiveRenderInfo.objectX != 0 || ActiveRenderInfo.objectY != 0 || ActiveRenderInfo.objectZ != 0) return;
-        ActiveRenderInfo.objectX = previousX;
-        ActiveRenderInfo.objectY = previousY;
-        ActiveRenderInfo.objectZ = previousZ;
-    }
-
-    @SubscribeEvent
-    public void onFogColor(EntityViewRenderEvent.FogColors event) {
-        // Vanilla has finished sampling the old projection. The new one is computed after this event.
-        if (event.entity instanceof FreecamEntity) restoreProjection();
-    }
-
-    private static int cell(double previous, double next, float partial) {
-        return net.minecraft.util.MathHelper.floor_double(previous + (next - previous) * partial);
-    }
-
-    private void viewMedium(Minecraft mc, float partial) {
-        eyeInGlass = false;
-        if (!(mc.renderViewEntity instanceof FreecamEntity eye)) return;
-        int x = cell(eye.prevPosX, eye.posX, partial),
-                y = cell(eye.prevPosY, eye.posY, partial),
-                z = cell(eye.prevPosZ, eye.posZ, partial);
-        if (!mc.theWorld.blockExists(x, y, z)) return;
-        eyeInGlass = mc.theWorld.getBlock(x, y, z).getMaterial() == Material.glass;
-        if (!eyeInGlass) return;
-        // Vanilla samples the previous near plane for fog colour and FOV before it refreshes
-        // ActiveRenderInfo. A plane on the water side of a glass boundary is not the camera eye.
-        if (ActiveRenderInfo.getBlockAtEntityViewpoint(mc.theWorld, eye, partial)
-                        .getMaterial()
-                == Material.water) {
-            shifted = true;
-            previousX = ActiveRenderInfo.objectX;
-            previousY = ActiveRenderInfo.objectY;
-            previousZ = ActiveRenderInfo.objectZ;
-            ActiveRenderInfo.objectX = 0;
-            ActiveRenderInfo.objectY = 0;
-            ActiveRenderInfo.objectZ = 0;
-        }
-    }
-
-    public void before(Minecraft mc, float partial) {
+    public void before(Minecraft mc) {
         if (mc.theWorld == null) return;
         current = mc.theWorld.provider;
-        viewMedium(mc, partial);
         originalSky = current.getSkyRenderer();
         originalClouds = current.getCloudRenderer();
         originalWeather = current.getWeatherRenderer();
@@ -154,33 +103,19 @@ public final class WorldVisibility extends ToggleableWindow {
     }
 
     public void after(Minecraft mc) {
-        restoreProjection();
         if (current == null) return;
         if (current.getSkyRenderer() == HIDDEN || current.getSkyRenderer() == SKY) current.setSkyRenderer(originalSky);
         if (current.getCloudRenderer() == HIDDEN) current.setCloudRenderer(originalClouds);
         if (current.getWeatherRenderer() == HIDDEN) current.setWeatherRenderer(originalWeather);
         if (raised) mc.gameSettings.gammaSetting = gamma;
         current = null;
-        eyeInGlass = false;
         raised = false;
         originalSky = originalClouds = originalWeather = null;
     }
 
     @SubscribeEvent
     public void onFog(EntityViewRenderEvent.FogDensity event) {
-        if (current == null) return;
-        if (fog
-                && eyeInGlass
-                && event.entity instanceof FreecamEntity
-                && event.block.getMaterial() == Material.water
-                && !event.entity.isPotionActive(net.minecraft.potion.Potion.blindness)) {
-            // setupFog samples the new near plane, which can still cross the face of the glass.
-            float far = Minecraft.getMinecraft().gameSettings.renderDistanceChunks * 16f;
-            GL11.glFogi(GL11.GL_FOG_MODE, GL11.GL_LINEAR);
-            GL11.glFogf(GL11.GL_FOG_START, .75f * far);
-            GL11.glFogf(GL11.GL_FOG_END, far);
-            event.setCanceled(true);
-        } else if (!fog) {
+        if (current != null && !fog) {
             event.density = 0;
             GL11.glFogi(GL11.GL_FOG_MODE, GL11.GL_EXP);
             event.setCanceled(true);

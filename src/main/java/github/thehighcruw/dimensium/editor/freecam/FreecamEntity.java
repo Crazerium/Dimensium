@@ -23,6 +23,15 @@ public class FreecamEntity extends EntityLivingBase {
         posY = -1.62F;
     }
 
+    /**
+     * Fog colour and FOV sample the previous near plane, whereas fog density uses the new one.
+     * The editor eye is already at the camera point. Use it for all three block lookups.
+     * The Object signature also works before LaunchWrapper remaps Minecraft class names.
+     */
+    public static Object mediumSample(Object projected, Object view, float partial) {
+        return view instanceof FreecamEntity camera ? camera.getPosition(partial) : projected;
+    }
+
     // Entity is positioned at the exact camera point; adding eye height would double-offset it.
     @Override
     public float getEyeHeight() {

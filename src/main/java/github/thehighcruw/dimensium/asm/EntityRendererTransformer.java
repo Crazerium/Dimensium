@@ -36,11 +36,13 @@ public class EntityRendererTransformer implements IClassTransformer {
     private static final String HOOK_OWNER = "github/thehighcruw/dimensium/asm/ViewportTileHook";
     private static final String HOOK_METHOD = "afterProjectionSetup";
     private static final String HOOK_DESC = "()V";
+    private static final String FREECAM = "github/thehighcruw/dimensium/editor/freecam/FreecamEntity";
     private static final String MOVE_MASK = "github/thehighcruw/dimensium/editor/tool/manipulating/move/MoveRenderMask";
 
     @Override
     public byte[] transform(String name, String transformedName, byte[] bytes) {
         if (bytes == null) return null;
+        if (transformedName.equals("net.minecraft.client.renderer.ActiveRenderInfo")) return cameraMedium(bytes);
         if (transformedName.equals("net.minecraft.client.renderer.RenderBlocks")) return maskFaces(bytes);
         if (transformedName.equals("net.minecraft.client.renderer.WorldRenderer")) return maskMesh(bytes, false);
         if (transformedName.equals("com.gtnewhorizons.angelica.rendering.celeritas.AngelicaChunkBuilderMeshingTask"))
@@ -81,6 +83,50 @@ public class EntityRendererTransformer implements IClassTransformer {
         ClassWriter writer = new ClassWriter(0);
         classNode.accept(writer);
         return writer.toByteArray();
+    }
+
+    /** Only adjust the point used for block and fluid sampling, never the shared render projection. */
+    private static byte[] cameraMedium(byte[] bytes) {
+        var node = new ClassNode();
+        new ClassReader(bytes).accept(node, 0);
+        for (var method : node.methods) {
+            if ((method.access & Opcodes.ACC_STATIC) == 0) continue;
+            boolean notch = method.name.equals("a") && method.desc.equals("(Lahb;Lsv;F)Laji;");
+            boolean mapped = (method.name.equals("getBlockAtEntityViewpoint") || method.name.equals("func_151460_a"))
+                    && method.desc.equals(
+                            "(Lnet/minecraft/world/World;Lnet/minecraft/entity/EntityLivingBase;F)Lnet/minecraft/block/Block;");
+            if (!notch && !mapped) continue;
+
+            MethodInsnNode projection = null;
+            for (var instruction : method.instructions.toArray()) {
+                if (!(instruction instanceof MethodInsnNode call) || call.getOpcode() != Opcodes.INVOKESTATIC) continue;
+                if (call.owner.equals(FREECAM) && call.name.equals("mediumSample")) return bytes;
+                if (!call.owner.equals(node.name)) continue;
+                if (notch
+                        ? call.name.equals("b") && call.desc.equals("(Lsv;D)Lazw;")
+                        : (call.name.equals("projectViewFromEntity") || call.name.equals("func_74585_b"))
+                                && call.desc.equals(
+                                        "(Lnet/minecraft/entity/EntityLivingBase;D)Lnet/minecraft/util/Vec3;"))
+                    projection = call;
+            }
+            if (projection == null) return bytes;
+            // Both calls use three stack slots. Keep the original frames and the fluid height check.
+            var hook = new InsnList();
+            hook.add(new VarInsnNode(Opcodes.ALOAD, 1));
+            hook.add(new VarInsnNode(Opcodes.FLOAD, 2));
+            hook.add(new MethodInsnNode(
+                    Opcodes.INVOKESTATIC,
+                    FREECAM,
+                    "mediumSample",
+                    "(Ljava/lang/Object;Ljava/lang/Object;F)Ljava/lang/Object;",
+                    false));
+            hook.add(new TypeInsnNode(Opcodes.CHECKCAST, notch ? "azw" : "net/minecraft/util/Vec3"));
+            method.instructions.insert(projection, hook);
+            var writer = new ClassWriter(0);
+            node.accept(writer);
+            return writer.toByteArray();
+        }
+        return bytes;
     }
 
     /** Filter the mesher's result. LiquidLogged wraps the original ChunkCache.getBlock call. */

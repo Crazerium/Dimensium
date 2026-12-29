@@ -157,8 +157,7 @@ public class TickHandler {
             mc.gameSettings.hideGUI = true;
             CartRenderGuard.begin(mc);
             updateCameraFrame(fs, mc);
-            // Pan and orbit can cross a fluid boundary inside this very frame.
-            if (fs.active) WorldVisibility.INSTANCE.before(mc, event.renderTickTime);
+            if (fs.active) WorldVisibility.INSTANCE.before(mc);
         }
     }
 

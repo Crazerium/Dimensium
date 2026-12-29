@@ -38,6 +38,12 @@ title: Fork updates
 | 0.29.0 | Existing chunk data checks, blueprint repair, Path flips, framed wire previews and cross-block LittleTiles face removal. |
 | 0.30.0 | Same-chunk moves, Anvil size checks, per-copy conflicts in Stamp and Path, special blocks and export improvements. |
 | 0.31.0 | Accurate gap counts after delayed server replies and paired OpenSecurity doors in partial placements. |
+| 0.32.0 | Consistent fog and field of view when the editor camera crosses from water into glass. |
+
+## Changes in 0.32.0
+
+- The editor uses the camera position for fog colour, fog density and field of view. Turning at a water and glass boundary no longer makes these checks sample different sides of the same surface.
+- Minecraft still handles flowing water levels and the normal player camera. The editor's fog toggle remains available under **Window → World visibility**.
 
 ## Changes in 0.31.0
 
