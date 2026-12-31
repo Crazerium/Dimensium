@@ -7,6 +7,7 @@ package github.thehighcruw.dimensium.editor.history;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
 
 import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
@@ -67,16 +68,66 @@ public class SelectionExportTest {
     }
 
     @Test
+    public void separateAndCombinedExportsKeepAllReferencedFiles() throws Exception {
+        var root = new org.junit.rules.TemporaryFolder();
+        root.create();
+        try {
+            for (int mode = 0; mode < 3; mode++) {
+                boolean miex = mode != 0;
+                boolean obj = mode != 1;
+                var textures = new ObjTextures();
+                var stream = new ObjStream(root.getRoot().toPath(), textures, obj);
+                var region = miex ? new MiExExport(textures) : null;
+                var image = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
+                image.setRGB(0, 0, 0xffff00ff);
+                int id = textures.staticSprite(image);
+                var box = new TileVisuals.Box(0, 0, 0, 16, 16, 16, "", 0, 0xffffff);
+                textures.batch.boxes.add(box);
+                textures.assign(box, new int[] {id, id, id, id, id, id}, false);
+                if (miex)
+                    region.add(
+                            textures.batch,
+                            0,
+                            32,
+                            0,
+                            404,
+                            0,
+                            "example:glass",
+                            textures.batch.boxes,
+                            0,
+                            0,
+                            0,
+                            0,
+                            "Ocean");
+                var folder = stream.finish(java.util.Collections.emptyMap(), region, new ObjEntities())
+                        .get();
+                assertEquals(obj, Files.isRegularFile(folder.resolve("selection.obj")));
+                assertEquals(obj, Files.isRegularFile(folder.resolve("selection.mtl")));
+                assertEquals(obj, Files.exists(folder.resolve("textures")));
+                assertEquals(obj, Files.isRegularFile(folder.resolve("textures/t1.png")));
+                assertEquals(obj, Files.isRegularFile(folder.resolve("import_selection.py")));
+                assertEquals(miex, Files.isRegularFile(folder.resolve("world/level.dat")));
+                assertFalse(Files.exists(folder.resolve("Dimensium-MiEx")));
+                if (miex) {
+                    var zip = folder.resolve(
+                            "Dimensium-MiEx" + folder.getFileName().toString().substring(4) + ".zip");
+                    assertTrue(Files.isRegularFile(zip));
+                }
+            }
+        } finally {
+            root.delete();
+        }
+    }
+
+    @Test
     public void portableRegionRemapsExtendedIdsAndOmitsTileNbt() throws Exception {
         var temp = java.nio.file.Files.createTempDirectory("portable");
-        try {
-            var export = new MiExExport();
+        try (var textures = new ObjTextures()) {
+            var export = new MiExExport(textures);
             var batch = new ObjBatch();
-            Files.createDirectory(temp.resolve("textures"));
             var image = new BufferedImage(2, 2, BufferedImage.TYPE_INT_ARGB);
             image.setRGB(1, 0, 0x80432112);
-            javax.imageio.ImageIO.write(
-                    image, "png", temp.resolve("textures/t1.png").toFile());
+            assertEquals(1, textures.staticSprite(image));
             var box = new TileVisuals.Box(0, 0, 0, 16, 8, 2, "", 0, 0xff0000);
             batch.faces.put(box, new int[] {0, 1, 0, 1, 0, 1});
             for (int i = 0; i < 2; i++)
@@ -95,12 +146,17 @@ public class SelectionExportTest {
                         854,
                         "Test");
             export.write(temp, "miex-warm-moon");
+            assertFalse(Files.exists(temp.resolve("textures")));
             try (var zip = new java.util.zip.ZipFile(
                     temp.resolve("Dimensium-MiEx-warm-moon.zip").toFile())) {
                 assertTrue(zip.getEntry("pack.mcmeta") != null);
                 assertTrue(zip.getEntry("data/dimensium/worldgen/biome/biome_854.json") != null);
                 assertTrue(zip.getEntry("assets/dimensium/models/block/part_1.json") != null);
-                assertTrue(zip.getEntry("assets/dimensium/textures/block/t1.png") != null);
+                try (var in = zip.getInputStream(zip.getEntry("assets/dimensium/textures/block/t1.png"))) {
+                    var packed = javax.imageio.ImageIO.read(in);
+                    assertEquals(0x80432112, packed.getRGB(1, 0));
+                    assertEquals(0, packed.getRGB(0, 0));
+                }
                 try (var in = zip.getInputStream(zip.getEntry("translation/minecraft/java/biome_ids.json"))) {
                     assertTrue(new String(
                                     com.google.common.io.ByteStreams.toByteArray(in),
@@ -427,6 +483,24 @@ public class SelectionExportTest {
     }
 
     @Test
+    public void tintedGlassReusesMatchingPixelsButKeepsAnimationsAndLightingSeparate() throws Exception {
+        try (var textures = new ObjTextures()) {
+            var source = new java.awt.image.BufferedImage(1, 1, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            source.setRGB(0, 0, 0xffffffff);
+            var glass = new java.awt.image.BufferedImage(1, 1, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            glass.setRGB(0, 0, 0x80aa1122);
+            int plain = textures.staticSprite(source);
+            int expected = textures.staticSprite(glass);
+            assertEquals(expected, textures.alpha(textures.tint(plain, 0xaa1122), 128));
+            assertEquals(expected, textures.tint(textures.alpha(plain, 128), 0xaa1122));
+            assertNotEquals(expected, textures.material(expected, 15));
+            int animated = textures.animate(new int[] {textures.add(source), textures.add(glass)}, null);
+            assertNotEquals(expected, textures.alpha(textures.tint(animated, 0xaa1122), 128));
+            assertEquals(expected, textures.staticSprite(glass));
+        }
+    }
+
+    @Test
     public void duplicateSpritesShareAMaterialAndWaterKeepsSourceAlpha() throws Exception {
         var folder = java.nio.file.Files.createTempDirectory("water-export");
         try (var textures = new ObjTextures()) {
@@ -546,6 +620,8 @@ public class SelectionExportTest {
         var right = new TileVisuals.Box(4, 4, 2, 16, 12, 6, "glass", 1, -1);
         var left = new TileVisuals.Box(0, 4, 2, 8, 12, 6, "glass", 1, -1);
         assertTrue(PartAccess.connects(right, left, 1, 0, 0));
+        assertTrue(PartAccess.connects(right, new TileVisuals.Box(0, 4, 2, 8, 12, 6, "glass", 1, 0xffffff), 1, 0, 0));
+        assertFalse(PartAccess.connects(right, new TileVisuals.Box(0, 4, 2, 8, 12, 6, "glass", 1, 0xff0000), 1, 0, 0));
         assertFalse(PartAccess.connects(right, left, -1, 0, 0));
         assertFalse(PartAccess.connects(right, new TileVisuals.Box(1, 4, 2, 8, 12, 6, "glass", 1, -1), 1, 0, 0));
         assertFalse(PartAccess.connects(right, new TileVisuals.Box(0, 4, 2, 8, 12, 6, "glass", 2, -1), 1, 0, 0));

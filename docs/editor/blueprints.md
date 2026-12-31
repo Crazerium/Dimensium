@@ -58,13 +58,25 @@ The registry watches the directory and reloads headers on a background thread wh
 
 ## Recovering an incomplete blueprint
 
+### Repair from the original build
+
+An older blueprint can contain block IDs and positions without the settings for machines, shapes or microblocks. If the original build is still available, you can attach its saved block data to a separate copy.
+
+1. Copy the original region with the same bounds and orientation. Wait for the server to finish the copy.
+2. Select the old blueprint in the browser without loading it into the clipboard. Choose **Save repaired copy**.
+3. Load the new file with the **-repaired** suffix and review **Clipboard → Details**. Any blocks without matching data still need attention.
+
+Dimensium checks the size and the position, ID and metadata of every archived block. A mismatch or an existing archive stops the repair. The original blueprint and the clipboard stay intact. The server checks the archive when you place the copy. A blueprint alone cannot recover settings that were never saved.
+
+### Review omissions and replacements
+
 If a verified archive contains an incompatible or restricted block, the server can keep independent records and skip the affected group. Invalid signatures still prevent the server from loading the archive. Saving the blueprint again keeps references to missing blocks. Editing the preview leaves the source file untouched.
 
 1. Open **Paste** and review **Clipboard → Details by block, relative XYZ**.
 2. To fill a missing group, select a regular block in the palette and click **Replace with selected block**. Click **Remove replacement** to undo the substitution.
 3. Review the result and check **Allow omissions and default fixtures** before confirming. Stamp and the stamp mode of Path have their own opt-in. Substitutions apply only to the current Paste preview.
 
-New copies also preserve flower pot contents and supported Et Futurum wood signs and banners. Recovery cannot reconstruct data that was missing when an old file was saved.
+The report counts skipped blocks separately from fixtures placed with default settings. A skipped block leaves its destination untouched. New copies also preserve flower pot contents and supported Et Futurum wood signs and banners.
 
 ## Failed placements
 

@@ -332,12 +332,12 @@ public final class EditorActions {
         // Never erase positions that weren't captured (including air on the client).
         Vec3DInt origin = sel.min();
         List<int[]> removals = new ArrayList<>(sel.clipboard.size());
-        for (long key : sel.clipboard.keySet()) {
-            Vec3DInt pos = origin.plus(SelectionState.decodeClipboardKey(key));
-            int snapshot = sel.clipboard.get(key).snapshot();
+        for (var entry : sel.clipboard.entrySet()) {
+            Vec3DInt pos = origin.plus(SelectionState.decodeClipboardKey(entry.getKey()));
+            int snapshot = entry.getValue().snapshot();
             removals.add(
                     remote && snapshot == 0
-                            ? SourceGuard.expect(pos.toBlockOp(0, 0), sel.clipboard.get(key))
+                            ? SourceGuard.expect(pos.toBlockOp(0, 0), entry.getValue())
                             : snapshot == 0
                                     ? pos.toBlockOp(0, 0)
                                     : new int[] {pos.x(), pos.y(), pos.z(), 0, 0, snapshot, 49});
@@ -364,12 +364,7 @@ public final class EditorActions {
     public static void previewClipboard(SelectionState sel) {
         var placement = ClipboardPlacementState.INSTANCE;
         placement.start(sel, CameraTarget.pastePosition(sel.clipDim), Minecraft.getMinecraft().theWorld);
-        if (placement.missingTiles > 0)
-            StatusBar.INSTANCE.showMessage(
-                    placement.offsets.isEmpty()
-                            ? "dimensium.clipboard.unavailable"
-                            : "dimensium.clipboard.missingTiles",
-                    placement.missingTiles);
+        if (placement.missingTiles > 0) StatusBar.INSTANCE.showOmissions(placement);
         else StatusBar.INSTANCE.showMessage("dimensium.clipboard.place");
     }
 

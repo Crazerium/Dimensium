@@ -1072,20 +1072,27 @@ public class SettingsModal {
             DimensiumConfig.immediatePreviews = !DimensiumConfig.immediatePreviews;
             saveConfig();
         }
+        if (ImGui.checkbox(I18n.format("dimensium.settings.viewportWarnings"), DimensiumConfig.viewportWarnings)) {
+            DimensiumConfig.viewportWarnings = !DimensiumConfig.viewportWarnings;
+            saveConfig();
+        }
         if (ImGui.checkbox(I18n.format("dimensium.settings.stickyWarnings"), DimensiumConfig.stickyWarnings)) {
             DimensiumConfig.stickyWarnings = !DimensiumConfig.stickyWarnings;
             saveConfig();
         }
         if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.settings.stickyWarnings.hint"));
-        if (!DimensiumConfig.stickyWarnings) {
-            float[] seconds = {DimensiumConfig.statusSeconds};
-            if (EditorSlider.sliderFloat(I18n.format("dimensium.settings.statusSeconds"), seconds, .5f, 30f, "%.1f")) {
-                DimensiumConfig.statusSeconds = seconds[0];
-                saveConfig();
-            }
+        float[] seconds = {DimensiumConfig.statusSeconds};
+        if (EditorSlider.sliderFloat(I18n.format("dimensium.settings.statusSeconds"), seconds, .5f, 30f, "%.1f")) {
+            DimensiumConfig.statusSeconds = seconds[0];
+            saveConfig();
         }
         if (ImGui.checkbox(I18n.format("dimensium.settings.enableMiEx"), DimensiumConfig.enableMiEx)) {
             DimensiumConfig.enableMiEx = !DimensiumConfig.enableMiEx;
+            saveConfig();
+        }
+        if (DimensiumConfig.enableMiEx
+                && ImGui.checkbox(I18n.format("dimensium.settings.miexIncludeObj"), DimensiumConfig.miexIncludeObj)) {
+            DimensiumConfig.miexIncludeObj = !DimensiumConfig.miexIncludeObj;
             saveConfig();
         }
         if (pShowPressedKeys.get()) {

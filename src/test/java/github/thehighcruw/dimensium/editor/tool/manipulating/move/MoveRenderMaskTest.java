@@ -8,6 +8,7 @@ import static org.junit.Assert.*;
 
 import github.thehighcruw.dimensium.asm.EntityRendererTransformer;
 import github.thehighcruw.dimensium.shared.SelectionState;
+import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import java.lang.reflect.Proxy;
 import java.util.HashSet;
@@ -20,6 +21,15 @@ import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 
 public class MoveRenderMaskTest {
+
+    @Test
+    public void useWorldModelsOnlyForAnUnmodifiedMoveAtTheSource() {
+        assertTrue(MoveToolState.atSource(true, false, Vec3DFloat.ZERO));
+        assertTrue(MoveToolState.atSource(true, false, Vec3DFloat.from(.4f, -.3f, 0)));
+        assertFalse(MoveToolState.atSource(true, false, Vec3DFloat.from(0, 0, -1)));
+        assertFalse(MoveToolState.atSource(false, false, Vec3DFloat.ZERO));
+        assertFalse(MoveToolState.atSource(true, true, Vec3DFloat.ZERO));
+    }
 
     @Test
     public void hidesOnlyTheActualCells() {
@@ -70,6 +80,20 @@ public class MoveRenderMaskTest {
             var patched = transformer.transform(type, type, original);
             assertNotSame(original, patched);
             assertSame(patched, transformer.transform(type, type, patched));
+            var result = new ClassNode();
+            new ClassReader(patched).accept(result, 0);
+            int panels = 0, faces = 0, hooks = 0;
+            for (var method : result.methods)
+                for (var instruction : method.instructions.toArray()) {
+                    if (!(instruction instanceof MethodInsnNode call)) continue;
+                    if (call.name.equals("shouldSideBeRendered")) {
+                        faces++;
+                        if (call.owner.endsWith("/BlockPane")) panels++;
+                    }
+                    if (call.owner.endsWith("/MoveRenderMask") && call.name.equals("visibleFace")) hooks++;
+                }
+            assertTrue(panels >= 2);
+            assertEquals(faces, hooks);
             assertFalse(MoveRenderMask.visibleFace(false, 1, 1, 1));
             assertTrue(MoveRenderMask.visibleFace(true, 1, 1, 1));
         }

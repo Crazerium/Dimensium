@@ -32,6 +32,12 @@ import net.minecraft.world.chunk.storage.RegionFile;
  */
 final class MiExExport {
 
+    private final ObjTextures sprites;
+
+    MiExExport(ObjTextures sprites) {
+        this.sprites = sprites;
+    }
+
     private static final int VERSION = 1343;
 
     @Desugar
@@ -246,7 +252,7 @@ final class MiExExport {
                         "Leaving the placeholder in this field causes Invalid resource pack name!",
                         "Enable that resource pack and open the world folder containing level.dat.",
                         "If a face has no accessible texture, variants.json lists its model under fallbackFaces.",
-                        "This world is for rendering only. Use selection.obj for the textured Blender export."));
+                        "This world is for rendering only. For Blender, use Export selection to OBJ or enable OBJ alongside MiEx."));
     }
 
     private static void nibble(byte[] data, int index, int value) {
@@ -319,7 +325,7 @@ final class MiExExport {
                 java.util.Collections.singletonList(
                         "{\"pack\":{\"pack_format\":3,\"description\":\"Dimensium selection\"}}"));
         var mapping = new JsonArray();
-        var entries = new JsonArray();
+        JsonArray entries = null;
         var originals = new JsonArray();
         for (var pair : variants.entrySet()) {
             int i = pair.getValue();
@@ -327,7 +333,7 @@ final class MiExExport {
             var def = new JsonObject();
             def.addProperty("name", "dimensium:" + name);
             def.addProperty("dataValue", i & 15);
-            if ((i & 15) == 0) {
+            if (entries == null || (i & 15) == 0) {
                 entries = new JsonArray();
                 var block = new JsonObject();
                 block.addProperty("id", 256 + (i >> 4));
@@ -344,7 +350,7 @@ final class MiExExport {
             int missing = java.util.Collections.frequency(pair.getKey().textures, 0);
             if (missing > 0) original.addProperty("fallbackFaces", missing);
             originals.add(original);
-            model(folder, assets, name, pair.getKey().parts, pair.getKey().textures);
+            model(assets, name, pair.getKey().parts, pair.getKey().textures);
         }
         var data = new JsonObject();
         data.addProperty("minDataVersion", 0);
@@ -369,8 +375,7 @@ final class MiExExport {
         return coords;
     }
 
-    private void model(Path folder, Path assets, String name, List<TileVisuals.Box> parts, List<Integer> ids)
-            throws IOException {
+    private void model(Path assets, String name, List<TileVisuals.Box> parts, List<Integer> ids) throws IOException {
         var state = new JsonObject();
         var reference = new JsonObject();
         reference.addProperty("model", "dimensium:block/" + name);
@@ -406,7 +411,7 @@ final class MiExExport {
                 if (id != 0) {
                     key = "t" + id;
                     Path file = assets.resolve("textures/block/" + key + ".png");
-                    if (!Files.exists(file)) Files.copy(folder.resolve("textures/" + key + ".png"), file);
+                    if (!Files.exists(file)) sprites.writeSprite(id, file);
                     textures.addProperty(key, "dimensium:block/" + key);
                 }
                 var face = new JsonObject();

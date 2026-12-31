@@ -44,9 +44,9 @@ final class ObjTextures implements AutoCloseable {
         for (int i = 0; i < pixels.length; i++)
             pixels[i] = Math.round((pixels[i] >>> 24) * waterOpacity) << 24 | pixels[i] & 0xffffff;
         image.setRGB(0, 0, w, h, pixels, 0, w);
-        int result = add(image);
-        waterVariants.put(id, result);
         var animation = animations.get("t" + id);
+        int result = animation == null ? staticSprite(image) : add(image);
+        waterVariants.put(id, result);
         if (animation != null) {
             int[][] frames = new int[animation.length][];
             for (int i = 0; i < frames.length; i++) frames[i] = new int[] {water(animation[i][0]), animation[i][1]};
@@ -61,7 +61,7 @@ final class ObjTextures implements AutoCloseable {
         int[] pixels = image.getRGB(0, 0, w, h, null, 0, w);
         int hash = java.util.Arrays.hashCode(pixels);
         var id = staticSprites.get(hash);
-        if (id != null) {
+        if (id != null && !animations.containsKey("t" + id)) {
             var old = images.get(id - 1);
             if (w == old.getWidth()
                     && h == old.getHeight()
@@ -275,7 +275,9 @@ final class ObjTextures implements AutoCloseable {
                     .getResource(location)
                     .getInputStream()) {
                 var image = ImageIO.read(in);
-                return image == null || image.getWidth() * (long) image.getHeight() > MAX_IMAGE_PIXELS ? 0 : add(image);
+                return image == null || image.getWidth() * (long) image.getHeight() > MAX_IMAGE_PIXELS
+                        ? 0
+                        : staticSprite(image);
             } catch (IOException | RuntimeException missing) {
                 return 0;
             }
@@ -324,9 +326,9 @@ final class ObjTextures implements AutoCloseable {
         for (int i = 0; i < pixels.length; i++) pixels[i] = multiplyAlpha(pixels[i], opacity);
         var target = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
         target.setRGB(0, 0, w, h, pixels, 0, w);
-        int result = add(target);
-        translucent.put(key, result);
         var animation = animations.get("t" + id);
+        int result = animation == null ? staticSprite(target) : add(target);
+        translucent.put(key, result);
         if (animation != null) {
             var sequence = new int[animation.length][];
             for (int i = 0; i < sequence.length; i++)
@@ -354,9 +356,9 @@ final class ObjTextures implements AutoCloseable {
                     | (p & 255) * (color & 255) / 255;
         }
         copy.setRGB(0, 0, w, h, px, 0, w);
-        int result = add(copy);
-        tinted.put(key, result);
         var animation = animations.get("t" + id);
+        int result = animation == null ? staticSprite(copy) : add(copy);
+        tinted.put(key, result);
         if (animation != null) {
             var frames = new int[animation.length][];
             for (int i = 0; i < frames.length; i++)
@@ -457,6 +459,11 @@ final class ObjTextures implements AutoCloseable {
 
     int add(BufferedImage image) {
         return images.add(image);
+    }
+
+    void writeSprite(int id, Path file) throws IOException {
+        images.check();
+        if (!ImageIO.write(images.get(id - 1), "png", file.toFile())) throw new IOException("PNG writer unavailable");
     }
 
     void write(Path root, java.io.Writer mtl) throws IOException {

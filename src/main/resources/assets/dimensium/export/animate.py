@@ -43,6 +43,25 @@ def surface_settings(root):
     return settings
 
 
+def connect_alpha(tree, shader, node, folder, name):
+    alpha = shader.inputs["Alpha"]
+    output = node.outputs["Alpha"]
+    if alpha.is_linked:
+        link = alpha.links[0]
+        if link.from_socket == output:
+            return True
+        # Repair importer-generated links only. Leave custom masks and shader networks alone.
+        old = link.from_node
+        if old.type != "TEX_IMAGE" or not old.image:
+            return False
+        if old.image != node.image:
+            path = Path(bpy.path.abspath(old.image.filepath)).resolve()
+            if path not in (folder / (name + ".png"), folder / (name + "_opacity.png")):
+                return False
+    tree.links.new(output, alpha)
+    return True
+
+
 def connect_normal(tree, shader, folder, name):
     socket = shader.inputs.get("Normal")
     path = folder / (name + "_normal.png")
@@ -348,19 +367,8 @@ def setup(root):
                             material.node_tree.links.new(node.outputs["Color"], emission)
                     if socket is not None and not socket.is_linked:
                         socket.default_value = value
-                alpha = shader.inputs["Alpha"]
-                # Some importers create a second image node for transparency.
-                # Preserve hand-authored procedural alpha masks.
-                if alpha.is_linked:
-                    old = alpha.links[0].from_node
-                    if old.type != "TEX_IMAGE" or not old.image:
-                        continue
-                    if old.image != node.image:
-                        mask_path = Path(bpy.path.abspath(old.image.filepath)).resolve()
-                        if mask_path != folder / (name + "_opacity.png"):
-                            continue
-                if not alpha.is_linked or alpha.links[0].from_node != node:
-                    material.node_tree.links.new(node.outputs["Alpha"], alpha)
+                if not connect_alpha(material.node_tree, shader, node, folder, name):
+                    continue
                 if hasattr(material, "blend_method") and material.blend_method == "OPAQUE":
                     material.blend_method = "HASHED"
             if name not in animations:

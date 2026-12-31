@@ -34,7 +34,7 @@ public record PartAccess(
                 || to.mesh() != null
                 || !from.material().equals(to.material())
                 || from.meta() != to.meta()
-                || from.rgb() != to.rgb()) return false;
+                || (from.rgb() & 0xffffff) != (to.rgb() & 0xffffff)) return false;
         return joins(from.x(), from.maxX(), to.x(), to.maxX(), dx)
                 && joins(from.y(), from.maxY(), to.y(), to.maxY(), dy)
                 && joins(from.z(), from.maxZ(), to.z(), to.maxZ(), dz);
@@ -50,16 +50,23 @@ public record PartAccess(
     }
 
     public int color() {
-        int tint = 0xffffff;
+        // Metadata-dyed materials (e.g. Lapis Caelestis) use the part's metadata, not the host's.
+        // GT applies MACHINE_METAL in the world even when its item has another tint.
+        boolean worldFirst = casing();
+        int first = color(worldFirst);
+        if (first >= 0 && (worldFirst || first != 0xffffff)) return first;
+        int fallback = color(!worldFirst);
+        return fallback < 0 ? 0xffffff : fallback;
+    }
+
+    private int color(boolean worldTint) {
         try {
-            // GT applies MACHINE_METAL in the world even when its item has another tint.
-            if (casing()) return material.colorMultiplier(this, at.x(), at.y(), at.z()) & 0xffffff;
-            tint = material.getRenderColor(meta) & 0xffffff;
-            if (tint == 0xffffff) tint = material.colorMultiplier(this, at.x(), at.y(), at.z()) & 0xffffff;
+            return (worldTint ? material.colorMultiplier(this, at.x(), at.y(), at.z()) : material.getRenderColor(meta))
+                    & 0xffffff;
         } catch (RuntimeException | LinkageError unsupported) {
-            // The renderer may require the real tile or a World.
+            // One of the two colour providers may require a real world or tile.
+            return -1;
         }
-        return tint;
     }
 
     private boolean casing() {

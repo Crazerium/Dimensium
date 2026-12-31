@@ -14,6 +14,7 @@ import github.thehighcruw.dimensium.editor.history.ClientEditHistory;
 import github.thehighcruw.dimensium.editor.overlay.EditingModeScreen;
 import github.thehighcruw.dimensium.editor.overlay.GuiDimensiumOverlay;
 import github.thehighcruw.dimensium.editor.overlay.OverlayRenderer;
+import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.tool.Tool;
 import github.thehighcruw.dimensium.editor.tool.creating.modelling.ModellingToolState;
 import github.thehighcruw.dimensium.editor.tool.creating.path.PathToolState;
@@ -245,6 +246,7 @@ public class DimensiumEditorMode {
         PathToolState.INSTANCE.clear();
         ModellingToolState.INSTANCE.clear();
         ViewportRegistry.INSTANCE.clear();
+        StatusBar.INSTANCE.clearWarning();
         BuilderToolState.INSTANCE.resetPhase();
         SelectionState sel = SelectionState.INSTANCE;
         sel.clearSelection();

@@ -61,7 +61,9 @@ public class FreecamEntity extends EntityLivingBase {
      */
     public static Object mediumSample(Object projected, Object view, float partial) {
         if (!(view instanceof FreecamEntity camera)) return projected;
-        return camera.frameEye == null ? camera.getPosition(partial) : camera.frameEye;
+        var eye = camera.frameEye;
+        // Vec3 is mutable. A render pass must not move the sample used by a later fog or FOV query.
+        return eye == null ? camera.getPosition(partial) : Vec3.createVectorHelper(eye.xCoord, eye.yCoord, eye.zCoord);
     }
 
     // Entity is positioned at the exact camera point; adding eye height would double-offset it.

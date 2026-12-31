@@ -491,10 +491,18 @@ public class ClipboardPlacementState
             }
             if (row.kind() == 0 && row.snapshot() == 0) {
                 Block b = Block.getBlockFromName(row.registryName());
-                if (b == null || b.hasTileEntity(row.meta() & 15)) {
+                boolean absent =
+                        b == null || b == net.minecraft.init.Blocks.air && !"minecraft:air".equals(row.registryName());
+                if (absent || b.hasTileEntity(row.meta() & 15)) {
                     if (supported == null) supported = new ArrayList<>(blocks.subList(0, i));
                     boolean empty = TileMaterial.recoverable(b, row.meta());
-                    report.add(row.registryName(), row.meta(), row.offset(), empty);
+                    report.add(
+                            row.registryName(),
+                            row.meta(),
+                            row.offset(),
+                            empty
+                                    ? ClipboardReport.Reason.DEFAULT
+                                    : absent ? ClipboardReport.Reason.ABSENT : ClipboardReport.Reason.NO_DATA);
                     if (empty)
                         supported.add(new ClipboardBlock(
                                 row.offset(), row.registryName(), row.meta(), 0, TileMaterial.EMPTY_FIXTURE));

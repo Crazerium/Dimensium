@@ -74,10 +74,14 @@ public final class StatusBar {
         return SettingsModal.INSTANCE.buttonName(binding.getKeyCode(), mods | Dimensium.MOD_SHIFT);
     }
 
-    private void warningWindow(float sw, float sh, float barH, String notice) {
+    static boolean useViewport(boolean enabled, float width, float height) {
+        return enabled && width >= 100 && height >= 48;
+    }
+
+    private boolean warningWindow(float sw, float sh, float barH, String notice) {
         var vp = ViewportRegistry.INSTANCE.active();
         float width = Math.min(sw, vp == null ? sw : vp.contentW);
-        if (width < 100) return;
+        if (!useViewport(DimensiumConfig.viewportWarnings, width, vp == null ? sh - barH : vp.contentH)) return false;
         float x = vp == null ? 0 : vp.contentX,
                 y = vp == null ? sh - barH : Math.min(sh - barH, vp.contentY + vp.contentH);
         ImGui.setNextWindowPos(x + width * .5f, y - 4, imgui.flag.ImGuiCond.Always, .5f, 1f);
@@ -96,6 +100,7 @@ public final class StatusBar {
             ImGui.popStyleColor();
         }
         ImGui.end();
+        return true;
     }
 
     static boolean isWarning(String key) {
@@ -142,6 +147,11 @@ public final class StatusBar {
                 };
     }
 
+    public void showOmissions(ClipboardPlacementState placement) {
+        if (placement.offsets.isEmpty()) showMessage("dimensium.clipboard.unavailable", placement.missingTiles);
+        else showMessage("dimensium.clipboard.missingTiles", placement.remainingGaps(), placement.report.reset());
+    }
+
     public void showMessage(String key, Object... args) {
         message = I18n.format(key, args);
         warning = isWarning(key);
@@ -169,23 +179,28 @@ public final class StatusBar {
         // Size: use renderedHeight if known, else ImGui's frame height as bootstrap estimate.
         float barH = renderedHeight > 0 ? renderedHeight : ImGui.getFrameHeight();
 
-        boolean floating = warning;
         if (!DimensiumConfig.stickyWarnings) heldWarning = null;
-        if (heldWarning != null) warningWindow(sw, sh, barH, heldWarning);
-        else if (floating && message != null && System.nanoTime() < messageUntil) warningWindow(sw, sh, barH, message);
+        boolean visible = System.nanoTime() < messageUntil;
+        String notice = heldWarning != null ? heldWarning : warning && visible ? message : null;
+        boolean inline = notice != null && !warningWindow(sw, sh, barH, notice);
         ImGui.setNextWindowPos(0, sh - barH);
         ImGui.setNextWindowSize(sw, barH);
         ImGui.pushStyleColor(ImGuiCol.WindowBg, 0.13f, 0.13f, 0.13f, 1.0f);
         ImGui.pushStyleVar(ImGuiStyleVar.WindowPadding, padW, padH);
         ImGui.pushStyleVar(ImGuiStyleVar.WindowBorderSize, 0f);
-        ImGui.begin("##status_bar", FLAGS);
+        ImGui.begin("##status_bar", inline ? FLAGS & ~ImGuiWindowFlags.NoMouseInputs : FLAGS);
 
         renderedHeight = ImGui.getWindowHeight();
 
         int pending = BlockSender.pendingCount();
         var drag = ChangeProposal.getActiveDrag();
         boolean staged = drag != null && !drag.proposed.isEmpty();
-        if (EditorWork.active() || ClientEditHistory.INSTANCE.busy() || pending > 0 || staged) {
+        if (inline) {
+            if (ImGui.smallButton("x##dismiss")) clearWarning();
+            ImGui.sameLine();
+            ImGui.textColored(1f, 0.8f, 0.4f, 1f, notice);
+            if (ImGui.isItemHovered()) ImGui.setTooltip(notice);
+        } else if (EditorWork.active() || ClientEditHistory.INSTANCE.busy() || pending > 0 || staged) {
             String progress = EditorWork.active()
                     ? I18n.format("dimensium.work.preparing") + "  " + EditorWork.progress()
                     : ClientEditHistory.INSTANCE.busy()
@@ -195,7 +210,7 @@ public final class StatusBar {
                                     : I18n.format("dimensium.work.staged", drag.proposed.size());
             ImGui.setCursorPosX(Math.max(padW, sw - padW - ImGui.calcTextSizeX(progress)));
             ImGui.textColored(1f, 0.8f, 0.3f, 1f, progress);
-        } else if (!floating && message != null && System.nanoTime() < messageUntil) {
+        } else if (!warning && visible && message != null) {
             ImGui.textColored(1f, 0.8f, 0.4f, 1f, message);
         } else {
             if (ClientEditHistory.INSTANCE.showCompletion())

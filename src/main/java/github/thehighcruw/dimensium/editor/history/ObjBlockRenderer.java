@@ -45,16 +45,21 @@ final class ObjBlockRenderer {
             /* uncoloured fallback */
         }
         for (int side = 0; side < 6; side++) {
+            int color = block == Blocks.grass && side != 1 ? 0xffffff : tint;
             try {
-                var icon = icons.getBlockIcon(block, world, at.x(), at.y(), at.z(), side);
-                int color = block == Blocks.grass && side != 1 ? 0xffffff : tint;
-                sides[side] = textures.sprite(icon, color);
-                if (sides[side] == 0) sides[side] = textures.sprite(block.getIcon(side, meta), color);
-                if (block.getMaterial() == net.minecraft.block.material.Material.water)
-                    sides[side] = textures.water(sides[side]);
-            } catch (RuntimeException | LinkageError ignored) {
-                /* retain colour */
+                sides[side] = textures.sprite(icons.getBlockIcon(block, world, at.x(), at.y(), at.z(), side), color);
+            } catch (RuntimeException | LinkageError unsupported) {
+                // A tile-dependent world icon can fail while the inventory icon is still available.
             }
+            if (sides[side] == 0) {
+                try {
+                    sides[side] = textures.sprite(block.getIcon(side, meta), color);
+                } catch (RuntimeException | LinkageError unsupported) {
+                    // Let the item fallback try this side.
+                }
+            }
+            if (block.getMaterial() == net.minecraft.block.material.Material.water)
+                sides[side] = textures.water(sides[side]);
         }
         textures.itemFallback(sides, block, meta);
         for (int i = start; i < boxes.size(); i++) textures.assign(boxes.get(i), sides, crossed);

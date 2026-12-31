@@ -87,6 +87,9 @@ public class DimensiumConfig {
     @Config.Comment("Show the experimental MiEx export in Operations.")
     public static boolean enableMiEx;
 
+    @Config.Comment("Also write a standalone OBJ, its textures and Blender scripts when exporting to MiEx.")
+    public static boolean miexIncludeObj;
+
     @Config.Comment(
             "Default to partial copies and placements. Allow forced plain edits after a server backup for creative operators.")
     public static boolean forceErase;
@@ -130,6 +133,9 @@ public class DimensiumConfig {
 
     @Config.Comment("Build placement geometry immediately. This can stall large transforms.")
     public static boolean immediatePreviews;
+
+    @Config.Comment("Show warnings above the viewport instead of replacing the status bar.")
+    public static boolean viewportWarnings = true;
 
     public static boolean stickyWarnings = true;
 

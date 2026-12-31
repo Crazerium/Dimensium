@@ -17,6 +17,7 @@ import github.thehighcruw.dimensium.editor.history.TileTransform;
 import github.thehighcruw.dimensium.editor.history.TileVisuals;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.overlay.StatusBar;
+import github.thehighcruw.dimensium.editor.overlay.ViewState;
 import github.thehighcruw.dimensium.editor.tool.Tool;
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapeMath;
 import github.thehighcruw.dimensium.editor.tool.gizmo.WithAxisTranslationGizmo;
@@ -424,8 +425,21 @@ public class MoveToolState
         return ops;
     }
 
+    // Match the published geometry, not the next pose still baking on the worker.
+    private boolean previewAtSource;
+
+    static boolean atSource(boolean plain, boolean mirrored, Vec3DFloat delta) {
+        return plain && !mirrored && cellDelta(delta).equals(Vec3DInt.ZERO);
+    }
+
+    public boolean showingOriginal() {
+        return previewAtSource && !selectionOnly;
+    }
+
     public void updateMask() {
-        MoveRenderMask.publish(active && hidingSource() && snapshot != null ? snapshot.keySet() : null);
+        boolean visible = ViewState.INSTANCE.showSelection;
+        boolean hide = active && visible && hidingSource() && preview != null && !previewAtSource;
+        MoveRenderMask.publish(hide && snapshot != null ? snapshot.keySet() : null);
     }
 
     public void cancel() {
@@ -433,6 +447,7 @@ public class MoveToolState
         MirrorOrigin.MOVE.clear();
         active = false;
         snapshot = null;
+        previewAtSource = false;
         inputs = null;
         protectedCells.clear();
         preview = null;
@@ -572,6 +587,7 @@ public class MoveToolState
                     origin = origin.plus(shift);
                     ghostBlocks = new ShiftedOps(ghostBlocks, shift);
                     preview = preview.translated(shift);
+                    previewAtSource = atSource(plain, false, delta);
                 }
                 return;
             }
@@ -599,6 +615,7 @@ public class MoveToolState
         java.util.function.Supplier<MoveResult> compute = () -> {
             var result = new MoveResult();
             result.origin = nextOrigin;
+            result.atSource = atSource(plain, mirrored, requestedDelta);
             result.clipped = boundsClipped;
             List<int[]> blocks = new ArrayList<>();
             float[] sample = new float[3];
@@ -727,7 +744,7 @@ public class MoveToolState
 
     private static final class MoveResult {
 
-        boolean clipped;
+        boolean clipped, atSource;
         Vec3DInt origin;
         List<int[]> blocks;
         ChangeProposal proposal;
@@ -791,6 +808,7 @@ public class MoveToolState
         layout = result.layout;
         ghostBlocks = result.blocks;
         preview = result.proposal;
+        previewAtSource = result.atSource && !MirrorOrigin.MOVE.enabled();
         if (MirrorOrigin.MOVE.enabled()) {
             var mirrored = ChangeProposal.fromBlockList(ghostBlocks);
             if (!MirrorOrigin.MOVE.expand(mirrored, null)) clipped = true;

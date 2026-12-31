@@ -1,13 +1,37 @@
-"""Headless behavioural tests for the circuit shipped with the OBJ exporter."""
+"""Headless tests for the Blender script shipped with the OBJ exporter."""
 import runpy
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
-with patch.dict(sys.modules, {"bpy": object()}):
-    simulate = runpy.run_path(str(Path(__file__).resolve().parents[1] /
-                                   "src/main/resources/assets/dimensium/export/animate.py"))["simulate"]
+with patch.dict(sys.modules, {"bpy": SimpleNamespace(path=SimpleNamespace(abspath=str))}):
+    script = runpy.run_path(str(Path(__file__).resolve().parents[1] /
+                                "src/main/resources/assets/dimensium/export/animate.py"))
+    simulate = script["simulate"]
+
+
+class AlphaTest(unittest.TestCase):
+    def test_imported_alpha_uses_the_alpha_socket_and_preserves_custom_masks(self):
+        folder = Path("textures").resolve()
+        image = SimpleNamespace(filepath=folder / "t1.png")
+        node = SimpleNamespace(type="TEX_IMAGE", image=image, outputs={"Alpha": object()})
+        mask = SimpleNamespace(type="TEX_IMAGE", image=SimpleNamespace(filepath=folder / "t1_opacity.png"))
+        custom = SimpleNamespace(type="TEX_IMAGE", image=SimpleNamespace(filepath=folder / "custom.png"))
+        for old, socket, change in ((None, None, True), (node, object(), True), (mask, object(), True),
+                                    (node, node.outputs["Alpha"], False), (custom, object(), False),
+                                    (SimpleNamespace(type="MATH"), object(), False)):
+            with self.subTest(old=old, socket=socket):
+                link = SimpleNamespace(from_node=old, from_socket=socket)
+                alpha = SimpleNamespace(is_linked=old is not None, links=[link])
+                tree = Mock()
+                shader = SimpleNamespace(inputs={"Alpha": alpha})
+                script["connect_alpha"](tree, shader, node, folder, "t1")
+                if change:
+                    tree.links.new.assert_called_once_with(node.outputs["Alpha"], alpha)
+                else:
+                    tree.links.new.assert_not_called()
 
 
 def node(pos, kind, meta=0, level=0, **extra):

@@ -6,10 +6,31 @@ package github.thehighcruw.dimensium.editor.tool.utility.ruler;
 
 import static org.junit.Assert.*;
 
+import github.thehighcruw.dimensium.shared.math.Mat3DFloat;
+import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import org.junit.Test;
 
 public class RulerToolStateTest {
+
+    @Test
+    public void labelsFollowWorldScaleAndOrthographicZoom() {
+        var rotation = Mat3DFloat.fromEulerDeg(0, 0, 90);
+        var halfEdge = Vec3DFloat.from(2, 0, 0);
+        var scale = Vec3DFloat.from(2, 3, 1);
+        assertEquals(
+                4,
+                RulerToolRenderer.transformedEdge(rotation, halfEdge, scale, false)
+                        .length(),
+                .001);
+        assertEquals(
+                6,
+                RulerToolRenderer.transformedEdge(rotation, halfEdge, scale, true)
+                        .length(),
+                .001);
+        assertEquals(RulerToolRenderer.labelScale(true, 16, 1), RulerToolRenderer.labelScale(true, 16, 100), 0);
+        assertEquals(2 * RulerToolRenderer.labelScale(true, 8, 1), RulerToolRenderer.labelScale(true, 16, 1), .001);
+    }
 
     @Test
     public void circlesAndProtractorsKeepTheirOwnGeometry() {

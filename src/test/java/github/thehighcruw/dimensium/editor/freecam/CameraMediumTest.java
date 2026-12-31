@@ -21,6 +21,9 @@ public class CameraMediumTest {
         camera.prevPosX = -.25;
         camera.posX = .25;
         camera.beginFrame(.49f);
+        var first = (Vec3) FreecamEntity.mediumSample(null, camera, 0);
+        first.xCoord = 10;
+        assertTrue(((Vec3) FreecamEntity.mediumSample(null, camera, 1)).xCoord < 0);
         for (float pass : new float[] {0, .49f, .5f, 1}) {
             var eye = (Vec3) FreecamEntity.mediumSample(null, camera, pass);
             assertTrue(eye.xCoord < 0);

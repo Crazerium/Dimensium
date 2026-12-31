@@ -779,6 +779,7 @@ public class SelectionRenderer {
             return;
         }
         if (ms.submittedVersion == sel.renderVersion) {
+            ms.updateMask();
             if (ms.active && ms.preview != null && ViewState.INSTANCE.showSelection)
                 renderProposalPreview(mc, camPos, ms.preview);
             return;
@@ -787,16 +788,19 @@ public class SelectionRenderer {
         if (!ms.active) return;
         ms.command.update(ms);
         ms.rebuildIfNeeded();
-        if (ms.preview != null && ViewState.INSTANCE.showSelection) {
+        ms.updateMask();
+        boolean boundsOnly = ms.showingOriginal() && sel.size() > 4096;
+        if (ms.preview != null && ViewState.INSTANCE.showSelection && !boundsOnly) {
             renderProposalPreview(mc, camPos, ms.preview);
         }
-        if (ViewState.INSTANCE.showSelection && !ms.hidingSource()) {
+        if (ViewState.INSTANCE.showSelection && (!ms.hidingSource() || boundsOnly)) {
             float movePulse = 0.5f + 0.5f * (float) Math.sin(System.currentTimeMillis() / 400.0);
             GL11.glPushMatrix();
             try {
                 GL11.glTranslated(sel.minX() - camPos.x(), sel.minY() - camPos.y(), sel.minZ() - camPos.z());
                 GL11.glColor4f(1.0f, 0.15f, 0.15f, 0.10f + movePulse * 0.06f);
-                if (!ViewState.INSTANCE.outlineOnly) drawFilledBox(sel.width(), sel.height(), sel.depth());
+                if (!boundsOnly && !ViewState.INSTANCE.outlineOnly)
+                    drawFilledBox(sel.width(), sel.height(), sel.depth());
                 GL11.glColor4f(1.0f, 0.2f, 0.2f, 0.85f);
                 GL11.glLineWidth(2.0f);
                 drawBox(0, 0, 0, sel.width(), sel.height(), sel.depth());
@@ -1400,6 +1404,7 @@ public class SelectionRenderer {
         boolean outlineOnly = drag == placement.preview
                 ? placement.outlineOnly
                 : moving && (move.selectionOnly || ViewState.INSTANCE.outlineOnly);
+        boolean original = moving && move.showingOriginal();
         boolean wire = (!largeImport || outlineOnly)
                 && (!moving || ViewState.INSTANCE.showSelection)
                 && (!reel || ReelPanel.showBounds());
@@ -1410,7 +1415,8 @@ public class SelectionRenderer {
         if (reel) ReelPanel.applyTransform(origin, part);
         Tessellator t = Tessellator.instance;
         // Outline mode only suppresses the pulse. A move may already have hidden the source blocks.
-        if (!moving || !move.selectionOnly) {
+        // When Move is idle after a confirmation or undo, keep the real tile renderer and its neighbours.
+        if (!moving || !move.selectionOnly && !original) {
             GL11.glColor4f(1, 1, 1, 1);
             var access = largeImport ? new GhostBlockAccess(proposed, origin) : null;
             boolean cached = largeImport

@@ -168,9 +168,13 @@ public class ClipboardWindow extends ToggleableWindow {
                     preview.protectTiles = !preview.protectTiles;
                 if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.clipboard.protect_hint"));
                 if (preview.missingTiles > 0) {
-                    ImGui.textWrapped(I18n.format("dimensium.clipboard.missingTiles", preview.missingTiles));
-                    if (ImGui.checkbox(I18n.format("dimensium.clipboard.partial"), preview.allowPartial))
-                        preview.allowPartial = !preview.allowPartial;
+                    if (preview.offsets.isEmpty()) {
+                        ImGui.textWrapped(I18n.format("dimensium.clipboard.unavailable", preview.missingTiles));
+                    } else {
+                        ImGui.textWrapped(I18n.format("dimensium.clipboard.ready", preview.offsets.size()));
+                        if (ImGui.checkbox(I18n.format("dimensium.clipboard.partial"), preview.allowPartial))
+                            preview.allowPartial = !preview.allowPartial;
+                    }
                 }
                 placementOptions(preview);
                 SidebarAction.CANCEL.button(w);
@@ -233,6 +237,10 @@ public class ClipboardWindow extends ToggleableWindow {
                 var positions = group.getValue();
                 String name = (defaults ? "+ " : "- ") + group.getKey();
                 if (!ImGui.treeNode(name + " × " + positions.size())) continue;
+                for (var reason : report.reasons(group.getKey())) {
+                    if (defaults == (reason == ClipboardReport.Reason.DEFAULT))
+                        ImGui.textWrapped(I18n.format(reason.key));
+                }
                 var paste = ClipboardPlacementState.INSTANCE;
                 if (!defaults && paste.active) {
                     String key = paste.replaced(group.getKey())

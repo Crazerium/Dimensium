@@ -71,18 +71,23 @@ public final class SelectionExport {
         var glow = new java.util.IdentityHashMap<Block, Boolean>();
         var labels = new java.util.HashMap<Integer, String>();
         var textures = new ObjTextures();
-        var stream = new ObjStream(mc.mcDataDir.toPath().resolve("dimensium/exports"), textures);
-        var entities = new ObjEntities();
+        boolean includeObj = !miex || DimensiumConfig.miexIncludeObj;
+        var stream = new ObjStream(mc.mcDataDir.toPath().resolve("dimensium/exports"), textures, includeObj);
         var renderer = new ObjBlockRenderer(world, textures);
         int[] partsCount = {0};
-        var region = miex ? new MiExExport() : null;
+        var region = miex ? new MiExExport(textures) : null;
         var coverage = new java.util.LinkedHashMap<Vec3DInt, ObjSubfaces>();
         var adjacentGrids = new ObjSubfaces[6];
         var shapeCache = new java.util.HashMap<net.minecraft.nbt.NBTTagCompound, List<TileVisuals.Box>>();
         BlockColorCache.INSTANCE.init();
+        java.util.function.BooleanSupplier valid = () -> world == mc.theWorld && sel.renderVersion == revision;
+        Runnable cancel = () -> {
+            stream.abort();
+            StatusBar.INSTANCE.showMessage("dimensium.work.cancelled");
+        };
         EditorWork.startPaced(
                 sel.size(),
-                () -> world == mc.theWorld && sel.renderVersion == revision,
+                valid,
                 stream::ready,
                 index -> {
                     var boxes = textures.batch.boxes;
@@ -104,7 +109,7 @@ public final class SelectionExport {
                     if (coilLight > 0 && glow.computeIfAbsent(block, SelectionExport::coil))
                         textures.light(Math.max(coilLight, textures.light()));
                     var relative = at.minus(origin);
-                    textures.effects.scan(world, sel, at, relative, block, meta);
+                    if (includeObj) textures.effects.scan(world, sel, at, relative, block, meta);
                     int x = relative.x() * 16, y = relative.y() * 16, z = relative.z() * 16;
                     var tile = block.hasTileEntity(meta) ? world.getTileEntity(at.x(), at.y(), at.z()) : null;
                     boolean nativeModel = false;
@@ -373,37 +378,42 @@ public final class SelectionExport {
                         StatusBar.INSTANCE.showMessage("dimensium.obj.limit", MIEX_LIMIT);
                     }
                 },
-                () -> {
-                    textures.light(0);
-                    textures.batch.begin(null);
-                    entities.capture(world, sel, origin, textures);
-                    if (stream.empty()) {
-                        stream.abort();
-                        StatusBar.INSTANCE.showMessage("dimensium.clipboard.empty");
-                        return;
-                    }
-                    Map<Integer, String> names = new TreeMap<>();
-                    for (Object entry : Block.blockRegistry) {
-                        if (entry instanceof Block b)
-                            names.put(Block.getIdFromBlock(b), Block.blockRegistry.getNameForObject(b));
-                    }
-                    textures.effects.record(
-                            world,
-                            () -> world == mc.theWorld && sel.renderVersion == revision,
-                            () -> {
-                                StatusBar.INSTANCE.showMessage("dimensium.obj.busy");
-                                portable = miex;
-                                writing = stream.finish(names, region, entities);
-                            },
-                            () -> {
-                                stream.abort();
-                                StatusBar.INSTANCE.showMessage("dimensium.work.cancelled");
-                            });
-                },
-                () -> {
-                    stream.abort();
-                    StatusBar.INSTANCE.showMessage("dimensium.work.cancelled");
-                });
+                () -> finishCapture(world, sel, origin, textures, stream, region, valid, cancel),
+                cancel);
+    }
+
+    private static void finishCapture(
+            World world,
+            SelectionState sel,
+            Vec3DInt origin,
+            ObjTextures textures,
+            ObjStream stream,
+            MiExExport region,
+            java.util.function.BooleanSupplier valid,
+            Runnable cancel) {
+        textures.light(0);
+        textures.batch.begin(null);
+        var entities = new ObjEntities();
+        if (stream.includeObj) entities.capture(world, sel, origin, textures);
+        if (stream.empty()) {
+            stream.abort();
+            StatusBar.INSTANCE.showMessage("dimensium.clipboard.empty");
+            return;
+        }
+        Map<Integer, String> names = new TreeMap<>();
+        Runnable write = () -> {
+            StatusBar.INSTANCE.showMessage("dimensium.obj.busy");
+            portable = region != null;
+            writing = stream.finish(names, region, entities);
+        };
+        if (!stream.includeObj) {
+            write.run();
+            return;
+        }
+        for (Object entry : Block.blockRegistry) {
+            if (entry instanceof Block b) names.put(Block.getIdFromBlock(b), Block.blockRegistry.getNameForObject(b));
+        }
+        textures.effects.record(world, valid, write, cancel);
     }
 
     private static void collisionShape(
@@ -443,17 +453,20 @@ public final class SelectionExport {
     }
 
     public static void poll() {
-        if (writing == null || !writing.isDone()) return;
+        var finished = writing;
+        if (finished == null || !finished.isDone()) return;
+        writing = null;
         try {
+            var folder = finished.join();
+            var name = folder.getFileName();
             StatusBar.INSTANCE.showMessage(
                     portable ? "dimensium.miex.ok" : "dimensium.obj.ok",
-                    writing.join().getFileName().toString());
-            EditorFiles.exported(writing.join().getParent());
+                    name == null ? folder.toString() : name.toString());
+            var parent = folder.getParent();
+            if (parent != null) EditorFiles.exported(parent);
         } catch (java.util.concurrent.CompletionException e) {
             Dimensium.logger.warn("Selection export failed", e);
             StatusBar.INSTANCE.showMessage(portable ? "dimensium.miex.failed" : "dimensium.obj.failed");
-        } finally {
-            writing = null;
         }
     }
 

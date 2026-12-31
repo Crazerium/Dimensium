@@ -24,6 +24,14 @@ public class I18nTest {
     }
 
     @Test
+    public void collapsedViewportFallsBackToTheBarWithoutLosingWarnings() {
+        assertTrue(StatusBar.useViewport(true, 800, 600));
+        assertFalse(StatusBar.useViewport(false, 800, 600));
+        assertFalse(StatusBar.useViewport(true, 0, 600));
+        assertFalse(StatusBar.useViewport(true, 800, 0));
+    }
+
+    @Test
     public void templatesAreExportedOnceAndNeverOverwriteUserChanges() throws Exception {
         var dir = temp.newFolder().toPath().resolve("lang");
         I18n.exportDefaults(dir);

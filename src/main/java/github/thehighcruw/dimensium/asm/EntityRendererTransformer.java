@@ -143,8 +143,12 @@ public class EntityRendererTransformer implements IClassTransformer {
             for (var instruction : method.instructions.toArray()) {
                 if (!(instruction instanceof MethodInsnNode call) || call.getOpcode() != Opcodes.INVOKEVIRTUAL)
                     continue;
-                boolean notch = call.owner.equals("aji") && call.name.equals("a") && call.desc.equals("(Lahl;IIII)Z");
-                boolean mapped = call.owner.equals("net/minecraft/block/Block")
+                // RenderBlocks invokes the top and bottom checks on BlockPane directly.
+                boolean notch = (call.owner.equals("aji") || call.owner.equals("aoa"))
+                        && call.name.equals("a")
+                        && call.desc.equals("(Lahl;IIII)Z");
+                boolean mapped = (call.owner.equals("net/minecraft/block/Block")
+                                || call.owner.equals("net/minecraft/block/BlockPane"))
                         && (call.name.equals("shouldSideBeRendered") || call.name.equals("func_149646_a"))
                         && call.desc.equals("(Lnet/minecraft/world/IBlockAccess;IIII)Z");
                 if ((!notch && !mapped) || alreadyFiltered(call)) continue;

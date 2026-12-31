@@ -23,7 +23,10 @@ final class ObjStream {
     private Path folder;
     private boolean started;
 
-    ObjStream(Path root, ObjTextures textures) {
+    final boolean includeObj;
+
+    ObjStream(Path root, ObjTextures textures, boolean includeObj) {
+        this.includeObj = includeObj;
         this.root = root;
         this.textures = textures;
     }
@@ -48,6 +51,8 @@ final class ObjStream {
         var part = textures.batch;
         textures.batch = new ObjBatch();
         started = true;
+        // MiEx has already retained each model and its sprite IDs in the region.
+        if (!includeObj) return;
         tail = tail.thenRunAsync(() -> {
             try {
                 if (folder == null) folder = Files.createTempDirectory(Files.createDirectories(root), "selection-");
@@ -72,18 +77,22 @@ final class ObjStream {
         submit();
         return tail.thenApplyAsync(unused -> {
                     try {
-                        try (var mtl = Files.newBufferedWriter(
-                                        folder.resolve("selection.mtl.part"), StandardOpenOption.APPEND);
-                                var ids = Files.newBufferedWriter(folder.resolve("block-ids.json"))) {
-                            if (cursor.anonymous.contains(0)) mtl.write("newmtl untextured\nKd 0.7 0.7 0.7\n");
-                            textures.write(folder, mtl, cursor);
-                            new com.google.gson.Gson().toJson(names, ids);
+                        if (!includeObj) {
+                            folder = Files.createTempDirectory(Files.createDirectories(root), "selection-");
+                        } else {
+                            try (var mtl = Files.newBufferedWriter(
+                                            folder.resolve("selection.mtl.part"), StandardOpenOption.APPEND);
+                                    var ids = Files.newBufferedWriter(folder.resolve("block-ids.json"))) {
+                                if (cursor.anonymous.contains(0)) mtl.write("newmtl untextured\nKd 0.7 0.7 0.7\n");
+                                textures.write(folder, mtl, cursor);
+                                new com.google.gson.Gson().toJson(names, ids);
+                            }
+                            entities.write(folder);
+                            Files.move(folder.resolve("selection.mtl.part"), folder.resolve("selection.mtl"));
+                            Files.move(folder.resolve("selection.obj.part"), folder.resolve("selection.obj"));
                         }
-                        entities.write(folder);
                         String export = region == null ? null : ExportNames.availableStem(folder, "miex");
                         if (region != null) region.write(folder, export);
-                        Files.move(folder.resolve("selection.mtl.part"), folder.resolve("selection.mtl"));
-                        Files.move(folder.resolve("selection.obj.part"), folder.resolve("selection.obj"));
                         return region == null
                                 ? ExportNames.publish(folder, "model", "")
                                 : Files.move(folder, folder.resolveSibling(export));

@@ -7,9 +7,11 @@ package github.thehighcruw.dimensium.editor.window.popup;
 import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.editor.blueprint.BlueprintIO;
 import github.thehighcruw.dimensium.editor.blueprint.BlueprintPack;
+import github.thehighcruw.dimensium.editor.blueprint.BlueprintRecovery;
 import github.thehighcruw.dimensium.editor.blueprint.BlueprintRegistry;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.tool.state.EditorFiles;
+import github.thehighcruw.dimensium.shared.SelectionState;
 import imgui.ImGui;
 import java.io.File;
 import java.util.ArrayList;
@@ -53,6 +55,7 @@ final class BlueprintTransfers {
 
     float height() {
         float base = (drop == null ? 3.3f : 4.7f) * ImGui.getFrameHeightWithSpacing();
+        if (selected.size() == 1) base += ImGui.getFrameHeightWithSpacing();
         if (BlueprintRegistry.INSTANCE.pendingFiles() > 0) base += ImGui.getFrameHeightWithSpacing();
         if (message.isEmpty()) return base;
         float width = Math.max(80, ImGui.getContentRegionAvailX());
@@ -119,7 +122,40 @@ final class BlueprintTransfers {
             ImGui.endCombo();
         }
         ImGui.endDisabled();
+        if (selected.size() == 1) {
+            ImGui.beginDisabled(busy);
+            if (ImGui.smallButton(I18n.format("dimensium.library.repair")))
+                repair(selected.iterator().next());
+            if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.library.repair.hint"));
+            ImGui.endDisabled();
+        }
         ImGui.textWrapped(busy ? "..." : message);
+    }
+
+    private void repair(File file) {
+        var source = BlueprintRecovery.capture(SelectionState.INSTANCE);
+        if (source == null) {
+            message = I18n.format("dimensium.library.repair.source");
+            return;
+        }
+        String mismatch = I18n.format("dimensium.library.repair.mismatch");
+        String saved = I18n.format("dimensium.library.repair.saved");
+        busy = true;
+        var worker = new Thread(
+                () -> {
+                    try {
+                        String copy = source.saveCopy(file);
+                        message = copy == null ? mismatch : saved + " " + copy;
+                        if (copy != null) BlueprintRegistry.INSTANCE.forceReload();
+                    } catch (Exception error) {
+                        failure(error);
+                    } finally {
+                        busy = false;
+                    }
+                },
+                "Dimensium-blueprint-repair");
+        worker.setDaemon(true);
+        worker.start();
     }
 
     private void acceptDrop(File file) {

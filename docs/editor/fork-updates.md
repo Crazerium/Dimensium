@@ -46,6 +46,14 @@ title: Fork updates
 | 0.37.0 | OBJ surface clipping, Block Reel frame editing and detachable panels. |
 | 0.38.0 | Independent Block Reel tracks, a second world camera and redstone simulation for Blender. |
 
+## Editor and export updates
+
+- In **Settings → General**, turn off **Show warnings at the bottom of the viewport** to use the status bar. You can pin warnings and adjust the duration of temporary messages separately.
+- **Clipboard → Details** explains missing blocks, linked parts, rejected data and default settings. To [repair an old blueprint](blueprints.md#repair-from-the-original-build), copy the original area, select the file and choose **Save repaired copy**.
+- Move keeps the original block models visible while the selection is at rest. Measurements follow rotated selection edges and the current scale in local or world axes.
+- MiEx saves the world and its resource pack ZIP without a second set of loose texture files. Enable **Also export OBJ and textures with MiEx** in **Settings → General** to include the Blender files.
+- OBJ reuses equivalent tinted textures. The Blender script connects the PNG alpha output when the importer linked the colour output instead. It preserves custom masks.
+
 ## Changes in 0.38.0
 
 - Animate a selection as a part in [Block Reel](block-reel.md). Each part has its own keys, pivot and interpolation. The whole model transform applies to all parts. The standalone timeline opens its parts panel with **P**.
@@ -95,7 +103,7 @@ title: Fork updates
 - Turn off Insert after selected point to extend a path backwards from the selected point. Stamp and Path can display thumbnails beside library entries. The thumbnail setting is shared between the tools.
 - Open World visibility from the viewport tab bar. Translation arrows face the camera by default. Corner and face handles keep their explicit directions.
 - OBJ export shares face vertices within a block and keeps UVs independent. Disable optimisation to export separate block objects. Pick metal blocks in the model export settings. The list is saved with registry names and metadata. MTL files set metallic to 1 and roughness to 0.5 for these materials.
-- Run the exported `import_selection.py` in Blender to import the model with nearest-neighbour texture filtering and alpha. For a model already imported from the same folder, run `animate.py` instead. The MiEx ZIP uses the export folder's suffix. Keep the separate textures folder for OBJ.
+- Run the exported `import_selection.py` in Blender to import the model with nearest-neighbour texture filtering and alpha. For a model already imported from the same folder, run `animate.py` instead. The MiEx ZIP uses the export folder's suffix. When exporting both formats, keep the separate textures folder for OBJ.
 
 ## Changes in 0.32.0
 
@@ -339,9 +347,9 @@ In **Settings → General**, enable **Show experimental MiEx export**. This opti
 
 Load the selected chunks and choose **Export selection to MiEx** from Operations or the editor menu. The result is a new directory under `dimensium/exports`. The selection uses relative X and Z and retains world Y. The export only contains selected blocks. Inventories, machine state, commands and entities are omitted.
 
-1. In the MiEx installer select `Dimensium-MiEx.zip` and enter a destination name such as `Dimensium` in **Install To Resource Pack**. Leaving the placeholder triggers “Invalid resource pack name!”. Enable the installed pack above the base pack.
+1. In the MiEx installer select the `Dimensium-MiEx-*.zip` file in the export directory and enter a destination name such as `Dimensium` in **Install To Resource Pack**. Leaving the placeholder triggers “Invalid resource pack name!”. Enable the installed pack above the base pack.
 2. Open the generated `world` directory in MiEx. Use this directory only for rendering. Opening it in Minecraft can regenerate chunks or reinterpret the compact IDs.
-3. Check `variants.json` for the correspondence between a model and its original registry name, ID and metadata. Modded blocks use generated colors and box geometry. LittleTiles exports individual parts. MiEx approximates cutouts and supported ArchitectureCraft meshes on a 32³ grid. OBJ preserves the triangles. Shapes without native faces can use collision boxes. Geometry without usable bounds falls back to cubes. The resource pack maps modded biomes into free legacy slots in `translation/minecraft/java/biome_ids.json`. Columns without a free slot use plains. `extended-biomes.json` preserves the original IDs of extended biomes as `[relative X, relative Z, original biome ID]`. For Blender the same export includes OBJ and MTL.
+3. Check `variants.json` for the correspondence between a model and its original registry name, ID and metadata. Modded blocks use captured textures when available. The `fallbackFaces` count identifies faces that use a solid colour instead. LittleTiles exports individual parts. MiEx approximates cutouts and supported ArchitectureCraft meshes on a 32³ grid. OBJ preserves the triangles. Shapes without native faces can use collision boxes. Geometry without usable bounds falls back to cubes. The resource pack maps modded biomes into free legacy slots in `translation/minecraft/java/biome_ids.json`. Columns without a free slot use plains. `extended-biomes.json` preserves the original IDs of extended biomes as `[relative X, relative Z, original biome ID]`. To include `selection.obj`, `selection.mtl`, textures and Blender scripts in the same directory, enable **Also export OBJ and textures with MiEx** before starting the export.
 
 The export uses standard Anvil sections with compact IDs and a translation table. The original EndlessIDs region files are untouched. The limits are 100,000 selected cells and boxes, 61,440 distinct modded appearances and 256 regions.
 

@@ -32,12 +32,41 @@ public final class ClipboardReport {
         return omittedTiles;
     }
 
+    public enum Reason {
+        ABSENT("absent"),
+        NO_DATA("noData"),
+        REJECTED("rejected"),
+        LINKED("linked"),
+        DEFAULT("default");
+
+        public final String key;
+
+        Reason(String suffix) {
+            key = "dimensium.clipboard.reason." + suffix;
+        }
+    }
+
+    private final Map<String, java.util.EnumSet<Reason>> reasons = new TreeMap<>();
+
+    public java.util.Set<Reason> reasons(String group) {
+        var found = reasons.get(group);
+        return found == null ? java.util.Collections.emptySet() : java.util.Collections.unmodifiableSet(found);
+    }
+
     private int missing;
     private int reset;
 
     public void add(String name, int meta, Vec3DInt pos, boolean recoverable) {
+        add(name, meta, pos, recoverable ? Reason.DEFAULT : Reason.REJECTED);
+    }
+
+    public void add(String name, int meta, Vec3DInt pos, Reason reason) {
+        String group = name + ":" + meta;
+        boolean recoverable = reason == Reason.DEFAULT;
+        reasons.computeIfAbsent(group, k -> java.util.EnumSet.noneOf(Reason.class))
+                .add(reason);
         (recoverable ? defaults : skipped)
-                .computeIfAbsent(name + ":" + meta, k -> new ArrayList<>())
+                .computeIfAbsent(group, k -> new ArrayList<>())
                 .add(pos);
         if (recoverable) reset++;
         else missing++;
@@ -61,6 +90,9 @@ public final class ClipboardReport {
             other.groups(restored).forEach((name, positions) -> groups(restored)
                     .computeIfAbsent(name, k -> new ArrayList<>())
                     .addAll(positions));
+        other.reasons.forEach(
+                (name, values) -> reasons.computeIfAbsent(name, k -> java.util.EnumSet.noneOf(Reason.class))
+                        .addAll(values));
         missing += other.missing;
         reset += other.reset;
     }

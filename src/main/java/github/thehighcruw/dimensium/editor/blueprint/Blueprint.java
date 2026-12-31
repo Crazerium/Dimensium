@@ -205,7 +205,13 @@ public record Blueprint(
             if (block == null || block == Blocks.air || o.snapshot() > 0 && absent.get(o.snapshot() - 1)) {
                 if (!"minecraft:air".equals(o.registryName()) && !TileMaterial.auxiliaryLight(o.registryName())) {
                     missing.omittedTiles().add(o);
-                    missing.add(o.registryName(), o.meta(), o.offset(), false);
+                    missing.add(
+                            o.registryName(),
+                            o.meta(),
+                            o.offset(),
+                            block == null || block == Blocks.air
+                                    ? ClipboardReport.Reason.ABSENT
+                                    : ClipboardReport.Reason.LINKED);
                 }
                 continue;
             }

@@ -70,6 +70,7 @@ public final class MoveRenderMask {
 
     static void publish(Set<Long> source) {
         var before = current;
+        if (before == null ? source == null : before.blocks == source) return;
         var after = source == null || source.isEmpty() ? null : new MoveRenderMask(source);
         current = after;
         if (before != null) before.refresh();

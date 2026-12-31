@@ -6,9 +6,11 @@ package github.thehighcruw.dimensium.editor.tool.utility.ruler;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.editor.freecam.FreecamState;
 import github.thehighcruw.dimensium.editor.tool.ToolRenderer;
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapeMath;
 import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
+import github.thehighcruw.dimensium.editor.tool.selecting.MoveSelectionState;
 import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.window.viewport.world.BrushPreviewRenderer;
@@ -101,10 +103,19 @@ public class RulerToolRenderer implements ToolRenderer {
         }
     }
 
+    static Vec3DFloat transformedEdge(Mat3DFloat rotation, Vec3DFloat local, Vec3DFloat scale, boolean world) {
+        return world ? rotation.mul(local).times(scale) : rotation.mul(local.times(scale));
+    }
+
+    static float labelScale(boolean ortho, float halfHeight, double distance) {
+        return ortho ? halfHeight * .005f : (float) Math.max(.012, distance * .0033);
+    }
+
     public static void measure(Minecraft mc, SelectionState sel, Vec3DDouble eye) {
         var stack = StackPlacement.INSTANCE;
         var paste = ClipboardPlacementState.INSTANCE;
         var move = MoveToolState.INSTANCE;
+        var edit = MoveSelectionState.INSTANCE;
         boolean box = sel.boxConfirmed || sel.pendingPos1;
         if (!sel.hasSelection() && !box && !paste.active) return;
         Vec3DInt origin = paste.active ? paste.anchor : box ? sel.pendingPos.min(sel.pendingPos2) : sel.min();
@@ -116,10 +127,19 @@ public class RulerToolRenderer implements ToolRenderer {
         var factor = paste.active ? paste.scale : move.active ? move.scale : null;
 
         boolean extending = stack.active() && stack.expanding();
+        boolean editing = edit.active && !paste.active && !move.active && !extending;
+        var angles = paste.active ? paste.rot : editing ? edit.angles : Vec3DFloat.ZERO;
+        var rotation = ShapeMath.buildRotationMatrix(angles.x(), angles.y(), angles.z());
         var initial = size;
         if (extending) {
+            initial = sel.max().minus(sel.min()).plus(1);
             origin = sel.min().plus(stack.lowerOffset());
             size = stack.previewSize();
+        } else if (editing) {
+            initial = edit.originalMax.minus(edit.originalMin).abs().plus(1);
+            origin = edit.proposedMin.min(edit.proposedMax);
+            size = edit.proposedMax.minus(edit.proposedMin).abs().plus(1);
+            if (!size.equals(initial)) factor = size.toFloat().divide(initial.toFloat());
         }
         GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_CURRENT_BIT | GL11.GL_DEPTH_BUFFER_BIT);
         try {
@@ -130,7 +150,7 @@ public class RulerToolRenderer implements ToolRenderer {
                 int length = size.get(axis), delta = length - initial.get(axis);
                 if (length <= 1 && delta == 0 && factor == null) continue;
                 String name = "XYZ".substring(axis, axis + 1) + " " + length;
-                if (extending && delta != 0) name += " (" + (delta > 0 ? "+" : "") + delta + ")";
+                if ((editing || extending) && delta != 0) name += " (" + (delta > 0 ? "+" : "") + delta + ")";
                 if (factor != null)
                     name += " ×"
                             + String.format(
@@ -145,13 +165,14 @@ public class RulerToolRenderer implements ToolRenderer {
                         if ((i & (1 << (j - 1))) != 0) off[side] = size.get(side);
                     }
                     var point = origin.toDouble().plus(Vec3DDouble.from(off[0], off[1], off[2]));
-                    if (paste.active) {
-                        var rotation = ShapeMath.buildRotationMatrix(paste.rot.x(), paste.rot.y(), paste.rot.z());
+                    if (paste.active || editing) {
                         var local = Vec3DFloat.from((float) off[0], (float) off[1], (float) off[2])
                                 .minus(size.toFloat().times(.5f));
-                        point = paste.center()
-                                .plus(rotation.mul(local.times(paste.scale.abs()))
-                                        .toDouble());
+                        point = paste.active
+                                ? paste.center()
+                                        .plus(transformedEdge(rotation, local, paste.scale, paste.worldScale)
+                                                .toDouble())
+                                : edit.centerWorldPos().plus(rotation.mul(local).toDouble());
                     } else if (move.active && !extending) {
                         var mid = move.corners.edgeCenter(axis, i);
                         if (mid != null) point = mid;
@@ -165,7 +186,8 @@ public class RulerToolRenderer implements ToolRenderer {
     }
 
     private static void label(Minecraft mc, Vec3DDouble mid, String label) {
-        float scale = (float) Math.max(0.012, mid.length() * 0.0033);
+        var camera = FreecamState.INSTANCE;
+        float scale = labelScale(camera.orthographic, camera.halfHeight, mid.length());
         GL11.glPushMatrix();
         GL11.glTranslated(mid.x(), mid.y(), mid.z());
         GL11.glRotatef(-mc.renderViewEntity.rotationYaw, 0, 1, 0);
