@@ -126,7 +126,30 @@ jobs:
         run: |
           set -euo pipefail
           repo="repos/$GH_REPO"
-          head=$(gh api "$repo/git/ref/heads/main" --jq .object.sha)
+
+          # Retry reads and repeatable updates only. Keep failed responses out of JSON output.
+          retry_gh() {
+            local delay output error
+            local transient='HTTP (5[0-9]{2}|429|408)|connection reset|timed out|timeout|unexpected EOF'
+            for delay in 2 4 8 0; do
+              if output=$(gh "$@" 2>"$RUNNER_TEMP/gh.err"); then
+                printf '%s' "$output"
+                return 0
+              fi
+              error=$(<"$RUNNER_TEMP/gh.err")
+              echo "$error" >&2
+              if [[ "$error" =~ HTTP\ 404 ]]; then
+                return 44
+              fi
+              if (( delay == 0 )) || [[ ! "$error" =~ $transient ]]; then
+                return 1
+              fi
+              echo "::warning::gh $1 $2 failed. Retrying in ${delay}s." >&2
+              sleep "$delay"
+            done
+          }
+
+          head=$(retry_gh api "$repo/git/ref/heads/main" --jq .object.sha)
           if [[ "$head" != "$GITHUB_SHA" ]]; then
             echo "Skipping an outdated build. main is now at $head."
             exit 0
@@ -139,34 +162,69 @@ jobs:
 
           Install **${jars[0]}** for the editor. **${jars[2]}** is the optional standalone Block Reel mod.
           Files ending in **-dev.jar** are for mod development only."
-          if ! gh release view "$tag" > /dev/null; then
+          release=$(retry_gh api "$repo/releases/tags/$tag") || {
+            # Only create on an explicit 404. A failed lookup can be temporary.
+            [[ $? == 44 ]] || exit 1
             gh release create "$tag" "${jars[@]}" --target "$GITHUB_SHA" --prerelease --latest=false \
               --title "$title" --notes "$notes"
             exit 0
+          }
+
+          asset_id() {
+            jq -er --arg name "$1" --arg digest "$2" \
+              '.assets[] | select(.name == $name and .state == "uploaded" and .digest == $digest) | .id' <<< "$release"
+          }
+
+          # Resume after a failed release edit without replacing already published JARs.
+          uploads=()
+          digests=()
+          for i in "${!jars[@]}"; do
+            jar=${jars[$i]}
+            digest=$(sha256sum "$jar")
+            digests[$i]="sha256:${digest%% *}"
+            if asset_id "$jar" "${digests[$i]}" > /dev/null; then
+              echo "Already uploaded and verified: $jar"
+              continue
+            fi
+            uploads[$i]="next-${jar/-$VERSION/}"
+            mv "$jar" "${uploads[$i]}"
+          done
+          if (( ${#uploads[@]} )); then
+            retry_gh release upload "$tag" "${uploads[@]}" --clobber
+            release=$(retry_gh api "$repo/releases/tags/$tag")
           fi
 
           # Verify all uploads before replacing any public download.
-          uploads=(next-dimensium.jar next-dimensium-dev.jar next-blockreel.jar next-blockreel-dev.jar)
-          for i in "${!jars[@]}"; do
-            mv "${jars[$i]}" "${uploads[$i]}"
-          done
-          gh release upload "$tag" "${uploads[@]}" --clobber
-          release=$(gh api "$repo/releases/tags/$tag")
           staged=()
-          for upload in "${uploads[@]}"; do
-            staged+=("$(jq -er --arg name "$upload" '.assets[] | select(.name == $name and .state == "uploaded") | .id' <<< "$release")")
+          for i in "${!uploads[@]}"; do
+            staged[$i]=$(asset_id "${uploads[$i]}" "${digests[$i]}") || {
+              echo "::error::Missing or invalid staged upload for ${jars[$i]}."
+              exit 1
+            }
           done
-          for i in "${!jars[@]}"; do
+          for i in "${!staged[@]}"; do
             jar=${jars[$i]}
             if jq -e --arg jar "$jar" 'any(.assets[]; .name == $jar)' <<< "$release" > /dev/null; then
               gh release delete-asset "$tag" "$jar" --yes
             fi
-            gh api --method PATCH "$repo/releases/assets/${staged[$i]}" -f name="$jar" --silent
+            retry_gh api --method PATCH "$repo/releases/assets/${staged[$i]}" -f name="$jar" --silent
           done
-          gh api --method PATCH "$repo/git/refs/tags/$tag" -f sha="$GITHUB_SHA" -F force=true --silent
-          gh release edit "$tag" --title "$title" --notes "$notes" --prerelease --latest=false
+          retry_gh api --method PATCH "$repo/git/refs/tags/$tag" -f sha="$GITHUB_SHA" -F force=true --silent
+          retry_gh release edit "$tag" --title "$title" --notes "$notes" --prerelease --latest=false
 
           # Retire previous rolling builds only after all new downloads are live.
+          release=$(retry_gh api "$repo/releases/tags/$tag")
+          jq -e --arg title "$title" --arg notes "$notes" \
+            '.name == $title and (.body | gsub("\r\n"; "\n")) == $notes and .prerelease' <<< "$release" > /dev/null || {
+            echo "::error::Release metadata does not match $title. Keeping previous downloads."
+            exit 1
+          }
+          for i in "${!jars[@]}"; do
+            asset_id "${jars[$i]}" "${digests[$i]}" > /dev/null || {
+              echo "::error::Could not verify ${jars[$i]}. Keeping previous downloads."
+              exit 1
+            }
+          done
           while IFS= read -r asset; do
             if [[ "$asset" =~ ^(dimensium|blockreel)(-[0-9]+\.[0-9]+\.[0-9]+)?(-dev)?\.jar$ && "$asset" != "${jars[0]}" && "$asset" != "${jars[1]}" && "$asset" != "${jars[2]}" && "$asset" != "${jars[3]}" ]]; then
               gh release delete-asset "$tag" "$asset" --yes
