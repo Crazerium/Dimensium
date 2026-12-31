@@ -13,7 +13,7 @@ public class BlockPatternsTest {
     @Test
     public void rasterIsBounded() {
         assertNull(BlockPatterns.raster(" ", 10, false));
-        assertNull(BlockPatterns.raster("A", 129, true));
+        assertNull(BlockPatterns.raster("A", 257, true));
         var image = BlockPatterns.raster("Дом", 12, true);
         int count = 0;
         for (int y = 0; y < image.getHeight() / 2; y++)

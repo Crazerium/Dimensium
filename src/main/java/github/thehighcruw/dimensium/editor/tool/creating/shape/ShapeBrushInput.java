@@ -60,7 +60,7 @@ public class ShapeBrushInput implements BrushInput {
                         ? ps.scale.x()
                         : ps.getScalingGizmo().hoveredAxis == ScalingGizmo.Axis.Y ? ps.scale.y() : ps.scale.z();
                 ShapeToolState sts = ShapeToolState.INSTANCE;
-                ps.scaleDragBase = Vec3DInt.from(sts.shapeWidth, sts.shapeHeight, sts.shapeDepth);
+                ps.scaleDragBase = sts.effectiveDimensions(sts.shapeWidth, sts.shapeHeight, sts.shapeDepth);
                 ps.getScalingGizmo().startDrag(mouseX, mouseY, psCenter, currentScale, rot);
             } else if (ps.getRotationGizmo().hoveredAxis != RotationGizmo.Axis.NONE) {
                 ps.rotDragBase = rot;

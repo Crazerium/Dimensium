@@ -19,6 +19,37 @@ import org.junit.Test;
 public class BlockSenderTest {
 
     @Test
+    public void chainedOperatorRequiresOneFullAcknowledgementInItsOwnSession() throws Exception {
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        assertFalse(BlockSender.submitOperator(java.util.Collections.emptyList(), "test", calls::incrementAndGet));
+        var field = BlockSender.class.getDeclaredField("session");
+        field.setAccessible(true);
+        var current = (BlockSender.Session) field.get(null);
+        try {
+            var rows = java.util.Arrays.asList(new int[] {1, 4, 3, 5, 0}, new int[] {2, 4, 3, 5, 0});
+            for (int id : new int[] {-1, -2, -3}) {
+                current.onApplied.put(id, (tx, applied) -> calls.incrementAndGet());
+                current.awaitingCompletion.put(id, rows);
+            }
+            BlockSender.applied(-1, 1);
+            BlockSender.applied(-1, 2);
+            assertEquals(0, calls.get());
+            BlockSender.applied(-2, 2);
+            BlockSender.applied(-2, 2);
+            assertEquals(1, calls.get());
+            BlockSender.reset();
+            BlockSender.applied(-3, 2);
+            assertEquals(1, calls.get());
+        } finally {
+            for (int id : new int[] {-1, -2, -3}) {
+                current.onApplied.remove(id);
+                current.awaitingCompletion.remove(id);
+            }
+            field.set(null, current);
+        }
+    }
+
+    @Test
     public void tileHandlesSurviveChunkingAndWireRoundTrip() throws Exception {
         BlockSender.Session session = new BlockSender.Session();
         List<int[]> ops = new ArrayList<>();

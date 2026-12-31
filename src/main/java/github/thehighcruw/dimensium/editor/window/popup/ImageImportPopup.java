@@ -10,11 +10,15 @@ import github.thehighcruw.dimensium.editor.clipboard.GlbModel;
 import github.thehighcruw.dimensium.editor.clipboard.ImageMosaic;
 import github.thehighcruw.dimensium.editor.freecam.CameraTarget;
 import github.thehighcruw.dimensium.editor.freecam.FreecamState;
+import github.thehighcruw.dimensium.editor.history.LittlePixels;
 import github.thehighcruw.dimensium.editor.history.TileMaterial;
+import github.thehighcruw.dimensium.editor.history.TileVisuals;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.tool.state.PaletteRegistry;
 import github.thehighcruw.dimensium.editor.window.imgui.EditorSlider;
+import github.thehighcruw.dimensium.network.PacketTileArchive;
+import github.thehighcruw.dimensium.network.PacketTileCapture;
 import github.thehighcruw.dimensium.shared.BlockColorCache;
 import imgui.ImGui;
 import imgui.flag.ImGuiKey;
@@ -44,6 +48,12 @@ public final class ImageImportPopup {
     private boolean original, erase, open, pending, failed;
     private PaletteRegistry.PaletteCategory restricted;
     private boolean useLittleTiles;
+    private final int[] densityStep = {0};
+
+    private int density() {
+        return useLittleTiles && !modelMode ? 1 << densityStep[0] : 1;
+    }
+
     private boolean modelMode, solidModel;
     private GlbModel model;
     private CompletableFuture<GlbModel> readingModel;
@@ -256,6 +266,22 @@ public final class ImageImportPopup {
                         ? model.size(side[0])
                         : ImageMosaic.faceCamera(
                                 placed, scaled(width), scaled(height), FreecamState.INSTANCE.cameraEntity.rotationYaw);
+                if (density() > 1) {
+                    boolean alongZ = (Math.round(FreecamState.INSTANCE.cameraEntity.rotationYaw / 90f) & 1) != 0;
+                    var pixels = ImageMosaic.pack(placed, size, density(), alongZ);
+                    size = pixels.size();
+                    placed = pixels.air();
+                    int count = pixels.grids().size();
+                    if (count != 0) {
+                        int first = PacketTileCapture.reserve(count);
+                        byte[] bytes = LittlePixels.encode(pixels.grids(), density(), alongZ);
+                        TileVisuals.INSTANCE.load(first, count, bytes);
+                        PacketTileArchive.upload(first, count, bytes);
+                        for (int i = 0; i < count; i++)
+                            placed.add(
+                                    new ClipboardBlock(pixels.hosts().get(i), TileMaterial.LITTLE_BLOCK, 0, first + i));
+                    }
+                }
                 var origin = CameraTarget.pastePosition(size);
                 origin = origin.withAxis(1, Math.max(0, Math.min(256 - size.y(), origin.y())));
                 if (model != null) ClipboardPlacementState.INSTANCE.startVolume(placed, size, origin, mc.theWorld);
@@ -357,7 +383,8 @@ public final class ImageImportPopup {
         ImGui.setNextItemWidth(-1);
         ImGui.inputTextWithHint(
                 "##local_path", I18n.format(modelMode ? "dimensium.model.path" : "dimensium.image.path"), path);
-        if (ImGui.button(I18n.format(modelMode ? "dimensium.model.select" : "dimensium.image.select"))) choose();
+        ImGui.button(I18n.format(modelMode ? "dimensium.model.select" : "dimensium.image.select"));
+        if (!busy && ImGui.isItemActivated()) choose();
         ImGui.sameLine();
         if (ImGui.button(I18n.format("dimensium.image.load")))
             read(new File(path.get().trim()));
@@ -378,12 +405,22 @@ public final class ImageImportPopup {
             ImGui.sameLine();
         }
         if (image != null) {
+            if (useLittleTiles) {
+                EditorSlider.sliderInt(
+                        I18n.format("dimensium.image.density", density()) + "###density", densityStep, 0, 4);
+            }
             EditorSlider.sliderInt(I18n.format("dimensium.image.width"), width, 1, ImageMosaic.MAX_SIDE);
             EditorSlider.sliderInt(I18n.format("dimensium.image.height"), height, 1, ImageMosaic.MAX_SIDE);
             float max = (float) ImageMosaic.MAX_SIDE / Math.max(width[0], height[0]);
             scale[0] = Math.min(max, scale[0]);
             EditorSlider.sliderFloat(I18n.format("dimensium.image.scale"), scale, .01f, max, "%.2fx");
             int w = scaled(width), h = scaled(height);
+            if (useLittleTiles)
+                ImGui.text(I18n.format(
+                        "dimensium.image.blocks",
+                        (w + density() - 1) / density(),
+                        (h + density() - 1) / density(),
+                        density()));
             preview(w, h);
             if (ImGui.button(I18n.format("dimensium.image.preview", w, h))) map(w, h);
             ImGui.sameLine();

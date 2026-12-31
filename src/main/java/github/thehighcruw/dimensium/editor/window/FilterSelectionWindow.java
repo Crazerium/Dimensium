@@ -140,36 +140,45 @@ public class FilterSelectionWindow extends ToggleableWindow {
             ImGui.setCursorPosX(windowW - ImGui.getStyle().getWindowPaddingX() - btnW);
             if (!canApply) ImGui.beginDisabled();
             if (ImGui.button(I18n.format("dimensium.select.apply") + "##flt_apply", btnW, 0)) {
-                SelectionState sel = SelectionState.INSTANCE;
-                if (sel.hasSelection()) {
-                    List<Block> targetBlocks = new ArrayList<>();
-                    List<Integer> targetMetas = new ArrayList<>();
-                    for (int idx : selectedIndices) {
-                        ItemStack stack = selectionBlocks.get(idx);
-                        Block block = Block.getBlockFromItem(stack.getItem());
-                        if (block != null) {
-                            targetBlocks.add(block);
-                            targetMetas.add(stack.getItemDamage());
-                        }
-                    }
-                    if (!targetBlocks.isEmpty()) {
-                        sel.applyOp(
-                                SelectionTransforms.filterMultiple(
-                                        sel.getSelectedBlocks(),
-                                        Minecraft.getMinecraft().theWorld,
-                                        targetBlocks,
-                                        targetMetas,
-                                        keepMatching,
-                                        exactMeta),
-                                BooleanOp.REPLACE);
-                    }
-                }
-                close();
+                applyFilter();
             }
             if (!canApply) ImGui.endDisabled();
         }
 
         ImGui.end();
         if (!pOpen.get()) close();
+    }
+
+    boolean applyFilter() {
+        if (selectedIndices.isEmpty()
+                || selectionBlocks == null
+                || selectedIndices.stream().anyMatch(i -> i < 0 || i >= selectionBlocks.size())) return false;
+        SelectionState sel = SelectionState.INSTANCE;
+        if (sel.hasSelection()) {
+            List<Block> targetBlocks = new ArrayList<>();
+            List<Integer> targetMetas = new ArrayList<>();
+            for (int idx : selectedIndices) {
+                ItemStack stack = selectionBlocks.get(idx);
+                Block block = Block.getBlockFromItem(stack.getItem());
+                if (block != null) {
+                    targetBlocks.add(block);
+                    targetMetas.add(stack.getItemDamage());
+                }
+            }
+            if (!targetBlocks.isEmpty()) {
+                sel.applyOp(
+                        SelectionTransforms.filterMultiple(
+                                sel.getSelectedBlocks(),
+                                Minecraft.getMinecraft().theWorld,
+                                targetBlocks,
+                                targetMetas,
+                                keepMatching,
+                                exactMeta),
+                        BooleanOp.REPLACE);
+            }
+        }
+
+        close();
+        return true;
     }
 }

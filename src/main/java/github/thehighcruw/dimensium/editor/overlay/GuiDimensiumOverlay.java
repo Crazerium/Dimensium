@@ -126,20 +126,13 @@ public final class GuiDimensiumOverlay {
             }
             var hit = raycastFromMouse(mouseX, mouseY, scaledW, scaledH);
             var center = clipboard.active ? clipboard.center() : moving.gizmoPos();
-            var d = button == KeyConstants.LMB
-                            && hit != null
-                            && hit.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK
-                    ? Vec3DInt.from(hit.blockX, hit.blockY, hit.blockZ)
-                            .toDouble()
-                            .plus(.5)
-                            .minus(center)
-                            .toFloat()
-                    : null;
+            var cell = button == KeyConstants.LMB ? MirrorOrigin.pickedCell(hit) : null;
+            var d = cell == null ? null : cell.toDouble().plus(.5).minus(center).toFloat();
             pivot.pick(
                     d,
                     clipboard.active ? clipboard.scale : moving.scale,
                     clipboard.active ? clipboard.rot : moving.rot,
-                    !clipboard.active && moving.worldScale);
+                    clipboard.active ? clipboard.worldScale : moving.worldScale);
             return;
         }
         if (button == 2) {
@@ -180,7 +173,7 @@ public final class GuiDimensiumOverlay {
                     float currentScale = axis == ScalingGizmo.Axis.X
                             ? cps.scale.x()
                             : axis == ScalingGizmo.Axis.Y ? cps.scale.y() : cps.scale.z();
-                    cps.getScalingGizmo().startDrag(mouseX, mouseY, cpsCenter, currentScale, rot);
+                    cps.getScalingGizmo().startDrag(mouseX, mouseY, cpsCenter, currentScale, cps.scalingAxes());
                 }
             } else if (button == KeyConstants.RMB && DimensiumConfig.rmbConfirmPaste && !cps.isAnyGizmoDragging()) {
                 confirmClipboardPlacement();
@@ -193,6 +186,7 @@ public final class GuiDimensiumOverlay {
             if (button == KeyConstants.LMB) {
                 EntityLivingBase eye = mc.renderViewEntity;
                 Vec3DDouble center = mss.centerWorldPos();
+                if (eye != null && mss.startTransform(mouseX, mouseY)) return;
                 if (eye != null && mss.centerViewPlane.hovered) {
                     mss.centerDragBaseMin = mss.proposedMin;
                     mss.centerDragBaseMax = mss.proposedMax;
@@ -268,7 +262,7 @@ public final class GuiDimensiumOverlay {
             BoxSelectToolState.INSTANCE.leftSubtract = false;
             button = KeyConstants.RMB;
         }
-        if (button == KeyConstants.LMB && StackPlacement.INSTANCE.arrows.isDragging()) {
+        if (button == KeyConstants.LMB && StackPlacement.INSTANCE.dragging()) {
             StackPlacement.INSTANCE.endDrag();
             return;
         }
@@ -328,6 +322,8 @@ public final class GuiDimensiumOverlay {
             if (mss.active) {
                 boolean passive = mss.autoEdit;
                 boolean apply = (passive || DimensiumConfig.commitSelectionDrag) && mss.isAnyGizmoDragging();
+                if (mss.rotation.isDragging()) mss.rotation.endDrag();
+                if (mss.scaling.isDragging()) mss.scaling.endDrag();
                 if (mss.centerViewPlane.isDragging()) mss.centerViewPlane.endDrag();
                 if (mss.centerAxis.isDragging()) mss.centerAxis.endDrag();
                 if (mss.centerPlane.isDragging()) mss.centerPlane.endDrag();
@@ -353,6 +349,7 @@ public final class GuiDimensiumOverlay {
                 if (SelectionRenderer.boxCenterPlaneGizmo.isDragging()) SelectionRenderer.boxCenterPlaneGizmo.endDrag();
             }
             PathToolState pts = PathToolState.INSTANCE;
+            if (pts.stampRing.isDragging()) pts.finishRing();
             if (pts.getAxisTranslationGizmo().isDragging())
                 pts.getAxisTranslationGizmo().endDrag();
             if (pts.getPlaneTranslationGizmo().isDragging())
@@ -496,6 +493,7 @@ public final class GuiDimensiumOverlay {
         ShapePlacementState ps = ShapePlacementState.INSTANCE;
         if (!ps.active) return;
         ps.rebuildIfNeeded();
+        Runnable restoreShape = ps.restoreAction();
         ShapeToolState toolState = ShapeToolState.INSTANCE;
         SelectedBlockState sbs = SelectedBlockState.INSTANCE;
         if (sbs.selectedIsAir) {
@@ -503,8 +501,9 @@ public final class GuiDimensiumOverlay {
             if (volume == null || volume.proposed.isEmpty()) return;
             RemoteSelection.filterDestinations(volume.toOps(), false, rows -> {
                 if (!ps.active || ps.preview != volume || !sbs.selectedIsAir || rows.isEmpty()) return;
-                BlockSender.sendPlacement(rows, I18n.format("dimensium.action.erase"), success -> {
-                    if (success && ps.preview == volume) ps.cancel();
+                BlockSender.sendChunkedLazy(() -> rows, I18n.format("dimensium.action.erase"), (tx, applied) -> {
+                    ClientEditHistory.INSTANCE.rememberDraft(tx, restoreShape, Tool.SHAPE);
+                    if (ps.preview == volume) ps.cancel();
                 });
             });
             return;
@@ -602,7 +601,8 @@ public final class GuiDimensiumOverlay {
                     }
                     return ops;
                 },
-                action);
+                action,
+                (tx, applied) -> ClientEditHistory.INSTANCE.rememberDraft(tx, restoreShape, Tool.SHAPE));
         ps.cancel();
     }
 
@@ -840,7 +840,7 @@ public final class GuiDimensiumOverlay {
         if (LassoSelectToolState.INSTANCE.movingPoint()) return true;
         if (TransformPivot.editing() != null && TransformPivot.editing().arrows.isDragging()) return true;
         if (MirrorOrigin.editing() != null && MirrorOrigin.editing().arrows.isDragging()) return true;
-        if (StackPlacement.INSTANCE.arrows.isDragging()) return true;
+        if (StackPlacement.INSTANCE.dragging()) return true;
         ShapePlacementState ps = ShapePlacementState.INSTANCE;
         if (ps.active && ps.isAnyGizmoDragging()) return true;
         ClipboardPlacementState cps = ClipboardPlacementState.INSTANCE;
@@ -858,7 +858,8 @@ public final class GuiDimensiumOverlay {
                         || SelectionRenderer.boxCenterViewPlaneGizmo.isDragging()
                         || SelectionRenderer.boxCenterGizmo.isDragging()
                         || SelectionRenderer.boxCenterPlaneGizmo.isDragging())) return true;
-        if (PathToolState.INSTANCE.getAxisTranslationGizmo().isDragging()
+        if (PathToolState.INSTANCE.stampRing.isDragging()
+                || PathToolState.INSTANCE.getAxisTranslationGizmo().isDragging()
                 || PathToolState.INSTANCE.getPlaneTranslationGizmo().isDragging()) return true;
         if (ModifyToolState.INSTANCE.getAxisTranslationGizmo().isDragging()
                 || ModifyToolState.INSTANCE.getPlaneTranslationGizmo().isDragging()) return true;
@@ -876,6 +877,12 @@ public final class GuiDimensiumOverlay {
         SelectionState sel = SelectionState.INSTANCE;
         if (!sel.hasSelection() || mss.capturedSelVersion != sel.renderVersion) {
             mss.cancel();
+            return;
+        }
+        if (mss.transformed()) {
+            if (!mss.applyTransform(sel))
+                StatusBar.INSTANCE.showMessage(
+                        "dimensium.selection.bounds", DimensiumConfig.maxCopyVolume, Math.max(1048576L, sel.size()));
             return;
         }
         if (mss.isCuboid) {

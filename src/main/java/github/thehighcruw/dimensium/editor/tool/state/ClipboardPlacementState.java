@@ -65,18 +65,26 @@ public class ClipboardPlacementState
     public boolean outlineOnly;
 
     public void resize(Vec3DFloat next) {
+        if (next.x() == 0
+                || next.y() == 0
+                || next.z() == 0
+                || !Float.isFinite(next.abs().max())) return;
         Vec3DFloat oldSize = TransformPivot.dimensions(clipDim, scale);
         Vec3DFloat newSize = TransformPivot.dimensions(clipDim, next);
         if (!validImportSize(newSize, imagePreview, volumePreview, clipDim)) return;
         if (newSize.max() > 4096 || newSize.x() * newSize.y() * newSize.z() > 16777216) return;
-        anchorF = anchorF.plus(oldSize.minus(newSize).times(.5f)).plus(pivot.shift(clipDim, scale, next, rot));
+        Vec3DFloat shift = worldScale && pivot.custom()
+                ? pivot.worldOffset(Vec3DFloat.ONE, rot).times(scale.minus(next))
+                : pivot.shift(clipDim, scale, next, scalingAxes());
+        anchorF = anchorF.plus(oldSize.minus(newSize).times(.5f)).plus(shift);
         anchor = anchorF.floor();
         scale = next;
         rebuildPreview();
     }
 
     public void rotate(Vec3DFloat next) {
-        anchorF = anchorF.plus(pivot.rotate(rot, next, scale));
+        anchorF = anchorF.plus(
+                worldScale ? pivot.rotate(rot, next, Vec3DFloat.ONE).times(scale) : pivot.rotate(rot, next, scale));
         anchor = anchorF.floor();
         rot = next;
         rebuildPreview();
@@ -173,6 +181,7 @@ public class ClipboardPlacementState
                     || result.source != source
                     || !anchor.equals(result.anchor)
                     || !rot.equals(result.rot)
+                    || worldScale != result.worldScale
                     || !scale.equals(result.scale)) return;
             publish(result);
         } catch (InterruptedException ex) {
@@ -257,6 +266,16 @@ public class ClipboardPlacementState
     }
 
     public boolean worldAxes;
+    public boolean worldScale;
+
+    public Vec3DFloat scalingAxes() {
+        return worldScale ? Vec3DFloat.ZERO : rot;
+    }
+
+    public Vec3DFloat pivotOffset() {
+        return worldScale ? pivot.worldOffset(Vec3DFloat.ONE, rot).times(scale) : pivot.worldOffset(scale, rot);
+    }
+
     public boolean worldRotation;
 
     public Vec3DFloat rotationAxes() {
@@ -268,7 +287,7 @@ public class ClipboardPlacementState
     public final MoveCommand command = new MoveCommand();
 
     public PasteHistory.Pose pose() {
-        return new PasteHistory.Pose(anchorF, rot, scale);
+        return new PasteHistory.Pose(anchorF, rot, scale, Collections.emptyList(), worldScale);
     }
 
     public boolean useWorldRotation() {
@@ -295,7 +314,7 @@ public class ClipboardPlacementState
     }
 
     public void recordPose() {
-        if (active) history.recordPose(new PasteHistory.Pose(anchorF, rot, scale));
+        if (active) history.recordPose(pose());
     }
 
     public void changeStep(int delta) {
@@ -310,6 +329,7 @@ public class ClipboardPlacementState
         anchor = Vec3DInt.floor(anchorF);
         rot = pose.rotation();
         scale = pose.scale();
+        worldScale = pose.worldScale();
         rebuildPreview();
     }
 
@@ -533,7 +553,7 @@ public class ClipboardPlacementState
         }
         if (source == null || source.revision != TileVisuals.INSTANCE.revision())
             source = new PasteBake.Source(offsets, clipDim);
-        var request = new PasteBake(source, anchor, scale, rot);
+        var request = new PasteBake(source, anchor, scale, rot, worldScale);
         if (background
                 && !DimensiumConfig.immediatePreviews
                 && (offsets.size() > 4096

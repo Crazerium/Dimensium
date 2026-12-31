@@ -62,6 +62,10 @@ public record PartAccess(
 
     public IIcon icon(int side) {
         try {
+            if (material.getClass().getName().startsWith("gregtech.common.blocks.BlockCasings")) {
+                var casing = material.getIcon(side, meta);
+                if (casing != null && !"missingno".equals(casing.getIconName())) return casing;
+            }
             var icon = material.getIcon(this, at.x(), at.y(), at.z(), side);
             if (icon != null && !"missingno".equals(icon.getIconName())) return connected(icon, side);
         } catch (RuntimeException | LinkageError unsupported) {

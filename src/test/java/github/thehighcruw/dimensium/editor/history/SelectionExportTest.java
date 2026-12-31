@@ -181,6 +181,7 @@ public class SelectionExportTest {
             SelectionExport.writeBatch(java.util.Collections.singletonList(box), obj, mtl, textures.batch, cursor);
             textures.write(temp, mtl, cursor);
             assertTrue(obj.toString().contains("usemtl Decorative_metal\n"));
+            assertFalse(mtl.toString().contains("newmtl t1\n"));
             assertTrue(mtl.toString()
                     .contains("newmtl Decorative_metal\nKd 1 1 1\nmap_Kd textures/t1.png\nPm 1\nPr 0.5\n"));
             assertTrue(Files.isRegularFile(temp.resolve("import_selection.py")));
@@ -201,6 +202,16 @@ public class SelectionExportTest {
                     java.nio.file.Files.deleteIfExists(path);
             }
         }
+    }
+
+    @Test
+    public void dishSupportDoesNotRotateAndTheReflectorTurnsAboutItsHinge() {
+        var offset = github.thehighcruw.dimensium.shared.math.Vec3DDouble.from(1, 0, 0);
+        assertEquals(3, ObjModels.dishPoint(offset, 0, 360).x(), 1e-5);
+        assertEquals(3, ObjModels.dishPoint(offset, 1, 360).z(), 1e-5);
+        var hinge = github.thehighcruw.dimensium.shared.math.Vec3DDouble.from(0, 2.3, 0);
+        assertEquals(5.6, ObjModels.dishPoint(hinge, 2, 530).y(), 1e-5);
+        assertEquals(1, ObjModels.dishPoint(hinge, 2, 530).z(), 1e-5);
     }
 
     @Test
@@ -661,5 +672,25 @@ public class SelectionExportTest {
                 }
             }
         }
+    }
+
+    @Test
+    public void slidingPanelKeepsThePartBeyondItsHost() {
+        var box = ExportFixtures.trapdoorBox(
+                "test:trapdoor", 0, net.minecraft.util.AxisAlignedBB.getBoundingBox(0, 0, -.8125, 1, .09375, .1875));
+        assertEquals(-13, box.z());
+        assertEquals(3, box.maxZ());
+    }
+
+    @Test
+    public void rendererOpacityMultipliesAtlasAlphaWithoutChangingBase() throws Exception {
+        var textures = new ObjTextures();
+        var image = new java.awt.image.BufferedImage(1, 1, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        image.setRGB(0, 0, 0x8080ffff);
+        int base = textures.add(image);
+        int transparent = textures.alpha(base, 128);
+        assertEquals(transparent, textures.alpha(base, 128));
+        assertEquals(0x4080ffff, ObjTextures.multiplyAlpha(0x8080ffff, 128));
+        assertEquals(0x8080ffff, image.getRGB(0, 0));
     }
 }

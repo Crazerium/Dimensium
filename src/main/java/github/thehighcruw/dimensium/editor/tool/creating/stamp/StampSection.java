@@ -41,6 +41,8 @@ public class StampSection implements ToolSection {
 
     @Override
     public void render() {
+        var stamp = StampBrushInput.INSTANCE;
+        if (!ImGui.isAnyItemActive()) stamp.rememberOptions();
         brushSection.render(false);
 
         ImGui.text(I18n.format("dimensium.ui.section.stamp.blueprints"));
@@ -179,6 +181,7 @@ public class StampSection implements ToolSection {
         ImBoolean cbKeep = new ImBoolean(state.keepExisting);
         if (ImGui.checkbox(I18n.format("dimensium.stamp.keep_existing") + "##ke", cbKeep))
             state.keepExisting = cbKeep.get();
+        if (!ImGui.isAnyItemActive()) stamp.rememberOptions();
     }
 
     private void addFromClipboard() {

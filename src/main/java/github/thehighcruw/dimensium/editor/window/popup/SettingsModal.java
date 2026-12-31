@@ -768,6 +768,11 @@ public class SettingsModal {
         if (!ImGui.treeNode(I18n.format("dimensium.settings.metallic"))) return;
         var values = MetallicBlocks.entries();
         ImGui.textWrapped(I18n.format("dimensium.settings.metallicHint"));
+        if (ImGui.button(I18n.format("dimensium.settings.metalPreset"))) {
+            MetallicBlocks.addPresets(values);
+            DimensiumConfig.metallicBlocks = String.join(",", values);
+            saveConfig();
+        }
         if (ImGui.button(I18n.format("dimensium.settings.addMetals"))) {
             pickingMetals = values;
             OverlayRenderer.picker.openPalette(stack -> MetallicBlocks.add(values, stack));
@@ -1040,6 +1045,15 @@ public class SettingsModal {
             DimensiumConfig.cancelOperatorShortcut = !DimensiumConfig.cancelOperatorShortcut;
             saveConfig();
         }
+        if (ImGui.checkbox(I18n.format("dimensium.settings.chainOperators"), DimensiumConfig.chainOperators)) {
+            DimensiumConfig.chainOperators = !DimensiumConfig.chainOperators;
+            saveConfig();
+        }
+        if (DimensiumConfig.chainOperators
+                && ImGui.checkbox(I18n.format("dimensium.settings.chainWorld"), DimensiumConfig.chainBlockOperators)) {
+            DimensiumConfig.chainBlockOperators = !DimensiumConfig.chainBlockOperators;
+            saveConfig();
+        }
         if (ImGui.checkbox(I18n.format("dimensium.settings.forceErase"), DimensiumConfig.forceErase)) {
             DimensiumConfig.forceErase = !DimensiumConfig.forceErase;
             updatePartialDefaults();
@@ -1155,6 +1169,7 @@ public class SettingsModal {
         ImGui.textWrapped(I18n.format("dimensium.settings.general.search_delay"));
         EditorSlider.sliderInt("##search_delay", pendingSearchDelay, 0, 1000, "%d ms");
         ImGui.separator();
+        if (github.thehighcruw.dimensium.editor.window.imgui.EditorThemes.settings()) saveConfig();
         if (ImGui.collapsingHeader(I18n.format("dimensium.layout.share"))) {
             if (ImGui.button(I18n.format("dimensium.library.export")))
                 transferResult = LayoutPresetRegistry.INSTANCE.transfer(false)
@@ -1448,6 +1463,9 @@ public class SettingsModal {
                 "dimensium.settings.modelExport",
                 "dimensium.settings.openAfterExport",
                 "dimensium.settings.metallic",
+                "dimensium.settings.coilEmission",
+                "dimensium.settings.exportGlass",
+                "dimensium.settings.effects",
                 "dimensium.settings.optimisedExport",
                 "dimensium.settings.exportWaterOpacity")) {
             if (ImGui.checkbox(I18n.format("dimensium.settings.openAfterExport"), DimensiumConfig.openAfterExport)) {
@@ -1455,6 +1473,20 @@ public class SettingsModal {
                 saveConfig();
             }
             renderMetallicBlocks();
+            int[] light = {DimensiumConfig.coilEmission};
+            if (EditorSlider.sliderInt(I18n.format("dimensium.settings.coilEmission"), light, 0, 15)) {
+                DimensiumConfig.coilEmission = light[0];
+                saveConfig();
+            }
+            int[] ticks = {DimensiumConfig.exportEffectTicks};
+            if (EditorSlider.sliderInt(I18n.format("dimensium.settings.effects"), ticks, 0, 600))
+                DimensiumConfig.exportEffectTicks = Math.min(600, Math.max(0, ticks[0]));
+            if (ImGui.isItemDeactivatedAfterEdit()) saveConfig();
+            if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.settings.effectsHint"));
+            if (ImGui.checkbox(I18n.format("dimensium.settings.exportGlass"), DimensiumConfig.exportGlass)) {
+                DimensiumConfig.exportGlass = !DimensiumConfig.exportGlass;
+                saveConfig();
+            }
             if (ImGui.checkbox(I18n.format("dimensium.settings.optimisedExport"), DimensiumConfig.optimisedExport)) {
                 DimensiumConfig.optimisedExport = !DimensiumConfig.optimisedExport;
                 saveConfig();
@@ -1472,6 +1504,8 @@ public class SettingsModal {
                 "dimensium.library.usage",
                 "dimensium.library.onceStamp",
                 "dimensium.library.oncePath")) {
+            if (github.thehighcruw.dimensium.editor.window.ReelSupport.AVAILABLE)
+                github.thehighcruw.dimensium.editor.window.ReelPanel.playOption();
             ImGui.indent();
             if (ImGui.collapsingHeader(I18n.format("dimensium.library.usage"))) {
                 if (ImGui.checkbox(I18n.format("dimensium.library.onceStamp"), DimensiumConfig.countStampOnce)) {

@@ -321,7 +321,6 @@ public class PipelinePreviewRenderer {
         Tessellator tess = Tessellator.instance;
         boolean tessStarted = false;
         Minecraft mc = Minecraft.getMinecraft();
-        int savedAO = mc.gameSettings.ambientOcclusion;
 
         try {
             EXTFramebufferObject.glBindFramebufferEXT(EXTFramebufferObject.GL_FRAMEBUFFER_EXT, fboId);
@@ -369,7 +368,6 @@ public class PipelinePreviewRenderer {
             RenderBlocks rb = new RenderBlocks(bAccess);
             rb.useInventoryTint = false;
             rb.renderAllFaces = true;
-            mc.gameSettings.ambientOcclusion = 0;
 
             tess.startDrawingQuads();
             tessStarted = true;
@@ -399,7 +397,6 @@ public class PipelinePreviewRenderer {
                 } catch (Exception ignored) {
                 }
             }
-            mc.gameSettings.ambientOcclusion = savedAO;
             EXTFramebufferObject.glBindFramebufferEXT(EXTFramebufferObject.GL_FRAMEBUFFER_EXT, 0);
             GL11.glMatrixMode(GL11.GL_PROJECTION);
             GL11.glPopMatrix();

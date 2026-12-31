@@ -42,4 +42,27 @@ public class StampToolState {
     public final List<StampEntry> blueprints = new ArrayList<>();
 
     StampToolState() {}
+
+    void copyFrom(StampToolState original) {
+        options.restore(original.options);
+        toolSeed = original.toolSeed;
+        scatter = original.scatter;
+        baseChance = original.baseChance;
+        minSpacingPct = original.minSpacingPct;
+        flipsEnabled = original.flipsEnabled;
+        randomYaw = original.randomYaw;
+        randomXFlip = original.randomXFlip;
+        randomYFlip = original.randomYFlip;
+        randomZFlip = original.randomZFlip;
+        allowPartial = original.allowPartial;
+        keepExisting = original.keepExisting;
+        blueprints.clear();
+        for (var entry : original.blueprints) {
+            var copy = entry.isPipeline() ? new StampEntry(entry.pipeline) : new StampEntry(entry.blueprint);
+            copy.chance = entry.chance;
+            copy.offsetY = entry.offsetY;
+            copy.usageName = entry.usageName;
+            blueprints.add(copy);
+        }
+    }
 }

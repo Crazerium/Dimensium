@@ -124,6 +124,49 @@ public class ShapePlacementState
 
     private final List<Pose> poses = new ArrayList<>();
     private int cursor;
+    private long revision;
+    private boolean reopened;
+
+    public long revision() {
+        return revision;
+    }
+
+    public boolean replayGlobal(boolean forward) {
+        return reopened && (forward ? cursor == steps() : cursor == 0);
+    }
+
+    public String stepName(int index) {
+        if (index <= 0 || index >= poses.size()) return null;
+        var a = poses.get(index - 1);
+        var b = poses.get(index);
+        String action = !a.rot.equals(b.rot)
+                ? "rotate"
+                : !a.scale.equals(b.scale) || a.width != b.width || a.height != b.height || a.depth != b.depth
+                        ? "scale"
+                        : !a.anchor.equals(b.anchor) ? "move" : "settings";
+        return github.thehighcruw.dimensium.editor.overlay.I18n.format("dimensium.preview." + action);
+    }
+
+    public Runnable restoreAction() {
+        remember();
+        List<Pose> original = new ArrayList<>(poses);
+        int index = cursor;
+        var selected = SelectedBlockState.INSTANCE;
+        var block = selected.selectedBlock == null ? null : selected.selectedBlock.copy();
+        boolean air = selected.selectedIsAir;
+        boolean keep = ShapeToolState.INSTANCE.shapeKeepExisting;
+        return () -> {
+            cancel();
+            active = true;
+            reopened = true;
+            selected.selectedBlock = block == null ? null : block.copy();
+            selected.selectedIsAir = air;
+            ShapeToolState.INSTANCE.shapeKeepExisting = keep;
+            poses.clear();
+            poses.addAll(original);
+            apply(index);
+        };
+    }
 
     private Pose current() {
         var s = ShapeToolState.INSTANCE;
@@ -160,6 +203,8 @@ public class ShapePlacementState
         var next = current();
         if (!poses.isEmpty() && poses.get(cursor).equals(next)) return;
         if (!poses.isEmpty()) poses.subList(cursor + 1, poses.size()).clear();
+        revision++;
+        reopened = false;
         poses.add(next);
         if (poses.size() > 129) poses.remove(0);
         cursor = poses.size() - 1;
@@ -169,6 +214,11 @@ public class ShapePlacementState
         remember();
         int target = cursor + (forward ? 1 : -1);
         if (target < 0 || target >= poses.size()) return;
+        apply(target);
+    }
+
+    private void apply(int target) {
+        // Traversing the original draft keeps its identity until the user branches it in remember().
         cursor = target;
         var p = poses.get(cursor);
         var s = ShapeToolState.INSTANCE;
@@ -197,6 +247,7 @@ public class ShapePlacementState
 
     public void start(Vec3DInt pos) {
         active = true;
+        reopened = false;
         poses.clear();
         cursor = 0;
         anchor = pos;
@@ -216,6 +267,8 @@ public class ShapePlacementState
 
     public void cancel() {
         active = false;
+        revision++;
+        reopened = false;
         preview = null;
         gizmo.reset();
         rotGizmo.reset();

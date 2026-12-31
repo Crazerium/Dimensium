@@ -63,7 +63,10 @@ public class MoveSection implements ToolSection {
                 move.recordPose();
             }
             if (ImGui.checkbox(I18n.format("dimensium.move.world_scale"), move.worldScale)) {
+                var before = move.pivotOffset();
                 move.worldScale = !move.worldScale;
+                move.delta = move.delta.plus(before.minus(move.pivotOffset()));
+                move.recordPose();
                 move.invalidateGhost();
             }
             if (ImGui.checkbox(I18n.format("dimensium.move.corners"), move.corners.enabled))

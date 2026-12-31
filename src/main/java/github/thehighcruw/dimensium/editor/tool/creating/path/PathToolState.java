@@ -99,6 +99,43 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
     public boolean repeatMaterial;
     private PathPoint previousMaterial;
     public boolean adjustStamp;
+    public final github.thehighcruw.dimensium.editor.window.viewport.world.RotationGizmo stampRing =
+            new github.thehighcruw.dimensium.editor.window.viewport.world.RotationGizmo();
+    Vec3DFloat rotationStart;
+    Mat3DFloat tangentStart;
+
+    public Vec3DFloat stampAngles() {
+        var a = options.baseAngles();
+        return firstRotation.mul(Mat3DFloat.fromEulerDeg(a.x(), a.y(), a.z())).toEulerDeg();
+    }
+
+    void startRing(int x, int y) {
+        ringRecorded = false;
+        rotationStart = stampAngles();
+        tangentStart = firstRotation;
+        stampRing.startDrag(x, y, handleCenter(), rotationStart);
+    }
+
+    void dragRing(int x, int y) {
+        var a = github.thehighcruw.dimensium.editor.handler.AnchorSnap.applyRotGizmo(stampRing, rotationStart, x, y);
+        var next = tangentStart
+                .transpose()
+                .mul(Mat3DFloat.fromEulerDeg(a.x(), a.y(), a.z()))
+                .toEulerDeg();
+        if (next.minus(options.baseAngles()).abs().max() < .01f) return;
+        if (rotationStart != null && !ringRecorded) remember();
+        ringRecorded = true;
+        options.baseAngles(next);
+        invalidatePath();
+    }
+
+    private boolean ringRecorded;
+
+    public void finishRing() {
+        stampRing.reset();
+        ringRecorded = false;
+    }
+
     public Vec3DInt stampOffset = Vec3DInt.ZERO;
     public Mat3DFloat firstRotation = Mat3DFloat.IDENTITY;
     public final List<Vec3DDouble> curve = new ArrayList<>();
@@ -188,6 +225,7 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
         selectedIndex = target.selected();
         if (points.isEmpty()) adjustStamp = false;
         gizmo.reset();
+        finishRing();
         planeGizmo.reset();
         invalidatePath();
         return true;
@@ -363,6 +401,7 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
         selectedIndex = -1;
         adjustStamp = false;
         gizmo.reset();
+        finishRing();
         planeGizmo.reset();
         invalidatePath();
     }
@@ -378,6 +417,7 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
         points.add(++selectedIndex, b);
         adjustStamp = false;
         gizmo.reset();
+        finishRing();
         planeGizmo.reset();
         invalidatePath();
     }
@@ -395,6 +435,7 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
         points.remove(idx);
         selectedIndex = points.isEmpty() ? -1 : Math.min(idx, points.size() - 1);
         adjustStamp = false;
+        finishRing();
         planeGizmo.reset();
         getAxisTranslationGizmo().reset();
         invalidatePath();
@@ -470,6 +511,7 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
         points.clear();
         selectedIndex = -1;
         gizmo.reset();
+        finishRing();
         planeGizmo.reset();
         invalidatePath();
     }

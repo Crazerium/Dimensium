@@ -19,14 +19,20 @@ import net.minecraft.nbt.NBTTagCompound;
 public final class LittleMesh {
 
     @Desugar
-    public record Vertex(double x, double y, double z) {
+    public record Vertex(double x, double y, double z, double textureU, double textureV) {
+
+        public Vertex(double x, double y, double z) {
+            this(x, y, z, Double.NaN, Double.NaN);
+        }
 
         Vertex rotate(Mat3DFloat m, Vec3DFloat sign) {
             double u = (x - .5) * sign.x(), v = (y - .5) * sign.y(), w = (z - .5) * sign.z();
             return new Vertex(
                     .5 + m.r00() * u + m.r01() * v + m.r02() * w,
                     .5 + m.r10() * u + m.r11() * v + m.r12() * w,
-                    .5 + m.r20() * u + m.r21() * v + m.r22() * w);
+                    .5 + m.r20() * u + m.r21() * v + m.r22() * w,
+                    textureU,
+                    textureV);
         }
 
         public double depth() {
@@ -34,6 +40,7 @@ public final class LittleMesh {
         }
 
         public double u(int side) {
+            if (Double.isFinite(textureU)) return textureU;
             return switch (side) {
                 case 0, 1, 3 -> x;
                 case 2 -> 1 - x;
@@ -43,6 +50,7 @@ public final class LittleMesh {
         }
 
         public double v(int side) {
+            if (Double.isFinite(textureV)) return textureV;
             return side < 2 ? z : 1 - y;
         }
     }

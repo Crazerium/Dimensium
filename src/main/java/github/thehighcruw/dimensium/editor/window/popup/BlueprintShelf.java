@@ -43,6 +43,7 @@ public final class BlueprintShelf extends ToggleableWindow {
     private int sortedBy = -1;
     private long sortedUsage = -1;
     private boolean showActions = true;
+    private float actionsHeight, currentHeight;
     private long revision = -1, nextRefresh;
 
     private BlueprintShelf() {
@@ -78,11 +79,24 @@ public final class BlueprintShelf extends ToggleableWindow {
                 for (var entries : folders.values()) entries.sort(order);
             }
             renderTree();
+            if (showActions) {
+                ImGui.button("##actionDivider", -1, Math.max(4, ImGui.getFrameHeight() * .2f));
+                if (ImGui.isItemActive()) {
+                    float frame = ImGui.getFrameHeightWithSpacing();
+                    actionsHeight =
+                            Math.max(frame, currentHeight - ImGui.getIO().getMouseDeltaY());
+                }
+                if (ImGui.isItemHovered() && ImGui.isMouseDoubleClicked(0)) actionsHeight = 0;
+            }
             BlueprintBrowserPopup.INSTANCE.dialogs(request);
             request = null;
             if (ImGui.smallButton((showActions ? "v " : "> ") + I18n.format("dimensium.shelf.actions")))
                 showActions = !showActions;
-            if (showActions) transfers.renderActions(this::load);
+            if (showActions) {
+                ImGui.beginChild("##actionScroll", 0, 0, false);
+                transfers.renderActions(this::load);
+                ImGui.endChild();
+            }
         }
         ImGui.end();
     }
@@ -156,8 +170,12 @@ public final class BlueprintShelf extends ToggleableWindow {
     private void renderTree() {
         String search = query.get().trim().toLowerCase(Locale.ROOT);
         var terms = TagQuery.parse(tags.get());
-        float actions = ImGui.getFrameHeightWithSpacing() + (showActions ? transfers.height() : 0);
-        ImGui.beginChild("##tree", 0, -actions, true);
+        float row = ImGui.getFrameHeightWithSpacing();
+        float height = ImGui.getContentRegionAvailY();
+        float max = Math.max(row, height - 3 * row);
+        currentHeight = Math.min(max, actionsHeight == 0 ? transfers.height() : actionsHeight);
+        float actions = row + (showActions ? currentHeight + row * .65f : 0);
+        ImGui.beginChild("##tree", 0, Math.max(row, height - actions), true);
         int id = 0;
         for (var folder : folders.entrySet()) {
             String key = folder.getKey();

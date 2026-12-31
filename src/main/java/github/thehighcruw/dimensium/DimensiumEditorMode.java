@@ -18,6 +18,7 @@ import github.thehighcruw.dimensium.editor.tool.Tool;
 import github.thehighcruw.dimensium.editor.tool.creating.modelling.ModellingToolState;
 import github.thehighcruw.dimensium.editor.tool.creating.path.PathToolState;
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapePlacementState;
+import github.thehighcruw.dimensium.editor.tool.creating.stamp.StampBrushInput;
 import github.thehighcruw.dimensium.editor.tool.manipulating.elevation.TerrainClient;
 import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
 import github.thehighcruw.dimensium.editor.tool.painting.gradient.GradientToolState;
@@ -28,7 +29,11 @@ import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.tool.state.MirrorOrigin;
 import github.thehighcruw.dimensium.editor.tool.state.PaletteTiles;
 import github.thehighcruw.dimensium.editor.tool.utility.ruler.RulerToolState;
+import github.thehighcruw.dimensium.editor.window.DetachedWindow;
+import github.thehighcruw.dimensium.editor.window.ReelPanel;
+import github.thehighcruw.dimensium.editor.window.ReelSupport;
 import github.thehighcruw.dimensium.editor.window.SelectionWindow;
+import github.thehighcruw.dimensium.editor.window.SidebarAction;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.popup.BlueprintBrowserPopup;
 import github.thehighcruw.dimensium.editor.window.popup.CreateBlueprintPopup;
@@ -74,6 +79,7 @@ public class DimensiumEditorMode {
         if (tool == Tool.MOVE) MoveToolState.INSTANCE.failedVersion = -1;
         if (selectedTool != tool) {
             TerrainClient.dismiss();
+            if (selectedTool == Tool.STAMP) StampBrushInput.INSTANCE.leaveTool();
             if (selectedTool == Tool.MOVE) MoveToolState.INSTANCE.cancel();
             RemoteSelection.cancel();
             ColourControls.INSTANCE.close();
@@ -172,6 +178,7 @@ public class DimensiumEditorMode {
         KeyHandler.resetChords();
         OverlayRenderer.cancelScreenshot();
         FreecamState.INSTANCE.deactivate();
+        StampBrushInput.INSTANCE.leaveTool();
         ShapePlacementState.INSTANCE.cancel();
         EditorWork.cancel();
         ClipboardPlacementState.INSTANCE.cancel();
@@ -182,6 +189,9 @@ public class DimensiumEditorMode {
     }
 
     private void closeEditorPopups() {
+        SidebarAction.invalidateSwitch();
+        DetachedWindow.closeEditorWindows();
+        if (ReelSupport.AVAILABLE) ReelPanel.closeWorld();
         TerrainClient.dismiss();
         BuilderToolState.INSTANCE.fillPreview = null;
         MoveToolState.INSTANCE.cancel();
@@ -245,6 +255,7 @@ public class DimensiumEditorMode {
         sel.clipboardVersion++;
         EditorWork.cancel();
         ClipboardPlacementState.INSTANCE.cancel();
+        StampBrushInput.INSTANCE.leaveTool();
         ShapePlacementState.INSTANCE.cancel();
         closeEditorPopups();
     }

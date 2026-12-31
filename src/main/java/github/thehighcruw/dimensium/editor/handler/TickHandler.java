@@ -138,8 +138,14 @@ public class TickHandler {
     // RenderTickEvent.PRE fires before EntityRenderer.updateCameraAndRender().
     // Consuming getDX/getDY here leaves vanilla with 0 — player body stays still.
 
+    private FreecamEntity frameCamera;
+
     @SubscribeEvent
     public void onRenderTick(TickEvent.RenderTickEvent event) {
+        if (frameCamera != null) {
+            frameCamera.endFrame();
+            frameCamera = null;
+        }
         CartRenderGuard.end();
         WorldVisibility.INSTANCE.after(Minecraft.getMinecraft());
         if (event.phase != TickEvent.Phase.START) return;
@@ -157,7 +163,11 @@ public class TickHandler {
             mc.gameSettings.hideGUI = true;
             CartRenderGuard.begin(mc);
             updateCameraFrame(fs, mc);
-            if (fs.active) WorldVisibility.INSTANCE.before(mc);
+            if (fs.active && fs.cameraEntity != null) {
+                frameCamera = fs.cameraEntity;
+                frameCamera.beginFrame(event.renderTickTime);
+                WorldVisibility.INSTANCE.before(mc);
+            }
         }
     }
 
@@ -320,8 +330,10 @@ public class TickHandler {
                 return;
             }
             FreecamState.INSTANCE.updateBody();
+            github.thehighcruw.dimensium.editor.window.DetachedWindow.pump();
             boolean focused = Display.isActive();
-            if (!focused && !DimensiumConfig.keepEditorOpenOnFocusLoss) {
+            boolean secondaryFocus = github.thehighcruw.dimensium.editor.window.DetachedWindow.ownsFocus(focused);
+            if (!focused && !secondaryFocus && !DimensiumConfig.keepEditorOpenOnFocusLoss) {
                 editor.logFocus("Focus lost, closing editor and opening pause menu");
                 editor.deactivate(false);
                 Minecraft.getMinecraft().displayGuiScreen(new GuiIngameMenu());
@@ -406,9 +418,8 @@ public class TickHandler {
         if (len > 0) fs.focusedPivot = false; // manual translation ends framing
         if (len > 1.0) move = move.divide(len);
 
-        cam.posX += move.x() * speed;
-        cam.posY += move.y() * speed;
-        cam.posZ += move.z() * speed;
+        if (len > 0)
+            cam.setPosition(cam.posX + move.x() * speed, cam.posY + move.y() * speed, cam.posZ + move.z() * speed);
     }
 
     // ── Hold-to-paint ─────────────────────────────────────────────────────────
@@ -625,13 +636,7 @@ public class TickHandler {
                         ps.scale = Vec3DFloat.from(ps.scale.x(), result[0], ps.scale.z());
                     else ps.scale = Vec3DFloat.from(ps.scale.x(), ps.scale.y(), result[0]);
                     ShapeToolState sts = ShapeToolState.INSTANCE;
-                    if (!sts.shapeSeparateAxes
-                            && sts.shapeType == ShapeToolState.ShapeType.CYLINDER
-                            && axis != ScalingGizmo.Axis.Y) {
-                        sts.shapeSeparateAxes = true;
-                        sts.shapeDepth = ps.scaleDragBase.x();
-                        ps.scaleDragBase = ps.scaleDragBase.withAxis(2, ps.scaleDragBase.x());
-                    }
+                    sts.splitDimensions(ps.scaleDragBase);
                     if (axis == ScalingGizmo.Axis.X) {
                         sts.shapeWidth = Math.max(1, Math.round(ps.scaleDragBase.x() * ps.scale.x()));
                         ps.scale = Vec3DFloat.from(1f, ps.scale.y(), ps.scale.z());
@@ -686,7 +691,8 @@ public class TickHandler {
 
         MoveSelectionState mss = MoveSelectionState.INSTANCE;
         if (mss.active) {
-            if (mss.centerViewPlane.isDragging()) {
+            if (mss.rotation.isDragging() || mss.scaling.isDragging()) mss.dragTransform(mx, my);
+            else if (mss.centerViewPlane.isDragging()) {
                 Vec3DDouble anchor = mss.centerViewPlane.updateDrag(mx, my);
                 if (anchor != null) mss.applyCenterDrag(anchor, snap);
             } else if (mss.centerAxis.isDragging()) {
@@ -725,9 +731,11 @@ public class TickHandler {
         Vec3DDouble rgt = basis[1], up = basis[2];
         FreecamState.INSTANCE.focusedPivot = false;
         float panScale = 0.05f;
-        cam.posX += rgt.x() * rawDX * panScale - up.x() * rawDY * panScale;
-        cam.posY += -up.y() * rawDY * panScale;
-        cam.posZ += rgt.z() * rawDX * panScale - up.z() * rawDY * panScale;
+        cam.setPosition(
+                cam.posX + rgt.x() * rawDX * panScale - up.x() * rawDY * panScale,
+                cam.posY - up.y() * rawDY * panScale,
+                cam.posZ + rgt.z() * rawDX * panScale - up.z() * rawDY * panScale);
+        FreecamState.copyPosition(cam, cam);
     }
 
     private void startOrbit(FreecamState fs, FreecamEntity cam, Minecraft mc, boolean useCursor) {
@@ -781,9 +789,7 @@ public class TickHandler {
                 .plus(basis[2].times(fs.orbitNdcY * fs.projTanHY))
                 .normalize();
         Vec3DDouble newCamPos = fs.pivot.minus(cursorRay.times(fs.orbitDist));
-        cam.posX = newCamPos.x();
-        cam.posY = newCamPos.y();
-        cam.posZ = newCamPos.z();
+        cam.setPosition(newCamPos.x(), newCamPos.y(), newCamPos.z());
 
         // Orbit updates position every render tick, but prevPos and lastTickPos are
         // normally only synced in client ticks. EntityRenderer uses lastTickPos for

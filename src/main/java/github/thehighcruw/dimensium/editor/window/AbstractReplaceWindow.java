@@ -70,15 +70,14 @@ abstract class AbstractReplaceWindow extends ToggleableWindow {
      */
     protected abstract int[] buildBlockOp(Vec3DInt coord, Block worldBlock, int worldMeta, BlockMapping mapping);
 
-    protected final void applyOp() {
+    boolean applyOp(Runnable after) {
         SelectionState sel = SelectionState.INSTANCE;
-        if (!sel.hasSelection()) return;
+        if (!sel.hasSelection()) return false;
         World world = Minecraft.getMinecraft().theWorld;
-        if (world == null) return;
+        if (world == null) return false;
 
         if (usePalettes) {
-            applyPalettes(sel, world);
-            return;
+            return applyPalettes(sel, world, after);
         }
 
         List<BlockMapping> completeMappings = mappings.stream()
@@ -88,7 +87,7 @@ abstract class AbstractReplaceWindow extends ToggleableWindow {
                     return src != null && src != Blocks.air;
                 })
                 .collect(Collectors.toList());
-        if (completeMappings.isEmpty()) return;
+        if (completeMappings.isEmpty()) return false;
 
         List<int[]> ops = new ArrayList<>();
         var matcher = new MaterialMatcher();
@@ -110,11 +109,11 @@ abstract class AbstractReplaceWindow extends ToggleableWindow {
                 }
             }
         }
-        BlockSender.sendChunked(ops, I18n.format(applyActionKey()));
+        return BlockSender.submitOperator(ops, I18n.format(applyActionKey()), after);
     }
 
-    private void applyPalettes(SelectionState sel, World world) {
-        if (find.palette.isEmpty() || replacement.palette.isEmpty()) return;
+    private boolean applyPalettes(SelectionState sel, World world, Runnable after) {
+        if (find.palette.isEmpty() || replacement.palette.isEmpty()) return false;
         var matches = new java.util.HashMap<Block, List<ItemStack>>();
         var matcher = new MaterialMatcher();
         for (var item : find.palette) {
@@ -144,12 +143,12 @@ abstract class AbstractReplaceWindow extends ToggleableWindow {
                 var op = TileMaterial.palette(pos, target);
                 if (op == null) {
                     StatusBar.INSTANCE.showMessage("dimensium.work.tile_archive");
-                    return;
+                    return false;
                 }
                 ops.add(op);
             }
         }
-        BlockSender.sendChunked(ops, I18n.format(applyActionKey()));
+        return BlockSender.submitOperator(ops, I18n.format(applyActionKey()), after);
     }
 
     public void open() {
@@ -245,7 +244,7 @@ abstract class AbstractReplaceWindow extends ToggleableWindow {
             ImGui.setCursorPosX(windowW - ImGui.getStyle().getWindowPaddingX() - btnW);
             if (!canApply) ImGui.beginDisabled();
             if (ImGui.button(I18n.format("dimensium.op.apply") + "##" + prefix() + "_apply", btnW, 0)) {
-                applyOp();
+                applyOp(null);
                 close();
             }
             if (!canApply) ImGui.endDisabled();

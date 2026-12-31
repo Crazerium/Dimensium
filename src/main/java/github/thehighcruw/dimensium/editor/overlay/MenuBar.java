@@ -26,6 +26,7 @@ import github.thehighcruw.dimensium.editor.window.AutoshadeWindow;
 import github.thehighcruw.dimensium.editor.window.BlockInfoWindow;
 import github.thehighcruw.dimensium.editor.window.ClipboardWindow;
 import github.thehighcruw.dimensium.editor.window.ColourFieldWindow;
+import github.thehighcruw.dimensium.editor.window.DetachedWindow;
 import github.thehighcruw.dimensium.editor.window.DistortSelectionWindow;
 import github.thehighcruw.dimensium.editor.window.FillSelectionWindow;
 import github.thehighcruw.dimensium.editor.window.FilterSelectionWindow;
@@ -38,6 +39,8 @@ import github.thehighcruw.dimensium.editor.window.PipelineEditorWindow;
 import github.thehighcruw.dimensium.editor.window.PipelineManageWindow;
 import github.thehighcruw.dimensium.editor.window.PipelineNodeDetailsWindow;
 import github.thehighcruw.dimensium.editor.window.PipelinePreviewWindow;
+import github.thehighcruw.dimensium.editor.window.ReelPanel;
+import github.thehighcruw.dimensium.editor.window.ReelSupport;
 import github.thehighcruw.dimensium.editor.window.ReplaceSelectionWindow;
 import github.thehighcruw.dimensium.editor.window.SelectionWindow;
 import github.thehighcruw.dimensium.editor.window.SidebarAction;
@@ -79,6 +82,7 @@ public final class MenuBar {
     private boolean openSaveAsPopup = false;
     private boolean openChanges;
     private static final String[] CHANGE_SECTIONS = {
+        "edition35",
         "edition34",
         "edition33",
         "edition32",
@@ -173,6 +177,13 @@ public final class MenuBar {
         if (ImGui.beginMenu(I18n.format("dimensium.menu.window"))) {
             menuOpen = true;
             if (ImGui.beginMenu(I18n.format("dimensium.menu.window.panels"))) {
+                if (ReelSupport.AVAILABLE) ReelPanel.menu();
+                if (DetachedWindow.available()
+                        && ImGui.menuItem(
+                                I18n.format("dimensium.window.selection"), "", DetachedWindow.SELECTION.active())) {
+                    DetachedWindow.SELECTION.toggle(
+                            github.thehighcruw.dimensium.editor.window.viewport.world.SelectionViewScreen::new);
+                }
                 if (ImGui.menuItem(
                         I18n.format("dimensium.menu.window.viewport"), null, ViewportPanel.INSTANCE.isOpen())) {
                     ViewportPanel.INSTANCE.setOpen(!ViewportPanel.INSTANCE.isOpen());

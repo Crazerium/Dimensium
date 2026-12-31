@@ -33,9 +33,18 @@ public final class EditorWork {
     private final BooleanSupplier ready;
     private final IntConsumer visit;
     private final Runnable finish;
+    private Runnable after;
+
+    public static void afterSuccess(Runnable action) {
+        var task = current;
+        if (task == null) action.run();
+        else task.after = action;
+    }
+
     private final Runnable abort;
     private final int total;
     private int processed;
+    private int batchSize;
 
     private EditorWork(
             int total,
@@ -45,6 +54,7 @@ public final class EditorWork {
             Runnable finish,
             Runnable abort) {
         this.ready = ready;
+        this.batchSize = ready == null ? 256 : 8;
         this.total = total;
         this.valid = valid;
         this.visit = visit;
@@ -70,6 +80,20 @@ public final class EditorWork {
             Runnable abort) {
         if (active() || total <= 0) return;
         current = new EditorWork(total, valid, ready, visit, finish, abort);
+        advance();
+    }
+
+    /** The ready callback is evaluated before each individual sample. */
+    public static void sample(
+            int total,
+            BooleanSupplier valid,
+            BooleanSupplier ready,
+            IntConsumer visit,
+            Runnable finish,
+            Runnable abort) {
+        if (active() || total <= 0) return;
+        current = new EditorWork(total, valid, ready, visit, finish, abort);
+        current.batchSize = 1;
         advance();
     }
 
@@ -99,13 +123,14 @@ public final class EditorWork {
         long start = System.nanoTime();
         do {
             if (task.ready != null && !task.ready.getAsBoolean()) return;
-            int end = Math.min(task.total, task.processed + (task.ready == null ? 256 : 8));
+            int end = Math.min(task.total, task.processed + task.batchSize);
             while (task.processed < end && current == task) task.visit.accept(task.processed++);
             if (task.processed == task.total) {
                 if (current != task) return;
                 if (task.valid.getAsBoolean()) {
                     current = null;
                     task.finish.run();
+                    if (task.after != null && current == null) task.after.run();
                 } else cancel();
                 return;
             }

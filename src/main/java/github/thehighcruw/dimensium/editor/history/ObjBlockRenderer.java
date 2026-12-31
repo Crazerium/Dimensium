@@ -122,11 +122,12 @@ final class ObjBlockRenderer {
                     && block != Blocks.grass
                     && block.getMaterial() != net.minecraft.block.material.Material.glass
                     && block.getClass().getName().startsWith("net.minecraft.")) return false;
+            ObjLayers overlays = ObjLayers.supports(block.getClass().getName()) ? new ObjLayers() : null;
             for (int pass = 0; pass <= 1; pass++) {
                 if (!block.canRenderInPass(pass)) continue;
                 ForgeHooksClient.setRenderPass(pass);
                 worldPass(pass);
-                any |= capturePass(block, at, relative, hidden);
+                any |= capturePass(block, at, relative, hidden, overlays);
             }
         } catch (RuntimeException | LinkageError unsupported) {
             // Keep valid layers already captured.
@@ -137,28 +138,31 @@ final class ObjBlockRenderer {
         return any;
     }
 
-    private boolean capturePass(Block block, Vec3DInt at, Vec3DInt relative, int hidden) {
+    private boolean capturePass(Block block, Vec3DInt at, Vec3DInt relative, int hidden, ObjLayers overlays) {
         boolean captured = false;
         var out = textures.batch.polygons;
         int mark = out.size();
         try {
 
             var renderer = new RenderBlocks(world);
-            renderer.renderAllFaces = !(block instanceof net.minecraft.block.BlockGlass
+            // ModernMarkings uses renderStandardBlock for a thin layer. Forcing its hidden underside
+            // into the mesh duplicates the line on the supporting shape.
+            renderer.renderAllFaces = !(block.getClass().getName().startsWith("modernmarkings.")
+                    || block instanceof net.minecraft.block.BlockGlass
                     || block.getMaterial() == net.minecraft.block.material.Material.glass);
             var tess = TessellatorManager.startCapturingAndGet();
             try {
-                boolean ok;
                 List<com.gtnewhorizon.gtnhlib.client.renderer.cel.model.quad.ModelQuadViewMutable> quads;
                 try {
                     tess.startDrawingQuads();
                     tess.setTranslation(-at.x(), -at.y(), -at.z());
                     tess.setColorOpaque_I(0xffffff);
-                    ok = renderer.renderBlockByRenderType(block, at.x(), at.y(), at.z());
+                    renderer.renderBlockByRenderType(block, at.x(), at.y(), at.z());
                 } finally {
                     quads = TessellatorManager.stopCapturingToPooledQuads();
                 }
-                if (!ok || quads.isEmpty() || quads.size() > 8192) return false;
+                // Some ISBRHs return false after drawing their sub-parts.
+                if (quads.isEmpty() || quads.size() > 8192) return false;
                 boolean hasTexture = false;
                 for (var q : quads) {
                     if (hidden != 0) {
@@ -173,10 +177,11 @@ final class ObjBlockRenderer {
                         v += q.getTexV(i);
                     }
                     var sprite = find(u * .25f, v * .25f);
-                    int red = 0, green = 0, blue = 0, mask = 0;
+                    int red = 0, green = 0, blue = 0, alpha = 0, mask = 0;
                     for (int i = 0; i < 4; i++) {
                         int color = q.getColor(i);
                         mask |= color;
+                        alpha += color >>> 24;
                         red += color & 255;
                         green += (color >>> 8) & 255;
                         blue += (color >>> 16) & 255;
@@ -190,6 +195,10 @@ final class ObjBlockRenderer {
                     if (sprite != null && sprite.getMaxU() > sprite.getMinU() && sprite.getMaxV() > sprite.getMinV()) {
                         try {
                             texture = textures.sprite(sprite, rgb);
+                            if (alpha > 0
+                                    && alpha < 1020
+                                    && block.getMaterial() != net.minecraft.block.material.Material.water)
+                                texture = textures.alpha(texture, alpha / 4);
                             if (block.getMaterial() == net.minecraft.block.material.Material.water)
                                 texture = textures.water(texture);
                         } catch (RuntimeException | LinkageError missing) {
@@ -210,6 +219,7 @@ final class ObjBlockRenderer {
                                     1 - (q.getTexV(i) - sprite.getMinV()) / (sprite.getMaxV() - sprite.getMinV());
                         }
                     }
+                    if (overlays != null) overlays.separate(data);
                     out.add(new ObjBatch.Polygon("blocks", textures.material(texture), data));
                 }
                 captured = hasTexture;

@@ -199,6 +199,52 @@ final class ObjModels {
         }
     }
 
+    static final String DISH = "micdoodle8.mods.galacticraft.core.tile.TileEntityDish";
+
+    // Galacticraft's support is fixed. The fork turns around Y and the reflector pivots at local Y=2.3.
+    static Vec3DDouble dishPoint(Vec3DDouble point, int part, int ticks) {
+        double phase = ticks % 1440;
+        if (part == 2) {
+            double pitch = Math.toRadians((Math.sin(phase / 144.0) + 1) * 22.5);
+            var hinge = Vec3DDouble.from(0, 2.3, 0);
+            point = ObjEntities.turn(point.minus(hinge), pitch, 0, 0).plus(hinge);
+        }
+        if (part != 0) point = ObjEntities.turn(point, 0, Math.toRadians(-phase * .25), 0);
+        return point.times(2).plus(1);
+    }
+
+    void dish(Object renderer, TileEntity tile, Vec3DInt at, ObjTextures textures) throws ReflectiveOperationException {
+        inspect(renderer);
+        int ticks = tile.getClass().getField("ticks").getInt(tile);
+        var origin = new ObjEntities.Description(Vec3DInt.ZERO, 0);
+        java.util.Arrays.fill(origin.position, 0);
+        String[] names = {"support", "fork", "dish"};
+        int count = 0;
+        for (int part = 0; part < names.length; part++) {
+            String name = names[part];
+            var model = meshes.get(part == 2 ? name : "dish" + name);
+            var image = images.get(name);
+            if (model == null || image == null) throw new IllegalArgumentException("Missing Galacticraft dish part");
+            int id = textures.resource(image);
+            if (id == 0) throw new IllegalArgumentException("Missing Galacticraft dish texture");
+            for (var group : model.groupObjects) {
+                for (var face : group.faces) {
+                    if (++count > 65536) throw new IllegalArgumentException("Oversized dish model");
+                    var polygon = polygon(face, origin, id);
+                    if (polygon == null) continue;
+                    var data = polygon.data;
+                    for (int i = 0; i < data.length; i += 5) {
+                        var p = dishPoint(Vec3DDouble.from(data[i], data[i + 1], data[i + 2]), part, ticks);
+                        data[i] = (float) (p.x() + at.x());
+                        data[i + 1] = (float) (p.y() + at.y());
+                        data[i + 2] = (float) (p.z() + at.z());
+                    }
+                    textures.batch.polygons.add(polygon);
+                }
+            }
+        }
+    }
+
     void arc(Object renderer, TileEntity tile, Vec3DInt at, int mount, ObjTextures textures)
             throws ReflectiveOperationException {
         inspect(renderer);

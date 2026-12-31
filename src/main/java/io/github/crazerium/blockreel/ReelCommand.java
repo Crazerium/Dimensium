@@ -118,7 +118,7 @@ public final class ReelCommand extends CommandBase {
         for (int i = 3; i < args.length; i++) {
             String[] part = args[i].split(":");
             var frame = frames.get(number(part, 0) - 1);
-            data.frames.add(new Reel.Frame(number(part, 1), frame.cells));
+            data.frames.add(new Reel.Frame(number(part, 1), frame.cells, frame.blend));
         }
         ReelFiles.create(args[1], data);
     }

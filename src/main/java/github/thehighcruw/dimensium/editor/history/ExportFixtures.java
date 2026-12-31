@@ -120,9 +120,42 @@ final class ExportFixtures {
         return data;
     }
 
+    // Malisis sliding doors can extend almost a full block outside their owning cell.
+    static TileVisuals.Box trapdoorBox(String name, int meta, net.minecraft.util.AxisAlignedBB bounds) {
+        if (bounds == null
+                || !(bounds.minX < bounds.maxX && bounds.minY < bounds.maxY && bounds.minZ < bounds.maxZ)
+                || !(Math.min(bounds.minX, Math.min(bounds.minY, bounds.minZ)) >= -1
+                        && Math.max(bounds.maxX, Math.max(bounds.maxY, bounds.maxZ)) <= 2)) return null;
+        return new TileVisuals.Box(
+                (int) Math.round(16 * bounds.minX),
+                (int) Math.round(16 * bounds.minY),
+                (int) Math.round(16 * bounds.minZ),
+                (int) Math.round(16 * bounds.maxX),
+                (int) Math.round(16 * bounds.maxY),
+                (int) Math.round(16 * bounds.maxZ),
+                name,
+                meta,
+                -1);
+    }
+
     static TileVisuals.Visual describe(TileEntity tile) {
         String type = tile.getClass().getName();
         try {
+            if (type.equals("net.malisis.doors.trapdoor.tileentity.TrapDoorTileEntity")) {
+                Class<?> door = Class.forName("net.malisis.doors.door.tileentity.DoorTileEntity");
+                Class<?> mode = Class.forName("net.malisis.core.block.BoundingBoxType");
+                Object movement = door.getMethod("getMovement").invoke(tile);
+                boolean top = (Boolean) door.getMethod("isTopBlock", int.class, int.class, int.class)
+                        .invoke(tile, tile.xCoord, tile.yCoord, tile.zCoord);
+                var bounds = (net.minecraft.util.AxisAlignedBB) movement.getClass()
+                        .getMethod("getBoundingBox", door, boolean.class, mode)
+                        .invoke(movement, tile, top, mode.getField("RAYTRACE").get(null));
+                String name = Block.blockRegistry.getNameForObject(tile.getBlockType());
+                var panel = trapdoorBox(name, tile.getBlockMetadata(), bounds);
+                return panel == null
+                        ? null
+                        : new TileVisuals.Visual(name, java.util.Collections.singletonList(panel), null);
+            }
             if (type.equals(GARAGE)) {
                 var top = (TileEntity) tile.getClass().getMethod("getTopDoor").invoke(tile);
                 if (top == null) top = tile;

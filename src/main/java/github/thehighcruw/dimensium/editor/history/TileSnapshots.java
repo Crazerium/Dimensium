@@ -524,21 +524,46 @@ public final class TileSnapshots {
                 }
             }
             if (incoming.isEmpty()) return skipped != null;
-            int inserted = 0;
-            try {
-                while (inserted < count) {
-                    var tile = incoming.get(first + inserted);
-                    if (tile != null && !saved.put(first + inserted, tile)) return false;
-                    inserted++;
-                }
-            } finally {
-                if (inserted < count) while (inserted > 0) saved.remove(first + --inserted);
-            }
-            weight += bytes;
-            return true;
+            return insertTiles(first, count, incoming, bytes);
         } catch (IOException | RuntimeException ex) {
             return false;
         }
+    }
+
+    public boolean importPixels(int first, int count, byte[] bytes) {
+        if (first <= 0 || count < 1 || first > Integer.MAX_VALUE - count || count > TileArchive.MAX_TILES) return false;
+        var block = Block.getBlockFromName(TileMaterial.LITTLE_BLOCK);
+        if (block == null || !TileMaterial.valid(block, 0, TileMaterial.RGB, 0)) return false;
+        try {
+            Map<Integer, State> incoming = new HashMap<>();
+            LittlePixels.decode(bytes, count, (index, tag) -> {
+                if (saved.containsKey(first + index)) throw new IllegalArgumentException("Duplicate snapshot");
+                incoming.put(first + index, new State(block, 0, LITTLE, tag, Vec3DInt.ZERO));
+            });
+            int total = 0;
+            for (var state : incoming.values()) {
+                if (state.bytes() > TileArchive.MAX_PAYLOAD - total) return false;
+                total += state.bytes();
+            }
+            return insertTiles(first, count, incoming, total);
+        } catch (IllegalArgumentException invalid) {
+            return false;
+        }
+    }
+
+    private boolean insertTiles(int first, int count, Map<Integer, State> incoming, int bytes) {
+        int inserted = 0;
+        try {
+            while (inserted < count) {
+                var tile = incoming.get(first + inserted);
+                if (tile != null && !saved.put(first + inserted, tile)) return false;
+                inserted++;
+            }
+        } finally {
+            if (inserted < count) while (inserted > 0) saved.remove(first + --inserted);
+        }
+        weight += bytes;
+        return true;
     }
 
     public boolean capture(World world, int key, int x, int y, int z) {

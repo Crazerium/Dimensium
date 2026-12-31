@@ -47,6 +47,8 @@ import github.thehighcruw.dimensium.editor.window.PaletteWindow;
 import github.thehighcruw.dimensium.editor.window.PipelineEditorWindow;
 import github.thehighcruw.dimensium.editor.window.PipelineManageWindow;
 import github.thehighcruw.dimensium.editor.window.PipelinePreviewWindow;
+import github.thehighcruw.dimensium.editor.window.ReelPanel;
+import github.thehighcruw.dimensium.editor.window.ReelSupport;
 import github.thehighcruw.dimensium.editor.window.ReplaceSelectionWindow;
 import github.thehighcruw.dimensium.editor.window.SelectionWindow;
 import github.thehighcruw.dimensium.editor.window.SmoothSelectionWindow;
@@ -259,7 +261,14 @@ public class OverlayRenderer {
                     Vec3DDouble cpsCenter = cps.center();
                     cps.viewPlaneGizmo.updateHover(mx, my, cEye, cpsCenter);
                     handleGizmoHoverWithScale(
-                            cps, mx, my, cEye, cpsCenter, cps.rot, cps.translationRotation(), cps.rotationAxes());
+                            cps,
+                            mx,
+                            my,
+                            cEye,
+                            cpsCenter,
+                            cps.scalingAxes(),
+                            cps.translationRotation(),
+                            cps.rotationAxes());
                     cps.getAxisTranslationGizmo().resolveOverlap(cps.viewPlaneGizmo);
                     if (cps.command.handles()) {
                         int axis = cps.command.visibleAxis();
@@ -273,7 +282,7 @@ public class OverlayRenderer {
                                 cps.getRotationGizmo().updateHover(mx, my, cEye, cpsCenter, cps.rotationAxes());
                                 cps.getRotationGizmo().filterHover(axis);
                             } else {
-                                cps.getScalingGizmo().updateHover(mx, my, cEye, cpsCenter, cps.rot);
+                                cps.getScalingGizmo().updateHover(mx, my, cEye, cpsCenter, cps.scalingAxes());
                                 cps.getScalingGizmo().filterHover(axis);
                             }
                         } else
@@ -331,7 +340,7 @@ public class OverlayRenderer {
                 if (editing != null && !editing.arrows.isDragging() && mc.renderViewEntity != null)
                     editing.arrows.updateHover(mx, my, mc.renderViewEntity, editing.point(), Vec3DFloat.ZERO);
                 StackPlacement stack = StackPlacement.INSTANCE;
-                if (stack.active() && !stack.arrows.isDragging() && mc.renderViewEntity != null)
+                if (stack.active() && !stack.dragging() && mc.renderViewEntity != null)
                     stack.hover(mx, my, mc.renderViewEntity);
 
                 MoveSelectionState mss = MoveSelectionState.INSTANCE;
@@ -347,7 +356,12 @@ public class OverlayRenderer {
                     boolean centerHovered = mss.centerViewPlane.hovered
                             || mss.centerPlane.hoveredPlane != PlaneTranslationGizmo.Plane.NONE
                             || mss.centerAxis.hoveredAxis != TranslationGizmo.Axis.NONE;
-                    if (mss.isCuboid && mss.cornerVisible && !centerHovered) {
+                    mss.scaling.updateHover(mx, my, mssEye, center, mss.angles);
+                    mss.rotation.updateHover(mx, my, mssEye, center, mss.angles);
+                    if (centerHovered) mss.rotation.hoveredAxis = RotationGizmo.Axis.NONE;
+                    centerHovered |= mss.rotation.hoveredAxis != RotationGizmo.Axis.NONE
+                            || mss.scaling.hoveredAxis != ScalingGizmo.Axis.NONE;
+                    if (mss.isCuboid && !mss.transformed() && mss.cornerVisible && !centerHovered) {
                         mss.configureMinGizmoFlips();
                         mss.configureMaxGizmoFlips();
                         Vec3DDouble minPos = mss.minWorldPos();
@@ -421,6 +435,7 @@ public class OverlayRenderer {
                 TOOL_WINDOW.render(mc.displayHeight);
                 TOOL_OPTIONS_WINDOW.render(mc.displayHeight);
                 picker.renderImGui();
+                if (ReelSupport.AVAILABLE) ReelPanel.render();
                 ConflictPopup.INSTANCE.renderImGui();
                 CreateBlueprintPopup.INSTANCE.renderImGui();
                 BlueprintBrowserPopup.INSTANCE.renderImGui();
@@ -472,10 +487,7 @@ public class OverlayRenderer {
                 }
                 if (cps.active && cps.pivot.custom() || !cps.active && ms.active && ms.pivot.custom()) {
                     var origin = cps.active
-                            ? cps.center()
-                                    .plus(cps.pivot
-                                            .worldOffset(cps.scale, cps.rot)
-                                            .toDouble())
+                            ? cps.center().plus(cps.pivotOffset().toDouble())
                             : ms.gizmoPos().plus(ms.pivotOffset().toDouble());
                     var axis = cps.active ? cps.getAxisTranslationGizmo() : ms.getAxisTranslationGizmo();
                     var pixel = axis.getProjection().project(origin);

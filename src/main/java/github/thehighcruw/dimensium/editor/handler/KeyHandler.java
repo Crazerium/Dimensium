@@ -180,6 +180,7 @@ public class KeyHandler {
             else if ((mods == 0 || mods == Dimensium.MOD_SHIFT)
                     && !Keyboard.isRepeatEvent()
                     && StackPlacement.INSTANCE.inputKey(key, ch)) heldShortcut = key;
+            else if (!Keyboard.isRepeatEvent() && key != Keyboard.KEY_ESCAPE) SidebarAction.switchSelection(key, mods);
             return true;
         }
 
@@ -593,6 +594,7 @@ public class KeyHandler {
             // Escape — cancel any active proposal, then placement (keep overlay open).
             if (key == Keyboard.KEY_ESCAPE) {
                 if (ClipboardPlacementState.INSTANCE.active) {
+                    SignPopup.INSTANCE.cancelPlacement();
                     ImageImportPopup.INSTANCE.cancelPlacement();
                     ClipboardPlacementState.INSTANCE.cancel();
                     return;
@@ -605,6 +607,7 @@ public class KeyHandler {
                     BuilderToolState.INSTANCE.fillPreview = null;
                     return;
                 }
+                if (StampBrushInput.INSTANCE.cancelRestored()) return;
                 if (ShapePlacementState.INSTANCE.active) {
                     ShapePlacementState.INSTANCE.cancel();
                     return;

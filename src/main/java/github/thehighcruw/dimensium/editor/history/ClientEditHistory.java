@@ -18,6 +18,8 @@ import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.tool.Tool;
 import github.thehighcruw.dimensium.editor.tool.creating.modelling.ModellingToolState;
 import github.thehighcruw.dimensium.editor.tool.creating.path.PathToolState;
+import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapePlacementState;
+import github.thehighcruw.dimensium.editor.tool.creating.stamp.StampBrushInput;
 import github.thehighcruw.dimensium.editor.tool.manipulating.elevation.TerrainClient;
 import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
@@ -113,7 +115,9 @@ public class ClientEditHistory {
         if (restored == null) return;
         Tool tool = draftTools.get(restored);
         if (tool == null || revision(tool) != restoredRevision) return;
-        if (tool == Tool.PATH) {
+        if (tool == Tool.SHAPE) ShapePlacementState.INSTANCE.cancel();
+        else if (tool == Tool.STAMP) StampBrushInput.INSTANCE.cancelRestored();
+        else if (tool == Tool.PATH) {
             var path = PathToolState.INSTANCE;
             if (!path.points.isEmpty() || path.hasStep(false)) return;
             path.clear();
@@ -127,6 +131,8 @@ public class ClientEditHistory {
     }
 
     private static long revision(Tool tool) {
+        if (tool == Tool.SHAPE) return ShapePlacementState.INSTANCE.revision();
+        if (tool == Tool.STAMP) return StampBrushInput.INSTANCE.revision();
         return tool == Tool.MODELLING ? ModellingToolState.INSTANCE.revision() : PathToolState.INSTANCE.revision();
     }
 
@@ -201,9 +207,12 @@ public class ClientEditHistory {
         Tool tool = draftTools.get(change);
         if (!leavingDraft
                 && restore != null
-                && (tool == Tool.PATH
-                        ? PathToolState.INSTANCE.points.isEmpty()
-                        : ModellingToolState.INSTANCE.allPoints().isEmpty())) {
+                && switch (tool) {
+                    case PATH -> PathToolState.INSTANCE.points.isEmpty();
+                    case SHAPE -> !ShapePlacementState.INSTANCE.active;
+                    case STAMP -> !StampBrushInput.INSTANCE.hasStroke();
+                    default -> ModellingToolState.INSTANCE.allPoints().isEmpty();
+                }) {
             DimensiumEditorMode.INSTANCE.selectTool(tool);
             restore.run();
             restored = change;
@@ -219,7 +228,9 @@ public class ClientEditHistory {
                 && pointer >= 0
                 && entries.get(pointer) == restored
                 && restoredRevision == revision(draftTools.get(restored))) {
-            if (draftTools.get(restored) == Tool.MODELLING) ModellingToolState.INSTANCE.clear();
+            if (draftTools.get(restored) == Tool.SHAPE) ShapePlacementState.INSTANCE.cancel();
+            else if (draftTools.get(restored) == Tool.STAMP) StampBrushInput.INSTANCE.cancelRestored();
+            else if (draftTools.get(restored) == Tool.MODELLING) ModellingToolState.INSTANCE.clear();
             else PathToolState.INSTANCE.clear();
         }
         restored = null;

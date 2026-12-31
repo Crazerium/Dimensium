@@ -52,7 +52,11 @@ final class GregTechParts {
         };
     }
 
+    static final String DEBUG_POWER = "tectech.thing.metaTileEntity.single.MTEDebugPowerGenerator";
+
     static Kind classify(Class<?> type) {
+        // This generator extends MTETieredMachineBlock directly. Do not opt all tiered machines in.
+        if (DEBUG_POWER.equals(type.getName())) return Kind.POWER;
         for (Class<?> c = type; c != null; c = c.getSuperclass()) {
             var kind = known(c.getName());
             if (kind != Kind.OTHER) return kind;

@@ -47,13 +47,13 @@ public final class PathStampOptions {
     private int radiusLimit = Integer.MAX_VALUE;
     private static final String[] LABELS = {"dimensium.path.rotate", "dimensium.path.position", "dimensium.path.scale"};
 
-    PathStampOptions copy() {
+    public PathStampOptions copy() {
         var copy = new PathStampOptions();
         copy.restore(this);
         return copy;
     }
 
-    void restore(PathStampOptions saved) {
+    public void restore(PathStampOptions saved) {
         enabled = saved.enabled;
         flipsEnabled = saved.flipsEnabled;
         System.arraycopy(saved.flips, 0, flips, 0, flips.length);
@@ -62,6 +62,18 @@ public final class PathStampOptions {
         System.arraycopy(saved.low, 0, low, 0, low.length);
         System.arraycopy(saved.high, 0, high, 0, high.length);
         System.arraycopy(saved.random, 0, random, 0, 3);
+    }
+
+    /** Return the first changed transform group for a Stamp history label. */
+    public String difference(PathStampOptions other) {
+        if (enabled != other.enabled) return "dimensium.preview.settings";
+        if (flipsEnabled != other.flipsEnabled || !Arrays.equals(flips, other.flips)) return "dimensium.stamp.flip";
+        if (!Arrays.equals(angles, other.angles)) return "dimensium.preview.rotate";
+        for (int i = 0; i < low.length; i++) {
+            if (low[i] != other.low[i] || high[i] != other.high[i] || random[i / 3] != other.random[i / 3])
+                return LABELS[i / 3];
+        }
+        return null;
     }
 
     String signature() {
@@ -103,6 +115,16 @@ public final class PathStampOptions {
         var a = vec(angles, 0).plus(vec(values, 0));
         var rot = tangent.mul(Mat3DFloat.fromEulerDeg(a.x(), a.y(), a.z()));
         return new Transform(rot, vec(values, 6), tangent.mul(shift.toFloat().plus(vec(values, 3))));
+    }
+
+    Vec3DFloat baseAngles() {
+        return vec(angles, 0);
+    }
+
+    void baseAngles(Vec3DFloat value) {
+        angles[0] = value.x();
+        angles[1] = value.y();
+        angles[2] = value.z();
     }
 
     void render(PathToolState state) {

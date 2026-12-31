@@ -14,6 +14,26 @@ import org.lwjgl.input.Keyboard;
 public class SidebarActionTest {
 
     @Test
+    public void repeatingShortcutCanDismissADialogEvenWhenSelectionIsGone() {
+        String old = DimensiumConfig.sidebarBindings;
+        boolean cancel = DimensiumConfig.cancelOperatorShortcut;
+        var dialog = ColourFieldWindow.INSTANCE;
+        try {
+            DimensiumConfig.sidebarBindings = "COLOUR:" + Keyboard.KEY_F8 + ":" + Dimensium.MOD_CTRL;
+            DimensiumConfig.cancelOperatorShortcut = true;
+            dialog.open();
+            SidebarAction.dispatch(Keyboard.KEY_F8, Dimensium.MOD_CTRL, true);
+            org.junit.Assert.assertTrue(dialog.isOpen());
+            org.junit.Assert.assertTrue(SidebarAction.dispatch(Keyboard.KEY_F8, Dimensium.MOD_CTRL, false));
+            org.junit.Assert.assertFalse(dialog.isOpen());
+        } finally {
+            dialog.close();
+            DimensiumConfig.sidebarBindings = old;
+            DimensiumConfig.cancelOperatorShortcut = cancel;
+        }
+    }
+
+    @Test
     public void oldSidebarSettingsGetAnIndependentForceDeleteBindingAndKeepExplicitUnbinds() {
         String old = DimensiumConfig.sidebarBindings;
         try {

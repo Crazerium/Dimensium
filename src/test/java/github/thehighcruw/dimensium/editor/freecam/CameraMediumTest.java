@@ -16,6 +16,23 @@ import org.objectweb.asm.tree.MethodInsnNode;
 public class CameraMediumTest {
 
     @Test
+    public void separatePassesCannotSwitchMediaWithinTheSameFrame() {
+        var camera = new FreecamEntity(null);
+        camera.prevPosX = -.25;
+        camera.posX = .25;
+        camera.beginFrame(.49f);
+        for (float pass : new float[] {0, .49f, .5f, 1}) {
+            var eye = (Vec3) FreecamEntity.mediumSample(null, camera, pass);
+            assertTrue(eye.xCoord < 0);
+        }
+        camera.endFrame();
+        camera.beginFrame(.51f);
+        assertTrue(((Vec3) FreecamEntity.mediumSample(null, camera, 0)).xCoord > 0);
+        camera.endFrame();
+        assertTrue(((Vec3) FreecamEntity.mediumSample(null, camera, 0)).xCoord < 0);
+    }
+
+    @Test
     public void eyeCrossesWaterGlassBoundaryOnceEvenWhenNearPlaneChangesSides() {
         var camera = new FreecamEntity(null);
         camera.prevPosX = -.5;

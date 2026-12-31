@@ -35,6 +35,13 @@ public class ColourFieldWindow extends ToggleableWindow {
         open = false;
     }
 
+    boolean applyColour(Runnable after) {
+        int mask = 0;
+        if (includeSolid.get()) mask |= BlockColorCache.CAT_SOLID;
+        if (includeTranslucent.get()) mask |= BlockColorCache.CAT_TRANSLUCENT;
+        return EditorActions.generateColourField(mask, after);
+    }
+
     public void renderImGui() {
         if (!open) return;
 
@@ -69,10 +76,7 @@ public class ColourFieldWindow extends ToggleableWindow {
             ImGui.setCursorPosX(windowW - ImGui.getStyle().getWindowPaddingX() - btnW);
             if (!canApply) ImGui.beginDisabled();
             if (ImGui.button(I18n.format("dimensium.op.apply") + "##cf_apply", btnW, 0)) {
-                int mask = 0;
-                if (includeSolid.get()) mask |= BlockColorCache.CAT_SOLID;
-                if (includeTranslucent.get()) mask |= BlockColorCache.CAT_TRANSLUCENT;
-                EditorActions.generateColourField(mask);
+                applyColour(null);
                 close();
             }
             if (!canApply) ImGui.endDisabled();

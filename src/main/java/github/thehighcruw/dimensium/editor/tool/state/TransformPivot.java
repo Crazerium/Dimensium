@@ -52,7 +52,7 @@ public final class TransformPivot {
         var paste = ClipboardPlacementState.INSTANCE;
         var move = MoveToolState.INSTANCE;
         return this == paste.pivot
-                ? paste.center().plus(worldOffset(paste.scale, paste.rot).toDouble())
+                ? paste.center().plus(paste.pivotOffset().toDouble())
                 : move.gizmoPos().plus(move.pivotOffset().toDouble());
     }
 
@@ -71,7 +71,7 @@ public final class TransformPivot {
         if (p == null) return;
         var paste = ClipboardPlacementState.INSTANCE;
         var move = MoveToolState.INSTANCE;
-        if (this == paste.pivot) pick(p.minus(paste.center()).toFloat(), paste.scale, paste.rot, false);
+        if (this == paste.pivot) pick(p.minus(paste.center()).toFloat(), paste.scale, paste.rot, paste.worldScale);
         else pick(p.minus(move.gizmoPos()).toFloat(), move.scale, move.rot, move.worldScale);
         picking = true;
     }

@@ -22,6 +22,7 @@ import github.thehighcruw.dimensium.editor.tool.Tool;
 import github.thehighcruw.dimensium.editor.tool.creating.modelling.ModellingToolState;
 import github.thehighcruw.dimensium.editor.tool.creating.path.PathToolState;
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapePlacementState;
+import github.thehighcruw.dimensium.editor.tool.creating.stamp.StampBrushInput;
 import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
 import github.thehighcruw.dimensium.editor.tool.selecting.BooleanOp;
 import github.thehighcruw.dimensium.editor.tool.selecting.SelectedBlockState;
@@ -62,10 +63,12 @@ public final class EditorActions {
         ClipboardPlacementState preview = ClipboardPlacementState.INSTANCE;
         if (preview.active) return preview.stepName(preview.currentStep() + (forward ? 1 : 0));
         var shape = ShapePlacementState.INSTANCE;
-        if (shape.active)
-            return (forward ? shape.index() < shape.steps() : shape.index() > 0) ? I18n.format(Tool.SHAPE.label) : null;
+        if (shape.active && !shape.replayGlobal(forward)) return shape.stepName(shape.index() + (forward ? 1 : 0));
         var move = MoveToolState.INSTANCE;
         if (move.active && move.history.steps() > 0) return move.stepName(move.history.current() + (forward ? 1 : 0));
+        var stamp = StampBrushInput.INSTANCE.history;
+        if (DimensiumEditorMode.INSTANCE.getSelectedTool() == Tool.STAMP && stamp.hasStep(forward))
+            return stamp.stepName(stamp.index() + (forward ? 1 : 0));
         if (editingLasso())
             return LassoSelectToolState.INSTANCE.hasStep(forward) ? I18n.format("dimensium.tool.lasso_select") : null;
         if (DimensiumEditorMode.INSTANCE.getSelectedTool() == Tool.PATH && PathToolState.INSTANCE.hasStep(forward))
@@ -78,6 +81,8 @@ public final class EditorActions {
     }
 
     public static void undo() {
+        if (github.thehighcruw.dimensium.editor.window.ReelSupport.AVAILABLE
+                && github.thehighcruw.dimensium.editor.window.ReelPanel.history(false)) return;
         if (StackPlacement.INSTANCE.active()) {
             if (StackPlacement.INSTANCE.hasStep(false)) {
                 StackPlacement.INSTANCE.changeStep(false);
@@ -86,11 +91,16 @@ public final class EditorActions {
             if (!StackPlacement.INSTANCE.canReplay()) return;
             StackPlacement.INSTANCE.cancel();
         }
-        if (!ClipboardPlacementState.INSTANCE.active && ShapePlacementState.INSTANCE.active) {
+        if (!ClipboardPlacementState.INSTANCE.active
+                && ShapePlacementState.INSTANCE.active
+                && !ShapePlacementState.INSTANCE.replayGlobal(false)) {
             ShapePlacementState.INSTANCE.step(false);
             return;
         }
         if (!ClipboardPlacementState.INSTANCE.active && MoveToolState.INSTANCE.step(false)) return;
+        if (DimensiumEditorMode.INSTANCE.getSelectedTool() == Tool.STAMP
+                && !ClipboardPlacementState.INSTANCE.active
+                && StampBrushInput.INSTANCE.step(false)) return;
         if (editingLasso()) {
             LassoSelectToolState.INSTANCE.step(false);
             return;
@@ -128,6 +138,8 @@ public final class EditorActions {
     }
 
     public static void redo() {
+        if (github.thehighcruw.dimensium.editor.window.ReelSupport.AVAILABLE
+                && github.thehighcruw.dimensium.editor.window.ReelPanel.history(true)) return;
         if (StackPlacement.INSTANCE.active()) {
             if (StackPlacement.INSTANCE.hasStep(true)) {
                 StackPlacement.INSTANCE.changeStep(true);
@@ -136,11 +148,16 @@ public final class EditorActions {
             if (!StackPlacement.INSTANCE.canReplay()) return;
             StackPlacement.INSTANCE.cancel();
         }
-        if (!ClipboardPlacementState.INSTANCE.active && ShapePlacementState.INSTANCE.active) {
+        if (!ClipboardPlacementState.INSTANCE.active
+                && ShapePlacementState.INSTANCE.active
+                && !ShapePlacementState.INSTANCE.replayGlobal(true)) {
             ShapePlacementState.INSTANCE.step(true);
             return;
         }
         if (!ClipboardPlacementState.INSTANCE.active && MoveToolState.INSTANCE.step(true)) return;
+        if (DimensiumEditorMode.INSTANCE.getSelectedTool() == Tool.STAMP
+                && !ClipboardPlacementState.INSTANCE.active
+                && StampBrushInput.INSTANCE.step(true)) return;
         if (editingLasso()) {
             LassoSelectToolState.INSTANCE.step(true);
             return;
@@ -410,10 +427,17 @@ public final class EditorActions {
     }
 
     public static void generateColourField(int includeMask) {
+        generateColourField(includeMask, null);
+    }
+
+    public static boolean generateColourField(int includeMask, Runnable after) {
         SelectionState sel = SelectionState.INSTANCE;
-        if (!sel.hasSelection()) return;
-        BlockSender.sendChunked(
-                SelectionOps.generateColourFieldOps(sel, includeMask), I18n.format("dimensium.action.op.colour_field"));
+        return includeMask != 0
+                && sel.hasSelection()
+                && BlockSender.submitOperator(
+                        SelectionOps.generateColourFieldOps(sel, includeMask),
+                        I18n.format("dimensium.action.op.colour_field"),
+                        after);
     }
 
     public static void saveBlueprint() {

@@ -74,7 +74,12 @@ public class PathBrushInput implements BrushInput {
                     mouseY,
                     pathToolState.getAxisTranslationGizmo().getProjection(),
                     PathMath.POINT_SELECTION_THRESHOLD_PX);
-            if (bestIdx >= 0 && !pathToolState.movingStamp()) {
+            if (pathToolState.movingStamp()
+                    && eye != null
+                    && pathToolState.stampRing.hoveredAxis
+                            != github.thehighcruw.dimensium.editor.window.viewport.world.RotationGizmo.Axis.NONE) {
+                pathToolState.startRing(mouseX, mouseY);
+            } else if (bestIdx >= 0 && !pathToolState.movingStamp()) {
                 pathToolState.selectedIndex = bestIdx;
                 pathToolState.getAxisTranslationGizmo().reset();
             } else if (pathToolState.getAxisTranslationGizmo().hoveredAxis != TranslationGizmo.Axis.NONE
@@ -102,6 +107,10 @@ public class PathBrushInput implements BrushInput {
         PathToolState pathToolState = PathToolState.INSTANCE;
         PathToolState.PathPoint selPt = pathToolState.selectedPoint();
         if (selPt == null) return;
+        if (pathToolState.movingStamp() && pathToolState.stampRing.isDragging()) {
+            pathToolState.dragRing(mx, my);
+            return;
+        }
         if (pathToolState.getAxisTranslationGizmo().isDragging()
                 || pathToolState.getPlaneTranslationGizmo().isDragging()) {
             Vec3DDouble anchor = pathToolState.getAxisTranslationGizmo().isDragging()

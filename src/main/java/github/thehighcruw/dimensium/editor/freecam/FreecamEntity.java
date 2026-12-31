@@ -4,12 +4,43 @@
  */
 package github.thehighcruw.dimensium.editor.freecam;
 
+import net.minecraft.block.material.Material;
+import net.minecraft.client.renderer.ActiveRenderInfo;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.util.Vec3;
 import net.minecraft.world.World;
 
 public class FreecamEntity extends EntityLivingBase {
+
+    private Vec3 frameEye;
+    private float framePartial;
+    private boolean checkingMedium;
+
+    /** Keep independent render passes and shader queries on the same interpolated eye. */
+    public void beginFrame(float partial) {
+        framePartial = Math.max(0, Math.min(1, partial));
+        frameEye = getPosition(framePartial);
+    }
+
+    public void endFrame() {
+        frameEye = null;
+    }
+
+    @Override
+    public boolean isInsideOfMaterial(Material material) {
+        if (frameEye == null || checkingMedium || (material != Material.water && material != Material.lava))
+            return super.isInsideOfMaterial(material);
+        checkingMedium = true;
+        try {
+            return ActiveRenderInfo.getBlockAtEntityViewpoint(worldObj, this, framePartial)
+                            .getMaterial()
+                    == material;
+        } finally {
+            checkingMedium = false;
+        }
+    }
 
     public FreecamEntity(World world) {
         super(world);
@@ -29,7 +60,8 @@ public class FreecamEntity extends EntityLivingBase {
      * The Object signature also works before LaunchWrapper remaps Minecraft class names.
      */
     public static Object mediumSample(Object projected, Object view, float partial) {
-        return view instanceof FreecamEntity camera ? camera.getPosition(partial) : projected;
+        if (!(view instanceof FreecamEntity camera)) return projected;
+        return camera.frameEye == null ? camera.getPosition(partial) : camera.frameEye;
     }
 
     // Entity is positioned at the exact camera point; adding eye height would double-offset it.

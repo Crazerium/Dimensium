@@ -207,6 +207,16 @@ public class BlockSender {
 
     public static void sendChunked(
             final List<int[]> ops, final String action, java.util.function.BiConsumer<Integer, List<int[]>> onApplied) {
+        queueChunked(ops, action, onApplied);
+    }
+
+    /** A chained operation can advance only after the server accepts all unmasked rows. */
+    public static boolean submitOperator(List<int[]> ops, String action, Runnable after) {
+        return !ops.isEmpty() && queueChunked(ops, action, after == null ? null : (tx, rows) -> after.run());
+    }
+
+    private static boolean queueChunked(
+            List<int[]> ops, String action, java.util.function.BiConsumer<Integer, List<int[]>> onApplied) {
         long t0 = System.nanoTime();
         List<Vec3DInt> coords = new ArrayList<>(ops.size());
         for (int[] op : ops) coords.add(Vec3DInt.from(op[0], op[1], op[2]));
@@ -215,7 +225,7 @@ public class BlockSender {
         if (filterMs > 5)
             Dimensium.logger.info(
                     "[DIMTIMER] BlockSender filter={}ms in={} out={}", filterMs, ops.size(), filteredCoords.size());
-        if (filteredCoords.isEmpty()) return;
+        if (filteredCoords.isEmpty()) return false;
         // Rebuild filtered ops list preserving block data
         if (filteredCoords.size() == ops.size()) {
             sendChunkedLazy(() -> ops, action, onApplied);
@@ -227,6 +237,7 @@ public class BlockSender {
                 if (keep.contains(ChangeProposal.packKey(Vec3DInt.from(op[0], op[1], op[2])))) filtered.add(op);
             sendChunkedLazy(() -> filtered, action, onApplied);
         }
+        return true;
     }
 
     /**
@@ -288,9 +299,14 @@ public class BlockSender {
     }
 
     public static void sendPlacement(List<int[]> ops, String action, java.util.function.Consumer<Boolean> finished) {
+        sendPlacement(ops, action, (tx, ok) -> finished.accept(ok));
+    }
+
+    public static void sendPlacement(
+            List<int[]> ops, String action, java.util.function.BiConsumer<Integer, Boolean> finished) {
         int txId = TRANSACTION_ID_GEN.incrementAndGet();
         Session target = session;
-        target.placements.put(txId, finished);
+        target.placements.put(txId, ok -> finished.accept(txId, ok));
         SEND_EXECUTOR.submit(() -> target.stageChunks(ops, action, txId, false));
     }
 

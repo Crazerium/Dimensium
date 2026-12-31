@@ -180,6 +180,27 @@ public final class ReelStudio extends CommandBase {
         }
     }
 
+    @SubscribeEvent
+    public void openLibrary(cpw.mods.fml.common.gameevent.InputEvent.KeyInputEvent event) {
+        if (cpw.mods.fml.common.Loader.isModLoaded("dimensium")
+                || !org.lwjgl.input.Keyboard.getEventKeyState()
+                || org.lwjgl.input.Keyboard.isRepeatEvent()
+                || org.lwjgl.input.Keyboard.getEventKey() != org.lwjgl.input.Keyboard.KEY_RSHIFT) return;
+        var mc = Minecraft.getMinecraft();
+        if (mc.currentScreen != null
+                || mc.theWorld == null
+                || mc.thePlayer == null
+                || !mc.thePlayer.capabilities.isCreativeMode) return;
+        if (bound != mc.theWorld) reset(mc.theWorld);
+        var hit = mc.objectMouseOver;
+        boolean block = hit != null && hit.typeOfHit == net.minecraft.util.MovingObjectPosition.MovingObjectType.BLOCK;
+        pending = new ReelLibrary(
+                mc.mcDataDir.toPath().resolve("blockreels"),
+                block ? hit.blockX : net.minecraft.util.MathHelper.floor_double(mc.thePlayer.posX),
+                block ? hit.blockY : net.minecraft.util.MathHelper.floor_double(mc.thePlayer.posY),
+                block ? hit.blockZ : net.minecraft.util.MathHelper.floor_double(mc.thePlayer.posZ));
+    }
+
     private void receive(byte[] bytes) {
         shared.forEach(ReelStudio::stop);
         shared.clear();
@@ -203,7 +224,7 @@ public final class ReelStudio extends CommandBase {
         }
     }
 
-    private void draw(ReelFiles file, Reel.Frame frame) {
+    void draw(ReelFiles file, Reel.Frame frame) {
         Integer id = models.get(frame);
         if (id == null) {
             if (models.size() >= 24) {

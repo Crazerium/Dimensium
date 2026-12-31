@@ -105,15 +105,23 @@ public final class MirrorOrigin {
         if (this == PASTE) ClipboardPlacementState.INSTANCE.rebuildPreview();
     }
 
+    public static Vec3DInt pickedCell(MovingObjectPosition hit) {
+        var paste = ClipboardPlacementState.INSTANCE;
+        if (paste.active && paste.preview != null && paste.showPreview) {
+            var preview = github.thehighcruw.dimensium.editor.freecam.CameraTarget.previewHit(paste.preview, hit);
+            if (preview != null) return preview.position();
+        }
+        return hit != null && hit.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK
+                ? Vec3DInt.from(hit.blockX, hit.blockY, hit.blockZ)
+                : null;
+    }
+
     public void click(int x, int y, int button) {
         if (button == KeyConstants.LMB && arrows.hoveredAxis != TranslationGizmo.Axis.NONE) {
             arrows.startDrag(x, y, point(), point(), Vec3DFloat.ZERO);
         } else if (button == KeyConstants.RMB) {
-            var hit = RenderUtils.raycastAtCursor();
-            if (hit != null && hit.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK)
-                updateDraft(Vec3DInt.from(hit.blockX, hit.blockY, hit.blockZ)
-                        .times(2)
-                        .plus(1));
+            var cell = pickedCell(RenderUtils.raycastAtCursor());
+            if (cell != null) updateDraft(cell.times(2).plus(1));
         }
     }
 
@@ -149,17 +157,14 @@ public final class MirrorOrigin {
             var fs = FreecamState.INSTANCE;
             draft = origin != null
                     ? origin
-                    : Vec3DInt.floor(
-                                    this == PASTE
-                                            ? ClipboardPlacementState.INSTANCE.center()
-                                            : this == MOVE
-                                                    ? MoveToolState.INSTANCE.gizmoPos()
-                                                    : Vec3DDouble.from(
-                                                            fs.cameraEntity.posX,
-                                                            fs.cameraEntity.posY,
-                                                            fs.cameraEntity.posZ))
-                            .times(2)
-                            .plus(1);
+                    : this == PASTE
+                            ? ClipboardPlacementState.INSTANCE.center().times(2).round()
+                            : this == MOVE
+                                    ? MoveToolState.INSTANCE.gizmoPos().times(2).round()
+                                    : Vec3DInt.floor(Vec3DDouble.from(
+                                                    fs.cameraEntity.posX, fs.cameraEntity.posY, fs.cameraEntity.posZ))
+                                            .times(2)
+                                            .plus(1);
         }
         if (copied != null && ImGui.button(I18n.format("dimensium.mirror.paste"))) {
             origin = copied;

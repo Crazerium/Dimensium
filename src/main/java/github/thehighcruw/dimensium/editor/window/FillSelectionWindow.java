@@ -103,7 +103,7 @@ public class FillSelectionWindow extends ToggleableWindow {
             ImGui.setCursorPosX(windowW - ImGui.getStyle().getWindowPaddingX() - btnW);
             if (!canApply) ImGui.beginDisabled();
             if (ImGui.button(I18n.format("dimensium.op.apply") + "##fill_apply", btnW, 0)) {
-                applyFill();
+                applyFill(null);
                 close();
             }
             if (!canApply) ImGui.endDisabled();
@@ -113,9 +113,9 @@ public class FillSelectionWindow extends ToggleableWindow {
         if (!pOpen.get()) close();
     }
 
-    private void applyFill() {
+    boolean applyFill(Runnable after) {
         SelectionState sel = SelectionState.INSTANCE;
-        if (!sel.hasSelection() || palette.palette.isEmpty()) return;
+        if (!sel.hasSelection() || palette.palette.isEmpty()) return false;
         var random = java.util.concurrent.ThreadLocalRandom.current();
         int weight = palette.totalPaletteWeight();
         Set<Long> selected = sel.getSelectedBlocks();
@@ -130,7 +130,7 @@ public class FillSelectionWindow extends ToggleableWindow {
                     var op = TileMaterial.palette(cv, stack);
                     if (op == null) {
                         StatusBar.INSTANCE.showMessage("dimensium.work.tile_archive");
-                        return;
+                        return false;
                     }
                     ops.add(op);
                 }
@@ -138,7 +138,7 @@ public class FillSelectionWindow extends ToggleableWindow {
         }
 
         String modeName = getModeKey(fillMode.get());
-        BlockSender.sendChunked(ops, I18n.format("dimensium.action.op.fill", I18n.format(modeName)));
+        return BlockSender.submitOperator(ops, I18n.format("dimensium.action.op.fill", I18n.format(modeName)), after);
     }
 
     private boolean matchesFillMode(Set<Long> selected, Vec3DInt cv, int mode) {

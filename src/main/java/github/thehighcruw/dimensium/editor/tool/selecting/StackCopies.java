@@ -4,10 +4,13 @@
  */
 package github.thehighcruw.dimensium.editor.tool.selecting;
 
+import github.thehighcruw.dimensium.editor.history.TileTransform;
 import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
+import github.thehighcruw.dimensium.shared.util.BlockMetaRotator;
 import java.util.AbstractList;
 import java.util.List;
+import net.minecraft.block.Block;
 
 /** Index the repeated non-air blocks without allocating the whole stack while dragging. */
 final class StackCopies extends AbstractList<int[]> {
@@ -38,6 +41,39 @@ final class StackCopies extends AbstractList<int[]> {
             max = Math.max(max, t);
         }
         return direction.times(max - min + 1).round();
+    }
+
+    static List<int[]> rotated(List<int[]> rows, SelectionRotation transformer) {
+        List<int[]> result = new java.util.ArrayList<>(rows.size());
+        int code = TileTransform.stamp(transformer.matrix, Vec3DFloat.ONE);
+        for (var row : rows) {
+            var pos = transformer.rotate(Vec3DInt.from(row[0], row[1], row[2]));
+            int[] target = row.clone();
+            target[0] = pos.x();
+            target[1] = pos.y();
+            target[2] = pos.z();
+            if (row.length >= 6) target = TileTransform.operation(target, code);
+            else target[4] = BlockMetaRotator.rotateOrKeep(Block.getBlockById(row[3]), row[4], transformer.matrix);
+            result.add(target);
+        }
+        return result;
+    }
+
+    static boolean conflicts(List<int[]> initial, List<int[]> rotated, Vec3DInt step, int copies) {
+        if (copies <= 0) return false;
+        if (step.equals(Vec3DInt.ZERO)) return true;
+        var original = new java.util.HashSet<Vec3DInt>();
+        for (var row : initial) original.add(Vec3DInt.from(row[0], row[1], row[2]));
+        var cells = new java.util.HashSet<Vec3DInt>();
+        for (var row : rotated) cells.add(Vec3DInt.from(row[0], row[1], row[2]));
+        for (var start : cells) {
+            var next = start;
+            for (int n = 1; n <= copies; n++) {
+                next = next.plus(step);
+                if (original.contains(next) || n < copies && cells.contains(next)) return true;
+            }
+        }
+        return false;
     }
 
     static boolean overlaps(List<int[]> source, Vec3DInt step, int count) {
@@ -94,7 +130,7 @@ final class StackCopies extends AbstractList<int[]> {
         if (index < 0 || index >= size) throw new IndexOutOfBoundsException();
         int n = 1 + index / source.size();
         int[] block = source.get(index % source.size());
-        int[] copy = block.length == 6 ? java.util.Arrays.copyOf(block, 8) : block.clone();
+        int[] copy = block.length == 6 || block.length == 7 ? java.util.Arrays.copyOf(block, 8) : block.clone();
         if (copy.length == 8) copy[7] = n;
         copy[0] += step.x() * (line ? n : n % nx);
         copy[1] += step.y() * (line ? n : n / nx % ny);

@@ -6,11 +6,15 @@ package github.thehighcruw.dimensium.editor.tool.selecting;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.editor.handler.AnchorSnap;
 import github.thehighcruw.dimensium.editor.window.viewport.world.PlaneTranslationGizmo;
+import github.thehighcruw.dimensium.editor.window.viewport.world.RotationGizmo;
+import github.thehighcruw.dimensium.editor.window.viewport.world.ScalingGizmo;
 import github.thehighcruw.dimensium.editor.window.viewport.world.TranslationGizmo;
 import github.thehighcruw.dimensium.editor.window.viewport.world.ViewPlaneGizmo;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
+import github.thehighcruw.dimensium.shared.math.Vec3DFloat;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import java.util.Collections;
 import java.util.Set;
@@ -49,6 +53,85 @@ public class MoveSelectionState {
         prior = previous;
         isCuboid = true;
         autoEdit = true;
+    }
+
+    public final RotationGizmo rotation = new RotationGizmo();
+    public final ScalingGizmo scaling = new ScalingGizmo();
+    public Vec3DFloat angles = Vec3DFloat.ZERO;
+    private Vec3DFloat baseAngles;
+    private Vec3DInt baseSize;
+    private Vec3DDouble baseCenter;
+    private int scaleAxis;
+
+    public boolean transformed() {
+        return !angles.equals(Vec3DFloat.ZERO)
+                || !isCuboid && !proposedMax.minus(proposedMin).equals(originalMax.minus(originalMin));
+    }
+
+    public boolean startTransform(int x, int y) {
+        baseCenter = centerWorldPos();
+        if (scaling.hoveredAxis != ScalingGizmo.Axis.NONE) {
+            scaleAxis =
+                    scaling.hoveredAxis == ScalingGizmo.Axis.X ? 0 : scaling.hoveredAxis == ScalingGizmo.Axis.Y ? 1 : 2;
+            baseSize = proposedMax.minus(proposedMin).abs().plus(1);
+            scaling.startDrag(x, y, baseCenter, 1f, angles);
+        } else if (rotation.hoveredAxis != RotationGizmo.Axis.NONE) {
+            baseAngles = angles;
+            rotation.startDrag(x, y, baseCenter, angles);
+        } else return false;
+        return true;
+    }
+
+    public void dragTransform(int x, int y) {
+        if (rotation.isDragging()) angles = AnchorSnap.applyRotGizmo(rotation, baseAngles, x, y);
+        else if (scaling.isDragging()) {
+            var result = scaling.updateDrag(x, y);
+            if (result == null) return;
+            int length = Math.min(65536, Math.max(1, Math.round(baseSize.get(scaleAxis) * result[0])));
+            var size = baseSize.withAxis(scaleAxis, length);
+            proposedMin = baseCenter.minus(size.toDouble().times(.5)).round();
+            proposedMax = proposedMin.plus(size).minus(1);
+        }
+    }
+
+    // Map half-open source intervals so non-cuboid masks keep holes when enlarged.
+    static int boundary(int cell, int length, int target) {
+        return (int) (((long) cell * target + length / 2) / length);
+    }
+
+    public boolean applyTransform(SelectionState sel) {
+        var from = originalMax.minus(originalMin).plus(1);
+        var to = proposedMax.minus(proposedMin).abs().plus(1);
+        var min = proposedMin.min(proposedMax);
+        var turn = new SelectionRotation(centerWorldPos(), angles);
+        long limit = Math.max(1048576L, sel.size());
+        if (!SelectionState.fitsCopyLimit(to) || (long) to.x() * to.y() * to.z() > limit) return false;
+        Set<Long> next = new java.util.HashSet<>();
+        if (isCuboid) {
+            for (int x = 0; x < to.x(); x++)
+                for (int y = 0; y < to.y(); y++)
+                    for (int z = 0; z < to.z(); z++) if (!add(next, turn.rotate(min.plus(x, y, z)))) return false;
+        } else {
+            for (long key : sel.getSelectedBlocks()) {
+                var pos = SelectionState.unpack(key).minus(originalMin);
+                for (int x = boundary(pos.x(), from.x(), to.x()); x < boundary(pos.x() + 1, from.x(), to.x()); x++)
+                    for (int y = boundary(pos.y(), from.y(), to.y()); y < boundary(pos.y() + 1, from.y(), to.y()); y++)
+                        for (int z = boundary(pos.z(), from.z(), to.z());
+                                z < boundary(pos.z() + 1, from.z(), to.z());
+                                z++) if (!add(next, turn.rotate(min.plus(x, y, z)))) return false;
+            }
+        }
+        if (next.isEmpty()) return false;
+        if (autoEdit) next.addAll(prior);
+        sel.applyOp(next, BooleanOp.REPLACE);
+        cancel();
+        return true;
+    }
+
+    private static boolean add(Set<Long> next, Vec3DInt p) {
+        if (p.y() < 0 || p.y() > 255 || Math.abs(p.x()) >= 30000000 || Math.abs(p.z()) >= 30000000) return false;
+        next.add(SelectionState.pack(p));
+        return true;
     }
 
     public void applyBox(SelectionState sel, Vec3DInt min, Vec3DInt max) {
@@ -162,7 +245,9 @@ public class MoveSelectionState {
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     public boolean isAnyGizmoDragging() {
-        return centerViewPlane.isDragging()
+        return rotation.isDragging()
+                || scaling.isDragging()
+                || centerViewPlane.isDragging()
                 || centerAxis.isDragging()
                 || centerPlane.isDragging()
                 || minAxis.isDragging()
@@ -222,6 +307,9 @@ public class MoveSelectionState {
     }
 
     private void resetGizmos() {
+        angles = Vec3DFloat.ZERO;
+        rotation.reset();
+        scaling.reset();
         centerViewPlane.reset();
         centerAxis.reset();
         centerPlane.reset();

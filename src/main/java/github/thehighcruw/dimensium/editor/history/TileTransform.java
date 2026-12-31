@@ -81,6 +81,14 @@ public final class TileTransform {
         return Math.round(degrees * (512f / 360f)) & 511;
     }
 
+    /** A world-axis reflection changes rows, while a local reflection changes columns. */
+    public static Mat3DFloat orientation(Mat3DFloat rotation, Vec3DFloat scale, boolean world) {
+        if (!world || (scale.x() >= 0 && scale.y() >= 0 && scale.z() >= 0)) return rotation;
+        var signs = new Mat3DFloat(
+                Math.signum(scale.x()), 0, 0, 0, Math.signum(scale.y()), 0, 0, 0, Math.signum(scale.z()));
+        return rotation == null ? signs : signs.mul(rotation);
+    }
+
     public static int placement(Mat3DFloat m, Vec3DFloat scale) {
         var signs = Vec3DFloat.from(Math.signum(scale.x()), Math.signum(scale.y()), Math.signum(scale.z()));
         int exact = encode(m, signs);
@@ -133,7 +141,16 @@ public final class TileTransform {
     }
 
     public static int precise(Mat3DFloat m, Vec3DFloat scale) {
-        var a = (m == null ? Mat3DFloat.IDENTITY : m).toEulerDeg();
+        // Euler angles encode proper rotations only. Move an odd world reflection to the local mirror bits.
+        if (m == null) m = Mat3DFloat.IDENTITY;
+        var x = Vec3DFloat.from(m.r00(), m.r10(), m.r20());
+        var y = Vec3DFloat.from(m.r01(), m.r11(), m.r21());
+        var z = Vec3DFloat.from(m.r02(), m.r12(), m.r22());
+        if (x.cross(y).dot(z) < 0) {
+            m = m.mul(new Mat3DFloat(-1, 0, 0, 0, 1, 0, 0, 0, 1));
+            scale = Vec3DFloat.from(-scale.x(), scale.y(), scale.z());
+        }
+        var a = m.toEulerDeg();
         return 1 << 30
                 | (scale.x() < 0 ? 1 << 27 : 0)
                 | (scale.y() < 0 ? 1 << 28 : 0)

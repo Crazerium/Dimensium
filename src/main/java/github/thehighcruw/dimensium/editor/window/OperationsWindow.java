@@ -51,6 +51,8 @@ public class OperationsWindow extends ToggleableWindow {
                     && ImGui.checkbox(I18n.format("dimensium.stack.line"), stack.vector() != null))
                 stack.customLine(stack.vector() == null);
             if (stack.vector() != null) {
+                if (ImGui.checkbox(I18n.format("dimensium.stack.rotate_copies"), stack.rotateCopies()))
+                    stack.rotateCopies(!stack.rotateCopies());
                 ImGui.textWrapped(I18n.format("dimensium.stack.vector"));
                 if (stack.hasSelectionAxes()) {
                     ImGui.text(I18n.format("dimensium.stack.localAxes"));

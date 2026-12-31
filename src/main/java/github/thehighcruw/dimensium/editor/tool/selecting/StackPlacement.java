@@ -7,6 +7,7 @@ package github.thehighcruw.dimensium.editor.tool.selecting;
 import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.DimensiumEditorMode;
 import github.thehighcruw.dimensium.editor.freecam.FreecamState;
+import github.thehighcruw.dimensium.editor.handler.AnchorSnap;
 import github.thehighcruw.dimensium.editor.handler.EditorActions;
 import github.thehighcruw.dimensium.editor.handler.EditorWork;
 import github.thehighcruw.dimensium.editor.handler.NumericInput;
@@ -19,6 +20,7 @@ import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMask;
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMaskRegistry;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
+import github.thehighcruw.dimensium.editor.window.viewport.world.RotationGizmo;
 import github.thehighcruw.dimensium.editor.window.viewport.world.TranslationGizmo;
 import github.thehighcruw.dimensium.shared.BlockSender;
 import github.thehighcruw.dimensium.shared.SelectionState;
@@ -41,6 +43,55 @@ public final class StackPlacement {
 
     public static final StackPlacement INSTANCE = new StackPlacement();
     public final TranslationGizmo arrows = new TranslationGizmo(false);
+    public final RotationGizmo ring = new RotationGizmo();
+    private Vec3DFloat angles = Vec3DFloat.ZERO, rotationStart = Vec3DFloat.ZERO;
+    private int directionAxis, directionSign = 1;
+    private boolean rotateCopies;
+    private List<int[]> rotated, rotatedFrom;
+    private Vec3DInt dragVector;
+
+    public boolean dragging() {
+        return arrows.isDragging() || ring.isDragging();
+    }
+
+    public Vec3DFloat angles() {
+        return angles;
+    }
+
+    public boolean rotateCopies() {
+        return rotateCopies;
+    }
+
+    public void rotateCopies(boolean value) {
+        rotateCopies = value;
+        checkedSource = null;
+        refreshPreview();
+    }
+
+    private List<int[]> copySource() {
+        if (!rotateCopies || vector == null || angles.equals(Vec3DFloat.ZERO)) return source;
+        if (rotated == null || rotatedFrom != source) {
+            rotated = StackCopies.rotated(source, new SelectionRotation(center, angles));
+            rotatedFrom = source;
+        }
+        return rotated;
+    }
+
+    private Vec3DFloat direction(int a) {
+        return Mat3DFloat.fromEulerDeg(angles.x(), angles.y(), angles.z())
+                .mul(Vec3DInt.ZERO.withAxis(a, 1).toFloat());
+    }
+
+    private void orient(Vec3DFloat next) {
+        if (angles.equals(next) || source == null || source.isEmpty()) return;
+        angles = next;
+        rotated = null;
+        checkedSource = null;
+        vector = StackCopies.projectedStep(copySource(), direction(directionAxis))
+                .times(directionSign);
+        refreshPreview();
+    }
+
     private List<int[]> source;
     private List<int[]> snapshot;
     private Vec3DInt layerSigns;
@@ -112,7 +163,7 @@ public final class StackPlacement {
     private StackCopies makeCopies() {
         return vector == null
                 ? new StackCopies(source, stride(), counts)
-                : new StackCopies(source, vector, lineCount());
+                : new StackCopies(copySource(), vector, lineCount());
     }
 
     private boolean directionEntered;
@@ -272,7 +323,10 @@ public final class StackPlacement {
 
     public void hover(int x, int y, EntityLivingBase viewer) {
         if (!expanding) {
-            arrows.updateHover(x, y, viewer, center(), Vec3DFloat.ZERO);
+            arrows.updateHover(x, y, viewer, center(), angles);
+            if (vector != null && arrows.hoveredAxis == TranslationGizmo.Axis.NONE)
+                ring.updateHover(x, y, viewer, origin(), angles);
+            else ring.hoveredAxis = RotationGizmo.Axis.NONE;
             return;
         }
         // Keep the handle reachable when it extends past the projected face.
@@ -354,7 +408,7 @@ public final class StackPlacement {
     }
 
     public boolean inputKey(int key, char eventChar) {
-        if (arrows.isDragging() || vector != null) return false;
+        if (dragging() || vector != null) return false;
         if (key == Keyboard.KEY_BACK) {
             if (typing()) digits = digits.substring(0, digits.length() - 1);
             else if (directionEntered) {
@@ -403,13 +457,20 @@ public final class StackPlacement {
     }
 
     public void beginDrag(int x, int y) {
+        if (!expanding && (source == null || source.isEmpty())) return;
+        if (vector != null && ring.hoveredAxis != RotationGizmo.Axis.NONE) {
+            rotationStart = angles;
+            ring.startDrag(x, y, origin(), angles);
+            return;
+        }
         axis = switch (arrows.hoveredAxis) {
             case X -> 0;
             case Y -> 1;
             case Z -> 2;
             default -> -1;
         };
-        if (axis < 0 || vector != null && vector.get(axis) == 0) return;
+        if (axis < 0) return;
+        dragVector = vector;
         digits = "";
         due = 0;
         directionEntered = false;
@@ -417,19 +478,32 @@ public final class StackPlacement {
         if (expanding) movingFace = face;
         dragBase = counts;
         dragOrigin = center();
-        arrows.startDrag(x, y, dragOrigin, dragOrigin, Vec3DFloat.ZERO);
+        arrows.startDrag(x, y, dragOrigin, dragOrigin, angles);
     }
 
     public void drag(int x, int y) {
+        if (ring.isDragging()) {
+            orient(AnchorSnap.applyRotGizmo(ring, rotationStart, x, y));
+            return;
+        }
         if (!arrows.isDragging()) return;
         Vec3DDouble pos = arrows.updateDrag(x, y);
         if (pos == null) return;
-        double distance =
-                pos.minus(dragOrigin).dot(Vec3DInt.ZERO.withAxis(axis, 1).toDouble());
+        var dir = direction(axis);
+        double distance = pos.minus(dragOrigin).dot(dir.toDouble());
         if (vector != null) {
-            double along = distance / vector.get(axis);
-            int newCount = Math.max(0, Math.min(4096, dragBase.x() + (int) Math.round(along)));
-            if (newCount != lineCount()) {
+            double dot = dragVector.toFloat().dot(dir);
+            boolean sameLine = Math.abs(dot) > .999 * dragVector.toFloat().length();
+            var step = sameLine ? dragVector : StackCopies.projectedStep(copySource(), dir);
+            double length = step.toFloat().dot(dir);
+            if (Math.abs(length) < .01 || Math.abs(distance) < .1) return;
+            int n = (sameLine ? dragBase.x() : 0) + (int) Math.round(distance / length);
+            directionAxis = axis;
+            directionSign = (n < 0 ? -1 : 1) * (length < 0 ? -1 : 1);
+            var nextStep = n < 0 ? step.negate() : step;
+            int newCount = Math.min(4096, Math.abs(n));
+            if (newCount != lineCount() || !nextStep.equals(vector)) {
+                vector = nextStep;
                 counts = Vec3DInt.from(newCount, 0, 0);
                 if (DimensiumConfig.liveStackPreview) refreshPreview();
                 else preview = null;
@@ -451,6 +525,11 @@ public final class StackPlacement {
     }
 
     public void endDrag() {
+        if (ring.isDragging()) {
+            ring.endDrag();
+            refreshPreview();
+            return;
+        }
         if (!arrows.isDragging()) return;
         arrows.endDrag();
         if (!counts.equals(dragBase)) {
@@ -475,7 +554,7 @@ public final class StackPlacement {
     }
 
     public boolean hasStep(boolean forward) {
-        if (typing() || arrows.isDragging()) return !forward;
+        if (typing() || dragging()) return !forward;
         return !(forward ? redo : undo).isEmpty();
     }
 
@@ -488,7 +567,13 @@ public final class StackPlacement {
         }
         directionEntered = false;
         prefix = "";
+        if (ring.isDragging()) {
+            ring.endDrag();
+            orient(rotationStart);
+            return;
+        }
         if (arrows.isDragging()) {
+            vector = dragVector;
             arrows.endDrag();
             if (!counts.equals(dragBase)) {
                 redo.clear();
@@ -524,7 +609,22 @@ public final class StackPlacement {
             checkedSource = source;
             checkedVector = vector;
             checkedCount = lineCount();
-            overlap = StackCopies.overlaps(source, vector, checkedCount);
+            var rows = copySource();
+            overlap = rows == source
+                    ? StackCopies.overlaps(source, vector, checkedCount)
+                    : StackCopies.conflicts(source, rows, vector, checkedCount);
+            if (rows != source && !overlap) {
+                for (var row : rows) {
+                    int bottom = row[1] + vector.y(), top = row[1] + offset().y();
+                    if (Math.min(bottom, top) < 0
+                            || Math.max(bottom, top) > 255
+                            || Math.abs((long) row[0] + offset().x()) >= 30000000
+                            || Math.abs((long) row[2] + offset().z()) >= 30000000) {
+                        overlap = true;
+                        break;
+                    }
+                }
+            }
         }
         return overlap;
     }
@@ -543,9 +643,10 @@ public final class StackPlacement {
                     || Math.abs((long) sel.max().x() + end.x()) >= 30000000
                     || Math.abs((long) sel.min().z() + end.z()) >= 30000000
                     || Math.abs((long) sel.max().z() + end.z()) >= 30000000) return "dimensium.stack.limit";
-            if (vector.abs().x() < size.x()
-                    && vector.abs().y() < size.y()
-                    && vector.abs().z() < size.z()
+            if ((rotateCopies
+                            || vector.abs().x() < size.x()
+                                    && vector.abs().y() < size.y()
+                                    && vector.abs().z() < size.z())
                     && overlaps()) return "dimensium.stack.overlap";
         }
         int bottom = sel.minY() + lowerOffset().y();
@@ -561,6 +662,10 @@ public final class StackPlacement {
             Vec3DInt copies,
             int gap,
             Vec3DInt vector,
+            Vec3DFloat angles,
+            int directionAxis,
+            int directionSign,
+            boolean rotateCopies,
             List<Vec3DInt> steps,
             boolean layer,
             boolean air) {}
@@ -589,13 +694,17 @@ public final class StackPlacement {
         counts = draft.copies();
         gap = draft.gap();
         vector = draft.vector();
+        angles = draft.angles();
+        directionAxis = draft.directionAxis();
+        directionSign = draft.directionSign();
+        rotateCopies = draft.rotateCopies();
         undo.addAll(draft.steps());
         refreshPreview();
     }
 
     public boolean canReplay() {
         return !typing()
-                && !arrows.isDragging()
+                && !dragging()
                 && (count() == 0
                         || (restored != null
                                 && counts.equals(restored.copies())
@@ -604,6 +713,10 @@ public final class StackPlacement {
     }
 
     public void confirm() {
+        confirm(null);
+    }
+
+    public void confirm(Runnable next) {
         if (!active() || count() == 0) return;
         due = 0;
         if (!validInput()) return;
@@ -643,7 +756,8 @@ public final class StackPlacement {
             }
             cancel();
             sel.applyOp(extra, resizing ? BooleanOp.REPLACE : BooleanOp.ADD);
-            if (DimensiumConfig.keepExpanding && sel.hasSelection()) start(true);
+            if (next != null) next.run();
+            else if (DimensiumConfig.keepExpanding && sel.hasSelection()) start(true);
             return;
         }
         StackCopies copies = makeCopies();
@@ -657,12 +771,16 @@ public final class StackPlacement {
                 counts,
                 gap,
                 vector,
+                angles,
+                directionAxis,
+                directionSign,
+                rotateCopies,
                 new ArrayList<>(undo),
                 singleLayer,
                 DimensiumConfig.stackIncludeAir);
         long originalVersion = selection.renderVersion;
         boolean deselect = DimensiumConfig.deselectAfterStack;
-        boolean keep = DimensiumConfig.stackKeep && !deselect;
+        boolean keep = next == null && DimensiumConfig.stackKeep && !deselect;
         var onSelect = DimensiumConfig.selectOnStack ? BlockSender.selectAfter(true) : null;
         java.util.function.BiConsumer<Integer, List<int[]>> select = (tx, rows) -> {
             ClientEditHistory.INSTANCE.rememberStack(tx, draft);
@@ -673,10 +791,14 @@ public final class StackPlacement {
                     && source != null
                     && count() == 0
                     && !typing()
-                    && !arrows.isDragging();
+                    && !dragging();
             if (deselect) {
                 if (selection.renderVersion == originalVersion) selection.clearSelection();
             } else if (onSelect != null) onSelect.accept(tx, rows);
+            if (next != null
+                    && DimensiumEditorMode.INSTANCE.isActive()
+                    && selection.renderVersion == originalVersion
+                    && !active()) next.run();
             if (restart && selection.renderVersion != originalVersion) {
                 cancel();
                 start();
@@ -715,6 +837,12 @@ public final class StackPlacement {
         directionEntered = false;
         undo.clear();
         redo.clear();
+        ring.reset();
+        rotated = rotatedFrom = null;
+        angles = Vec3DFloat.ZERO;
+        rotateCopies = false;
+        directionAxis = 0;
+        directionSign = 1;
         arrows.reset();
         movingFace = null;
         face = null;

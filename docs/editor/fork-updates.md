@@ -41,6 +41,24 @@ title: Fork updates
 | 0.32.0 | Camera fog and field of view adjustments at water boundaries. |
 | 0.33.0 | Updated fork overview, installation and support instructions. |
 | 0.34.0 | Editor input, blueprint and palette fixes, orthographic controls, lasso depth and OBJ export. |
+| 0.35.0 | Selection transforms, special block models, water transitions, image and text tools, editor themes and a Block Reel timeline. |
+
+## Changes in 0.35.0
+
+- Rotate and resize a selection in Edit or Move. Stack can follow a tilted direction, with a separate option to rotate the copies. Use world axes for scaling a rotated Move or Paste preview. A world mirror also transforms supported tile orientations.
+- The free camera uses a consistent eye position for a rendered frame, including water transitions. Move masks account for Angelica's world slice. Preview rendering leaves the global ambient occlusion setting alone.
+- OBJ export captures more modded geometry, including ArchitectureCraft surface coordinates, Ender IO lights and the Galacticraft dish. AE2 cable and controller layers retain separate surfaces. Animated tile renderers can still differ from their in-game appearance. Run the exported Blender script to apply alpha connections, nearest texture sampling and metallic presets.
+- Image to Blocks can pack colored LittleTiles at 1, 2, 4, 8 or 16 pixels per block. Text to Blocks accepts a palette or a fixed block, shows a sample and returns to settings when the preview is cancelled.
+- In Settings → General, open the themes folder. Each theme can contain PNG tool icons and a `theme.properties` file with `accent`, `background` and `text` set to six-digit RGB values. Reload themes to see the result.
+- With the matching optional Block Reel JAR, use Window → Panels → Block Reel to capture selections, edit frames and preview an animation. See [Block Reel](/editor/block-reel).
+
+- ArchitectureCraft shapes with two materials can retain the secondary texture and metadata. OBJ faces in one block share positions across material boundaries and keep separate UV coordinates.
+- In Settings → Tools → Selection to Model, adjust coil emission, enable glass transmission or use **Record effects (ticks)**. A value of 1–600 delays completion while the client samples up to 512 vanilla redstone lamps and 128 supported Railcraft smokers or GregTech mufflers. The Blender script loops observed state changes and adds stylised smoke. It cannot simulate circuitry or recover changes between samples. Leave this at 0 for normal export.
+- Text to Blocks updates the world preview as you type for designs up to 16,384 cells. Larger designs keep the image sample until placement.
+- With the optional Offscreen mod, choose Window → Panels → Selection view for a second angle on up to 8,192 selected cells or a Paste, Move, Shape or Stack preview. Left-drag to orbit, middle-drag to pan, scroll to zoom and right-click to reset and re-read the selection. Esc closes this view. It shows the selected model without the surrounding world.
+
+- Stamp keeps the last 32 settings changes, including seed, spacing, flips, transforms and per-blueprint weights. Undoing a placement restores its preview and settings history. Undo and Redo traverse that local history before moving on to world edits.
+- Shortcut switching has a second opt-in for Fill, Replace, Type Replace, Autoshade and Colour Field. Enabling it allows a shortcut to apply the sole open operation to the world. The next operation opens after the server accepts the entire batch. Keep this off to apply these edits manually.
 
 ## Changes in 0.34.0
 

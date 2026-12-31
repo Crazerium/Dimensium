@@ -37,8 +37,11 @@ public class PathToolRenderer implements ToolRenderer {
         if (selPt == null) return;
         if (!pathState.getAxisTranslationGizmo().isDragging()
                 && !pathState.getPlaneTranslationGizmo().isDragging()
+                && !pathState.stampRing.isDragging()
                 && mc.renderViewEntity != null) {
             Vec3DDouble gp = pathState.handleCenter();
+            if (pathState.movingStamp())
+                pathState.stampRing.updateHover(mx3d, my3d, mc.renderViewEntity, gp, pathState.stampAngles());
             pathState
                     .getPlaneTranslationGizmo()
                     .updateHover(mx3d, my3d, mc.renderViewEntity, gp, pathState.handleRotation());

@@ -247,7 +247,7 @@ public final class TileVisuals {
         if (code == TileMaterial.RGB)
             return new Visual(
                     name,
-                    Collections.singletonList(new Box(0, 0, 0, 16, 16, 16, "minecraft:quartz_block", 0, value)),
+                    Collections.singletonList(new Box(0, 0, 0, 16, 16, 16, TileMaterial.colorMaterial(), 0, value)),
                     null);
         return new Visual(name, Collections.emptyList(), TileMaterial.shapeTag(value, code));
     }
@@ -297,7 +297,7 @@ public final class TileVisuals {
         return new Visual(block, boxes, null, false, false, meta);
     }
 
-    static Visual describe(TileEntity tile) {
+    public static Visual describe(TileEntity tile) {
         String type = MultipartTiles.isMultipart(tile.getClass())
                 ? MultipartTiles.TYPE
                 : tile.getClass().getName();
@@ -318,6 +318,13 @@ public final class TileVisuals {
     }
 
     public void load(int first, int count, byte[] archive) {
+        if (LittlePixels.matches(archive)) {
+            LittlePixels.decode(archive, count, (index, tag) -> {
+                var visual = decode(TileMaterial.LITTLE_BLOCK, TileSnapshots.LITTLE, tag);
+                if (visual != null) put(first + index, visual);
+            });
+            return;
+        }
         if (first < 1) return;
         for (var entry : read(archive, count).entrySet()) put(first + entry.getKey() - 1, entry.getValue());
     }

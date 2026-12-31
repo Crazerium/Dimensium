@@ -165,6 +165,7 @@ public final class ImGuiManager {
      */
     public void newFrame(int fbW, int fbH, int guiScale, float cursorX, float cursorY) {
         ensureInit();
+        if (EditorThemes.refresh()) applyStyle();
         if (uiScale != lastAppliedScale || cjkFont.needsRebuild()) {
             rebuildFont();
             if (uiScale != lastAppliedScale) applyStyle();
@@ -352,6 +353,7 @@ public final class ImGuiManager {
         style.setColor(ImGuiCol.ScrollbarGrab, 0.20f, 0.20f, 0.27f, 1.00f);
         style.setColor(ImGuiCol.ScrollbarGrabHovered, 0.30f, 0.30f, 0.40f, 1.00f);
         style.setColor(ImGuiCol.ScrollbarGrabActive, 0.24f, 0.50f, 1.00f, 1.00f);
+        EditorThemes.apply(style);
     }
 
     @Nonnull

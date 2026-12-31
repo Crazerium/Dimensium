@@ -8,6 +8,7 @@ import com.gtnewhorizon.gtnhlib.network.base.IPacket;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.editor.handler.RemoteSelection;
+import github.thehighcruw.dimensium.editor.history.LittlePixels;
 import github.thehighcruw.dimensium.editor.history.TileArchive;
 import github.thehighcruw.dimensium.editor.history.TileSnapshots;
 import github.thehighcruw.dimensium.editor.overlay.StatusBar;
@@ -128,7 +129,10 @@ public abstract class PacketTileArchive implements IPacket {
             byte[] archive = tiles.transfer.receive(this);
             if (archive != null) {
                 var skipped = new java.util.BitSet();
-                if (!tiles.importTiles(first, count, archive, skipped)) download(player, first, count, null);
+                boolean ok = LittlePixels.matches(archive)
+                        ? tiles.importPixels(first, count, archive)
+                        : tiles.importTiles(first, count, archive, skipped);
+                if (!ok) download(player, first, count, null);
                 else if (!skipped.isEmpty())
                     PacketHandler.CHANNEL.sendTo(new PacketOmittedTiles(first, count, skipped), player);
             }

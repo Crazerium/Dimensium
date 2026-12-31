@@ -46,7 +46,90 @@ public final class StampBrushInput implements BrushInput {
     private final Set<Long> strokeSet = new HashSet<>();
     private final List<Vec3DInt> strokePositions = new ArrayList<>();
 
+    public final StampHistory history = new StampHistory();
+    private final java.util.LinkedHashSet<Vec3DInt> centers = new java.util.LinkedHashSet<>();
     private boolean committedWhileDown;
+    private boolean restored;
+    private long revision;
+
+    public boolean hasStroke() {
+        return restored || !strokePositions.isEmpty();
+    }
+
+    public long revision() {
+        return revision;
+    }
+
+    public void leaveTool() {
+        if (!cancelRestored()) {
+            revision++;
+            history.clear();
+            centers.clear();
+            strokePositions.clear();
+            strokeSet.clear();
+            dragPreview = null;
+        }
+        committedWhileDown = false;
+    }
+
+    void rememberOptions() {
+        if (history.remember(StampToolState.INSTANCE, BrushState.INSTANCE) && restored) redraw();
+    }
+
+    public boolean step(boolean forward) {
+        if (!history.step(forward, StampToolState.INSTANCE, BrushState.INSTANCE)) return false;
+        if (restored) redraw();
+        return true;
+    }
+
+    private void redraw() {
+        strokeSet.clear();
+        strokePositions.clear();
+        dragPreview = null;
+        if (centers.isEmpty()) return;
+        if (!StampToolState.INSTANCE.scatter) {
+            strokePositions.add(centers.iterator().next());
+        } else {
+            long diameter = 2L * BrushState.INSTANCE.brushRadius + 1;
+            if (diameter * diameter * centers.size() > 4_000_000L) {
+                StatusBar.INSTANCE.showMessage("dimensium.stamp.redraw_limit");
+                return;
+            }
+            for (var point : centers) collectBrushPositions(point);
+        }
+        rebuildPreview();
+    }
+
+    public boolean cancelRestored() {
+        if (!restored) return false;
+        history.clear();
+        centers.clear();
+        revision++;
+        strokeSet.clear();
+        strokePositions.clear();
+        dragPreview = null;
+        restored = false;
+        return true;
+    }
+
+    private Runnable restoreAction() {
+        var positions = new ArrayList<>(strokePositions);
+        history.remember(StampToolState.INSTANCE, BrushState.INSTANCE);
+        var saved = history.copy();
+        var path = new ArrayList<>(centers);
+        return () -> {
+            revision++;
+            restored = true;
+            committedWhileDown = false;
+            history.restore(saved, StampToolState.INSTANCE, BrushState.INSTANCE);
+            centers.clear();
+            centers.addAll(path);
+            strokeSet.clear();
+            strokePositions.clear();
+            strokePositions.addAll(positions);
+            rebuildPreview();
+        };
+    }
 
     private StampBrushInput() {}
 
@@ -57,18 +140,26 @@ public final class StampBrushInput implements BrushInput {
 
     @Override
     public void onBrushDragStart(Minecraft mc, MovingObjectPosition mop) {
+        revision++;
+        restored = false;
         committedWhileDown = false;
         strokeSet.clear();
         strokePositions.clear();
-        collectBrushPositions(Vec3DInt.from(mop.blockX, mop.blockY, mop.blockZ));
+        history.remember(StampToolState.INSTANCE, BrushState.INSTANCE);
+        centers.clear();
+        var point = Vec3DInt.from(mop.blockX, mop.blockY, mop.blockZ);
+        centers.add(point);
+        collectBrushPositions(point);
         rebuildPreview();
     }
 
     @Override
     public boolean onBrushHeld(Minecraft mc, MovingObjectPosition mop) {
         if (committedWhileDown || !StampToolState.INSTANCE.scatter) return true;
+        var point = Vec3DInt.from(mop.blockX, mop.blockY, mop.blockZ);
+        if (!centers.add(point)) return true;
         int previous = strokePositions.size();
-        collectBrushPositions(Vec3DInt.from(mop.blockX, mop.blockY, mop.blockZ));
+        collectBrushPositions(point);
         if (previous != strokePositions.size()) rebuildPreview();
         return true;
     }
@@ -87,6 +178,11 @@ public final class StampBrushInput implements BrushInput {
 
     private boolean finish(boolean approximate) {
         if (strokePositions.isEmpty()) return false;
+        Runnable restore = restoreAction();
+        history.clear();
+        centers.clear();
+        revision++;
+        restored = false;
         dragPreview = null;
         StampToolState state = StampToolState.INSTANCE;
         List<StampInstance> instances = StampScatter.scatter(strokePositions, state, state.toolSeed);
@@ -120,7 +216,10 @@ public final class StampBrushInput implements BrushInput {
                     return;
                 }
                 var accepted = usage.accepted(rows, DimensiumConfig.countStampOnce);
-                BlockSender.sendPlacement(rows, "Stamp", ok -> {
+                BlockSender.sendPlacement(rows, "Stamp", (tx, ok) -> {
+                    if (ok)
+                        github.thehighcruw.dimensium.editor.history.ClientEditHistory.INSTANCE.rememberDraft(
+                                tx, restore, github.thehighcruw.dimensium.editor.tool.Tool.STAMP);
                     if (ok) accepted.run();
                     if (!ok) StatusBar.INSTANCE.showMessage("dimensium.stamp.missing");
                 });

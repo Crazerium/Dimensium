@@ -19,6 +19,33 @@ public class NetworkMachineTest {
     private static final String MASTER = GT + "#MASTER:example.Bus";
     private static final String SLAVE = GT + "#SLAVE:example.Slave";
 
+    @Test
+    public void debugGeneratorRequiresExplicitPermissionAndPreservesSettings() {
+        String tile = GT + "#POWER:" + GregTechParts.DEBUG_POWER;
+        var data = machine();
+        data.setInteger("eVoltage", 2048);
+        data.setByte("eVoltageTier", (byte) 4);
+        data.setBoolean("eUsingTiers", true);
+        data.setInteger("eAmperage", 64);
+        data.setBoolean("eProducing", true);
+        data.setBoolean("eLaser", false);
+        String block = "gregtech:gt.blockmachines";
+        assertFalse(MachineSnapshot.allowed("", block, tile, data));
+        assertFalse(MachineSnapshot.allowed(block + "@41", block, tile, data));
+        assertTrue(MachineSnapshot.allowed(block + "@42", block, tile, data));
+        var captured = MachineSnapshot.capture(data, tile);
+        assertTrue(MachineSnapshot.validArchive(captured, tile));
+        assertTrue(MachineSnapshot.sameOrientation(tile, captured, data));
+        for (var key : new String[] {"eVoltage", "eVoltageTier", "eAmperage", "eUsingTiers", "eProducing", "eLaser"}) {
+            assertEquals(key, data.getTag(key), captured.getTag(key));
+            var damaged = (NBTTagCompound) data.copy();
+            damaged.removeTag(key);
+            assertFalse(key, MachineSnapshot.sameOrientation(tile, captured, damaged));
+        }
+        data.setInteger("eAmperage", 0);
+        assertFalse(MachineSnapshot.sameOrientation(tile, captured, data));
+    }
+
     private static NBTTagCompound machine() {
         var tag = point(-40, 61, 93);
         tag.setString("id", "GT_TileEntity");

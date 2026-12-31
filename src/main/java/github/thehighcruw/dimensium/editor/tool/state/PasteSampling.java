@@ -38,14 +38,23 @@ final class PasteSampling {
 
     private final Axis x, y, z;
     private final Mat3DFloat r;
-    private final Vec3DFloat center;
+    private final Vec3DFloat center, output, factors;
 
     PasteSampling(Vec3DInt size, Vec3DFloat scale, Vec3DFloat center, Mat3DFloat rotation) {
-        this.center = center;
+        this(size, scale, center, rotation, false);
+    }
+
+    PasteSampling(Vec3DInt size, Vec3DFloat scale, Vec3DFloat output, Mat3DFloat rotation, boolean world) {
+        this.output = output;
+        // In world mode the inverse transform is R^T * S^-1, so leave the local grid unscaled.
+        world = world && rotation != null;
+        factors = world ? scale : Vec3DFloat.ONE;
+        center = world ? size.toFloat().times(.5f) : output;
         r = rotation;
-        x = new Axis(size.x(), (int) (center.x() * 2), scale.x());
-        y = new Axis(size.y(), (int) (center.y() * 2), scale.y());
-        z = new Axis(size.z(), (int) (center.z() * 2), scale.z());
+        var local = world ? Vec3DFloat.ONE : scale;
+        x = new Axis(size.x(), (int) (center.x() * 2), local.x());
+        y = new Axis(size.y(), (int) (center.y() * 2), local.y());
+        z = new Axis(size.z(), (int) (center.z() * 2), local.z());
     }
 
     void sample(List<ClipboardBlock> rows, Sink sink) {
@@ -80,29 +89,31 @@ final class PasteSampling {
 
     private Vec3DFloat extent(float a, float b, float c) {
         return Vec3DFloat.from(
-                Math.abs(r.r00()) * a + Math.abs(r.r01()) * b + Math.abs(r.r02()) * c,
-                Math.abs(r.r10()) * a + Math.abs(r.r11()) * b + Math.abs(r.r12()) * c,
-                Math.abs(r.r20()) * a + Math.abs(r.r21()) * b + Math.abs(r.r22()) * c);
+                        Math.abs(r.r00()) * a + Math.abs(r.r01()) * b + Math.abs(r.r02()) * c,
+                        Math.abs(r.r10()) * a + Math.abs(r.r11()) * b + Math.abs(r.r12()) * c,
+                        Math.abs(r.r20()) * a + Math.abs(r.r21()) * b + Math.abs(r.r22()) * c)
+                .times(factors.abs());
     }
 
     private void scan(int a, int b, int c, int u, int v, int w, Sink sink) {
         float cx = center.x(), cy = center.y(), cz = center.z();
         var mid = r.mul(Vec3DFloat.from((a + u) * .5f - cx, (b + v) * .5f - cy, (c + w) * .5f - cz))
-                .plus(center);
+                .times(factors)
+                .plus(output);
         var radius = extent((u - a) * .5f, (v - b) * .5f, (w - c) * .5f);
         // Round outward so centers on a boundary are decided by the inverse test alone.
         var low = mid.minus(radius).plus(.499f).floor();
         var high = mid.plus(radius).plus(.501f).floor();
         for (int i = low.x(); i < high.x(); i++) {
-            float dx = i + .5f - cx;
+            float dx = (i + .5f - output.x()) / factors.x();
             for (int j = low.y(); j < high.y(); j++) {
                 if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException();
-                float dy = j + .5f - cy;
+                float dy = (j + .5f - output.y()) / factors.y();
                 float xx = r.r00() * dx + r.r10() * dy,
                         yy = r.r01() * dx + r.r11() * dy,
                         zz = r.r02() * dx + r.r12() * dy;
                 for (int k = low.z(); k < high.z(); k++) {
-                    float dz = k + .5f - cz;
+                    float dz = (k + .5f - output.z()) / factors.z();
                     float sx = xx + r.r20() * dz + cx, sy = yy + r.r21() * dz + cy, sz = zz + r.r22() * dz + cz;
                     if (sx < a || sy < b || sz < c || sx >= u || sy >= v || sz >= w) continue;
                     sink.place(

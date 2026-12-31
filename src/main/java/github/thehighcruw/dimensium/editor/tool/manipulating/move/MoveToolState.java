@@ -66,11 +66,12 @@ public class MoveToolState
     public final PasteHistory history = new PasteHistory();
 
     public PasteHistory.Pose pose() {
-        return new PasteHistory.Pose(delta, rot, scale, corners.offsets);
+        return new PasteHistory.Pose(delta, rot, scale, corners.offsets, worldScale);
     }
 
     public void restorePose(PasteHistory.Pose pose) {
         corners.offsets = pose.corners();
+        worldScale = pose.worldScale();
         delta = pose.position();
         rot = pose.rotation();
         scale = pose.scale();
@@ -504,7 +505,9 @@ public class MoveToolState
         Vec3DFloat scaledCenter = Vec3DFloat.from(scaledW, scaledH, scaledD).divide(2f);
 
         Mat3DFloat R = ShapeMath.buildRotationMatrix(rot.x(), rot.y(), rot.z());
-        int tileTransform = TileTransform.placement(R, scale);
+        var orientation = TileTransform.orientation(R, scale, worldScale);
+        var materialScale = worldScale ? scale.abs() : scale;
+        int tileTransform = TileTransform.placement(orientation, materialScale);
         Mat3DFloat Rinv = R.transpose();
         Vec3DFloat gizmoPos = cm.plus(delta);
         var cage = corners.offsets.isEmpty() ? null : new MoveCage(corners.offsets);
@@ -649,7 +652,7 @@ public class MoveToolState
                             }
                             int rotatedMeta = bd.snapshot() != 0
                                     ? bd.meta()
-                                    : BlockMetaRotator.rotateOrKeep(bd.block(), bd.meta(), R);
+                                    : BlockMetaRotator.rotateOrKeep(bd.block(), bd.meta(), orientation);
                             blocks.add(TileTransform.operation(
                                     basis.operation(bd, Vec3DInt.from(wx, wy, wz), rotatedMeta), tileTransform));
                         }
@@ -684,7 +687,8 @@ public class MoveToolState
                             continue;
                         }
                         blocks.add(TileTransform.operation(
-                                basis.operation(bd, pos, bd.meta()), TileTransform.precise(R, requestedScale)));
+                                basis.operation(bd, pos, bd.meta()),
+                                TileTransform.precise(orientation, materialScale)));
                     }
                 }
             }

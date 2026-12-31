@@ -297,13 +297,36 @@ public class ShapeSection implements ToolSection {
         }
     }
 
+    private static String dimensionLabel(int local) {
+        var state = ShapePlacementState.INSTANCE;
+        int axis = state.active ? worldAxis(local, state.rot) : local;
+        String key = axis == 0 ? "width" : axis == 1 ? "height" : "depth";
+        return I18n.format("dimensium.ui.shape." + key) + " (" + "XYZ".charAt(local) + ")";
+    }
+
+    // Assign the three handles to distinct nearest world axes, including oblique angles.
+    static int worldAxis(int local, github.thehighcruw.dimensium.shared.math.Vec3DFloat angles) {
+        var r = github.thehighcruw.dimensium.shared.math.Mat3DFloat.fromEulerDeg(angles.x(), angles.y(), angles.z());
+        float[] cols = {r.r00(), r.r10(), r.r20(), r.r01(), r.r11(), r.r21(), r.r02(), r.r12(), r.r22()};
+        int result = local;
+        float best = -1;
+        for (int x = 0; x < 3; x++)
+            for (int y = 0; y < 3; y++) {
+                if (x == y) continue;
+                int z = 3 - x - y;
+                float weight = Math.abs(cols[x]) + Math.abs(cols[3 + y]) + Math.abs(cols[6 + z]);
+                if (weight > best) {
+                    best = weight;
+                    result = local == 0 ? x : local == 1 ? y : z;
+                }
+            }
+        return result;
+    }
+
     private void renderWidthSlider() {
         width[0] = state.shapeWidth;
         if (EditorSlider.sliderInt(
-                I18n.format("dimensium.ui.shape.width") + "##shape_w",
-                width,
-                ShapeToolState.DIM_MIN,
-                ShapeToolState.DIM_MAX)) {
+                dimensionLabel(0) + "###shape_w", width, ShapeToolState.DIM_MIN, ShapeToolState.DIM_MAX)) {
             state.shapeWidth = width[0];
         }
     }
@@ -311,10 +334,7 @@ public class ShapeSection implements ToolSection {
     private void renderHeightSlider() {
         height[0] = state.shapeHeight;
         if (EditorSlider.sliderInt(
-                I18n.format("dimensium.ui.shape.height") + "##shape_h",
-                height,
-                ShapeToolState.DIM_MIN,
-                ShapeToolState.DIM_MAX)) {
+                dimensionLabel(1) + "###shape_h", height, ShapeToolState.DIM_MIN, ShapeToolState.DIM_MAX)) {
             state.shapeHeight = height[0];
         }
     }
@@ -322,10 +342,7 @@ public class ShapeSection implements ToolSection {
     private void renderDepthSlider() {
         depth[0] = state.shapeDepth;
         if (EditorSlider.sliderInt(
-                I18n.format("dimensium.ui.shape.depth") + "##shape_d",
-                depth,
-                ShapeToolState.DIM_MIN,
-                ShapeToolState.DIM_MAX)) {
+                dimensionLabel(2) + "###shape_d", depth, ShapeToolState.DIM_MIN, ShapeToolState.DIM_MAX)) {
             state.shapeDepth = depth[0];
         }
     }

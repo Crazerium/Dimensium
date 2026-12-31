@@ -19,28 +19,56 @@ import java.util.List;
 final class ArchitectureGeometry implements InvocationHandler {
 
     private final List<Triangle> triangles = new ArrayList<>();
+    private final List<Triangle> inlay = new ArrayList<>();
+    private Object textures;
+    private boolean secondary;
     private final Vertex[] vertices = new Vertex[4];
     private int size, expected;
     private Field x, y, z;
 
-    static LittleMesh render(Object kind, Object tile, Object transform) {
+    private static Object material(Class<?> texture, boolean projected, String block, int meta) {
+        return Proxy.newProxyInstance(texture.getClassLoader(), new Class<?>[] {texture}, (proxy, method, args) -> {
+            return switch (method.getName()) {
+                case "isSolid" -> true;
+                case "isProjected" -> projected;
+                case "baseBlock" -> net.minecraft.block.Block.getBlockFromName(block);
+                case "baseMeta" -> meta;
+                case "interpolateU", "interpolateV" -> args[0];
+                case "hashCode" -> System.identityHashCode(proxy);
+                case "equals" -> proxy == args[0];
+                default -> {
+                    if (method.getReturnType() == texture) yield proxy;
+                    if (method.getReturnType() == boolean.class) yield false;
+                    if (method.getReturnType() == int.class) yield 0;
+                    if (method.getReturnType() == double.class) yield 1d;
+                    yield null;
+                }
+            };
+        });
+    }
+
+    static ArchitectureGeometry render(
+            Object kind, Object tile, Object transform, net.minecraft.nbt.NBTTagCompound shape) {
         try {
             var geometry = new ArchitectureGeometry();
             Class<?> texture = Class.forName("gcewing.architecture.client.render.ITexture");
             Class<?> target = Class.forName("gcewing.architecture.client.render.target.IRenderTarget");
             var out = Proxy.newProxyInstance(target.getClassLoader(), new Class<?>[] {target}, geometry);
             Object textures = Array.newInstance(texture, 4);
-            var plain = Proxy.newProxyInstance(
-                    texture.getClassLoader(), new Class<?>[] {texture}, (proxy, method, args) -> {
-                        if (method.getReturnType() == texture) return proxy;
-                        if (method.getReturnType() == boolean.class)
-                            return method.getName().equals("isSolid");
-                        if (method.getReturnType() == int.class) return 0;
-                        if (method.getReturnType() == double.class) return 1d;
-                        return null;
-                    });
-            for (int i = 0; i < 4; i++) Array.set(textures, i, plain);
-            Class.forName("gcewing.architecture.common.shape.ShapeKind")
+            geometry.textures = textures;
+            // ShapeRenderDispatch uses pairs of ordinary and projected textures for each material.
+            var kindClass = Class.forName("gcewing.architecture.common.shape.ShapeKind");
+            var other = shape.getString("Name2");
+            boolean hasOther = !other.isEmpty() && !other.equals("minecraft:air");
+            boolean fallback = !hasOther
+                    && (boolean) kindClass.getMethod("secondaryDefaultsToBase").invoke(kind);
+            for (int i = 0; i < 2; i++) {
+                var base = material(texture, i == 1, shape.getString("BaseName"), shape.getInteger("BaseData"));
+                Array.set(textures, i, base);
+                if (hasOther) Array.set(textures, i + 2, material(texture, i == 1, other, shape.getInteger("Data2")));
+                else if (fallback) Array.set(textures, i + 2, base);
+            }
+            kindClass
                     .getMethod(
                             "renderShape",
                             tile.getClass(),
@@ -49,8 +77,8 @@ final class ArchitectureGeometry implements InvocationHandler {
                             transform.getClass(),
                             boolean.class,
                             boolean.class)
-                    .invoke(kind, tile, textures, out, transform, true, true);
-            return geometry.finish();
+                    .invoke(kind, tile, textures, out, transform, true, hasOther || fallback);
+            return geometry.expected == 0 ? geometry : null;
         } catch (ReflectiveOperationException | LinkageError | RuntimeException unavailable) {
             return null;
         }
@@ -62,6 +90,13 @@ final class ArchitectureGeometry implements InvocationHandler {
             case "isRenderingBreakEffects" -> {
                 return false;
             }
+            case "setTexture" -> {
+                var value = args[0];
+                secondary = value != null
+                        && value != Array.get(textures, 0)
+                        && value != Array.get(textures, 1)
+                        && (value == Array.get(textures, 2) || value == Array.get(textures, 3));
+            }
             case "beginTriangle" -> begin(3);
             case "beginQuad" -> begin(4);
             case "addProjectedVertex", "addVertex" -> {
@@ -71,7 +106,9 @@ final class ArchitectureGeometry implements InvocationHandler {
                     y = p.getClass().getField("y");
                     z = p.getClass().getField("z");
                 }
-                vertex(new Vertex(x.getDouble(p), y.getDouble(p), z.getDouble(p)));
+                if (args.length == 3 && args[1] instanceof Double u && args[2] instanceof Double v) {
+                    vertex(new Vertex(x.getDouble(p), y.getDouble(p), z.getDouble(p), u, v));
+                } else vertex(new Vertex(x.getDouble(p), y.getDouble(p), z.getDouble(p)));
             }
             case "endFace" -> end();
             default -> {}
@@ -80,7 +117,7 @@ final class ArchitectureGeometry implements InvocationHandler {
     }
 
     void begin(int count) {
-        if (expected != 0 || (count != 3 && count != 4) || triangles.size() >= 16384)
+        if (expected != 0 || (count != 3 && count != 4) || triangles.size() + inlay.size() >= 16384)
             throw new IllegalArgumentException("Invalid face");
         expected = count;
     }
@@ -95,9 +132,13 @@ final class ArchitectureGeometry implements InvocationHandler {
         if (expected == 0 || size != expected) throw new IllegalArgumentException("Incomplete face");
         for (int i = 2; i < size; i++) {
             var face = Triangle.of(vertices[0], vertices[i - 1], vertices[i]);
-            if (face != null) triangles.add(face);
+            if (face != null) (secondary ? inlay : triangles).add(face);
         }
         expected = size = 0;
+    }
+
+    LittleMesh secondary() {
+        return inlay.isEmpty() ? null : LittleMesh.surface(inlay);
     }
 
     LittleMesh finish() {

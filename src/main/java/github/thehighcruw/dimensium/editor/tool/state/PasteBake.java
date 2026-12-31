@@ -66,11 +66,17 @@ final class PasteBake {
     final Source source;
     final Vec3DInt anchor, clipDim;
     final Vec3DFloat scale, rot;
+    final boolean worldScale;
     final ChangeProposal p = ChangeProposal.forPreview();
     boolean outsideWorld;
     int bottomOffset = Integer.MAX_VALUE, topOffset = Integer.MIN_VALUE;
 
     PasteBake(Source source, Vec3DInt anchor, Vec3DFloat scale, Vec3DFloat rot) {
+        this(source, anchor, scale, rot, false);
+    }
+
+    PasteBake(Source source, Vec3DInt anchor, Vec3DFloat scale, Vec3DFloat rot, boolean worldScale) {
+        this.worldScale = worldScale;
         this.source = source;
         this.anchor = anchor;
         this.scale = scale;
@@ -93,15 +99,17 @@ final class PasteBake {
         int scaledD = Math.max(1, Math.round(clipDim.z() * Math.abs(scale.z())));
         Vec3DFloat scaledCenter = Vec3DFloat.from(scaledW, scaledH, scaledD).divide(2f);
 
-        int code = TileTransform.placement(R, scale);
+        var orientation = TileTransform.orientation(R, scale, worldScale);
+        var signs = worldScale ? scale.abs() : scale;
+        int code = TileTransform.placement(orientation, signs);
         var singles = new TilePlacement(code, scale, source.linked::contains);
-        new PasteSampling(clipDim, scale, scaledCenter, R).sample(offsets, (x, y, z, key) -> {
+        new PasteSampling(clipDim, scale, scaledCenter, R, worldScale).sample(offsets, (x, y, z, key) -> {
             int[] data = source.lookup.get(key);
             if (data == null || data.length == 3 && singles.unique(data[2])) return;
             if (data.length == 4 && data[3] == TileMaterial.EMPTY_FIXTURE)
                 data = TileMaterial.orientFixture(data, code, source.blocks.get(data[0]));
-            if (R != null && data.length == 2) {
-                int meta = BlockMetaRotator.rotateOrKeep(source.blocks.get(data[0]), data[1], R);
+            if (orientation != null && data.length == 2) {
+                int meta = BlockMetaRotator.rotateOrKeep(source.blocks.get(data[0]), data[1], orientation);
                 if (meta != data[1]) data = new int[] {data[0], meta};
             }
             addBlock(p, Vec3DInt.from(anchor.x() + x, anchor.y() + y, anchor.z() + z), data);
@@ -116,8 +124,9 @@ final class PasteBake {
                     .toFloat()
                     .plus(.5f)
                     .minus(clipDim.toFloat().times(.5f))
-                    .times(scale);
-            var center = anchor.toFloat().plus(scaledCenter).plus(R == null ? local : R.mul(local));
+                    .times(worldScale ? Vec3DFloat.ONE : scale);
+            var rotated = R == null ? local : R.mul(local);
+            var center = anchor.toFloat().plus(scaledCenter).plus(worldScale ? rotated.times(scale) : rotated);
             centers.add(center);
             tiles.add(data);
         }
@@ -129,7 +138,7 @@ final class PasteBake {
                 outsideWorld = true;
                 continue;
             }
-            addBlock(p, pos, new int[] {data[0], data[1], data[2], TileTransform.precise(R, scale)});
+            addBlock(p, pos, new int[] {data[0], data[1], data[2], TileTransform.precise(orientation, signs)});
         }
         if (code != 0)
             p.proposed.replaceAll((k, data) -> data.length == 3 ? new int[] {data[0], data[1], data[2], code} : data);

@@ -5,6 +5,7 @@
 package github.thehighcruw.dimensium.editor.history;
 
 import com.github.bsideup.jabel.Desugar;
+import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import java.io.IOException;
 import java.io.Writer;
 import java.util.ArrayList;
@@ -27,7 +28,16 @@ final class ObjBatch {
 
     // Index boundaries avoid retaining a second copy of every face. A block is never split between batches.
     @Desugar
-    record Host(String object, String label, boolean metallic) {}
+    record Host(String object, String label, boolean metallic, boolean glass, Vec3DInt source) {
+
+        Host(String object, String label, boolean metallic, boolean glass) {
+            this(object, label, metallic, glass, null);
+        }
+
+        Host(String object, String label, boolean metallic) {
+            this(object, label, metallic, false);
+        }
+    }
 
     final Map<Integer, Host> boxOwners = new java.util.HashMap<>();
     private final Map<Integer, Host> faceOwners = new java.util.HashMap<>();
@@ -125,7 +135,7 @@ final class ObjBatch {
         for (var face : polygons) {
             owner = faceOwners.getOrDefault(index++, owner);
             cursor.begin(obj, owner, face.object);
-            String name = face.texture == 0 ? "untextured" : cursor.material(face.texture);
+            String name = cursor.material(face.texture);
             if (!name.equals(cursor.previous)) {
                 obj.write("usemtl " + name + "\n");
                 cursor.previous = name;

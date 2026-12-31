@@ -28,15 +28,30 @@ public final class ArchitectureThumbnail {
                 var tileType = Class.forName("gcewing.architecture.common.tile.TileShape");
                 Object tile = tileType.getConstructor().newInstance();
                 tileType.getField("shape").set(tile, shape);
+                try {
+                    tileType.getMethod("readFromItemStackNBT", NBTTagCompound.class)
+                            .invoke(tile, tag.copy());
+                    tileType.getField("side").setByte(tile, tag.getByte("side"));
+                    tileType.getField("turn").setByte(tile, tag.getByte("turn"));
+                } catch (ReflectiveOperationException | RuntimeException olderVersion) {
+                    // The shape-only renderer still works on older versions.
+                }
                 var matrix = Class.forName("gcewing.architecture.compat.Trans3");
                 var transform = matrix.getMethod("blockCenterSideTurn", int.class, int.class)
                         .invoke(null, (int) tag.getByte("side"), (int) tag.getByte("turn"));
                 transform = matrix.getMethod("translate", double.class, double.class, double.class)
                         .invoke(transform, tag.getByte("offsetX") / 16d, 0d, 0d);
-                var mesh = ArchitectureGeometry.render(kind, tile, transform);
-                if (mesh != null)
-                    return java.util.Collections.singletonList(
-                            new TileVisuals.Box(0, 0, 0, 16, 16, 16, base, meta, -1, mesh));
+                var geometry = ArchitectureGeometry.render(kind, tile, transform, tag);
+                if (geometry != null) {
+                    var parts = new ArrayList<TileVisuals.Box>(2);
+                    var primary = geometry.finish();
+                    if (primary != null) parts.add(new TileVisuals.Box(0, 0, 0, 16, 16, 16, base, meta, -1, primary));
+                    var inlay = geometry.secondary();
+                    if (inlay != null)
+                        parts.add(new TileVisuals.Box(
+                                0, 0, 0, 16, 16, 16, tag.getString("Name2"), tag.getInteger("Data2"), -1, inlay));
+                    if (!parts.isEmpty()) return parts;
+                }
                 var bounds = new ArrayList<AxisAlignedBB>();
                 field.getType()
                         .getMethod(

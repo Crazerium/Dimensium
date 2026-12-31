@@ -7,6 +7,30 @@ Block Reel is a separate, optional Forge 1.7.10 mod. Use the runtime `blockreel-
 
 **Playback places real blocks.** Start in a disposable world, in an empty box away from players and machinery. The entire playback area must be loaded. A changed block stops playback when the next frame is applied. The mod will not clear a mismatched area.
 
+## Edit frames locally
+
+With Dimensium installed, open **Window → Panels → Block Reel**. Select a region and click **Add selection as frame**. Change the pattern, keep the same dimensions and add another frame. Use **Replace frame** to correct the current one. The editor accepts up to 64 frames with a maximum of 4,096 cells per frame and 64 blocks per axis. Leave machines and unsupported tile entities outside the capture.
+
+Drag over the frame strip to select a range. **Earlier** and **Later** move it as a group. Use **Copy frames** and **Paste frames** to transfer frames between recordings of the same dimensions. The clipboard remaps materials by registry name and metadata. Click the time unit to cycle between ticks, seconds and minutes. Frame lengths are stored in ticks.
+
+Use **Show in viewport** to inspect the local preview. **Place preview at cursor** changes its origin. With the timeline focused, undo and redo apply to the recording. Use **Save copy** and choose an unused name with up to 48 letters (A-Z, a-z), digits, underscores or hyphens. Recordings are stored under `blockreels` in the instance folder. Saving locally does not start server playback.
+
+Without Dimensium, press **Right Shift** in Creative to open the library. Look at a block to set the capture corner, enter the width, height and depth, then use **Capture W H D**. Select an existing recording to edit it. Shift-click its name to append a frame captured at the current corner with the recording’s dimensions. Drag with the middle mouse button over the preview to rotate the camera. Shift-click the timeline to extend a selection. Use **Ctrl+C** and **Ctrl+V** outside text inputs to transfer frames, **Ctrl+Z** to undo and **Ctrl+Shift+Z** or **Ctrl+Y** to redo.
+
+### Organise and time your clips
+
+In the Dimensium panel, open **Manage recordings** and right-click a recording to edit its display name, folder, tags and cover angle. Hover a card to play a low-resolution preview in map colours. **Play all visible previews** animates the visible cards. The local catalogue in `blockreels/library/index.json` keeps this information separate from recording filenames so existing routes can still find them.
+
+Drag a boundary between two keys to redistribute their ticks. The loop length stays fixed and one Undo restores the old timing. **Hold** displays the current frame for its whole interval. The other interpolation modes change the instant the preview switches to the next block arrangement. They do not deform the blocks.
+
+With Offscreen installed, select **Open timeline in Offscreen** on a loaded clip to edit it in a separate window. Press Esc there or **Return timeline** in the panel to continue in the same session. Use **Save copy** to write the changes to disk.
+
+## Share recordings
+
+In Dimensium, expand **Manage recordings**. Click names to select several files and use **ZIP** to create an `animations-pack-*.zip` archive in `blockreel/exports`. Right-click an entry for **Make copy** or **PNG**. Copies get a numbered suffix.
+
+PNG creates a portable `.branim.png` in the same export directory. File managers show an isometric view of the first frame using block map colors. The original frames are stored inside the PNG. Send the original file, since image editors and chat image compression can strip the recording. To open it, place it in `blockreels` and refresh the library. Choose **Save copy** to create a JSON file for commands and routes.
+
 ## Record two frames
 
 Build a 3 × 2 × 1 pattern at the minimum corner (10, 70, 10). Capture it with a duration of 20 ticks.

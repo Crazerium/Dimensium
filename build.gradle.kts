@@ -274,7 +274,7 @@ val downloadImguiMacosFat by tasks.registering(DownloadImguiFatTask::class) {
 // Embed imgui-java classes and natives into the mod jar.
 // Exclude the x86_64-only macOS dylib from the Maven artifact; inject the universal one instead.
 tasks.named<Jar>("jar") {
-    exclude("io/github/crazerium/blockreel/**")
+    exclude("io/github/crazerium/blockreel/**", "assets/blockreel/**")
     dependsOn(downloadImguiMacosFat)
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     from(imguiEmbed.map { f ->
@@ -293,7 +293,7 @@ tasks.named<Jar>("jar") {
 tasks.register<Jar>("blockReelJar") {
     archiveBaseName.set("blockreel")
     archiveClassifier.set("dev")
-    from(sourceSets.main.get().output) { include("io/github/crazerium/blockreel/**") }
+    from(sourceSets.main.get().output) { include("io/github/crazerium/blockreel/**", "assets/blockreel/**") }
 }
 val reobfBlockReelJar = tasks.named("reobfBlockReelJar")
 tasks.named("assemble") { dependsOn(reobfBlockReelJar) }

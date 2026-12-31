@@ -18,6 +18,29 @@ import org.junit.Test;
 public class TransformPivotTest {
 
     @Test
+    public void scalingAfterRotationStretchesTheWorldAxisAndKeepsSeparateSourceCells() {
+        Vec3DInt size = Vec3DInt.from(2, 2, 2);
+        var rows = new ArrayList<ClipboardBlock>();
+        for (int i = 0; i < 2; i++)
+            for (int j = 0; j < 2; j++)
+                for (int k = 0; k < 2; k++) rows.add(new ClipboardBlock(Vec3DInt.from(i, j, k), "minecraft:stone", 0));
+        var rotation = Mat3DFloat.fromEulerDeg(0, 0, 90);
+        for (int sign : new int[] {1, -1}) {
+            var scale = Vec3DFloat.from(2 * sign, 1, 1);
+            var found = new HashMap<Vec3DInt, Long>();
+            new PasteSampling(size, scale, Vec3DFloat.from(2, 1, 1), rotation, true)
+                    .sample(rows, (x, y, z, key) -> found.put(Vec3DInt.from(x, y, z), key));
+            assertEquals(16, found.size());
+            for (int x = 0; x < 4; x++)
+                for (int y = 0; y < 2; y++)
+                    for (int z = 0; z < 2; z++) {
+                        long src = SelectionState.clipboardKey(Vec3DInt.from(y, sign > 0 ? 1 - x / 2 : x / 2, z));
+                        assertEquals(Long.valueOf(src), found.get(Vec3DInt.from(x, y, z)));
+                    }
+        }
+    }
+
+    @Test
     public void mirroredAndScaledSamplesStayInBounds() {
         for (int i = 0; i < 8; i++) {
             int normal = TransformPivot.sourceIndex(i, 2, 4);

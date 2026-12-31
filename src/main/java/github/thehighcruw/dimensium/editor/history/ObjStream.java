@@ -75,7 +75,7 @@ final class ObjStream {
                         try (var mtl = Files.newBufferedWriter(
                                         folder.resolve("selection.mtl.part"), StandardOpenOption.APPEND);
                                 var ids = Files.newBufferedWriter(folder.resolve("block-ids.json"))) {
-                            mtl.write("newmtl untextured\nKd 0.7 0.7 0.7\n");
+                            if (cursor.anonymous.contains(0)) mtl.write("newmtl untextured\nKd 0.7 0.7 0.7\n");
                             textures.write(folder, mtl, cursor);
                             new com.google.gson.Gson().toJson(names, ids);
                         }

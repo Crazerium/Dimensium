@@ -85,13 +85,18 @@ final class ReelFiles {
     }
 
     static ReelFiles read(Path path) throws IOException {
+        return new ReelFiles(readData(path));
+    }
+
+    static Reel readData(Path path) throws IOException {
         if (Files.isSymbolicLink(path) || Files.size(path) > 4 * 1024 * 1024)
             throw new IOException("Animation too large");
         Reel data;
         try (var in = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
             data = JSON.fromJson(in, Reel.class);
         }
-        return new ReelFiles(data);
+        if (data == null || !data.valid()) throw new IOException("Invalid recording");
+        return data;
     }
 
     static void export(Path target, Reel data) throws IOException {
@@ -143,10 +148,29 @@ final class ReelFiles {
             throw new IOException("Use positive dimensions up to 64 and at most 4096 cells");
         Reel data = Files.exists(file(name)) ? copy(name) : new Reel(w, h, d);
         if (data.w != w || data.h != h || data.d != d) throw new IOException("Frame dimensions changed");
+        append(world, data, x, y, z, ticks, null);
+        save(name, data);
+    }
+
+    static void append(World world, Reel data, int x, int y, int z, int ticks, boolean[] selected) throws IOException {
+        int w = data.w, h = data.h, d = data.d;
+        if (data.frames.size() >= Reel.MAX_FRAMES
+                || !Reel.validSize(w, h, d)
+                || y < 0
+                || y + h > 256
+                || x < -30000000
+                || x > 30000000L - w
+                || z < -30000000
+                || z > 30000000L - d
+                || ticks < 1
+                || ticks > Reel.MAX_TICKS
+                || (selected != null && selected.length != data.volume()))
+            throw new IOException("Frame outside limits");
         Map<String, Integer> ids = new HashMap<>();
         for (int i = 0; i < data.palette.size(); i++) ids.put(data.palette.get(i), i);
         int[] cells = new int[data.volume()];
         for (int i = 0; i < cells.length; i++) {
+            if (selected != null && !selected[i]) continue;
             int bx = x + i % w, by = y + i / (w * d), bz = z + i / w % d;
             if (!world.blockExists(bx, by, bz)) throw new IOException("Missing chunk");
             Block block = world.getBlock(bx, by, bz);
@@ -159,7 +183,7 @@ final class ReelFiles {
             }
             cells[i] = ids.get(key);
         }
+        if (data.palette.size() > Reel.MAX_BLOCKS) throw new IOException("Palette too large");
         data.frames.add(new Reel.Frame(ticks, cells));
-        save(name, data);
     }
 }

@@ -26,6 +26,7 @@ import net.minecraft.util.ResourceLocation;
 /** Snapshot sprites on the game thread. The file writer never calls Minecraft or OpenGL. */
 final class ObjTextures implements AutoCloseable {
 
+    final ObjEffects effects = new ObjEffects(DimensiumConfig.exportEffectTicks);
     private final Map<String, Integer> sprites = new HashMap<>();
     private final TextureStore images;
     private final Map<Integer, Integer> staticSprites = new HashMap<>();
@@ -248,6 +249,35 @@ final class ObjTextures implements AutoCloseable {
         return sprites.computeIfAbsent("item:" + icon.getIconName(), k -> load(icon, "items"));
     }
 
+    private final Map<Long, Integer> translucent = new HashMap<>();
+
+    static int multiplyAlpha(int pixel, int opacity) {
+        return (pixel & 0xffffff) | ((((pixel >>> 24) * opacity + 127) / 255) << 24);
+    }
+
+    int alpha(int id, int opacity) {
+        if (id == 0 || opacity == 255) return id;
+        long key = ((long) id << 8) | opacity;
+        Integer existing = translucent.get(key);
+        if (existing != null) return existing;
+        var source = images.get(id - 1);
+        int w = source.getWidth(), h = source.getHeight();
+        var pixels = source.getRGB(0, 0, w, h, null, 0, w);
+        for (int i = 0; i < pixels.length; i++) pixels[i] = multiplyAlpha(pixels[i], opacity);
+        var target = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+        target.setRGB(0, 0, w, h, pixels, 0, w);
+        int result = add(target);
+        translucent.put(key, result);
+        var animation = animations.get("t" + id);
+        if (animation != null) {
+            var sequence = new int[animation.length][];
+            for (int i = 0; i < sequence.length; i++)
+                sequence[i] = new int[] {alpha(animation[i][0], opacity), animation[i][1]};
+            animations.put("t" + result, sequence);
+        }
+        return result;
+    }
+
     int tint(int id, int color) {
         if (id == 0 || color == 0xffffff) return id;
         long key = ((long) id << 24) | color;
@@ -377,7 +407,14 @@ final class ObjTextures implements AutoCloseable {
 
     void write(Path root, java.io.Writer mtl, SelectionExport.Cursor cursor) throws IOException {
         images.check();
-        if (images.size() == 0) return;
+        effects.write(root);
+        var plain = cursor.names.get(0);
+        if (plain != null) {
+            for (var entry : plain.entrySet()) {
+                mtl.write("newmtl " + entry.getValue() + "\nKd 0.7 0.7 0.7\n");
+                surface(mtl, entry.getKey().metallic(), entry.getKey().glass());
+            }
+        }
         var dir = Files.createDirectories(root.resolve("textures"));
         if (!animations.isEmpty()) {
             try (var out = Files.newBufferedWriter(root.resolve("animations.json"))) {
@@ -396,19 +433,32 @@ final class ObjTextures implements AutoCloseable {
             var image = images.get(id);
             String key = "t" + (++id);
             ImageIO.write(image, "png", dir.resolve(key + ".png").toFile());
-            writeMaterial(mtl, id, key, key, false);
+            // Texture filenames also identify animation frames, but only referenced materials belong in the MTL.
+            if (cursor.anonymous.contains(id) || cursor.anonymous.isEmpty() && cursor.names.isEmpty())
+                writeMaterial(mtl, id, key, key, false, false);
             var names = cursor.names.get(id);
             if (names != null) {
                 for (var entry : names.entrySet())
-                    writeMaterial(mtl, id, key, entry.getValue(), entry.getKey().metallic());
+                    writeMaterial(
+                            mtl,
+                            id,
+                            key,
+                            entry.getValue(),
+                            entry.getKey().metallic(),
+                            entry.getKey().glass());
             }
         }
     }
 
-    private void writeMaterial(java.io.Writer mtl, int id, String key, String name, boolean metallic)
+    static void surface(java.io.Writer mtl, boolean metallic, boolean glass) throws IOException {
+        if (metallic) mtl.write("Pm 1\nPr 0.5\n");
+        else if (glass) mtl.write("illum 7\nNi 1.5\nPr 0.05\n");
+    }
+
+    private void writeMaterial(java.io.Writer mtl, int id, String key, String name, boolean metallic, boolean glass)
             throws IOException {
         mtl.write("newmtl " + name + "\nKd 1 1 1\nmap_Kd textures/" + key + ".png\n");
-        if (metallic) mtl.write("Pm 1\nPr 0.5\n");
+        surface(mtl, metallic, glass);
         if (emissions.containsKey(id)) {
             float light = emissions.get(id) / 15f;
             mtl.write("Ke " + light + " " + light + " " + light + "\nmap_Ke textures/" + key + ".png\n");

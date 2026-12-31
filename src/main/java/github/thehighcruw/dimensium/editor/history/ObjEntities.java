@@ -226,7 +226,9 @@ final class ObjEntities {
                         case 5 -> -90;
                         default -> 0;
                     };
-            if (tile.getClass().getName().equals(LampFixture.ARC)) {
+            if (tile.getClass().getName().equals(ObjModels.DISH)) {
+                new ObjModels().dish(renderer, tile, relative, textures);
+            } else if (tile.getClass().getName().equals(LampFixture.ARC)) {
                 new ObjModels().arc(renderer, tile, relative, meta, textures);
             } else if (tile.getClass().getName().equals(TileSnapshots.POTATO)) {
                 var e = new Description(relative, meta * 90f - 180f);

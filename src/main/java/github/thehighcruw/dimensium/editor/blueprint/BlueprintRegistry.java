@@ -29,6 +29,11 @@ public class BlueprintRegistry {
     private volatile boolean loading = false;
     private boolean reloadRequested;
     private volatile long revision;
+    private volatile int pendingFiles;
+
+    public int pendingFiles() {
+        return pendingFiles;
+    }
 
     public long revision() {
         return revision;
@@ -82,7 +87,12 @@ public class BlueprintRegistry {
             if (!force && scanStart == lastDirMtime) return;
             List<File> files = BlueprintIO.scanBlueprints(dir);
             Map<File, Blueprint> next = new LinkedHashMap<>();
+            int added = 0;
             for (File f : files) {
+                if (!force && lastDirMtime != -1 && !headers.containsKey(f)) {
+                    added++;
+                    continue;
+                }
                 try {
                     next.put(f, BlueprintIO.loadHeader(f));
                 } catch (Exception e) {
@@ -90,6 +100,7 @@ public class BlueprintRegistry {
                 }
             }
             synchronized (headers) {
+                pendingFiles = added;
                 headers.clear();
                 headers.putAll(next);
                 revision++;

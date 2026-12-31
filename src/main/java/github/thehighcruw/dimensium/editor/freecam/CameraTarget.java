@@ -288,8 +288,7 @@ public final class CameraTarget {
         ClipboardPlacementState paste = ClipboardPlacementState.INSTANCE;
         if (paste.active) {
             Vec3DDouble center = paste.center();
-            Vec3DDouble origin =
-                    center.plus(paste.pivot.worldOffset(paste.scale, paste.rot).toDouble());
+            Vec3DDouble origin = center.plus(paste.pivotOffset().toDouble());
             Vec3DDouble extent = center.minus(paste.anchorF.toDouble())
                     .plus(paste.pivot.localOffset(paste.scale).toDouble().abs());
             frame(fs, cam, origin, extent, paste.rot);

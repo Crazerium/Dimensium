@@ -30,6 +30,103 @@ public final class MetallicBlocks {
         return result;
     }
 
+    // Optional GT classes are identified once per concrete block class, without loading GT on vanilla clients.
+    private static final ClassValue<Boolean> COILS = new ClassValue<Boolean>() {
+
+        @Override
+        protected Boolean computeValue(Class<?> type) {
+            if (type.getName().equals("gregtech.api.interfaces.IHeatingCoil")
+                    || type.getName().equals("gregtech.common.blocks.BlockCyclotronCoils")) return true;
+            for (var contract : type.getInterfaces()) if (get(contract)) return true;
+            var parent = type.getSuperclass();
+            return parent != null && get(parent);
+        }
+    };
+
+    static boolean coil(Block block) {
+        return COILS.get(block.getClass());
+    }
+
+    static boolean coilId(String id) {
+        return id.endsWith("coil")
+                || id.endsWith("coils")
+                || id.contains("heatingcoil")
+                || id.equals("gregtech:gt.blockcasings5");
+    }
+
+    static boolean preset(String id, int meta) {
+        id = id.toLowerCase(java.util.Locale.ROOT);
+        if (id.equals("chisel:laboratory")) return meta == 11 || meta == 12;
+        if (id.startsWith("chisel:")) {
+            String key = id.substring(7).replace("_", "");
+            return switch (key) {
+                case "technical3",
+                        "hexlargeplating",
+                        "hexplating",
+                        "futura",
+                        "sheetmetal",
+                        "factory",
+                        "ironbars",
+                        "iron2",
+                        "gold2",
+                        "aluminumblock",
+                        "bronzeblock",
+                        "copperblock",
+                        "diamondblock",
+                        "emeraldblock",
+                        "goldblock",
+                        "ironblock",
+                        "leadblock",
+                        "silverblock",
+                        "steelblock",
+                        "tinblock",
+                        "uraniumblock",
+                        "cobaltblock",
+                        "invarblock",
+                        "electrumblock",
+                        "nickelblock",
+                        "platinumblock",
+                        "castironblock",
+                        "stainlesssteelblock",
+                        "titaniumblock",
+                        "tungstensteelblock",
+                        "rppblock" -> true;
+                default -> key.contains("bars") || key.contains("steel") || key.startsWith("iron");
+            };
+        }
+        return id.equals("minecraft:iron_block")
+                || id.equals("minecraft:iron_bars")
+                || id.startsWith("opencomputers:")
+                || id.startsWith("opensecurity:")
+                || id.startsWith("gregtech:gt.blockcasings")
+                || id.startsWith("gregtech:gt.blockframes")
+                || id.contains("catwalk")
+                || coilId(id);
+    }
+
+    public static void addPresets(Set<String> entries) {
+        for (Object value : Block.blockRegistry) {
+            if (!(value instanceof Block block)) continue;
+            String id = Block.blockRegistry.getNameForObject(block);
+            if (id == null) continue;
+            boolean all = coil(block)
+                    || preset(id, 0)
+                    || block.getClass().getName().equals("gregtech.common.blocks.BlockFrameBox");
+            if (!all && !id.equalsIgnoreCase("chisel:laboratory")) continue;
+            var item = net.minecraft.item.Item.getItemFromBlock(block);
+            if (item == null) continue;
+            var variants = new java.util.ArrayList<ItemStack>();
+            try {
+                block.getSubBlocks(item, block.getCreativeTabToDisplayOn(), variants);
+            } catch (RuntimeException | LinkageError unavailable) {
+                // Keep base metadata for blocks that depend on a missing creative tab.
+            }
+            if (variants.isEmpty() && all) entries.add(id + ":0");
+            for (var stack : variants)
+                if (stack != null && (all || preset(id, stack.getItemDamage()))) add(entries, stack);
+        }
+    }
+
     public static void add(Set<String> entries, ItemStack stack) {
         if (stack == null) return;
         Block block = Block.getBlockFromItem(stack.getItem());

@@ -200,7 +200,7 @@ public class AutoshadeWindow extends ToggleableWindow {
             boolean canApply = !palette.isEmpty() && SelectionState.INSTANCE.hasSelection();
             if (!canApply) ImGui.beginDisabled();
             if (ImGui.button(I18n.format("dimensium.op.autoshade.do") + "##as_apply")) {
-                applyAutoshade();
+                applyAutoshade(null);
             }
             if (!canApply) ImGui.endDisabled();
         }
@@ -208,11 +208,11 @@ public class AutoshadeWindow extends ToggleableWindow {
         if (!pOpen.get()) setOpen(false);
     }
 
-    private void applyAutoshade() {
+    boolean applyAutoshade(Runnable after) {
         SelectionState sel = SelectionState.INSTANCE;
-        if (!sel.hasSelection() || palette.isEmpty()) return;
+        if (!sel.hasSelection() || palette.isEmpty()) return false;
         Minecraft mc = Minecraft.getMinecraft();
-        if (mc.theWorld == null) return;
+        if (mc.theWorld == null) return false;
 
         Set<Long> selected = sel.getSelectedBlocks();
 
@@ -225,7 +225,7 @@ public class AutoshadeWindow extends ToggleableWindow {
                     Math.cos(elevRad) * Math.sin(yawRad), Math.sin(elevRad), Math.cos(elevRad) * Math.cos(yawRad));
         } else if (useSun) {
             EntityPlayer p = mc.thePlayer;
-            if (p == null) return;
+            if (p == null) return false;
             double yawRad = Math.toRadians(p.rotationYaw);
             double elevRad = Math.toRadians(-p.rotationPitch);
             sunDir = Vec3DDouble.from(
@@ -237,7 +237,7 @@ public class AutoshadeWindow extends ToggleableWindow {
         // Build cumulative weights for palette mapping
         float totalWeight = 0f;
         for (float[] w : weights) totalWeight += w[0];
-        if (totalWeight <= 0f) return;
+        if (totalWeight <= 0f) return false;
 
         float[] cumulative = new float[weights.size()];
         float running = 0f;
@@ -290,11 +290,15 @@ public class AutoshadeWindow extends ToggleableWindow {
             ItemStack chosenStack = palette.get(paletteIdx);
             Block chosenBlock = Block.getBlockFromItem(chosenStack.getItem());
             if (chosenBlock == null) continue;
-            ops.add(new int[] {
-                coord.x(), coord.y(), coord.z(), Block.getIdFromBlock(chosenBlock), chosenStack.getItemDamage()
-            });
+            int[] row = github.thehighcruw.dimensium.editor.history.TileMaterial.palette(coord, chosenStack);
+            if (row == null) {
+                github.thehighcruw.dimensium.editor.overlay.StatusBar.INSTANCE.showMessage(
+                        "dimensium.work.tile_archive");
+                return false;
+            }
+            ops.add(row);
         }
 
-        BlockSender.sendChunked(ops, I18n.format("dimensium.op.autoshade.do"));
+        return BlockSender.submitOperator(ops, I18n.format("dimensium.op.autoshade.do"), after);
     }
 }

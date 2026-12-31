@@ -246,9 +246,11 @@ public class FreecamState {
         }
         double yaw = Math.toRadians(cam.rotationYaw);
         double pitch = Math.toRadians(cam.rotationPitch);
-        cam.posX += -Math.sin(yaw) * Math.cos(pitch) * amount;
-        cam.posY += -Math.sin(pitch) * amount;
-        cam.posZ += Math.cos(yaw) * Math.cos(pitch) * amount;
+        cam.setPosition(
+                cam.posX - Math.sin(yaw) * Math.cos(pitch) * amount,
+                cam.posY - Math.sin(pitch) * amount,
+                cam.posZ + Math.cos(yaw) * Math.cos(pitch) * amount);
+        copyPosition(cam, cam);
     }
 
     public boolean isMoving() {

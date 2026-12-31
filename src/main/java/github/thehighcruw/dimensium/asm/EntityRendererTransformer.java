@@ -43,6 +43,8 @@ public class EntityRendererTransformer implements IClassTransformer {
     public byte[] transform(String name, String transformedName, byte[] bytes) {
         if (bytes == null) return null;
         if (transformedName.equals("net.minecraft.client.renderer.ActiveRenderInfo")) return cameraMedium(bytes);
+        if (transformedName.equals("com.gtnewhorizons.angelica.rendering.celeritas.world.WorldSlice"))
+            return maskSlice(bytes);
         if (transformedName.equals("net.minecraft.client.renderer.RenderBlocks")) return maskFaces(bytes);
         if (transformedName.equals("net.minecraft.client.renderer.WorldRenderer")) return maskMesh(bytes, false);
         if (transformedName.equals("com.gtnewhorizons.angelica.rendering.celeritas.AngelicaChunkBuilderMeshingTask"))
@@ -162,6 +164,33 @@ public class EntityRendererTransformer implements IClassTransformer {
         ClassWriter writer = new ClassWriter(0);
         node.accept(writer);
         return writer.toByteArray();
+    }
+
+    // Angelica also queries neighbours through the render-only slice for AO, glass and custom models.
+    // Only getBlock uses absolute coordinates. Leave relative cache lookups and the real world untouched.
+    private static byte[] maskSlice(byte[] bytes) {
+        var node = new ClassNode();
+        new ClassReader(bytes).accept(node, 0);
+        for (var method : node.methods) {
+            if ((method.access & Opcodes.ACC_STATIC) != 0
+                    || !method.desc.equals("(III)Lnet/minecraft/block/Block;")
+                    || !(method.name.equals("func_147439_a") || method.name.equals("getBlock"))) continue;
+            for (var instruction : method.instructions.toArray()) {
+                if (instruction instanceof MethodInsnNode call && call.owner.equals(MOVE_MASK)) return bytes;
+                if (instruction.getOpcode() != Opcodes.ARETURN) continue;
+                var check = new InsnList();
+                for (int i = 1; i <= 3; i++) check.add(new VarInsnNode(Opcodes.ILOAD, i));
+                check.add(new MethodInsnNode(
+                        Opcodes.INVOKESTATIC, MOVE_MASK, "filter", "(Ljava/lang/Object;III)Ljava/lang/Object;", false));
+                check.add(new TypeInsnNode(Opcodes.CHECKCAST, "net/minecraft/block/Block"));
+                method.instructions.insertBefore(instruction, check);
+            }
+            method.maxStack = Math.max(4, method.maxStack);
+            var writer = new ClassWriter(0);
+            node.accept(writer);
+            return writer.toByteArray();
+        }
+        return bytes;
     }
 
     private static byte[] maskMesh(byte[] bytes, boolean angelica) {

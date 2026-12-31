@@ -44,20 +44,46 @@ public final class ToolIconCache {
 
     private void loadAll() {
         for (Tool tool : Tool.values()) {
-            cache.put(tool, loadIcon(tool.name().toLowerCase()));
+            cache.put(tool, loadIcon(tool.name().toLowerCase(java.util.Locale.ROOT)));
         }
     }
 
+    void clear() {
+        for (int id : cache.values()) if (id > 0) GL11.glDeleteTextures(id);
+        cache.clear();
+    }
+
     private static int loadIcon(String name) {
+        var file = EditorThemes.icon(name);
+        if (file != null) {
+            try (var stream = ImageIO.createImageInputStream(file)) {
+                var readers = ImageIO.getImageReadersByFormatName("png");
+                if (readers.hasNext()) {
+                    var reader = readers.next();
+                    try {
+                        reader.setInput(stream);
+                        int side = Math.max(reader.getWidth(0), reader.getHeight(0));
+                        int step = Math.max(1, 1 + (side - 1) / 256);
+                        var cfg = reader.getDefaultReadParam();
+                        cfg.setSourceSubsampling(step, step, 0, 0);
+                        return upload(reader.read(0, cfg));
+                    } finally {
+                        reader.dispose();
+                    }
+                }
+            } catch (Exception invalid) {
+                github.thehighcruw.dimensium.Dimensium.logger.warn("Cannot load tool icon {}", file, invalid);
+            }
+        }
         try {
             ResourceLocation location = new ResourceLocation("dimensium", "textures/tools/" + name + ".png");
-            InputStream stream = Minecraft.getMinecraft()
+            try (InputStream stream = Minecraft.getMinecraft()
                     .getResourceManager()
                     .getResource(location)
-                    .getInputStream();
-            BufferedImage img = ImageIO.read(stream);
-            if (img == null) return 0;
-            return upload(img);
+                    .getInputStream()) {
+                BufferedImage img = ImageIO.read(stream);
+                return img == null ? 0 : upload(img);
+            }
         } catch (Exception e) {
             return 0;
         }

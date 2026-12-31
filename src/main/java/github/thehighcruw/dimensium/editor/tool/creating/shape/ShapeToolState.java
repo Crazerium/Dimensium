@@ -74,6 +74,18 @@ public class ShapeToolState {
     public boolean metaballBlend = false;
     public int metaballBlendRadius = 2;
 
+    public void splitDimensions(Vec3DInt current) {
+        if (shapeSeparateAxes
+                || shapeType == ShapeType.TORUS
+                || shapeType == ShapeType.TUBE
+                || shapeType == ShapeType.ARCHIMEDEAN_SPIRAL
+                || shapeType == ShapeType.PLANE) return;
+        shapeSeparateAxes = true;
+        shapeWidth = current.x();
+        shapeHeight = current.y();
+        shapeDepth = current.z();
+    }
+
     public Vec3DInt effectiveDimensions(int w, int h, int d) {
         switch (shapeType) {
             case TORUS: {

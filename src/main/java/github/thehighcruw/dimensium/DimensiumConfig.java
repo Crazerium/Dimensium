@@ -104,6 +104,20 @@ public class DimensiumConfig {
     public static boolean openAfterExport;
     public static String metallicBlocks = "";
 
+    @Config.Comment("Minimum emission of coil blocks in OBJ exports. Zero keeps native emission.")
+    @Config.RangeInt(min = 0, max = 15)
+    public static int coilEmission;
+
+    @Config.Comment("Use transmissive materials for glass in Blender imports.")
+    public static boolean exportGlass;
+
+    @Config.Comment(
+            "Ticks of visible lamp and smoke activity to capture at the end of OBJ export. Zero disables capture.")
+    @Config.RangeInt(min = 0, max = 600)
+    public static int exportEffectTicks;
+
+    public static boolean playReelPreviews;
+
     @Config.Comment("Opacity multiplier for water textures in model exports.")
     @Config.RangeFloat(min = 0f, max = 1f)
     public static float exportWaterOpacity = .65f;
@@ -127,6 +141,13 @@ public class DimensiumConfig {
 
     public static boolean rmbConfirmPaste = true;
     public static boolean cancelOperatorShortcut;
+
+    @Config.Comment("Apply an active selection operation before a different, non-conflicting operator shortcut.")
+    public static boolean chainOperators;
+
+    @Config.Comment("Also submit the sole open block operator when switching shortcuts. Changes the world.")
+    public static boolean chainBlockOperators;
+
     public static boolean hideOnScreenshot;
     public static boolean swapCameraDrag;
 
@@ -407,6 +428,9 @@ public class DimensiumConfig {
     @Config.Comment("ImGui UI scale factor.")
     @Config.RangeFloat(min = 0.5f, max = 3.0f)
     public static float uiScale = 1.0f;
+
+    @Config.Comment("Editor theme, either a built-in name or a directory under dimensium/themes.")
+    public static String editorTheme = "Dimensium";
 
     @Config.Comment("Keep the editor open without opening the pause menu when Minecraft loses focus (Alt+Tab).")
     public static boolean keepEditorOpenOnFocusLoss = false;

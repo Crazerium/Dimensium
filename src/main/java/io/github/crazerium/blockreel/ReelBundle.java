@@ -93,9 +93,12 @@ final class ReelBundle {
                 out.writeByte(reel.d);
                 out.writeShort(reel.palette.size());
                 for (String id : reel.palette) out.writeUTF(id);
-                out.writeByte(reel.frames.size());
+                // The legacy count is at most 64. Leave Hold-only models byte-identical.
+                boolean timed = reel.frames.stream().anyMatch(f -> f.blend != 0);
+                out.writeByte(reel.frames.size() | (timed ? 128 : 0));
                 for (var frame : reel.frames) {
                     out.writeInt(frame.ticks);
+                    if (timed) out.writeByte(frame.blend);
                     for (int cell : frame.cells) out.writeShort(cell);
                 }
                 if (bytes.size() > LIMIT) throw new IOException("Route exceeds 8 MiB");
@@ -136,13 +139,17 @@ final class ReelBundle {
             require(name.length() <= 256);
             reel.palette.add(name);
         }
-        int count = in.readUnsignedByte();
+        int header = in.readUnsignedByte();
+        boolean timed = (header & 128) != 0;
+        int count = header & 127;
         require(count > 0 && count <= Reel.MAX_FRAMES);
         for (int i = 0; i < count; i++) {
             int ticks = in.readInt();
+            int blend = timed ? in.readUnsignedByte() : 0;
+            require(blend < Reel.MODES);
             int[] cells = new int[reel.volume()];
             for (int j = 0; j < cells.length; j++) cells[j] = in.readUnsignedShort();
-            reel.frames.add(new Reel.Frame(ticks, cells));
+            reel.frames.add(new Reel.Frame(ticks, cells, blend));
         }
         require(reel.valid());
         return reel;

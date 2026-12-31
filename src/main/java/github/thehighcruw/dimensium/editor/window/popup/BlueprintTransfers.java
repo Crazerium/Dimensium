@@ -53,6 +53,7 @@ final class BlueprintTransfers {
 
     float height() {
         float base = (drop == null ? 3.3f : 4.7f) * ImGui.getFrameHeightWithSpacing();
+        if (BlueprintRegistry.INSTANCE.pendingFiles() > 0) base += ImGui.getFrameHeightWithSpacing();
         if (message.isEmpty()) return base;
         float width = Math.max(80, ImGui.getContentRegionAvailX());
         return base + (float) Math.ceil(ImGui.calcTextSizeX(message) / width) * ImGui.getTextLineHeight();
@@ -85,10 +86,17 @@ final class BlueprintTransfers {
             }
             ImGui.endDisabled();
         }
+        var registry = BlueprintRegistry.INSTANCE;
+        if (registry.pendingFiles() > 0) {
+            ImGui.beginDisabled(busy || registry.isLoading());
+            if (ImGui.smallButton(I18n.format("dimensium.shelf.loadNew", registry.pendingFiles())))
+                registry.forceReload();
+            if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.shelf.loadHint"));
+            ImGui.endDisabled();
+        }
         if (selected.size() == 1) {
             ImGui.beginDisabled(busy);
-            if (ImGui.smallButton(I18n.format("dimensium.palette.use"))) use.run();
-            if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.shelf.loadHint"));
+            if (ImGui.smallButton(I18n.format("dimensium.shelf.use"))) use.run();
             ImGui.endDisabled();
             ImGui.sameLine();
         }

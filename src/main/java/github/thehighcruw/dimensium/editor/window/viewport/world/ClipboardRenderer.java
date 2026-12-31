@@ -169,7 +169,6 @@ public class ClipboardRenderer {
         Tessellator tess = Tessellator.instance;
         boolean tessStarted = false;
         Minecraft mc = Minecraft.getMinecraft();
-        int savedAO = mc.gameSettings.ambientOcclusion;
 
         try {
             // Bind FBO and set viewport
@@ -227,8 +226,6 @@ public class ClipboardRenderer {
             rb.useInventoryTint = false;
             rb.renderAllFaces = true; // ensure exterior faces always render
 
-            mc.gameSettings.ambientOcclusion = 0;
-
             // RenderBlocks expects the tessellator to already be drawing —
             // the world renderer normally handles this, so we must do it here.
             tess.startDrawingQuads();
@@ -254,7 +251,6 @@ public class ClipboardRenderer {
                 } catch (Exception ignored) {
                 }
             }
-            mc.gameSettings.ambientOcclusion = savedAO;
             EXTFramebufferObject.glBindFramebufferEXT(EXTFramebufferObject.GL_FRAMEBUFFER_EXT, previous);
             GL11.glMatrixMode(GL11.GL_PROJECTION);
             GL11.glPopMatrix();

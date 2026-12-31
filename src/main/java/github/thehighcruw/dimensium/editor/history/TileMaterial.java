@@ -219,13 +219,37 @@ public final class TileMaterial {
         return rgb;
     }
 
+    private static final class ColorBlock {
+
+        private static final String NAME = resolve();
+
+        private static String resolve() {
+            try {
+                var block = (Block) Class.forName("com.creativemd.littletiles.LittleTiles")
+                        .getField("coloredBlock")
+                        .get(null);
+                if (block != null && block != Blocks.air) {
+                    String name = Block.blockRegistry.getNameForObject(block);
+                    if (name != null) return name;
+                }
+            } catch (ReflectiveOperationException | LinkageError unavailable) {
+                // Legacy versions used a tinted vanilla block.
+            }
+            return "minecraft:quartz_block";
+        }
+    }
+
+    static String colorMaterial() {
+        return ColorBlock.NAME;
+    }
+
     static NBTTagCompound colorTag(int color) {
         var tag = new NBTTagCompound();
         var tile = new NBTTagCompound();
         tag.setInteger("tilesCount", 1);
         tag.setTag("t0", tile);
         tile.setString("tID", "BlockTileColored");
-        tile.setString("block", "minecraft:quartz_block");
+        tile.setString("block", colorMaterial());
         tile.setInteger("color", color & 0xffffff);
         tile.setInteger("meta", 0);
         tile.setInteger("bSize", 1);

@@ -16,6 +16,7 @@ import github.thehighcruw.dimensium.editor.tool.Tool;
 import github.thehighcruw.dimensium.editor.tool.creating.modelling.ModellingToolState;
 import github.thehighcruw.dimensium.editor.tool.creating.path.PathToolState;
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapePlacementState;
+import github.thehighcruw.dimensium.editor.tool.creating.stamp.StampBrushInput;
 import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
 import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
 import github.thehighcruw.dimensium.editor.tool.selecting.lasso.LassoSelectToolState;
@@ -193,7 +194,7 @@ public class HistoryWindow extends ToggleableWindow {
         var shape = ShapePlacementState.INSTANCE;
         if (shape.active) {
             String label = I18n.format(Tool.SHAPE.label);
-            return steps(label, shape.index(), shape.steps(), 128L * (shape.steps() + 1), i -> label);
+            return steps(label, shape.index(), shape.steps(), 128L * (shape.steps() + 1), shape::stepName);
         }
         var lasso = LassoSelectToolState.INSTANCE;
         if (tool == Tool.LASSO_SELECT && lasso.editing()) {
@@ -210,6 +211,10 @@ public class HistoryWindow extends ToggleableWindow {
                     count,
                     96L * (count + 1),
                     move::stepName);
+        }
+        if (tool == Tool.STAMP && StampBrushInput.INSTANCE.history.steps() > 0) {
+            var stamp = StampBrushInput.INSTANCE.history;
+            return steps(I18n.format(tool.label), stamp.index(), stamp.steps(), stamp.historyBytes(), stamp::stepName);
         }
         if (tool == Tool.MODELLING || tool == Tool.PATH) {
             boolean path = tool == Tool.PATH;

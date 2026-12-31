@@ -203,40 +203,192 @@ public enum SidebarAction {
         return false;
     }
 
+    private static final SidebarAction[] DIALOGS = {
+        FILTER, DISTORT, SMOOTH, FILL_DIALOG, REPLACE, TYPE_REPLACE, AUTOSHADE, COLOUR, ANALYZE
+    };
+    private static long switchId;
+
+    public static void invalidateSwitch() {
+        switchId++;
+    }
+
     private boolean cancelOpenOperator() {
         if (!DimensiumConfig.cancelOperatorShortcut) return false;
-        if (this == MOVE && MoveSelectionState.INSTANCE.active) {
+        if (this == MOVE && MoveSelectionState.INSTANCE.active && !MoveSelectionState.INSTANCE.autoEdit) {
             MoveSelectionState.INSTANCE.cancel();
             return true;
         }
-        ToggleableWindow window =
-                switch (this) {
-                    case FILL_DIALOG -> FillSelectionWindow.INSTANCE;
-                    case REPLACE -> ReplaceSelectionWindow.INSTANCE;
-                    case TYPE_REPLACE -> TypeReplaceSelectionWindow.INSTANCE;
-                    case AUTOSHADE -> AutoshadeWindow.INSTANCE;
-                    case COLOUR -> ColourFieldWindow.INSTANCE;
-                    case ANALYZE -> AnalyzeWindow.INSTANCE;
-                    case FILTER -> FilterSelectionWindow.INSTANCE;
-                    case DISTORT -> DistortSelectionWindow.INSTANCE;
-                    case SMOOTH -> SmoothSelectionWindow.INSTANCE;
-                    default -> null;
-                };
+        var window = dialog();
         if (window == null || !window.isOpen()) return false;
+        closeDialog();
+        return true;
+    }
+
+    private ToggleableWindow dialog() {
+        return switch (this) {
+            case FILL_DIALOG -> FillSelectionWindow.INSTANCE;
+            case REPLACE -> ReplaceSelectionWindow.INSTANCE;
+            case TYPE_REPLACE -> TypeReplaceSelectionWindow.INSTANCE;
+            case AUTOSHADE -> AutoshadeWindow.INSTANCE;
+            case COLOUR -> ColourFieldWindow.INSTANCE;
+            case ANALYZE -> AnalyzeWindow.INSTANCE;
+            case FILTER -> FilterSelectionWindow.INSTANCE;
+            case DISTORT -> DistortSelectionWindow.INSTANCE;
+            case SMOOTH -> SmoothSelectionWindow.INSTANCE;
+            default -> null;
+        };
+    }
+
+    private void closeDialog() {
         switch (this) {
             case AUTOSHADE -> AutoshadeWindow.INSTANCE.setOpen(false);
             case ANALYZE -> AnalyzeWindow.INSTANCE.setOpen(false);
-            default -> window.close();
+            default -> dialog().close();
         }
-        return true;
+    }
+
+    private static SidebarAction soleDialog() {
+        SidebarAction single = null;
+        for (var action : DIALOGS) {
+            if (!action.dialog().isOpen()) continue;
+            if (single != null) return null;
+            single = action;
+        }
+        return single;
+    }
+
+    private boolean changesWorld() {
+        return this == FILL_DIALOG || this == REPLACE || this == TYPE_REPLACE || this == AUTOSHADE || this == COLOUR;
+    }
+
+    private void submitAndSwitch(Runnable open) {
+        if (ClientEditHistory.INSTANCE.busy()) return;
+        long version = SelectionState.INSTANCE.renderVersion;
+        long request = ++switchId;
+        Runnable applied = () -> {
+            if (request != switchId
+                    || version != SelectionState.INSTANCE.renderVersion
+                    || StackPlacement.INSTANCE.active()
+                    || MoveToolState.INSTANCE.active
+                    || ShapePlacementState.INSTANCE.active
+                    || ClipboardPlacementState.INSTANCE.active
+                    || MoveSelectionState.INSTANCE.active && !MoveSelectionState.INSTANCE.autoEdit) return;
+            for (var action : DIALOGS) if (action.dialog().isOpen()) return;
+            open.run();
+        };
+        boolean sent =
+                switch (this) {
+                    case FILL_DIALOG -> FillSelectionWindow.INSTANCE.applyFill(applied);
+                    case REPLACE -> ReplaceSelectionWindow.INSTANCE.applyOp(applied);
+                    case TYPE_REPLACE -> TypeReplaceSelectionWindow.INSTANCE.applyOp(applied);
+                    case AUTOSHADE -> AutoshadeWindow.INSTANCE.applyAutoshade(applied);
+                    case COLOUR -> ColourFieldWindow.INSTANCE.applyColour(applied);
+                    default -> false;
+                };
+        if (sent) closeDialog();
+    }
+
+    private boolean chainable() {
+        return switch (this) {
+            case STACK,
+                    EXTEND,
+                    MOVE,
+                    FILTER,
+                    DISTORT,
+                    SMOOTH,
+                    BOUNDS,
+                    HULL,
+                    EXPAND,
+                    SHRINK,
+                    FILL_DIALOG,
+                    REPLACE,
+                    TYPE_REPLACE,
+                    AUTOSHADE,
+                    COLOUR,
+                    ANALYZE -> true;
+            default -> false;
+        };
+    }
+
+    // Called only after operator-local keys, text input and the current tool's shortcuts.
+    public static boolean switchSelection(int key, int mods) {
+        if (!DimensiumConfig.chainOperators
+                || key == Keyboard.KEY_NONE
+                || EditorWork.active()
+                || ClipboardPlacementState.INSTANCE.active
+                || ShapePlacementState.INSTANCE.active
+                || MoveToolState.INSTANCE.active
+                || !SelectionState.INSTANCE.hasSelection()) return false;
+        load();
+        var stack = StackPlacement.INSTANCE;
+        var move = MoveSelectionState.INSTANCE;
+        SidebarAction current = stack.active()
+                ? (stack.expanding() ? EXTEND : STACK)
+                : move.active && !move.autoEdit ? MOVE : soleDialog();
+        if (current != null && current.changesWorld() && !DimensiumConfig.chainBlockOperators) return false;
+        if (current == null || current.key == key && current.mods == mods) return false;
+        for (var action : values()) {
+            if (action.key != key || action.mods != mods || !action.chainable() || !action.shortcutEnabled()) continue;
+            var editor = DimensiumEditorMode.INSTANCE;
+            Tool selected = editor.getSelectedTool();
+            Runnable open = () -> {
+                if (editor.isActive()
+                        && editor.getSelectedTool() == selected
+                        && !EditorWork.active()
+                        && action.available()) action.run();
+            };
+            if (stack.active()) {
+                if (stack.dragging() || stack.typing() || !stack.validInput()) return true;
+                if (stack.count() > 0) stack.confirm(open);
+                else {
+                    stack.cancel();
+                    open.run();
+                }
+            } else if (current == MOVE) {
+                if (!move.isAnyGizmoDragging()) {
+                    github.thehighcruw.dimensium.editor.overlay.GuiDimensiumOverlay.confirmMoveSelection();
+                    if (!move.active) open.run();
+                }
+            } else if (current.changesWorld()) {
+                current.submitAndSwitch(open);
+            } else if (current == ANALYZE) {
+                current.closeDialog();
+                open.run();
+            } else if (current == FILTER) {
+                if (FilterSelectionWindow.INSTANCE.applyFilter()) open.run();
+            } else {
+                AbstractSelectionOpWindow window =
+                        current == DISTORT ? DistortSelectionWindow.INSTANCE : SmoothSelectionWindow.INSTANCE;
+                window.applyOp(SelectionState.INSTANCE);
+                window.close();
+                EditorWork.afterSuccess(open);
+            }
+            return true;
+        }
+        return false;
     }
 
     public static boolean dispatch(int key, int mods, boolean repeat) {
         if (key == Keyboard.KEY_NONE) return false;
         load();
+        if (!repeat && DimensiumConfig.cancelOperatorShortcut) {
+            for (SidebarAction action : values()) {
+                if (action.key == key
+                        && action.mods == mods
+                        && action.shortcutEnabled()
+                        && action.cancelOpenOperator()) {
+                    invalidateSwitch();
+                    return true;
+                }
+            }
+        }
+        if (!repeat && switchSelection(key, mods)) return true;
         for (SidebarAction action : values()) {
-            if (action.shortcutEnabled() && action.key == key && action.mods == mods && action.available()) {
-                if (!repeat && !action.cancelOpenOperator()) action.run();
+            if (action.key == key && action.mods == mods && action.shortcutEnabled() && action.available()) {
+                if (!repeat) {
+                    invalidateSwitch();
+                    action.run();
+                }
                 return true;
             }
         }

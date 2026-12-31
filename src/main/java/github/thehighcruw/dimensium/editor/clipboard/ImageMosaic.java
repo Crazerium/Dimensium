@@ -133,6 +133,41 @@ public final class ImageMosaic {
         return Vec3DInt.from(alongZ ? 1 : width, height, alongZ ? width : 1);
     }
 
+    @Desugar
+    public record Pixels(
+            List<Vec3DInt> hosts, List<int[]> grids, List<ClipboardBlock> air, Vec3DInt size, boolean alongZ) {}
+
+    /** Columns are already turned towards the camera. Group them before assigning snapshot handles. */
+    public static Pixels pack(List<ClipboardBlock> rows, Vec3DInt size, int density, boolean alongZ) {
+        if ((density != 2 && density != 4 && density != 8 && density != 16)
+                || size.x() > MAX_SIDE
+                || size.y() > MAX_SIDE
+                || size.z() > MAX_SIDE) throw new IllegalArgumentException("Pixel grid");
+        var tiles = new java.util.LinkedHashMap<Vec3DInt, int[]>();
+        var empty = new java.util.LinkedHashSet<Vec3DInt>();
+        for (var row : rows) {
+            var p = row.offset();
+            var host = Vec3DInt.from(p.x() / density, p.y() / density, p.z() / density);
+            if (row.kind() != TileMaterial.RGB) {
+                empty.add(host);
+                continue;
+            }
+            int[] pixels = tiles.computeIfAbsent(host, k -> {
+                int[] out = new int[density * density];
+                java.util.Arrays.fill(out, -1);
+                return out;
+            });
+            pixels[p.y() % density * density + (alongZ ? p.z() : p.x()) % density] = row.snapshot() & 0xffffff;
+        }
+        var air = new ArrayList<ClipboardBlock>();
+        for (var pos : empty) if (!tiles.containsKey(pos)) air.add(new ClipboardBlock(pos, "minecraft:air", 0));
+        var dim = Vec3DInt.from(
+                (size.x() + density - 1) / density,
+                (size.y() + density - 1) / density,
+                (size.z() + density - 1) / density);
+        return new Pixels(new ArrayList<>(tiles.keySet()), new ArrayList<>(tiles.values()), air, dim, alongZ);
+    }
+
     public static List<ClipboardBlock> convert(
             BufferedImage source, int w, int h, boolean erase, List<Material> palette) {
         return convert(source, w, h, erase, palette, false);

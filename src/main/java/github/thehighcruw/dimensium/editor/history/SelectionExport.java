@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.block.Block;
@@ -67,6 +68,9 @@ public final class SelectionExport {
         var coords = sel.getSelectedBlocks().iterator();
         boolean optimise = DimensiumConfig.optimisedExport;
         var metallic = MetallicBlocks.entries();
+        int coilLight = DimensiumConfig.coilEmission;
+        boolean glass = DimensiumConfig.exportGlass;
+        var glow = new java.util.IdentityHashMap<Block, Boolean>();
         var labels = new java.util.HashMap<Integer, String>();
         var textures = new ObjTextures();
         var stream = new ObjStream(mc.mcDataDir.toPath().resolve("dimensium/exports"), textures);
@@ -98,6 +102,8 @@ public final class SelectionExport {
                     } catch (RuntimeException | LinkageError unavailable) {
                         textures.light(0);
                     }
+                    if (coilLight > 0 && glow.computeIfAbsent(block, SelectionExport::coil))
+                        textures.light(Math.max(coilLight, textures.light()));
                     var relative = at.minus(origin);
                     int x = relative.x() * 16, y = relative.y() * 16, z = relative.z() * 16;
                     var tile = block.hasTileEntity(meta) ? world.getTileEntity(at.x(), at.y(), at.z()) : null;
@@ -111,10 +117,8 @@ public final class SelectionExport {
                     String label = labels.computeIfAbsent(type, k -> materialLabel(block, meta));
                     String object =
                             optimise ? "blocks" : "block_" + relative.x() + "_" + relative.y() + "_" + relative.z();
-                    boolean metal = !metallic.isEmpty()
-                            && (metallic.contains(Block.blockRegistry.getNameForObject(block) + ":" + meta)
-                                    || metallic.contains(Block.getIdFromBlock(block) + ":" + meta));
-                    textures.batch.begin(new ObjBatch.Host(object, label, metal));
+                    label = textures.effects.capture(world, at, relative, block, tile, textures, label);
+                    textures.batch.begin(host(relative, object, label, metallic(metallic, block, meta), block, glass));
                     var visual = tile == null ? null : TileVisuals.describe(tile);
                     if (visual == null && tile != null) visual = ExportFixtures.describe(tile);
                     int start = boxes.size();
@@ -125,19 +129,53 @@ public final class SelectionExport {
                         if (region == null) return;
                     }
                     if (tile != null
-                            && (tile.getClass().getName().equals(LampFixture.ARC)
+                            && (tile.getClass().getName().equals(ObjModels.DISH)
+                                    || tile.getClass().getName().equals(LampFixture.ARC)
                                     || tile.getClass().getName().equals(TileSnapshots.POTATO))) {
                         nativeModel = ObjEntities.tile(tile, relative, meta, textures);
                         if (nativeModel && region == null) return;
                     }
+                    // Keep the material split for two-state ArchitectureCraft shapes. A native render pass
+                    // can no longer associate a captured triangle with the correct material and light level.
+                    var shapeData = visual == null ? null : visual.shape();
+                    boolean splitShape = shapeData != null
+                            && shapeData.hasKey("Name2", 8)
+                            && shapeCache.computeIfAbsent(shapeData, ArchitectureThumbnail::boxes).stream()
+                                    .anyMatch(part -> part.mesh() != null
+                                            && part.material().equals(shapeData.getString("Name2")));
                     if (!nativeModel
+                            && !splitShape
                             && visual != null
                             && tile != null
-                            && (visual.itemMeta() >= 0 || MultipartTiles.isMultipart(tile.getClass()))) {
+                            && (ObjLayers.supports(block.getClass().getName())
+                                    || visual.itemMeta() >= 0
+                                    || visual.shape() != null
+                                    || LampFixture.ELECTRIC.equals(
+                                            tile.getClass().getName())
+                                    || MultipartTiles.isMultipart(tile.getClass()))) {
                         int host = textures.light();
                         boolean splitLight = host > 0
                                 && MultipartTiles.isMultipart(tile.getClass())
                                 && visual.parts().size() > 1;
+                        if (visual.shape() != null) {
+                            var base = Block.getBlockFromName(visual.shape().getString("BaseName"));
+                            if (base != null) {
+                                var view = new PartAccess(
+                                        world, at, base, visual.shape().getInteger("BaseData"));
+                                int level = Math.max(host, emitted(base, view, at));
+                                if (coilLight > 0 && glow.computeIfAbsent(base, SelectionExport::coil))
+                                    level = Math.max(level, coilLight);
+                                textures.light(level);
+                                textures.batch.begin(partOwner(
+                                        relative,
+                                        object,
+                                        base,
+                                        visual.shape().getInteger("BaseData"),
+                                        metallic,
+                                        labels,
+                                        glass));
+                            }
+                        }
                         if (splitLight) textures.light(0);
                         nativeModel = renderer.capture(block, at, relative, hidden);
                         if (splitLight) {
@@ -184,12 +222,18 @@ public final class SelectionExport {
                         };
                         for (var b : parts) {
                             Block part = Block.getBlockFromName(b.material());
+                            if (part != null && (micro || visual.shape() != null))
+                                textures.batch.begin(
+                                        partOwner(relative, object, part, b.meta(), metallic, labels, glass));
                             int tint = b.rgb();
-                            var access = micro && part != null
+                            var access = (micro || visual.shape() != null) && part != null
                                     ? new PartAccess(world, at, part, b.meta(), b, adjacentParts)
                                     : null;
                             if (access != null && (tint < 0 || tint == 0xffffff)) tint = access.color();
-                            if (micro || b.wire() != null) textures.light(partLight(b, part, access, at, 0));
+                            if (micro || visual.shape() != null || b.wire() != null)
+                                textures.light(partLight(b, part, access, at, 0));
+                            if (part != null && coilLight > 0 && glow.computeIfAbsent(part, SelectionExport::coil))
+                                textures.light(Math.max(coilLight, textures.light()));
                             int rgb = tint < 0 || tint == 0xffffff ? color(part, b.meta()) : tint;
                             if (tile != null
                                     && tile.getClass().getName().startsWith("mods.railcraft.common.blocks.signals."))
@@ -203,8 +247,8 @@ public final class SelectionExport {
                                     x + b.maxX(),
                                     y + b.maxY(),
                                     z + b.maxZ(),
-                                    "",
-                                    0,
+                                    b.material(),
+                                    b.meta(),
                                     rgb,
                                     b.mesh()));
                             if (!nativeModel || region != null) {
@@ -309,9 +353,18 @@ public final class SelectionExport {
                         if (entry instanceof Block b)
                             names.put(Block.getIdFromBlock(b), Block.blockRegistry.getNameForObject(b));
                     }
-                    StatusBar.INSTANCE.showMessage("dimensium.obj.busy");
-                    portable = miex;
-                    writing = stream.finish(names, region, entities);
+                    textures.effects.record(
+                            world,
+                            () -> world == mc.theWorld && sel.renderVersion == revision,
+                            () -> {
+                                StatusBar.INSTANCE.showMessage("dimensium.obj.busy");
+                                portable = miex;
+                                writing = stream.finish(names, region, entities);
+                            },
+                            () -> {
+                                stream.abort();
+                                StatusBar.INSTANCE.showMessage("dimensium.work.cancelled");
+                            });
                 },
                 () -> {
                     stream.abort();
@@ -381,6 +434,41 @@ public final class SelectionExport {
         writeBatch(boxes, obj, mtl, textures.batch, new Cursor());
     }
 
+    private static boolean coil(Block block) {
+        String name = Block.blockRegistry.getNameForObject(block);
+        return MetallicBlocks.coil(block)
+                || name != null && MetallicBlocks.coilId(name.toLowerCase(java.util.Locale.ROOT));
+    }
+
+    private static ObjBatch.Host host(
+            Vec3DInt source, String object, String label, boolean metal, Block block, boolean glass) {
+        return new ObjBatch.Host(
+                object,
+                label,
+                metal,
+                glass && !metal && block.getMaterial() == net.minecraft.block.material.Material.glass,
+                source);
+    }
+
+    private static ObjBatch.Host partOwner(
+            Vec3DInt source,
+            String object,
+            Block block,
+            int meta,
+            Set<String> metals,
+            Map<Integer, String> labels,
+            boolean glass) {
+        String label =
+                labels.computeIfAbsent((Block.getIdFromBlock(block) << 16) | meta, k -> materialLabel(block, meta));
+        return host(source, object, label, metallic(metals, block, meta), block, glass);
+    }
+
+    private static boolean metallic(Set<String> metals, Block block, int meta) {
+        return !metals.isEmpty()
+                && (metals.contains(Block.blockRegistry.getNameForObject(block) + ":" + meta)
+                        || metals.contains(Block.getIdFromBlock(block) + ":" + meta));
+    }
+
     private static String materialLabel(Block block, int meta) {
         String name;
         try {
@@ -398,20 +486,33 @@ public final class SelectionExport {
         int vt = 1, base = 1;
         String previous = "", object = "blocks";
         boolean header;
-        final HashSet<Integer> materials = new HashSet<>();
-        private final Map<String, Integer> positions = new java.util.HashMap<>();
+        final HashSet<String> materials = new HashSet<>();
+        final HashSet<Integer> anonymous = new HashSet<>();
+
+        @Desugar
+        private record Point(long x, long y, long z) {}
+
+        private final Map<Point, Integer> positions = new java.util.HashMap<>();
         private final Map<String, Integer> counts = new java.util.HashMap<>();
         private final HashSet<String> used = new HashSet<>();
         private ObjBatch.Host owner;
 
         @Desugar
-        record Label(String base, boolean metallic) {}
+        record Label(String base, boolean metallic, boolean glass) {}
 
         final Map<Integer, Map<Label, String>> names = new java.util.HashMap<>();
 
         void begin(Writer obj, ObjBatch.Host host, String fallback) throws IOException {
             String target = host == null ? fallback : host.object();
-            if (host != owner || !object.equals(target)) positions.clear();
+            // Optimised export names all blocks alike. Retain indices when switching the
+            // material inside the same block, and release them at each block boundary.
+            if (!object.equals(target)
+                    || (host != owner
+                            && (host == null
+                                    || owner == null
+                                    || (target.equals("blocks")
+                                            && (host.source() == null
+                                                    || !host.source().equals(owner.source())))))) positions.clear();
             owner = host;
             if (!object.equals(target)) {
                 object = target;
@@ -424,7 +525,9 @@ public final class SelectionExport {
         int vertex(Writer obj, double x, double y, double z) throws IOException {
             String position = (x + 0.0) + " " + (y + 0.0) + " " + (z + 0.0);
             if (owner != null) {
-                Integer existing = positions.putIfAbsent(position, base);
+                // Adjacent model faces can reach the same position through different floating-point transforms.
+                var key = new Point(Math.round(x * 1e6), Math.round(y * 1e6), Math.round(z * 1e6));
+                Integer existing = positions.putIfAbsent(key, base);
                 if (existing != null) return existing;
             }
             obj.write("v " + position + "\n");
@@ -432,9 +535,12 @@ public final class SelectionExport {
         }
 
         String material(int texture) {
-            if (owner == null) return "t" + texture;
+            if (owner == null) {
+                anonymous.add(texture);
+                return texture == 0 ? "untextured" : "t" + texture;
+            }
             var mapped = names.computeIfAbsent(texture, k -> new java.util.LinkedHashMap<>());
-            return mapped.computeIfAbsent(new Label(owner.label(), owner.metallic()), label -> {
+            return mapped.computeIfAbsent(new Label(owner.label(), owner.metallic(), owner.glass()), label -> {
                 String root = label.base();
                 String name;
                 do {
@@ -462,8 +568,12 @@ public final class SelectionExport {
             int hidden = textures.hidden.getOrDefault(box, 0);
             if (hidden == 63) continue;
             int rgb = box.rgb();
-            if (materials.add(rgb)) {
-                mtl.write("newmtl c" + rgb
+            boolean untextured = false;
+            for (int side = 0; side < 6; side++)
+                if ((hidden & (1 << side)) == 0 && textures.face(box, side) == 0) untextured = true;
+            String plain = host == null || !untextured ? "c" + rgb : cursor.material(-1 - (rgb & 0xffffff));
+            if (untextured && materials.add(plain)) {
+                mtl.write("newmtl " + plain
                         + "\nKd "
                         + ((rgb >> 16 & 255) / 255f)
                         + " "
@@ -471,6 +581,7 @@ public final class SelectionExport {
                         + " "
                         + ((rgb & 255) / 255f)
                         + "\n");
+                if (host != null) ObjTextures.surface(mtl, host.metallic(), host.glass());
             }
 
             if (box.mesh() != null && !box.mesh().triangles().isEmpty()) {
@@ -479,7 +590,7 @@ public final class SelectionExport {
                 for (var face : box.mesh().triangles()) {
                     if (removed != null && removed.get(triangle++)) continue;
                     int texture = textures.face(box, face.side());
-                    String material = texture == 0 ? "c" + rgb : cursor.material(texture);
+                    String material = texture == 0 ? plain : cursor.material(texture);
                     if (!cursor.previous.equals(material)) obj.write("usemtl " + material + "\n");
                     cursor.previous = material;
                     StringBuilder indices = new StringBuilder("f");
@@ -513,7 +624,7 @@ public final class SelectionExport {
                 int side = plant ? 3 : SIDES[j];
                 if ((hidden & (1 << side)) != 0) continue;
                 int texture = textures.face(box, side);
-                String material = texture == 0 ? "c" + rgb : cursor.material(texture);
+                String material = texture == 0 ? plain : cursor.material(texture);
                 if (!cursor.previous.equals(material)) obj.write("usemtl " + material + "\n");
                 cursor.previous = material;
                 var indices = new StringBuilder("f");
@@ -548,17 +659,21 @@ public final class SelectionExport {
 
     private static final TileVisuals.Box FULL = new TileVisuals.Box(0, 0, 0, 16, 16, 16, "", 0, 0);
 
+    private static int emitted(Block part, PartAccess access, Vec3DInt at) {
+        try {
+            return part.getLightValue(access, at.x(), at.y(), at.z());
+        } catch (RuntimeException | LinkageError unsupported) {
+            return part.getLightValue();
+        }
+    }
+
     private static int partLight(TileVisuals.Box piece, Block part, PartAccess access, Vec3DInt at, int fallback) {
         int light = fallback;
         if (part == null || part == net.minecraft.init.Blocks.air) {
             var icons = MicroMaterialIcons.lookup(piece.material());
             if (icons != null) light = icons.light();
         } else if (access != null && piece.wire() == null) {
-            try {
-                light = part.getLightValue(access, at.x(), at.y(), at.z());
-            } catch (RuntimeException | LinkageError unsupported) {
-                light = part.getLightValue();
-            }
+            light = emitted(part, access, at);
         } else if (piece.wire() != null) light = 0;
         return Math.max(0, Math.min(15, light));
     }

@@ -58,6 +58,8 @@ import github.thehighcruw.dimensium.editor.tool.state.TransformPivot;
 import github.thehighcruw.dimensium.editor.tool.utility.ruler.RulerToolRenderer;
 import github.thehighcruw.dimensium.editor.window.DistortSelectionWindow;
 import github.thehighcruw.dimensium.editor.window.FilterSelectionWindow;
+import github.thehighcruw.dimensium.editor.window.ReelPanel;
+import github.thehighcruw.dimensium.editor.window.ReelSupport;
 import github.thehighcruw.dimensium.editor.window.SmoothSelectionWindow;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportPanel;
@@ -362,6 +364,7 @@ public class SelectionRenderer {
                 renderProposalPreview(mc, camPos, StampBrushInput.INSTANCE.dragPreview);
             if (PipelinePreviewState.INSTANCE.preview != null)
                 renderProposalPreview(mc, camPos, PipelinePreviewState.INSTANCE.preview);
+            renderPanelPreviews(mc, camPos);
         }
 
         PerfTrace.pop();
@@ -533,7 +536,7 @@ public class SelectionRenderer {
                 Vec3DDouble cpsCenter = cps.center();
                 if (cps.command.handles()) {
                     int axis = cps.command.visibleAxis();
-                    if (cps.command.scaling) cps.getScalingGizmo().render(cpsCenter, camPos, cps.rot, axis);
+                    if (cps.command.scaling) cps.getScalingGizmo().render(cpsCenter, camPos, cps.scalingAxes(), axis);
                     else if (cps.command.rotating)
                         cps.getRotationGizmo().render(cpsCenter, camPos, cps.rotationAxes(), axis);
                     else {
@@ -544,7 +547,7 @@ public class SelectionRenderer {
                     cps.viewPlaneGizmo.render(cpsCenter, camPos);
                     cps.getPlaneTranslationGizmo().render(cpsCenter, camPos, cps.translationRotation());
                     cps.getAxisTranslationGizmo().render(cpsCenter, camPos, cps.translationRotation());
-                    cps.getScalingGizmo().render(cpsCenter, camPos, cps.rot);
+                    cps.getScalingGizmo().render(cpsCenter, camPos, cps.scalingAxes());
                     cps.getRotationGizmo().render(cpsCenter, camPos, cps.rotationAxes());
                 }
             }
@@ -663,6 +666,8 @@ public class SelectionRenderer {
                 PathToolState.PathPoint selPt = pathState.selectedPoint();
                 if (selPt != null) {
                     Vec3DDouble selPtCenter = pathState.handleCenter();
+                    if (pathState.movingStamp())
+                        pathState.stampRing.render(selPtCenter, camPos, pathState.stampAngles());
                     pathState.getPlaneTranslationGizmo().render(selPtCenter, camPos, pathState.handleRotation());
                     pathState.getAxisTranslationGizmo().render(selPtCenter, camPos, pathState.handleRotation());
                 }
@@ -708,6 +713,12 @@ public class SelectionRenderer {
                 Vec3DDouble mssTrans = msMin.toDouble().minus(camPos);
                 GL11.glPushMatrix();
                 GL11.glTranslated(mssTrans.x(), mssTrans.y(), mssTrans.z());
+                var half = msMax.minus(msMin).plus(1).toDouble().times(.5);
+                GL11.glTranslated(half.x(), half.y(), half.z());
+                GL11.glRotatef(mss.angles.z(), 0, 0, 1);
+                GL11.glRotatef(mss.angles.y(), 0, 1, 0);
+                GL11.glRotatef(mss.angles.x(), 1, 0, 0);
+                GL11.glTranslated(-half.x(), -half.y(), -half.z());
                 WorldLines.setEyeForTranslation(mssTrans);
                 GL11.glColor4f(0.6f, 0.9f, 1.0f, 0.9f);
                 GL11.glLineWidth(2.0f);
@@ -720,8 +731,10 @@ public class SelectionRenderer {
                     mss.centerViewPlane.render(center, camPos);
                     mss.centerPlane.render(center, camPos, Vec3DFloat.ZERO);
                     mss.centerAxis.render(center, camPos, Vec3DFloat.ZERO);
+                    mss.rotation.render(center, camPos, mss.angles);
+                    mss.scaling.render(center, camPos, mss.angles);
                     mss.pickCorner(FreecamState.INSTANCE.cursorX, FreecamState.INSTANCE.cursorY);
-                    if (mss.isCuboid && mss.cornerVisible) {
+                    if (mss.isCuboid && !mss.transformed() && mss.cornerVisible) {
                         mss.configureMinGizmoFlips();
                         mss.configureMaxGizmoFlips();
                         Vec3DDouble minPos = mss.minWorldPos();
@@ -1250,7 +1263,8 @@ public class SelectionRenderer {
             }
             if (cameraMoving && !gizmoDragging) return;
             if (!stack.expanding()) {
-                stack.arrows.render(stack.center(), camPos, Vec3DFloat.ZERO);
+                stack.arrows.render(stack.center(), camPos, stack.angles());
+                if (stack.vector() != null) stack.ring.render(stack.origin(), camPos, stack.angles());
                 return;
             }
             if (stack.face == null) {
@@ -1329,6 +1343,13 @@ public class SelectionRenderer {
                 addPositions.add(ChangeProposal.unpackKey(e.getKey()).minus(origin));
         }
         GhostRenderer.renderBlocksPass(t, proposalAccess, addPositions);
+    }
+
+    private static void renderPanelPreviews(Minecraft mc, Vec3DDouble camera) {
+        var sign = github.thehighcruw.dimensium.editor.window.popup.SignPopup.INSTANCE.live();
+        if (sign != null) renderProposalPreview(mc, camera, sign);
+        if (ReelSupport.AVAILABLE && ReelPanel.preview() != null)
+            renderProposalPreview(mc, camera, ReelPanel.preview());
     }
 
     private static void renderProposalPreview(Minecraft mc, Vec3DDouble camPos, ChangeProposal drag) {

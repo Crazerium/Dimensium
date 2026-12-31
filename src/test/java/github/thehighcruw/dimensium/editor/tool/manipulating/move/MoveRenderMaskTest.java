@@ -132,6 +132,39 @@ public class MoveRenderMaskTest {
         }
     }
 
+    public static final class TestSlice {
+
+        public net.minecraft.block.Block getBlock(int x, int y, int z) {
+            return null;
+        }
+
+        public net.minecraft.block.Block getBlockRelative(int x, int y, int z) {
+            return null;
+        }
+    }
+
+    @Test
+    public void sliceFiltersAbsoluteReadsOnlyOnce() throws Exception {
+        String target = "com.gtnewhorizons.angelica.rendering.celeritas.world.WorldSlice";
+        var transformer = new EntityRendererTransformer();
+        try (var stream = getClass().getResourceAsStream("MoveRenderMaskTest$TestSlice.class")) {
+            byte[] original = org.apache.commons.io.IOUtils.toByteArray(stream);
+            var changed = transformer.transform(target, target, original);
+            var node = new ClassNode();
+            new ClassReader(changed).accept(node, 0);
+            int count = 0;
+            for (var method : node.methods)
+                for (var instruction : method.instructions.toArray())
+                    if (instruction instanceof MethodInsnNode call && call.owner.endsWith("/MoveRenderMask")) {
+                        assertEquals("getBlock", method.name);
+                        assertEquals("filter", call.name);
+                        count++;
+                    }
+            assertEquals(1, count);
+            assertSame(changed, transformer.transform(target, target, changed));
+        }
+    }
+
     public static final class TestMesher {
 
         public static Object sample(IBlockAccess world, int x, int y, int z) {

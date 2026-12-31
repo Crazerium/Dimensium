@@ -15,14 +15,23 @@ final class Reel {
     static final class Frame {
 
         int ticks;
+        // Zero on legacy recordings. Only change the displayed frame, never the position of the key.
+        int blend;
         int[] cells;
 
         Frame(int ticks, int[] cells) {
+            this(ticks, cells, 0);
+        }
+
+        Frame(int ticks, int[] cells, int blend) {
+            this.blend = blend;
             this.ticks = ticks;
             this.cells = cells;
         }
     }
 
+    static final int MODES = 5;
+    int defaultBlend;
     int w, h, d;
     final List<String> palette = new ArrayList<>();
     final List<Frame> frames = new ArrayList<>();
@@ -48,18 +57,42 @@ final class Reel {
         return total;
     }
 
-    int frame(long ticks, boolean reverse) {
-        long t = Math.floorMod(ticks, (long) duration());
-        if (reverse) t = duration() - 1 - t;
+    // For two discrete models, the crossing of the half-way mark selects when to display the next one.
+    // Fractions implement hold, linear, quadratic ease-in/out, and symmetric ease-in-out.
+    static int switchTick(int length, int mode) {
+        return switch (mode) {
+            case 0 -> length;
+            case 1, 4 -> (length + 1) / 2;
+            case 2 -> Math.max(1, (int) Math.round(length * Math.sqrt(.5)));
+            case 3 -> Math.max(1, (int) Math.round(length * (1 - Math.sqrt(.5))));
+            default -> throw new IllegalArgumentException("Unknown interpolation");
+        };
+    }
+
+    int key(int tick) {
         for (int i = 0; i < frames.size(); i++) {
-            t -= frames.get(i).ticks;
-            if (t < 0) return i;
+            tick -= frames.get(i).ticks;
+            if (tick < 0) return i;
+        }
+        throw new IllegalArgumentException("Time outside the recording");
+    }
+
+    int frame(long ticks, boolean reverse) {
+        int length = duration();
+        int t = (int) Math.floorMod(ticks, (long) length);
+        if (reverse) t = length - 1 - t;
+        for (int i = 0; i < frames.size(); i++) {
+            Frame f = frames.get(i);
+            if (t < f.ticks) return t < switchTick(f.ticks, f.blend) ? i : (i + 1) % frames.size();
+            t -= f.ticks;
         }
         throw new IllegalStateException();
     }
 
     boolean valid() {
-        if (!validSize(w, h, d)
+        if (defaultBlend < 0
+                || defaultBlend >= MODES
+                || !validSize(w, h, d)
                 || frames == null
                 || frames.isEmpty()
                 || frames.size() > MAX_FRAMES
@@ -71,8 +104,13 @@ final class Reel {
             if (id == null || id.length() > 256 || !id.matches("[A-Za-z0-9._-]+:[A-Za-z0-9._/-]+@[0-9]{1,2}"))
                 return false;
         for (Frame f : frames) {
-            if (f == null || f.ticks < 1 || f.ticks > MAX_TICKS || f.cells == null || f.cells.length != volume())
-                return false;
+            if (f == null
+                    || f.blend < 0
+                    || f.blend >= MODES
+                    || f.ticks < 1
+                    || f.ticks > MAX_TICKS
+                    || f.cells == null
+                    || f.cells.length != volume()) return false;
             for (int i : f.cells) if (i < 0 || i >= palette.size()) return false;
         }
         return true;
