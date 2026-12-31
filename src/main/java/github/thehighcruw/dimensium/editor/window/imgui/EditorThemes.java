@@ -19,7 +19,7 @@ import java.util.Arrays;
 import java.util.Properties;
 import net.minecraft.client.Minecraft;
 
-/** Theme assets are read only on selection or explicit refresh, before submitting a new frame. */
+/** Reload changed theme files before the next frame, while no GL draw lists reference them. */
 public final class EditorThemes {
 
     private EditorThemes() {}
@@ -28,6 +28,52 @@ public final class EditorThemes {
     private static boolean dirty;
     private static String[] names;
     private static File active;
+    private static final java.util.Map<String, Integer> textures = new java.util.LinkedHashMap<>();
+    private static final java.util.Set<String> panels = new java.util.TreeSet<>();
+    private static long stamp, checked;
+    private static final java.util.Map<String, Integer> colors = slots();
+
+    private static java.util.Map<String, Integer> slots() {
+        var values = new java.util.TreeMap<String, Integer>();
+        for (var f : ImGuiCol.class.getFields())
+            try {
+                if (f.getType() == int.class
+                        && java.lang.reflect.Modifier.isStatic(f.getModifiers())
+                        && !f.getName().equalsIgnoreCase("count")) values.put(f.getName(), f.getInt(null));
+            } catch (IllegalAccessException ignored) {
+            }
+        return values;
+    }
+
+    private static long modified() {
+        if (active == null) return 0;
+        File[] files = active.listFiles(
+                f -> (f.getName().endsWith(".png") || f.getName().equals("theme.properties"))
+                        && !Files.isSymbolicLink(f.toPath()));
+        if (files == null) return -1;
+        long value = 1;
+        for (var f : files)
+            value += f.lastModified() * 31 + f.length() + f.getName().hashCode();
+        return value;
+    }
+
+    public static void background(ImGuiWindow window) {
+        String name = "panel-" + window.getClass().getSimpleName().toLowerCase(java.util.Locale.ROOT);
+        panels.add(name);
+        if (active == null || ImGui.isWindowCollapsed()) return;
+        int id = textures.computeIfAbsent(name, k -> ToolIconCache.custom(k, 1024));
+        if (id <= 0) id = textures.computeIfAbsent("panel", k -> ToolIconCache.custom(k, 1024));
+        if (id <= 0) return;
+        float x = ImGui.getWindowPosX(), y = ImGui.getWindowPosY();
+        ImGui.getWindowDrawList().addImage(id, x, y, x + ImGui.getWindowWidth(), y + ImGui.getWindowHeight());
+    }
+
+    static int rgba(String value) {
+        if (!value.matches("#?[a-fA-F0-9]{6}([a-fA-F0-9]{2})?"))
+            throw new IllegalArgumentException("Expected RRGGBB or RRGGBBAA");
+        var hex = value.replace("#", "");
+        return (int) Long.parseLong(hex.length() == 6 ? hex + "ff" : hex, 16);
+    }
 
     private static File root() {
         return new File(Minecraft.getMinecraft().mcDataDir, "dimensium/themes");
@@ -56,13 +102,21 @@ public final class EditorThemes {
     }
 
     static boolean refresh() {
+        long now = System.nanoTime();
+        if (active != null && now - checked > 750_000_000L) {
+            checked = now;
+            if (stamp != modified()) dirty = true;
+        }
         if (!dirty) return false;
+        for (int id : textures.values()) if (id > 0) org.lwjgl.opengl.GL11.glDeleteTextures(id);
+        textures.clear();
         dirty = false;
         ToolIconCache.INSTANCE.clear();
         return true;
     }
 
     static void apply(ImGuiStyle style) {
+        var overrides = new Properties();
         active = null;
         String name = DimensiumConfig.editorTheme;
         if (name.equals("Dimensium")) return;
@@ -84,7 +138,7 @@ public final class EditorThemes {
             if (Files.isRegularFile(config) && !Files.isSymbolicLink(config)) {
                 try (var input = Files.newInputStream(config)) {
                     if (Files.size(config) > 65536) throw new IOException("Theme settings file too large");
-                    var p = new Properties();
+                    var p = overrides;
                     p.load(input);
                     accent = rgb(p.getProperty("accent", "558bdd"));
                     bg = rgb(p.getProperty("background", "10151e"));
@@ -112,6 +166,19 @@ public final class EditorThemes {
             ImGuiCol.ScrollbarGrabActive,
             ImGuiCol.FrameBgActive
         }) color(style, index, accent, .86f);
+        for (String key : overrides.stringPropertyNames()) {
+            if (!key.startsWith("color.")) continue;
+            var index = colors.get(key.substring(6));
+            if (index == null) continue;
+            try {
+                int value = rgba(overrides.getProperty(key).trim());
+                color(style, index, value >>> 8, (value & 255) / 255f);
+            } catch (IllegalArgumentException invalid) {
+                Dimensium.logger.warn("Invalid theme colour {}", key);
+            }
+        }
+        stamp = modified();
+        checked = System.nanoTime();
     }
 
     static int rgb(String value) {
@@ -142,6 +209,25 @@ public final class EditorThemes {
             dirty = true;
         }
         ImGui.textWrapped(I18n.format("dimensium.theme.help"));
+        if (ImGui.button(I18n.format("dimensium.theme.guide"))) ImGui.openPopup("##themeGuide");
+        if (ImGui.beginPopup("##themeGuide")) {
+            ImGui.beginChild("##themeKeys", ImGui.getFontSize() * 22, ImGui.getFontSize() * 16, true);
+            ImGui.textWrapped(I18n.format("dimensium.theme.custom"));
+            ImGui.text("color.ButtonHovered=#347ACFFF");
+            for (String name : colors.keySet()) ImGui.text("color." + name);
+            ImGui.separator();
+            ImGui.text("panel.png");
+            for (String name : panels) ImGui.text(name + ".png");
+            for (var tool : Tool.values()) ImGui.text(tool.name().toLowerCase(java.util.Locale.ROOT) + ".png");
+            ImGui.endChild();
+            ImGui.endPopup();
+        }
+        for (var entry : textures.entrySet())
+            if (entry.getValue() > 0) {
+                ImGui.image(entry.getValue(), 96, 54);
+                ImGui.sameLine();
+                ImGui.text(entry.getKey() + ".png");
+            }
         float size = ImGui.getFontSize() * 1.6f;
         int i = 0;
         for (var tool : Tool.values()) {

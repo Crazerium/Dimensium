@@ -14,6 +14,7 @@ final class Reel {
 
     static final class Frame {
 
+        String label;
         int ticks;
         // Zero on legacy recordings. Only change the displayed frame, never the position of the key.
         int blend;
@@ -29,6 +30,11 @@ final class Reel {
         }
 
         Frame(int ticks, int[] cells, int blend, float[] pose) {
+            this(ticks, cells, blend, pose, null);
+        }
+
+        Frame(int ticks, int[] cells, int blend, float[] pose, String label) {
+            this.label = label;
             this.pose = pose;
             this.blend = blend;
             this.ticks = ticks;
@@ -111,6 +117,8 @@ final class Reel {
                 return false;
         for (Frame f : frames) {
             if (f == null
+                    || (f.label != null
+                            && (f.label.length() > 48 || f.label.chars().anyMatch(Character::isISOControl)))
                     || !ReelPose.valid(f.pose)
                     || f.blend < 0
                     || f.blend >= MODES

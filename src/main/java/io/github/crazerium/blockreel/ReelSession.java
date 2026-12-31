@@ -47,7 +47,8 @@ public final class ReelSession {
         out.defaultBlend = src.defaultBlend;
         out.palette.clear();
         out.palette.addAll(src.palette);
-        for (var frame : src.frames) out.frames.add(new Reel.Frame(frame.ticks, frame.cells, frame.blend, frame.pose));
+        for (var frame : src.frames)
+            out.frames.add(new Reel.Frame(frame.ticks, frame.cells, frame.blend, frame.pose, frame.label));
         return out;
     }
 
@@ -183,6 +184,18 @@ public final class ReelSession {
         var loaded = readRecording(name);
         reset(loaded);
         dirty = false;
+    }
+
+    public String saveCopy(String name) throws IOException {
+        String candidate = name;
+        for (int i = 1; i <= 10000; i++) {
+            if (!Files.exists(file(candidate))) {
+                save(candidate);
+                return candidate;
+            }
+            candidate = name.substring(0, Math.min(43, name.length())) + "-" + i;
+        }
+        throw new IOException("No available recording name");
     }
 
     public void save(String name) throws IOException {
@@ -422,17 +435,79 @@ public final class ReelSession {
         int length = 10;
         int mode = next.defaultBlend;
         float[] transform = null;
+        String label = null;
         if (size() > 0 && replace) {
             var old = next.frames.remove(at);
             length = old.ticks;
             mode = old.blend;
             transform = old.pose;
+            label = old.label;
         }
         ReelFiles.append(world, next, x, y, z, length, selection);
         next.frames.add(at, next.frames.remove(next.frames.size() - 1));
         next.frames.get(at).blend = mode;
         next.frames.get(at).pose = transform;
+        next.frames.get(at).label = label;
         change(next, at, replace ? "replace" : "capture");
+    }
+
+    // Patch only cells inside the editor mask. Published arrays may belong to multiple undo snapshots.
+    static int[] patch(int[] before, boolean[] selection, int[] sampled) throws IOException {
+        if (selection == null
+                || selection.length != before.length
+                || sampled != null && sampled.length != before.length) throw new IOException("Invalid frame mask");
+        int[] cells = before.clone();
+        for (int i = 0; i < cells.length; i++) if (selection[i]) cells[i] = sampled == null ? 0 : sampled[i];
+        return cells;
+    }
+
+    public void patch(World world, int x, int y, int z, boolean[] selection, boolean remove) throws IOException {
+        if (data == null || playing()) throw new IOException("Pause the recording first");
+        var next = copy(data);
+        int[] sampled = null;
+        if (!remove) {
+            // Use a scratch frame so replacing cells at the frame limit still works.
+            var scratch = new Reel(data.w, data.h, data.d);
+            scratch.palette.clear();
+            scratch.palette.addAll(data.palette);
+            ReelFiles.append(world, scratch, x, y, z, 1, selection);
+            sampled = scratch.frames.get(0).cells;
+            next.palette.clear();
+            next.palette.addAll(scratch.palette);
+        }
+        int[] before = data.frames.get(visibleFrame()).cells;
+        int[] cells = patch(before, selection, sampled);
+        if (java.util.Arrays.equals(before, cells)) return;
+        int key = keyForEdit(next);
+        next.frames.get(key).cells = cells;
+        change(next, key, remove ? "removeCells" : "updateCells");
+    }
+
+    public int blockCount() {
+        return data == null ? 0 : blockCount(visibleFrame());
+    }
+
+    public String frameLabel(int frame) {
+        var custom = data.frames.get(frame).label;
+        return custom == null ? "Frame " + (frame + 1) : custom;
+    }
+
+    public void rename(int frame, String text) throws IOException {
+        if (frame < 0 || frame >= size()) return;
+        String label = text.trim();
+        if (label.length() > 48 || label.chars().anyMatch(Character::isISOControl))
+            throw new IOException("Invalid frame name");
+        if (label.isEmpty()) label = null;
+        if (java.util.Objects.equals(label, data.frames.get(frame).label)) return;
+        var next = copy(data);
+        next.frames.get(frame).label = label;
+        change(next, frame, "rename");
+    }
+
+    public int blockCount(int frame) {
+        int count = 0;
+        for (int n : data.frames.get(frame).cells) if (n != 0) count++;
+        return count;
     }
 
     // A recording owns a fixed, masked volume. A change creates a key, idle ticks extend the last key.
@@ -525,7 +600,7 @@ public final class ReelSession {
                 }
                 cells[i] = remap[old];
             }
-            next.frames.add(at++, new Reel.Frame(frame.ticks, cells, frame.blend, frame.pose));
+            next.frames.add(at++, new Reel.Frame(frame.ticks, cells, frame.blend, frame.pose, frame.label));
         }
         return next;
     }
@@ -544,8 +619,17 @@ public final class ReelSession {
         var next = copy(data);
         var selected = new ArrayList<>(next.frames.subList(first, last + 1));
         next.frames.subList(first, last + 1).clear();
-        if (delta != 0) next.frames.addAll(to, selected);
+        if (delta != 0) {
+            next.frames.addAll(to, selected);
+            keepTimes(data, next);
+        }
         change(next, Math.min(to, next.frames.size() - 1), delta < 0 ? "left" : delta > 0 ? "right" : "delete");
+    }
+
+    // Reordering changes what is shown at each key. Only a timing gesture
+    // should move the key itself. A duplicate extends the loop by one slot.
+    static void keepTimes(Reel before, Reel after) {
+        for (int i = 0; i < before.frames.size(); i++) after.frames.get(i).ticks = before.frames.get(i).ticks;
     }
 
     public void edit(String command, int ticks) throws IOException {
@@ -559,8 +643,12 @@ public final class ReelSession {
                 if (value == frame.ticks) return;
                 frame.ticks = value;
             }
-            case "copy" ->
-                next.frames.add(++at, new Reel.Frame(frame.ticks, frame.cells, next.defaultBlend, frame.pose));
+            case "copy" -> {
+                next.frames.add(
+                        ++at, new Reel.Frame(frame.ticks, frame.cells, next.defaultBlend, frame.pose, frame.label));
+                keepTimes(data, next);
+                next.frames.get(size()).ticks = frame.ticks;
+            }
             case "delete" -> {
                 if (size() <= 1) return;
                 next.frames.remove(at);
@@ -570,6 +658,7 @@ public final class ReelSession {
                 int to = at + ("left".equals(command) ? -1 : 1);
                 if (to < 0 || to >= size()) return;
                 Collections.swap(next.frames, at, to);
+                keepTimes(data, next);
                 at = to;
             }
             default -> throw new IOException("Unknown frame operation");

@@ -21,7 +21,23 @@ final class ArchitectureGeometry implements InvocationHandler {
     private final List<Triangle> triangles = new ArrayList<>();
     private final List<Triangle> inlay = new ArrayList<>();
     private Object textures;
-    private boolean secondary;
+    private boolean secondary, projected, flipBottom;
+    private int facing = -1;
+    private Method direction;
+
+    // ArchitectureCraft uses the face normal before triangulation, including on sloping surfaces.
+    static Vertex projected(double x, double y, double z, int side, boolean flipBottom) {
+        double u =
+                switch (side) {
+                    case 0 -> flipBottom ? 1 - x : x;
+                    case 2 -> 1 - x;
+                    case 4 -> 1 - z;
+                    case 5 -> z;
+                    default -> x;
+                };
+        return new Vertex(x, y, z, u, side < 2 ? z : 1 - y);
+    }
+
     private final Vertex[] vertices = new Vertex[4];
     private int size, expected;
     private Field x, y, z;
@@ -51,6 +67,13 @@ final class ArchitectureGeometry implements InvocationHandler {
             Object kind, Object tile, Object transform, net.minecraft.nbt.NBTTagCompound shape) {
         try {
             var geometry = new ArchitectureGeometry();
+            try {
+                geometry.flipBottom = Class.forName("gcewing.architecture.ArchitectureCraftClient")
+                        .getField("enabledHodgepodgeBottomFaceUVFix")
+                        .getBoolean(null);
+            } catch (ReflectiveOperationException | LinkageError ignored) {
+                // Older versions use unmirrored bottom UVs.
+            }
             Class<?> texture = Class.forName("gcewing.architecture.client.render.ITexture");
             Class<?> target = Class.forName("gcewing.architecture.client.render.target.IRenderTarget");
             var out = Proxy.newProxyInstance(target.getClassLoader(), new Class<?>[] {target}, geometry);
@@ -90,8 +113,13 @@ final class ArchitectureGeometry implements InvocationHandler {
             case "isRenderingBreakEffects" -> {
                 return false;
             }
+            case "setNormal" -> {
+                if (direction == null) direction = args[0].getClass().getMethod("facing");
+                facing = ((Enum<?>) direction.invoke(args[0])).ordinal();
+            }
             case "setTexture" -> {
                 var value = args[0];
+                projected = value != null && (value == Array.get(textures, 1) || value == Array.get(textures, 3));
                 secondary = value != null
                         && value != Array.get(textures, 0)
                         && value != Array.get(textures, 1)
@@ -106,7 +134,11 @@ final class ArchitectureGeometry implements InvocationHandler {
                     y = p.getClass().getField("y");
                     z = p.getClass().getField("z");
                 }
-                if (args.length == 3 && args[1] instanceof Double u && args[2] instanceof Double v) {
+                int side = args.length == 2 && args[1] instanceof Enum<?> sideArg
+                        ? sideArg.ordinal()
+                        : projected ? facing : -1;
+                if (side >= 0) vertex(projected(x.getDouble(p), y.getDouble(p), z.getDouble(p), side, flipBottom));
+                else if (args.length == 3 && args[1] instanceof Double u && args[2] instanceof Double v) {
                     vertex(new Vertex(x.getDouble(p), y.getDouble(p), z.getDouble(p), u, v));
                 } else vertex(new Vertex(x.getDouble(p), y.getDouble(p), z.getDouble(p)));
             }

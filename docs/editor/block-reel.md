@@ -31,9 +31,13 @@ On the time strip, drag to select a range. **G** moves the selected keys in time
 
 To change the model, place the pointer outside the strip, over the focused panel or standalone preview. Leave any text input first. Press **G** to move, **R** to rotate or **S** to scale the whole frame. Choose **X**, **Y** or **Z**, then move the mouse horizontally. **Enter** confirms and **Esc** cancels. Editing between two keys inserts a key at the playhead. Undo removes the edit and its new key together. In the standalone preview, use **I** to insert a key, drag with the middle button to orbit, hold **Shift** to pan, scroll to zoom and press **Home** to reset the view.
 
-**Hold** keeps the starting pose. **Linear** and the easing options interpolate the pose. Changes to block types remain discrete. Transforms appear in the local preview and nearby visual routes. Use matching versions for shared routes with transforms. Physical playback stays in the original box.
+**Hold** keeps the starting pose. **Linear** and the easing options interpolate the pose. Changes to block types remain discrete. Transforms appear in the local preview and on visual routes. Distant Horizons approximates the transformed shape with coloured boxes. Use matching versions for shared routes with transforms. Physical playback stays in the original box.
 
 In Dimensium, **Record changes** watches the same selection while the panel is visible. It samples at most once per client world tick and adds a key when block IDs or metadata change. The clip can contain up to 64 frames. Press **Stop recording** and save a copy. Changes between samples or confined to tile data are skipped.
+
+In Dimensium, click the film icon in Tools and expand **Frames**. Drag a row to reorder frames without changing the time slots. Double-click its name and press **Enter** to rename it. The row buttons move, duplicate and delete frames. To change just part of a frame, pause, select blocks in its original box and choose **Update selection** or **Remove selection**. Editing between two keys creates a new key. Undo restores the previous frame and its timing. These edits leave the world untouched.
+
+In the standalone library, hover over a thumbnail to play it. In the preview, press **F** to switch between orbit and flight. Use **WASD** to fly, **Space/C** to rise and descend, **Ctrl** for speed and **Home** to centre the view. Return to orbit before using **S** to scale the model.
 
 ## Share recordings
 
@@ -87,7 +91,7 @@ Each dimension stores up to eight named routes with independent starting ticks. 
 
 Use `/blockreel list` to see the active routes and `/blockreel unroute street` to stop sharing just `street`. Running `/blockreel unroute` without a name stops all shared routes in the current dimension. The client command `/reel stop` stops a local preview only.
 
-With [Distant Horizons 3.5.0 for Forge 1.7.10](https://modrinth.com/mod/distanthorizons/version/BK6dHniJ) on the client, distant moving models can use the custom render API. Each distant model uses up to 64 coloured boxes and the nearest cardinal heading. The regular preview takes over at close range. The integration leaves stored terrain data unchanged. Block Reel also runs without Distant Horizons.
+With [Distant Horizons 3.5.0 for Forge 1.7.10](https://modrinth.com/mod/distanthorizons/version/BK6dHniJ) on the client, distant moving models can use the custom render API. Each distant model uses up to 64 coloured boxes. Keyframed rotation and scale affect their bounds, and the route heading snaps to the nearest cardinal direction. The regular preview takes over at close range. The integration leaves stored terrain data unchanged. Block Reel also runs without Distant Horizons.
 
 ## Finish
 

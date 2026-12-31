@@ -185,6 +185,9 @@ public class SelectionExportTest {
             assertTrue(mtl.toString()
                     .contains("newmtl Decorative_metal\nKd 1 1 1\nmap_Kd textures/t1.png\nPm 1\nPr 0.5\n"));
             assertTrue(Files.isRegularFile(temp.resolve("import_selection.py")));
+            assertTrue(Files.isRegularFile(temp.resolve("save_selection.py")));
+            assertTrue(Files.isRegularFile(temp.resolve("textures/t1_normal.png")));
+            assertTrue(mtl.toString().contains("norm textures/t1_normal.png"));
             assertTrue(mtl.toString().contains("map_Kd textures/t1.png"));
             assertTrue(!mtl.toString().contains("map_d"));
             assertTrue(!Files.exists(temp.resolve("textures/t1_alpha.png")));

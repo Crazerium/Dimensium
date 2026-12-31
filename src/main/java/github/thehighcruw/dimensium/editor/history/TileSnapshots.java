@@ -447,8 +447,9 @@ public final class TileSnapshots {
         if (block == null || block == net.minecraft.init.Blocks.air) return null;
         String type = entry.getString("type");
         if (type.startsWith(MachineSnapshot.PREFIX)) {
-            String name = type.substring(MachineSnapshot.PREFIX.length());
             var payload = entry.getCompoundTag("data");
+            String name = DebugGenerator.upgrade(type.substring(MachineSnapshot.PREFIX.length()), payload);
+            type = MachineSnapshot.PREFIX + name;
             if (!trusted
                     || !MachineSnapshot.permitted(block, name, payload)
                     || !GridSnapshot.owned(name, payload, actor)

@@ -7,6 +7,7 @@ package github.thehighcruw.dimensium.editor.window;
 import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.freecam.CameraTarget;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
+import github.thehighcruw.dimensium.editor.window.imgui.DeferredItemRender;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import github.thehighcruw.dimensium.tool.ChangeProposal;
@@ -17,6 +18,7 @@ import imgui.type.ImInt;
 import imgui.type.ImString;
 import io.github.crazerium.blockreel.ReelCatalog;
 import io.github.crazerium.blockreel.ReelSession;
+import io.github.crazerium.blockreel.ReelThumbnails;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -61,10 +63,34 @@ public final class ReelPanel {
     private static final int[] scrub = {0};
 
     public static void menu() {
-        if (ImGui.menuItem("Block Reel", "", open.get())) {
-            open.set(!open.get());
-            files = null;
-        }
+        if (ImGui.menuItem("Block Reel", "", open.get())) toggle();
+    }
+
+    private static void toggle() {
+        open.set(!open.get());
+        files = null;
+    }
+
+    static void toolButton(float size) {
+        float x = ImGui.getCursorScreenPosX() + DeferredItemRender.ITEM_PAD;
+        float y = ImGui.getCursorScreenPosY() + DeferredItemRender.ITEM_PAD;
+        if (DeferredItemRender.placeIconButton("##animation-tool", 0, size, open.get())) toggle();
+        var d = ImGui.getWindowDrawList();
+        int fg = ImGui.getColorU32(imgui.flag.ImGuiCol.Text);
+        for (float v = .06f; v < 1; v += .75f)
+            for (int i = 0; i < 4; i++) {
+                float u = .03f + .25f * i;
+                d.addRectFilled(x + size * u, y + size * v, x + size * (u + .19f), y + size * (v + .13f), fg);
+            }
+        d.addTriangleFilled(
+                x + size * .32f,
+                y + size * .24f,
+                x + size * .76f,
+                y + size * .5f,
+                x + size * .32f,
+                y + size * .76f,
+                fg);
+        if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.reel.tool"));
     }
 
     public static ChangeProposal preview() {
@@ -112,6 +138,7 @@ public final class ReelPanel {
             mask[(p.y() * sel.depth() + p.z()) * sel.width() + p.x()] = true;
         }
         mark = -1;
+        Vec3DInt captured = sel.min();
         if (live) {
             ghost = false;
             preview = null;
@@ -135,6 +162,7 @@ public final class ReelPanel {
                     sel.depth(),
                     mask,
                     replace);
+        origin = captured;
         shown = -1;
         message = "";
     }
@@ -290,6 +318,27 @@ public final class ReelPanel {
         ImGui.textDisabled(I18n.format("dimensium.reel.manageHint"));
     }
 
+    private static void patch(Minecraft mc, boolean remove) throws IOException {
+        var sel = SelectionState.INSTANCE;
+        var mask = new boolean[timeline.volume()];
+        int n = 0;
+        for (int i = 0; i < mask.length; i++) {
+            var p = origin.plus(
+                    i % timeline.width(),
+                    i / (timeline.width() * timeline.depth()),
+                    i / timeline.width() % timeline.depth());
+            if (sel.contains(p)) {
+                mask[i] = true;
+                n++;
+            }
+        }
+        if (n == 0) throw new IOException(I18n.format("dimensium.reel.noOverlap"));
+        timeline.patch(mc.theWorld, origin.x(), origin.y(), origin.z(), mask, remove);
+        shown = mark = -1;
+        ghost = true;
+        message = "";
+    }
+
     private static void library(Minecraft mc) throws IOException {
         if (timeline == null) timeline = new ReelSession(mc.mcDataDir.toPath().resolve("blockreels"));
         if (button("refresh") || files == null) {
@@ -330,13 +379,14 @@ public final class ReelPanel {
             int dot = selected.indexOf('.');
             name.set(selected.substring(0, Math.min(dot < 0 ? selected.length() : dot, 43)) + "_edit");
             reset();
+            ghost = true;
             message = "";
         }
         recordings();
         ImGui.inputText("##reelName", name);
         if (timeline.size() > 0) {
             if (button("save")) {
-                timeline.save(name.get());
+                name.set(timeline.saveCopy(name.get()));
                 files = null;
                 message = I18n.format("dimensium.reel.saved");
             }
@@ -352,6 +402,16 @@ public final class ReelPanel {
         if (timeline.size() > 0) {
             ImGui.sameLine();
             if (button("replace")) frame(mc, true, false);
+            if (origin != null) {
+                ImGui.beginDisabled(timeline.playing() || !SelectionState.INSTANCE.hasSelection());
+                boolean update = button("updateCells");
+                if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.reel.patch"));
+                ImGui.sameLine();
+                boolean remove = button("removeCells");
+                if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.reel.patch"));
+                ImGui.endDisabled();
+                if (update || remove) patch(mc, remove);
+            }
         }
         if (button("record")) frame(mc, false, true);
         if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.reel.recordHint"));
@@ -367,6 +427,25 @@ public final class ReelPanel {
                 || DetachedWindow.TIMELINE.active()
                 || timeline == null
                 || timeline.size() == 0) return false;
+        if (!motion.active()
+                && focused
+                && hovered
+                && mods == github.thehighcruw.dimensium.Dimensium.MOD_CTRL
+                && (code == org.lwjgl.input.Keyboard.KEY_C || code == org.lwjgl.input.Keyboard.KEY_V)) {
+            if (repeat) return true;
+            try {
+                if (code == org.lwjgl.input.Keyboard.KEY_C) {
+                    int pos = timeline.index(), from = mark < 0 || mark >= timeline.size() ? pos : mark;
+                    timeline.copyFrames(Math.min(pos, from), Math.max(pos, from));
+                } else if (ReelSession.copied() > 0) {
+                    timeline.pasteFrames();
+                    shown = mark = -1;
+                }
+            } catch (IOException invalid) {
+                message = invalid.getMessage();
+            }
+            return true;
+        }
         if (!motion.active() && (!focused || !hovered || mods != 0)) return false;
         if (repeat) return motion.active();
         try {
@@ -490,6 +569,10 @@ public final class ReelPanel {
         overStrip = ImGui.isItemHovered();
         stripLeft = x;
         stripWidth = w;
+        if (overStrip && !motion.active() && org.lwjgl.input.Mouse.isButtonDown(2)) {
+            int delta = Math.round(ImGui.getIO().getMouseDeltaX() * timeline.duration() / w);
+            timeline.seek(timeline.tick() - delta);
+        }
         if (overStrip && !ImGui.isMouseDown(0)) ImGui.setTooltip(I18n.format("dimensium.reel.timing"));
         if (ImGui.isItemHovered() && ImGui.getIO().getMouseWheel() != 0) {
             int next = timeline.index() - (int) Math.signum(ImGui.getIO().getMouseWheel());
@@ -539,6 +622,103 @@ public final class ReelPanel {
         ImGui.text((first + 1) + " - " + (last + 1));
     }
 
+    private static final ImString frameName = new ImString(193);
+    private static int renameFrame = -1;
+
+    private static String timecode(int tick) {
+        return unit == 0
+                ? tick + " t"
+                : String.format(
+                        java.util.Locale.ROOT,
+                        "%02d:%02d:%02d.%03d",
+                        tick / 72000,
+                        tick / 1200 % 60,
+                        tick / 20 % 60,
+                        tick % 20 * 50);
+    }
+
+    private static void frameList() throws IOException {
+        if (!ImGui.collapsingHeader(I18n.format("dimensium.reel.frames"))) return;
+        ImGui.beginChild("##frameRows", 0, ImGui.getFrameHeightWithSpacing() * 6, true);
+        try {
+            hovered |= ImGui.isWindowHovered();
+            focused |= ImGui.isWindowFocused();
+            int rename = -1;
+            for (int i = 0; i < timeline.size(); i++) {
+                ImGui.pushID(i);
+                try {
+                    String command = null;
+                    for (int j = 0; j < 4; j++) {
+                        if (ImGui.smallButton(ROW_BUTTONS[j])) command = ROW_ACTIONS[j];
+                        if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.reel." + ROW_ACTIONS[j]));
+                        ImGui.sameLine();
+                    }
+                    if (command != null) {
+                        timeline.seek(timeline.start(i));
+                        timeline.edit(command, 0);
+                        mark = shown = -1;
+                        break;
+                    }
+                    String label = timeline.frameLabel(i);
+                    if (ImGui.selectable(
+                            (i + 1) + "  "
+                                    + timecode(timeline.start(i))
+                                    + "  ["
+                                    + timeline.blockCount(i)
+                                    + "]  "
+                                    + label.replace("##", "# #")
+                                    + "###frame",
+                            i == timeline.index())) {
+                        mark = ImGui.getIO().getKeyShift() ? timeline.index() : -1;
+                        timeline.seek(timeline.start(i));
+                    }
+                    if (ImGui.isItemHovered()) {
+                        if (ImGui.isMouseDoubleClicked(0)) rename = i;
+                        ImGui.setTooltip(label);
+                    }
+                    if (ImGui.beginDragDropSource()) {
+                        ImGui.setDragDropPayload("DM_REEL_FRAME", Integer.valueOf(i), ImGuiCond.Always);
+                        ImGui.text(label);
+                        ImGui.endDragDropSource();
+                    }
+                    if (ImGui.beginDragDropTarget()) {
+                        Integer from = ImGui.acceptDragDropPayload("DM_REEL_FRAME");
+                        ImGui.endDragDropTarget();
+                        if (from != null && from != i) {
+                            timeline.range(from, from, i - from);
+                            mark = shown = -1;
+                            break;
+                        }
+                    }
+                } finally {
+                    ImGui.popID();
+                }
+            }
+            if (rename >= 0) {
+                renameFrame = rename;
+                frameName.set(timeline.frameLabel(rename));
+                ImGui.openPopup("##nameFrame");
+            }
+            if (ImGui.beginPopup("##nameFrame")) {
+                try {
+                    if (ImGui.isWindowAppearing()) ImGui.setKeyboardFocusHere();
+                    if (ImGui.inputText("##frameName", frameName, imgui.flag.ImGuiInputTextFlags.EnterReturnsTrue)
+                            || button("rename")) {
+                        timeline.rename(renameFrame, frameName.get());
+                        ImGui.closeCurrentPopup();
+                    }
+                } finally {
+                    ImGui.endPopup();
+                }
+            }
+        } finally {
+            ImGui.endChild();
+        }
+    }
+
+    private static final String[] ROW_BUTTONS = {"^", "v", "+", "x"};
+    private static final String[] ROW_ACTIONS = {"left", "right", "copy", "delete"};
+
     private static void controls() throws IOException {
         timeline.advance(System.nanoTime());
         int frame = timeline.index();
@@ -552,8 +732,9 @@ public final class ReelPanel {
         ImGui.sameLine();
         if (ImGui.smallButton(">>")) timeline.seek(timeline.start(Math.min(frame + 1, timeline.size() - 1)));
         ImGui.sameLine();
-        ImGui.text((frame + 1) + " / " + timeline.size());
+        ImGui.text((frame + 1) + " / " + timeline.size() + "  [" + timeline.blockCount() + "]");
         strip();
+        frameList();
         scrub[0] = timeline.tick();
         if (ImGui.sliderInt("##reelTick", scrub, 0, timeline.duration() - 1, "%d t")) timeline.seek(scrub[0]);
         ImInt length = new ImInt(timeline.ticks());

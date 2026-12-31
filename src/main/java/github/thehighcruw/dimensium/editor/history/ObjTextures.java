@@ -156,6 +156,25 @@ final class ObjTextures implements AutoCloseable {
         }
     }
 
+    void captureLamp(
+            TileVisuals.Box box,
+            Block block,
+            int meta,
+            net.minecraft.world.IBlockAccess world,
+            github.thehighcruw.dimensium.shared.math.Vec3DInt at) {
+        capture(box, block, meta, 0xffffff, null);
+        int[] faces = batch.faces.get(box).clone();
+        for (int side = 0; side < 6; side++) {
+            try {
+                int id = sprite(block.getIcon(world, at.x(), at.y(), at.z(), side), 0xffffff);
+                if (id != 0) faces[side] = material(id);
+            } catch (RuntimeException | LinkageError unsupported) {
+                // Retain the metadata sprite when a neighbour was unloaded.
+            }
+        }
+        batch.faces.put(box, faces);
+    }
+
     void capture(TileVisuals.Box box, Block block, int meta, int color, PartAccess access) {
         if (block == null) return;
         long key = (long) Block.getIdFromBlock(block) << 32 | (meta & 0xffffffffL);
@@ -263,15 +282,29 @@ final class ObjTextures implements AutoCloseable {
         });
     }
 
+    // Distinct CTM and generated variants can share a resource name.
+    static String spriteKey(String atlas, IIcon icon) {
+        return atlas + ":"
+                + icon.getIconName()
+                + "@"
+                + icon.getMinU()
+                + ","
+                + icon.getMinV()
+                + ","
+                + icon.getMaxU()
+                + ","
+                + icon.getMaxV();
+    }
+
     int sprite(IIcon icon, int color) {
         if (icon == null || "missingno".equals(icon.getIconName())) return 0;
-        int id = sprites.computeIfAbsent("block:" + icon.getIconName(), k -> load(icon, "blocks"));
+        int id = sprites.computeIfAbsent(spriteKey("block", icon), k -> load(icon, "blocks"));
         return tint(id, color & 0xffffff);
     }
 
     int item(IIcon icon) {
         if (icon == null || "missingno".equals(icon.getIconName())) return 0;
-        return sprites.computeIfAbsent("item:" + icon.getIconName(), k -> load(icon, "items"));
+        return sprites.computeIfAbsent(spriteKey("item", icon), k -> load(icon, "items"));
     }
 
     private final Map<Long, Integer> translucent = new HashMap<>();
@@ -451,6 +484,7 @@ final class ObjTextures implements AutoCloseable {
                 var target = root.resolve("animate.py");
                 Files.copy(script, target);
                 Files.copy(target, root.resolve("import_selection.py"));
+                Files.copy(target, root.resolve("save_selection.py"));
             }
         }
         int id = 0;
@@ -464,6 +498,11 @@ final class ObjTextures implements AutoCloseable {
                 writeMaterial(mtl, id, key, key, false, false);
             var names = cursor.names.get(id);
             if (names != null) {
+                if (names.keySet().stream().anyMatch(SelectionExport.Cursor.Label::metallic))
+                    ImageIO.write(
+                            normalMap(image),
+                            "png",
+                            dir.resolve(key + "_normal.png").toFile());
                 for (var entry : names.entrySet())
                     writeMaterial(
                             mtl,
@@ -476,6 +515,30 @@ final class ObjTextures implements AutoCloseable {
         }
     }
 
+    private static double height(BufferedImage input, int x, int y) {
+        int p = input.getRGB(Math.floorMod(x, input.getWidth()), Math.floorMod(y, input.getHeight()));
+        return ((p >> 16 & 255) * .2126 + (p >> 8 & 255) * .7152 + (p & 255) * .0722) * (p >>> 24) / 65025;
+    }
+
+    // Wrap derivatives at the texture seam. Increasing image Y points down in the OBJ UV convention.
+    static BufferedImage normalMap(BufferedImage input) {
+        int w = input.getWidth(), h = input.getHeight();
+        var output = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) {
+                double nx = (height(input, x - 1, y) - height(input, x + 1, y)) * .5;
+                double ny = (height(input, x, y + 1) - height(input, x, y - 1)) * .5;
+                double scale = 127.5 / Math.sqrt(nx * nx + ny * ny + 1);
+                output.setRGB(
+                        x,
+                        y,
+                        ((int) Math.round(127.5 + nx * scale) << 16)
+                                | ((int) Math.round(127.5 + ny * scale) << 8)
+                                | (int) Math.round(127.5 + scale));
+            }
+        return output;
+    }
+
     static void surface(java.io.Writer mtl, boolean metallic, boolean glass) throws IOException {
         if (metallic) mtl.write("Pm 1\nPr 0.5\n");
         else if (glass) mtl.write("illum 7\nNi 1.5\nPr 0.05\n");
@@ -486,6 +549,7 @@ final class ObjTextures implements AutoCloseable {
         mtl.write("newmtl " + name + "\nKd 1 1 1\nmap_Kd textures/" + key + ".png\n");
         if (masks.contains(id)) mtl.write("map_d textures/" + key + "_opacity.png\n");
         surface(mtl, metallic, glass);
+        if (metallic) mtl.write("norm textures/" + key + "_normal.png\n");
         if (emissions.containsKey(id)) {
             float light = emissions.get(id) / 15f;
             mtl.write("Ke " + light + " " + light + " " + light + "\nmap_Ke textures/" + key + ".png\n");

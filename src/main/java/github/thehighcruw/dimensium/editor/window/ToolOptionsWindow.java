@@ -45,8 +45,8 @@ public class ToolOptionsWindow extends ToggleableWindow {
 
         ImGui.pushStyleVar(ImGuiStyleVar.WindowPadding, 8f * scale, 8f * scale);
         ImBoolean pOpen = new ImBoolean(true);
-        ImGui.begin(I18n.format("dimensium.ui.panel.tool_options"), pOpen);
-        captureBounds();
+        ImGui.begin(I18n.format("dimensium.ui.panel.tool_options"), pOpen, DetachedPanel.OPTIONS.flags());
+        if (DetachedPanel.OPTIONS.inMain()) captureBounds();
         if (!pOpen.get()) {
             setOpen(false);
             ImGui.end();

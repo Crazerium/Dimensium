@@ -20,7 +20,6 @@ import github.thehighcruw.dimensium.editor.window.imgui.ToggleableWindow;
 import github.thehighcruw.dimensium.editor.window.popup.SettingsModal;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import imgui.ImGui;
-import imgui.flag.ImGuiWindowFlags;
 import imgui.type.ImBoolean;
 
 @SideOnly(Side.CLIENT)
@@ -51,9 +50,9 @@ public class SelectionWindow extends ToggleableWindow {
         if (!open) return;
 
         ImBoolean pOpen = new ImBoolean(true);
-        boolean visible =
-                ImGui.begin(I18n.format("dimensium.ui.window.selection") + WINDOW_ID, pOpen, ImGuiWindowFlags.None);
-        captureBounds();
+        boolean visible = ImGui.begin(
+                I18n.format("dimensium.ui.window.selection") + WINDOW_ID, pOpen, DetachedPanel.SELECTION.flags());
+        if (DetachedPanel.SELECTION.inMain()) captureBounds();
 
         if (visible && pOpen.get()) {
             SelectionState sel = SelectionState.INSTANCE;

@@ -18,6 +18,78 @@ import org.junit.Test;
 public class ModelCoverageTest {
 
     @Test
+    public void wallAndCeilingLampsKeepSubPixelThicknessAndFaceWinding() {
+        for (int face = 0; face < 6; face++) {
+            var mesh = ExportFixtures.electricLight(face);
+            int[] sides = new int[6];
+            int axis = face < 2 ? 1 : face < 4 ? 2 : 0;
+            for (var tri : mesh.triangles()) {
+                sides[tri.side()]++;
+                for (int j = 0; j < 3; j++) {
+                    var p = tri.vertex(j);
+                    double[] xyz = {p.x(), p.y(), p.z()};
+                    for (int i = 0; i < 3; i++) {
+                        if (i == axis) assertEquals(.025, Math.abs(xyz[i] - ((face & 1) == 0 ? .025 : .975)), 1e-6);
+                        else assertEquals(.15, Math.abs(xyz[i] - .5), 1e-6);
+                    }
+                }
+            }
+            assertArrayEquals(new int[] {2, 2, 2, 2, 2, 2}, sides);
+        }
+    }
+
+    @Test
+    public void removesOverlappingSubTrianglesBeyondOldLimitAndKeepsUvs() {
+        var f = Triangle.of(new Vertex(0, 0, 0, 0, 1), new Vertex(1, 0, 0, 1, 1), new Vertex(0, 1, 0, 0, 0));
+        var cuts = new java.util.ArrayList<Triangle>();
+        for (int i = 0; i < 128; i++) {
+            double x = i / 256d, b = x + 1 / 256d;
+            var a = new Vertex(x, 0, 0);
+            var c = new Vertex(b, 1, 0);
+            cuts.add(Triangle.of(a, new Vertex(x, 1, 0), c));
+            cuts.add(Triangle.of(a, c, new Vertex(b, 0, 0)));
+        }
+        var masks = new ObjMeshCoverage();
+        masks.add(LittleMesh.surface(cuts));
+        var result = ObjMeshCoverage.clip(f, masks.occluder(f, null, 0), null);
+        assertNotNull(result);
+        double area = 0;
+        for (var t : result) {
+            assertEquals(f.side(), Triangle.of(t.a(), t.b(), t.c()).side());
+            area += ((t.b().x() - t.a().x()) * (t.c().y() - t.a().y())
+                            - (t.b().y() - t.a().y()) * (t.c().x() - t.a().x()))
+                    * .5;
+            for (int i = 0; i < 3; i++) {
+                var p = t.vertex(i);
+                assertTrue(p.x() >= .5);
+                assertEquals(p.x(), p.textureU(), 1e-9);
+                assertEquals(1 - p.y(), p.textureV(), 1e-9);
+            }
+        }
+        assertEquals(.125, area, 1e-9);
+    }
+
+    @Test
+    public void trimsNativeQuadsWithoutLosingAtlasCoordinates() {
+        var batch = new ObjBatch();
+        var near = new ObjSubfaces[6];
+        near[5] = ObjSubfaces.occupancy(
+                Collections.singletonList(new TileVisuals.Box(0, 0, 0, 4, 8, 16, "x", 0, 0)), b -> true);
+        batch.polygons.add(new ObjBatch.Polygon(
+                "blocks", 3, new float[] {1, 0, 0, 0, 0, 1, 1, 0, 1, 0, 1, 1, 1, 1, 1, 1, 0, 1, 0, 1}));
+        ObjSubfaces.cutNative(batch, 0, new github.thehighcruw.dimensium.shared.math.Vec3DInt(0, 0, 0), near);
+        assertFalse(batch.polygons.isEmpty());
+        for (var p : batch.polygons) {
+            assertEquals(3, p.texture);
+            for (int i = 0; i < p.data.length; i += 5) {
+                assertTrue(p.data[i + 1] >= .5f);
+                assertEquals(p.data[i + 1], p.data[i + 3], 0);
+                assertEquals(p.data[i + 2], p.data[i + 4], 0);
+            }
+        }
+    }
+
+    @Test
     public void opposingDiagonalAndUvDoNotMatterButAHoleOrTheSameSheetDoes() {
         var a = new Vertex(0, 0, 0);
         var b = new Vertex(1, 0, 0);
@@ -95,6 +167,7 @@ public class ModelCoverageTest {
 
     @Test
     public void smartCableChannelLightAndControllerMask() throws Exception {
+        assertEquals(15, ObjLayers.emission("appliedenergistics2:parts/cable/MECableSmart12", 0xf000f0, 0));
         assertEquals(15, ObjLayers.emission("appliedenergistics2:MECableSmart12", 0xf000f0, 0));
         assertEquals(14, ObjLayers.emission("appliedenergistics2:BlockControllerLights", 0xe000e0, 0));
         assertEquals(0, ObjLayers.emission("appliedenergistics2:BlockController", 0xf000f0, 0));

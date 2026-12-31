@@ -110,8 +110,8 @@ public class ToolWindow extends ToggleableWindow {
 
         ImGui.pushStyleVar(ImGuiStyleVar.WindowPadding, 8f * scale, 8f * scale);
         ImBoolean pOpen = new ImBoolean(true);
-        ImGui.begin(I18n.format("dimensium.ui.panel.tools"), pOpen);
-        captureBounds();
+        ImGui.begin(I18n.format("dimensium.ui.panel.tools"), pOpen, DetachedPanel.TOOLS.flags());
+        if (DetachedPanel.TOOLS.inMain()) captureBounds();
         if (!pOpen.get()) {
             setOpen(false);
             ImGui.end();
@@ -145,6 +145,10 @@ public class ToolWindow extends ToggleableWindow {
             }
             if (ImGui.isItemHovered()) hovered = tool;
             if (ImGui.isItemClicked(1)) SettingsModal.INSTANCE.bindTool(tool);
+        }
+        if (ReelSupport.AVAILABLE) {
+            if (GRID_TOOLS.length % cols != 0) ImGui.sameLine(0f, gap);
+            ReelPanel.toolButton(iconSize);
         }
         renderToolTooltip(DimensiumEditorMode.INSTANCE.isInputSuspended() ? null : hovered);
     }

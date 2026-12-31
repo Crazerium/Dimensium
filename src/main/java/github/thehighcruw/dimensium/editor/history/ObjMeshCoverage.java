@@ -9,7 +9,9 @@ import github.thehighcruw.dimensium.editor.history.LittleMesh.Triangle;
 import github.thehighcruw.dimensium.editor.history.LittleMesh.Vertex;
 import java.awt.geom.Area;
 import java.awt.geom.Path2D;
+import java.awt.geom.PathIterator;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -24,9 +26,10 @@ final class ObjMeshCoverage {
     private record Face(Triangle face, LittleMesh source) {}
 
     private final Map<Plane, List<Face>> planes = new HashMap<>();
-    private static final int MAX_CANDIDATES = 64;
+    private final Map<Plane, Area> merged = new HashMap<>();
 
     void add(LittleMesh mesh) {
+        merged.clear();
         for (var face : mesh.triangles()) {
             var key = plane(face, false);
             if (key != null) planes.computeIfAbsent(key, k -> new ArrayList<>()).add(new Face(face, mesh));
@@ -71,17 +74,127 @@ final class ObjMeshCoverage {
         return new Area(path);
     }
 
+    private static Area union(List<Face> faces, int lo, int hi) {
+        if (hi - lo == 1) return area(faces.get(lo).face());
+        int mid = (lo + hi) >>> 1;
+        var result = union(faces, lo, mid);
+        result.add(union(faces, mid, hi));
+        return result;
+    }
+
+    // The neighbour's origin is one block away along the normal. Its other two coordinates coincide.
+    Area occluder(Triangle face, LittleMesh source, int offset) {
+        var key = plane(face, true);
+        if (key == null) return null;
+        if (offset != 0) key = new Plane(key.side(), key.u(), key.v(), key.depth() + quantize(offset));
+        var candidates = planes.get(key);
+        if (candidates == null) return null;
+        if (source == null || candidates.stream().noneMatch(f -> f.source() == source))
+            return merged.computeIfAbsent(key, k -> union(candidates, 0, candidates.size()));
+        var other = new ArrayList<Face>();
+        for (var f : candidates) if (f.source() != source) other.add(f);
+        return other.isEmpty() ? null : union(other, 0, other.size());
+    }
+
     boolean covers(Triangle face, LittleMesh source) {
-        var candidates = planes.get(plane(face, true));
-        if (candidates == null || candidates.size() > MAX_CANDIDATES) return false;
-        Area left = null;
-        for (var candidate : candidates) {
-            // A two-sided sheet is visible from both sides.
-            if (candidate.source() == source) continue;
-            if (left == null) left = area(face);
-            left.subtract(area(candidate.face()));
-            if (left.isEmpty()) return true;
+        var mask = occluder(face, source, 0);
+        if (mask == null) return false;
+        var remaining = area(face);
+        remaining.subtract(mask);
+        return remaining.isEmpty();
+    }
+
+    @Desugar
+    private record Edge(double x, double y, double endX, double endY) {
+
+        double at(double t) {
+            return y + (endY - y) * ((t - x) / (endX - x));
         }
-        return false;
+    }
+
+    // Interpolate the original UVs, including explicit UVs from a projected or rotated model.
+    private static Vertex lift(Triangle f, double u, double v) {
+        int z = axis(f.side()), x = (z + 1) % 3, y = (z + 2) % 3;
+        var a = f.a();
+        var b = f.b();
+        var c = f.c();
+        double px = value(a, x),
+                py = value(a, y),
+                bx = value(b, x) - px,
+                by = value(b, y) - py,
+                cx = value(c, x) - px,
+                cy = value(c, y) - py;
+        double det = bx * cy - by * cx;
+        double s = ((u - px) * cy - (v - py) * cx) / det, t = ((v - py) * bx - (u - px) * by) / det, r = 1 - s - t;
+        int side = f.side();
+        return new Vertex(
+                r * a.x() + s * b.x() + t * c.x(),
+                r * a.y() + s * b.y() + t * c.y(),
+                r * a.z() + s * b.z() + t * c.z(),
+                r * a.u(side) + s * b.u(side) + t * c.u(side),
+                r * a.v(side) + s * b.v(side) + t * c.v(side));
+    }
+
+    private static void emit(List<Triangle> out, int side, Vertex a, Vertex b, Vertex c) {
+        var face = Triangle.of(a, b, c);
+        if (face != null) out.add((side & 1) == 0 ? new Triangle(a, c, b, side) : new Triangle(a, b, c, side));
+    }
+
+    // Decompose the remaining region into trapezoids. Even/odd edge pairs also handle holes.
+    // null indicates an untouched face. An empty list indicates full occlusion.
+    static List<Triangle> clip(Triangle face, Area first, Area second) {
+        if (first == null && second == null) return null;
+        var original = area(face);
+        var left = (Area) original.clone();
+        if (first != null) left.subtract(first);
+        if (second != null) left.subtract(second);
+        if (left.isEmpty()) return java.util.Collections.emptyList();
+        if (left.equals(original)) return null;
+        var edges = new ArrayList<Edge>();
+        var cuts = new java.util.TreeSet<Double>();
+        double[] p = new double[6];
+        double x = 0, y = 0, startX = 0, startY = 0;
+        for (var it = left.getPathIterator(null); !it.isDone(); it.next()) {
+            int kind = it.currentSegment(p);
+            if (kind == PathIterator.SEG_CLOSE) {
+                p[0] = startX;
+                p[1] = startY;
+            } else if (kind == PathIterator.SEG_MOVETO) {
+                startX = p[0];
+                startY = p[1];
+            }
+            if (kind != PathIterator.SEG_MOVETO && x != p[0]) {
+                edges.add(x < p[0] ? new Edge(x, y, p[0], p[1]) : new Edge(p[0], p[1], x, y));
+            }
+            x = p[0];
+            y = p[1];
+            cuts.add(x);
+        }
+        edges.sort(Comparator.comparingDouble(Edge::x));
+        var active = new ArrayList<Edge>();
+        var result = new ArrayList<Triangle>();
+        int index = 0;
+        double lo = cuts.first();
+        for (double hi : cuts) {
+            if (hi <= lo) continue;
+            double mid = (hi + lo) * .5;
+            while (index < edges.size() && edges.get(index).x() <= lo) active.add(edges.get(index++));
+            active.removeIf(e -> e.endX() < hi);
+            active.sort(Comparator.comparingDouble(e -> e.at(mid)));
+            if ((active.size() & 1) != 0) return null;
+            for (int j = 0; j < active.size(); j += 2) {
+                var a = active.get(j);
+                var b = active.get(j + 1);
+                var p0 = lift(face, lo, a.at(lo));
+                var p1 = lift(face, hi, a.at(hi));
+                var p2 = lift(face, hi, b.at(hi));
+                var p3 = lift(face, lo, b.at(lo));
+                emit(result, face.side(), p0, p1, p2);
+                emit(result, face.side(), p0, p2, p3);
+                if (result.size() > 16384) return null;
+            }
+            lo = hi;
+        }
+        return result;
     }
 }

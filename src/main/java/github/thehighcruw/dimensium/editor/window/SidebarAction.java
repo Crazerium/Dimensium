@@ -288,7 +288,7 @@ public enum SidebarAction {
         if (sent) closeDialog();
     }
 
-    private boolean chainable() {
+    boolean chainable() {
         return switch (this) {
             case STACK,
                     EXTEND,
@@ -305,7 +305,9 @@ public enum SidebarAction {
                     TYPE_REPLACE,
                     AUTOSHADE,
                     COLOUR,
-                    ANALYZE -> true;
+                    ANALYZE,
+                    CLEAR -> true;
+            case NEAREST, DRAIN, GRAVITY, UPDATES, HOLLOW, GAPS -> DimensiumConfig.chainBlockOperators;
             default -> false;
         };
     }
@@ -325,47 +327,53 @@ public enum SidebarAction {
         SidebarAction current = stack.active()
                 ? (stack.expanding() ? EXTEND : STACK)
                 : move.active && !move.autoEdit ? MOVE : soleDialog();
-        if (current != null && current.changesWorld() && !DimensiumConfig.chainBlockOperators) return false;
         if (current == null || current.key == key && current.mods == mods) return false;
-        for (var action : values()) {
-            if (action.key != key || action.mods != mods || !action.chainable() || !action.shortcutEnabled()) continue;
-            var editor = DimensiumEditorMode.INSTANCE;
-            Tool selected = editor.getSelectedTool();
-            Runnable open = () -> {
-                if (editor.isActive()
-                        && editor.getSelectedTool() == selected
-                        && !EditorWork.active()
-                        && action.available()) action.run();
-            };
-            if (stack.active()) {
-                if (stack.dragging() || stack.typing() || !stack.validInput()) return true;
-                if (stack.count() > 0) stack.confirm(open);
-                else {
-                    stack.cancel();
-                    open.run();
-                }
-            } else if (current == MOVE) {
-                if (!move.isAnyGizmoDragging()) {
-                    github.thehighcruw.dimensium.editor.overlay.GuiDimensiumOverlay.confirmMoveSelection();
-                    if (!move.active) open.run();
-                }
-            } else if (current.changesWorld()) {
-                current.submitAndSwitch(open);
-            } else if (current == ANALYZE) {
-                current.closeDialog();
-                open.run();
-            } else if (current == FILTER) {
-                if (FilterSelectionWindow.INSTANCE.applyFilter()) open.run();
-            } else {
-                AbstractSelectionOpWindow window =
-                        current == DISTORT ? DistortSelectionWindow.INSTANCE : SmoothSelectionWindow.INSTANCE;
-                window.applyOp(SelectionState.INSTANCE);
-                window.close();
-                EditorWork.afterSuccess(open);
-            }
-            return true;
+        if (current.changesWorld() && !DimensiumConfig.chainBlockOperators) return false;
+        for (var window : DIALOGS) if (window != current && window.dialog().isOpen()) return false;
+        SidebarAction next = null;
+        for (var item : values()) {
+            if (item.key != key || item.mods != mods || !item.shortcutEnabled()) continue;
+            if (next != null || !item.chainable()) return false;
+            next = item;
         }
-        return false;
+        var editor = DimensiumEditorMode.INSTANCE;
+        Tool selected = editor.getSelectedTool();
+        Tool tool = KeyHandler.toolForKey(key, mods);
+        if (tool != null && (next != null || tool == selected || KeyHandler.reservedMotion(key, mods))) return false;
+        if (next == null && tool == null) return false;
+        final SidebarAction action = next;
+        Runnable open = () -> {
+            if (!editor.isActive() || editor.getSelectedTool() != selected || EditorWork.active()) return;
+            if (action == null) editor.selectTool(tool);
+            else if (action.available()) action.run();
+        };
+        if (stack.active()) {
+            if (stack.dragging() || stack.typing() || !stack.validInput()) return true;
+            if (stack.count() > 0) stack.confirm(open);
+            else {
+                stack.cancel();
+                open.run();
+            }
+        } else if (current == MOVE) {
+            if (!move.isAnyGizmoDragging()) {
+                github.thehighcruw.dimensium.editor.overlay.GuiDimensiumOverlay.confirmMoveSelection();
+                if (!move.active) open.run();
+            }
+        } else if (current.changesWorld()) {
+            current.submitAndSwitch(open);
+        } else if (current == ANALYZE) {
+            current.closeDialog();
+            open.run();
+        } else if (current == FILTER) {
+            if (FilterSelectionWindow.INSTANCE.applyFilter()) open.run();
+        } else {
+            AbstractSelectionOpWindow window =
+                    current == DISTORT ? DistortSelectionWindow.INSTANCE : SmoothSelectionWindow.INSTANCE;
+            window.applyOp(SelectionState.INSTANCE);
+            window.close();
+            EditorWork.afterSuccess(open);
+        }
+        return true;
     }
 
     public static boolean dispatch(int key, int mods, boolean repeat) {

@@ -14,6 +14,30 @@ import org.junit.Test;
 
 public class NetworkMachineTest {
 
+    @Test
+    public void generatorFailureReportsOnlyTheFirstBlockingCondition() {
+        assertEquals("limit", DebugGenerator.reason(true, false, false, false));
+        assertEquals("trust", DebugGenerator.reason(false, false, true, true));
+        assertEquals("trust", DebugGenerator.reason(false, true, false, true));
+        assertEquals("allow", DebugGenerator.reason(false, true, true, false));
+        assertEquals("rejected", DebugGenerator.reason(false, true, true, true));
+    }
+
+    @Test
+    public void debugGeneratorTrustIsScopedToOneMachineId() {
+        String key = "gregtech:gt.blockmachines@15498", other = "gregtech:gt.blockmachines@15497";
+        var list = DebugGenerator.toggle(other, key);
+        assertEquals(other + "," + key, list);
+        assertEquals(other, DebugGenerator.toggle(list, key));
+        var expected = new net.minecraft.nbt.NBTTagCompound();
+        expected.setInteger("eVoltage", 256);
+        var readback = (net.minecraft.nbt.NBTTagCompound) expected.copy();
+        assertTrue(DebugGenerator.retained(expected, readback));
+        readback.setInteger("eVoltage", 128);
+        assertFalse(DebugGenerator.retained(expected, readback));
+        assertFalse(DebugGenerator.settings(expected));
+    }
+
     private static final String GT = MachineSnapshot.GT;
     private static final String MULTI = GT + "#MULTI:example.Controller";
     private static final String MASTER = GT + "#MASTER:example.Bus";

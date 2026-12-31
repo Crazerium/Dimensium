@@ -164,7 +164,9 @@ final class ObjBlockRenderer {
                 // Some ISBRHs return false after drawing their sub-parts.
                 if (quads.isEmpty() || quads.size() > 8192) return false;
                 boolean hasTexture = false;
+                boolean floor = block.getClass().getName().equals("modernmarkings.blocks.MarkingFloor");
                 for (var q : quads) {
+                    if (floor && q.getY(0) == 0 && q.getY(1) == 0 && q.getY(2) == 0 && q.getY(3) == 0) continue;
                     if (hidden != 0) {
                         int shared = hidden;
                         for (int i = 0; i < 4 && shared != 0; i++)

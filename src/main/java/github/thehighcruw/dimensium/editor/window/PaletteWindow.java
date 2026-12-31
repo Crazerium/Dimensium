@@ -26,7 +26,6 @@ import github.thehighcruw.dimensium.editor.window.popup.PaletteBrowser;
 import imgui.ImGui;
 import imgui.flag.ImGuiCond;
 import imgui.flag.ImGuiDragDropFlags;
-import imgui.flag.ImGuiWindowFlags;
 import imgui.type.ImBoolean;
 import java.util.List;
 import net.minecraft.client.Minecraft;
@@ -63,10 +62,12 @@ public class PaletteWindow extends ToggleableWindow {
 
         ImBoolean openBool = new ImBoolean(open);
         boolean visible = ImGui.begin(
-                I18n.format("dimensium.palette.window.title") + "###palette_window", openBool, ImGuiWindowFlags.None);
+                I18n.format("dimensium.palette.window.title") + "###palette_window",
+                openBool,
+                DetachedPanel.PALETTE.flags());
         if (!openBool.get()) setOpen(false);
         else open = true;
-        captureBounds();
+        if (DetachedPanel.PALETTE.inMain()) captureBounds();
         if (!visible || !openBool.get() || skipFirstFrame) {
             skipFirstFrame = false;
             ImGui.end();

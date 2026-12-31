@@ -138,9 +138,45 @@ final class ExportFixtures {
                 -1);
     }
 
+    // ElectricLight is only .05 blocks thick. Rounding both bounds to whole
+    // sixteenths distorts the profile, especially for lamps mounted on walls.
+    static LittleMesh electricLight(int mount) {
+        if (mount < 0 || mount > 5) throw new IllegalArgumentException("Unknown lamp mount");
+        int axis = mount < 2 ? 1 : mount < 4 ? 2 : 0;
+        double[] low = {.35, .35, .35}, high = {.65, .65, .65};
+        low[axis] = (mount & 1) == 0 ? 0 : .95;
+        high[axis] = (mount & 1) == 0 ? .05 : 1;
+        var faces = new java.util.ArrayList<LittleMesh.Triangle>(12);
+        for (int side = 0; side < 6; side++) {
+            int normal = side < 2 ? 1 : side < 4 ? 2 : 0;
+            int u = (normal + 1) % 3, v = (normal + 2) % 3;
+            var corners = new LittleMesh.Vertex[4];
+            for (int i = 0; i < 4; i++) {
+                var point = low.clone();
+                if ((side & 1) != 0) point[normal] = high[normal];
+                if ((i & 1) != 0) point[u] = high[u];
+                if ((i & 2) != 0) point[v] = high[v];
+                corners[i] = new LittleMesh.Vertex(point[0], point[1], point[2], i & 1, 1 - (i >> 1));
+            }
+            int a = (side & 1) == 0 ? 2 : 1;
+            faces.add(LittleMesh.Triangle.of(corners[0], corners[a], corners[3]));
+            faces.add(LittleMesh.Triangle.of(corners[0], corners[3], corners[3 - a]));
+        }
+        return LittleMesh.surface(faces);
+    }
+
     static TileVisuals.Visual describe(TileEntity tile) {
         String type = tile.getClass().getName();
         try {
+            if (LampFixture.ELECTRIC.equals(type)) {
+                var mount =
+                        (ForgeDirection) tile.getClass().getMethod("getFace").invoke(tile);
+                if (mount == null || mount == ForgeDirection.UNKNOWN) return null;
+                String name = Block.blockRegistry.getNameForObject(tile.getBlockType());
+                var part = new TileVisuals.Box(
+                        0, 0, 0, 16, 16, 16, name, tile.getBlockMetadata(), -1, electricLight(mount.ordinal()));
+                return new TileVisuals.Visual(name, java.util.Collections.singletonList(part), null);
+            }
             if (type.equals("net.malisis.doors.trapdoor.tileentity.TrapDoorTileEntity")) {
                 Class<?> door = Class.forName("net.malisis.doors.door.tileentity.DoorTileEntity");
                 Class<?> mode = Class.forName("net.malisis.core.block.BoundingBoxType");

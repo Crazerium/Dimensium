@@ -24,7 +24,6 @@ import github.thehighcruw.dimensium.editor.window.popup.SettingsModal;
 import github.thehighcruw.dimensium.editor.window.viewport.world.ClipboardRenderer;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import imgui.ImGui;
-import imgui.flag.ImGuiWindowFlags;
 import imgui.type.ImBoolean;
 import net.minecraft.client.Minecraft;
 
@@ -104,9 +103,9 @@ public class ClipboardWindow extends ToggleableWindow {
         if (!open) return;
 
         ImBoolean pOpen = new ImBoolean(true);
-        boolean visible =
-                ImGui.begin(I18n.format("dimensium.ui.window.clipboard") + WINDOW_ID, pOpen, ImGuiWindowFlags.None);
-        captureBounds();
+        boolean visible = ImGui.begin(
+                I18n.format("dimensium.ui.window.clipboard") + WINDOW_ID, pOpen, DetachedPanel.CLIPBOARD.flags());
+        if (DetachedPanel.CLIPBOARD.inMain()) captureBounds();
 
         if (visible && pOpen.get()) {
             SelectionState sel = SelectionState.INSTANCE;

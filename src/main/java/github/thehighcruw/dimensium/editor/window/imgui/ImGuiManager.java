@@ -263,6 +263,10 @@ public final class ImGuiManager {
         pendingKeyEvents.add(new int[] {key, down ? 1 : 0});
     }
 
+    public static int panelKey(int key) {
+        return LwjglKeyMap.toImGui(key);
+    }
+
     private int lwjglToImGui(int key) {
         return LwjglKeyMap.toImGui(key);
     }
@@ -325,7 +329,18 @@ public final class ImGuiManager {
         trackedLSuper = trackedRSuper = false;
     }
 
+    private int styleRevision;
+
+    public int styleRevision() {
+        return styleRevision;
+    }
+
     private void applyStyle() {
+        styleRevision++;
+        applyPanelStyle();
+    }
+
+    public void applyPanelStyle() {
         ImGui.styleColorsDark();
         ImGuiStyle style = getStyle();
 

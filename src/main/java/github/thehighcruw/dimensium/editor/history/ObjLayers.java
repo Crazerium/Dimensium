@@ -30,6 +30,7 @@ final class ObjLayers {
     static int emission(String sprite, int packed, int fallback) {
         if (sprite == null) return fallback;
         String name = sprite.substring(sprite.indexOf(':') + 1).toLowerCase(java.util.Locale.ROOT);
+        name = name.substring(name.lastIndexOf('/') + 1);
         if (name.startsWith("mecablesmart") || name.startsWith("mecabledense")) return packed == 0xf000f0 ? 15 : 0;
         if (name.contains("controller")
                 && (name.contains("light") || name.contains("conflict") || name.contains("powered")))

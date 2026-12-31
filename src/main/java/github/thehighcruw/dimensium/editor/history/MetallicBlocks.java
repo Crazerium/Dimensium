@@ -60,7 +60,15 @@ public final class MetallicBlocks {
         if (id.startsWith("chisel:")) {
             String key = id.substring(7).replace("_", "");
             return switch (key) {
-                case "technical3",
+                case "technical",
+                        "technical3",
+                        "industrial",
+                        "industrialtechnical",
+                        "technicalblock",
+                        "aluminiumblock",
+                        "brassblock",
+                        "zincblock",
+                        "chromeblock",
                         "hexlargeplating",
                         "hexplating",
                         "futura",
@@ -94,12 +102,20 @@ public final class MetallicBlocks {
                 default -> key.contains("bars") || key.contains("steel") || key.startsWith("iron");
             };
         }
-        return id.equals("minecraft:iron_block")
+        return id.equals("minecraft:gold_block")
+                || id.equals("minecraft:diamond_block")
+                || id.equals("minecraft:emerald_block")
+                || id.equals("minecraft:iron_block")
                 || id.equals("minecraft:iron_bars")
                 || id.startsWith("opencomputers:")
                 || id.startsWith("opensecurity:")
                 || id.startsWith("gregtech:gt.blockcasings")
                 || id.startsWith("gregtech:gt.blockframes")
+                || (id.startsWith("miscutils:")
+                                || id.startsWith("tectech:")
+                                || id.startsWith("bartworks:")
+                                || id.startsWith("gregtech:"))
+                        && (id.contains("casing") || id.contains("framebox") || id.contains("heating_coil"))
                 || id.contains("catwalk")
                 || coilId(id);
     }
@@ -120,6 +136,10 @@ public final class MetallicBlocks {
                 block.getSubBlocks(item, block.getCreativeTabToDisplayOn(), variants);
             } catch (RuntimeException | LinkageError unavailable) {
                 // Keep base metadata for blocks that depend on a missing creative tab.
+            }
+            if (id.equalsIgnoreCase("chisel:laboratory")) {
+                entries.add(id + ":11");
+                entries.add(id + ":12");
             }
             if (variants.isEmpty() && all) entries.add(id + ":0");
             for (var stack : variants)

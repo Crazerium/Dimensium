@@ -28,7 +28,6 @@ import github.thehighcruw.dimensium.shared.BlockSender;
 import imgui.ImGui;
 import imgui.flag.ImGuiCol;
 import imgui.flag.ImGuiCond;
-import imgui.flag.ImGuiWindowFlags;
 import imgui.type.ImBoolean;
 import java.util.List;
 
@@ -64,10 +63,11 @@ public class HistoryWindow extends ToggleableWindow {
         ImGui.setNextWindowSize(400f * scale, 500f * scale, ImGuiCond.FirstUseEver);
 
         ImBoolean openBool = new ImBoolean(open);
-        boolean visible = ImGui.begin(I18n.format("dimensium.ui.window.history"), openBool, ImGuiWindowFlags.None);
+        boolean visible =
+                ImGui.begin(I18n.format("dimensium.ui.window.history"), openBool, DetachedPanel.HISTORY.flags());
         if (!openBool.get()) setOpen(false);
         else open = true;
-        captureBounds();
+        if (DetachedPanel.HISTORY.inMain()) captureBounds();
         if (!visible || !openBool.get() || skipFirstFrame) {
             skipFirstFrame = false;
             ImGui.end();

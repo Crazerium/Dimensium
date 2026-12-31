@@ -10,6 +10,7 @@ import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.gui.GuiTextField;
 import org.lwjgl.input.Keyboard;
+import org.lwjgl.opengl.GL11;
 
 final class ReelTimeline extends GuiScreen {
 
@@ -24,6 +25,7 @@ final class ReelTimeline extends GuiScreen {
     private String message = "";
     private float yaw = 38, pitch = 25, zoom = 1, panX, panY;
     private int mx, prevX, prevY;
+    private final ReelCamera camera = new ReelCamera();
     private boolean onStrip, selecting;
     private final ReelMotion motion = new ReelMotion();
 
@@ -85,6 +87,14 @@ final class ReelTimeline extends GuiScreen {
         if (motion.active() || (!name.isFocused() && !ticks.isFocused() && !isCtrlKeyDown())) {
             try {
                 if (onStrip && motion.timeKey(session, code, mark, mx, width / 2 - 145, 290)) return;
+                if (!motion.active() && code == Keyboard.KEY_F) {
+                    if (!Keyboard.isRepeatEvent()) {
+                        camera.active = !camera.active;
+                        camera.home(session, yaw, pitch);
+                    }
+                    return;
+                }
+                if (camera.active && !motion.active() && !onStrip && code == Keyboard.KEY_S) return;
                 if (motion.key(session, code, mx)) {
                     ticks.setText(duration());
                     return;
@@ -99,6 +109,7 @@ final class ReelTimeline extends GuiScreen {
                     zoom = 1;
                     yaw = 38;
                     pitch = 25;
+                    camera.home(session, yaw, pitch);
                     return;
                 }
             } catch (IOException e) {
@@ -220,7 +231,7 @@ final class ReelTimeline extends GuiScreen {
             return;
         }
         try {
-            session.save(name.getText());
+            name.setText(session.saveCopy(name.getText()));
             message = "Saved in blockreels";
         } catch (IOException e) {
             message = "Choose a new name and check the folder";
@@ -271,7 +282,8 @@ final class ReelTimeline extends GuiScreen {
         super.handleMouseInput();
         int delta = org.lwjgl.input.Mouse.getEventDWheel();
         if (delta != 0 && !motion.active()) {
-            if (prevY < height - 187) zoom = Math.max(.1f, Math.min(12, zoom * (delta > 0 ? 1.15f : 1 / 1.15f)));
+            if (camera.active && prevY < height - 187) camera.move(yaw, pitch, 0, 0, Math.signum(delta));
+            else if (prevY < height - 187) zoom = Math.max(.1f, Math.min(12, zoom * (delta > 0 ? 1.15f : 1 / 1.15f)));
             else {
                 session.seek(session.tick() + Integer.signum(delta));
                 ticks.setText(duration());
@@ -285,8 +297,11 @@ final class ReelTimeline extends GuiScreen {
         int space = height - 187;
         if (space < 24) return;
         motion.update(mx);
-        if (my < space && !motion.active() && org.lwjgl.input.Mouse.isButtonDown(2)) {
-            if (isShiftKeyDown()) {
+        if (onStrip && !motion.active() && org.lwjgl.input.Mouse.isButtonDown(2)) {
+            session.seek(session.tick() - (int) ((long) (mx - prevX) * session.duration() / 290));
+            ticks.setText(duration());
+        } else if (my < space && !motion.active() && org.lwjgl.input.Mouse.isButtonDown(2)) {
+            if (isShiftKeyDown() && !camera.active) {
                 panX += mx - prevX;
                 panY += my - prevY;
             } else {
@@ -299,28 +314,44 @@ final class ReelTimeline extends GuiScreen {
         var gl = session.model();
         var data = gl.reel;
         double unit = (space - 6) / Math.sqrt(data.w * data.w + data.h * data.h + data.d * data.d);
-        org.lwjgl.opengl.GL11.glPushAttrib(org.lwjgl.opengl.GL11.GL_ALL_ATTRIB_BITS);
-        org.lwjgl.opengl.GL11.glPushMatrix();
+        GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
+        GL11.glMatrixMode(GL11.GL_PROJECTION);
+        GL11.glPushMatrix();
+        GL11.glMatrixMode(GL11.GL_MODELVIEW);
+        GL11.glPushMatrix();
         try {
-            org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_VIEWPORT, viewport);
+            GL11.glGetInteger(GL11.GL_VIEWPORT, viewport);
             int cut = (int) Math.ceil(viewport.get(3) * 187.0 / height);
-            org.lwjgl.opengl.GL11.glEnable(org.lwjgl.opengl.GL11.GL_SCISSOR_TEST);
-            org.lwjgl.opengl.GL11.glScissor(
-                    viewport.get(0), viewport.get(1) + cut, viewport.get(2), viewport.get(3) - cut);
+            GL11.glEnable(GL11.GL_SCISSOR_TEST);
+            GL11.glScissor(viewport.get(0), viewport.get(1) + cut, viewport.get(2), viewport.get(3) - cut);
             mc.getTextureManager().bindTexture(net.minecraft.client.renderer.texture.TextureMap.locationBlocksTexture);
-            org.lwjgl.opengl.GL11.glEnable(org.lwjgl.opengl.GL11.GL_DEPTH_TEST);
-            org.lwjgl.opengl.GL11.glDisable(org.lwjgl.opengl.GL11.GL_LIGHTING);
-            org.lwjgl.opengl.GL11.glColor4f(1, 1, 1, 1);
-            org.lwjgl.opengl.GL11.glTranslated(width * .5 + panX, space * .5 + panY, 100);
-            org.lwjgl.opengl.GL11.glScaled(unit * zoom, -unit * zoom, unit * .1);
-            org.lwjgl.opengl.GL11.glRotatef(pitch, 1, 0, 0);
-            org.lwjgl.opengl.GL11.glRotatef(yaw, 0, 1, 0);
+            GL11.glEnable(GL11.GL_DEPTH_TEST);
+            GL11.glDisable(GL11.GL_LIGHTING);
+            GL11.glColor4f(1, 1, 1, 1);
+            if (camera.active)
+                camera.view(
+                        viewport,
+                        Math.max(1, viewport.get(3) - cut),
+                        yaw,
+                        pitch,
+                        my < space && !motion.active() && !ticks.isFocused() && !name.isFocused(),
+                        isCtrlKeyDown());
+            else {
+                GL11.glTranslated(width * .5 + panX, space * .5 + panY, 100);
+                GL11.glScaled(unit * zoom, -unit * zoom, unit * .1);
+                GL11.glRotatef(pitch, 1, 0, 0);
+                GL11.glRotatef(yaw, 0, 1, 0);
+            }
             ReelMotion.apply(motion.value(session));
-            org.lwjgl.opengl.GL11.glTranslated(0, -data.h * .5, 0);
+            GL11.glTranslated(0, -data.h * .5, 0);
             thumbnails.draw(gl, data.frames.get(session.visibleFrame()));
         } finally {
-            org.lwjgl.opengl.GL11.glPopMatrix();
-            org.lwjgl.opengl.GL11.glPopAttrib();
+            GL11.glMatrixMode(GL11.GL_MODELVIEW);
+            GL11.glPopMatrix();
+            GL11.glMatrixMode(GL11.GL_PROJECTION);
+            GL11.glPopMatrix();
+            GL11.glMatrixMode(GL11.GL_MODELVIEW);
+            GL11.glPopAttrib();
         }
     }
 
@@ -342,7 +373,9 @@ final class ReelTimeline extends GuiScreen {
                             ? motion.label() + (motion.timing() ? "" : "   Enter / Esc")
                             : onStrip
                                     ? "G Move keys   S Scale time   Drag to select"
-                                    : "G Move   R Rotate   S Scale   I Key   Home Reset view",
+                                    : camera.active
+                                            ? "F Orbit   WASD   Space/C   Ctrl Fast   Home"
+                                            : "G Move   R Rotate   S Scale   I Key   F Fly",
                     width / 2,
                     5,
                     0xffcf76);

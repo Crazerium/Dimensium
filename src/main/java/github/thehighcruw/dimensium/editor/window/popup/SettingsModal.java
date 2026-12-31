@@ -13,6 +13,7 @@ import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.DimensiumEditorMode;
 import github.thehighcruw.dimensium.editor.handler.InputState;
 import github.thehighcruw.dimensium.editor.history.ClientEditHistory;
+import github.thehighcruw.dimensium.editor.history.DebugGenerator;
 import github.thehighcruw.dimensium.editor.history.MetallicBlocks;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.overlay.LayoutPresetRegistry;
@@ -763,6 +764,8 @@ public class SettingsModal {
     }
 
     private java.util.Set<String> pickingMetals;
+    private String debugGenerator;
+    private boolean generatorChecked;
 
     private void renderMetallicBlocks() {
         if (!ImGui.treeNode(I18n.format("dimensium.settings.metallic"))) return;
@@ -1312,6 +1315,21 @@ public class SettingsModal {
                 saveConfig();
             }
             help("trustedTileNbt");
+            if (!generatorChecked) {
+                debugGenerator = DebugGenerator.entry();
+                generatorChecked = true;
+            }
+            if (debugGenerator != null) {
+                if (DimensiumConfig.trustedTileNbt
+                        && net.minecraft.client.Minecraft.getMinecraft().isSingleplayer()
+                        && ImGui.checkbox(
+                                I18n.format("dimensium.settings.debugGenerator"),
+                                DebugGenerator.enabled(debugGenerator))) {
+                    DebugGenerator.toggle(debugGenerator);
+                    saveConfig();
+                }
+                ImGui.textWrapped(I18n.format("dimensium.settings.debugHelp", debugGenerator));
+            }
         }
         if (toolSection(
                 "dimensium.mirror.origin",

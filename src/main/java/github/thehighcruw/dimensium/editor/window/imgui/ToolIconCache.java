@@ -53,7 +53,7 @@ public final class ToolIconCache {
         cache.clear();
     }
 
-    private static int loadIcon(String name) {
+    static int custom(String name, int maxSize) {
         var file = EditorThemes.icon(name);
         if (file != null) {
             try (var stream = ImageIO.createImageInputStream(file)) {
@@ -63,7 +63,7 @@ public final class ToolIconCache {
                     try {
                         reader.setInput(stream);
                         int side = Math.max(reader.getWidth(0), reader.getHeight(0));
-                        int step = Math.max(1, 1 + (side - 1) / 256);
+                        int step = Math.max(1, 1 + (side - 1) / maxSize);
                         var cfg = reader.getDefaultReadParam();
                         cfg.setSourceSubsampling(step, step, 0, 0);
                         return upload(reader.read(0, cfg));
@@ -72,9 +72,15 @@ public final class ToolIconCache {
                     }
                 }
             } catch (Exception invalid) {
-                github.thehighcruw.dimensium.Dimensium.logger.warn("Cannot load tool icon {}", file, invalid);
+                github.thehighcruw.dimensium.Dimensium.logger.warn("Cannot load theme image {}", file, invalid);
             }
         }
+        return 0;
+    }
+
+    private static int loadIcon(String name) {
+        int custom = custom(name, 256);
+        if (custom > 0) return custom;
         try {
             ResourceLocation location = new ResourceLocation("dimensium", "textures/tools/" + name + ".png");
             try (InputStream stream = Minecraft.getMinecraft()

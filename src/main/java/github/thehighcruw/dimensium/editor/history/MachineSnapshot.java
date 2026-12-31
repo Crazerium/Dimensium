@@ -161,12 +161,7 @@ final class MachineSnapshot {
         if (GridSnapshot.supported(descriptor)) return GridSnapshot.restored(expected, actual);
         if (!GregTechParts.gt(descriptor)) return true;
         if (expected.getInteger("mID") != actual.getInteger("mID")) return false;
-        if (descriptor.endsWith(":" + GregTechParts.DEBUG_POWER)) {
-            for (String key :
-                    new String[] {"eVoltage", "eVoltageTier", "eAmperage", "eUsingTiers", "eProducing", "eLaser"}) {
-                if (expected.hasKey(key) && !expected.getTag(key).equals(actual.getTag(key))) return false;
-            }
-        }
+        if (DebugGenerator.TYPE.equals(descriptor) && !DebugGenerator.retained(expected, actual)) return false;
         if (descriptor.startsWith(GregTechParts.PIPE + "#") && !GregTechParts.retainedPipe(expected, actual))
             return false;
         if (GregTechParts.kind(descriptor) == GregTechParts.Kind.TELEPORTER) {

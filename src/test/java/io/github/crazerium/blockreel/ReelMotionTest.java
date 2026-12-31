@@ -12,6 +12,55 @@ import org.junit.Test;
 public class ReelMotionTest {
 
     @Test
+    public void reorderingFramesKeepsTimeSlotsAndNames() {
+        var a = new Reel(1, 1, 1);
+        a.frames.add(new Reel.Frame(2, new int[] {0}));
+        a.frames.add(new Reel.Frame(10, new int[] {1}));
+        var b = new Reel(1, 1, 1);
+        b.frames.add(new Reel.Frame(10, new int[] {1}, 0, null, "Рассвет"));
+        b.frames.add(new Reel.Frame(2, new int[] {0}));
+        ReelSession.keepTimes(a, b);
+        assertEquals(2, b.frames.get(0).ticks);
+        assertEquals("Рассвет", b.frames.get(0).label);
+        assertEquals(10, b.frames.get(1).ticks);
+        assertEquals(0, b.frames.get(1).cells[0]);
+    }
+
+    @Test
+    public void patchAndEraseLeaveUnselectedCellsAndUndoSourceAlone() throws Exception {
+        int[] before = {1, 2, 3, 4};
+        boolean[] mask = {true, false, true, false};
+        var patched = ReelSession.patch(before, mask, new int[] {9, 8, 7, 6});
+        assertArrayEquals(new int[] {9, 2, 7, 4}, patched);
+        assertArrayEquals(new int[] {0, 2, 0, 4}, ReelSession.patch(patched, mask, null));
+        assertArrayEquals(new int[] {1, 2, 3, 4}, before);
+        assertArrayEquals(new int[] {9, 2, 7, 4}, patched);
+        assertThrows(java.io.IOException.class, () -> ReelSession.patch(before, new boolean[2], null));
+        assertThrows(java.io.IOException.class, () -> ReelSession.patch(before, mask, new int[3]));
+    }
+
+    @Test
+    public void freeCameraMovesAlongTheViewDirection() {
+        var c = new ReelCamera();
+        c.move(90, 0, 0, 0, 4);
+        assertEquals(4, c.x, 1e-6);
+        assertEquals(0, c.z, 1e-6);
+        c.move(0, 90, 2, 1, 3);
+        assertEquals(6, c.x, 1e-6);
+        assertEquals(-2, c.y, 1e-6);
+        assertEquals(0, c.z, 1e-6);
+    }
+
+    @Test
+    public void distantBoundingBoxesFollowKeyframedScaleAndRotation() {
+        var pose = ReelPose.identity();
+        pose[5] = 90;
+        pose[6] = 2;
+        var bounds = DistantRoutes.bounds(new Reel(2, 2, 2), new int[] {0, 0, 0, 1, 1, 1}, DistantRoutes.axes(pose, 0));
+        assertArrayEquals(new double[] {0, -1, -1, 1, 1, 0}, bounds, 1e-6);
+    }
+
+    @Test
     public void shiftsSelectedKeysAsOneAndStopsBeforeNeighbours() {
         int[] base = {0, 10, 20, 30, 40};
         var gesture = new ReelTiming(base, 1, 2, 22, false, 200, 400);

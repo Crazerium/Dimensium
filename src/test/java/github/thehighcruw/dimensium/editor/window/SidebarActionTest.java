@@ -14,6 +14,21 @@ import org.lwjgl.input.Keyboard;
 public class SidebarActionTest {
 
     @Test
+    public void automaticWorldActionsAreOptInAndNeverIncludeForceDelete() {
+        boolean old = DimensiumConfig.chainBlockOperators;
+        try {
+            DimensiumConfig.chainBlockOperators = false;
+            org.junit.Assert.assertTrue(SidebarAction.CLEAR.chainable());
+            org.junit.Assert.assertFalse(SidebarAction.NEAREST.chainable());
+            DimensiumConfig.chainBlockOperators = true;
+            org.junit.Assert.assertTrue(SidebarAction.NEAREST.chainable());
+            org.junit.Assert.assertFalse(SidebarAction.FORCE_DELETE.chainable());
+        } finally {
+            DimensiumConfig.chainBlockOperators = old;
+        }
+    }
+
+    @Test
     public void repeatingShortcutCanDismissADialogEvenWhenSelectionIsGone() {
         String old = DimensiumConfig.sidebarBindings;
         boolean cancel = DimensiumConfig.cancelOperatorShortcut;

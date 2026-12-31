@@ -13,7 +13,15 @@ import java.util.function.Supplier;
 /** Optional Offscreen bridge. Never open or destroy a native window in the middle of an ImGui draw. */
 public enum DetachedWindow {
     SELECTION,
-    TIMELINE;
+    TIMELINE,
+    SELECTION_CONTROLS,
+    OPERATIONS,
+    CLIPBOARD,
+    HISTORY,
+    TOOLS,
+    OPTIONS,
+    PALETTE,
+    PALETTE_EDITOR;
 
     private static final DetachedWindow[] slots = values();
     private static Method open, close, isOpen, isFocused;

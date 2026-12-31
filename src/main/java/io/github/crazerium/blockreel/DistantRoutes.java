@@ -89,6 +89,7 @@ final class DistantRoutes {
 
         Reel.Frame frame;
         int direction;
+        float[] pose;
         Object group;
         long id;
     }
@@ -150,36 +151,46 @@ final class DistantRoutes {
         try {
             var frame = file.reel.frames.get(file.reel.frame(elapsed, false));
             int turn = (int) Math.round(Math.atan2(tangent[0] - p[0], tangent[2] - p[2]) * 2 / Math.PI) & 3;
-            var pos = api.vector.newInstance(p[0], p[1], p[2]);
+            float[] pose = ReelPose.sample(file.reel, elapsed);
+            double xOffset = pose == null ? 0 : pose[0], zOffset = pose == null ? 0 : pose[2];
+            for (int j = 0; j < turn; j++) {
+                double old = xOffset;
+                xOffset = zOffset;
+                zOffset = -old;
+            }
+            var pos = api.vector.newInstance(p[0] + xOffset, p[1] + (pose == null ? 0 : pose[1]), p[2] + zOffset);
+            // DH accepts axis-aligned boxes. Quantise shape changes, but move the origin every tick.
+            if (pose != null) {
+                pose[0] = pose[1] = pose[2] = 0;
+                for (int i = 3; i < 6; i++) pose[i] = Math.round(pose[i] / 10) * 10;
+                for (int i = 6; i < 9; i++) pose[i] = Math.max(.01f, Math.round(pose[i] * 8) / 8f);
+            }
             var current = visible.get(index);
-            if (current != null && current.frame == frame && current.direction == turn) {
+            if (current != null
+                    && current.frame == frame
+                    && current.direction == turn
+                    && java.util.Arrays.equals(pose, current.pose)) {
                 api.origin.invoke(current.group, pos);
                 return;
             }
             hide(index);
             List<Object> boxes = new ArrayList<>();
+            var axes = axes(pose, turn);
             for (int[] cell : coarse(file.reel, frame)) {
                 int i = cell[6];
                 var map = file.blocks[i].getMapColor(file.metadata[i] & 15);
                 Color color = new Color(map == null ? 0x888888 : map.colorValue);
-                double x = cell[0] - .5 * file.reel.w, z = cell[2] - .5 * file.reel.d;
-                double u = cell[3] - .5 * file.reel.w, w = cell[5] - .5 * file.reel.d;
-                for (int j = 0; j < turn; j++) {
-                    double a = x, b = u;
-                    x = z;
-                    u = w;
-                    z = -b;
-                    w = -a;
-                }
+                var bounds = bounds(file.reel, cell, axes);
                 boxes.add(api.box.newInstance(
-                        api.vector.newInstance(x, (double) cell[1], z),
-                        api.vector.newInstance(u, (double) cell[4], w),
+                        api.vector.newInstance(bounds[0], bounds[1], bounds[2]),
+                        api.vector.newInstance(bounds[3], bounds[4], bounds[5]),
                         color,
                         api.solid));
             }
             if (boxes.isEmpty()) return;
             var view = new View();
             view.frame = frame;
+            view.pose = pose;
             view.direction = turn;
             view.group = api.make.invoke(factory, name + "_" + index, pos, boxes);
             view.id = (long) api.getId.invoke(view.group);
@@ -191,6 +202,40 @@ final class DistantRoutes {
             clear();
             org.apache.logging.log4j.LogManager.getLogger("Block Reel").warn("Distant route unavailable", error);
         }
+    }
+
+    // Columns of Rz * Ry * Rx * Scale rotated to the nearest route quadrant.
+    static double[] axes(float[] pose, int turn) {
+        if (pose == null) pose = ReelPose.identity();
+        double[] matrix = new double[9];
+        for (int col = 0; col < 3; col++) {
+            matrix[col * 3 + col] = pose[6 + col];
+            for (int axis = 0; axis < 3; axis++) {
+                int a = col * 3 + (axis + 1) % 3, b = col * 3 + (axis + 2) % 3;
+                double rad = Math.toRadians(pose[3 + axis]), x = matrix[a], y = matrix[b];
+                matrix[a] = x * Math.cos(rad) - y * Math.sin(rad);
+                matrix[b] = x * Math.sin(rad) + y * Math.cos(rad);
+            }
+            for (int j = 0; j < turn; j++) {
+                double x = matrix[col * 3];
+                matrix[col * 3] = matrix[col * 3 + 2];
+                matrix[col * 3 + 2] = -x;
+            }
+        }
+        return matrix;
+    }
+
+    static double[] bounds(Reel data, int[] box, double[] m) {
+        var result = new double[] {0, data.h * .5, 0, 0, data.h * .5, 0};
+        for (int j = 0; j < 3; j++) {
+            double centre = (j == 0 ? data.w : j == 1 ? data.h : data.d) * .5;
+            for (int k = 0; k < 3; k++) {
+                double a = (box[j] - centre) * m[j * 3 + k], b = (box[j + 3] - centre) * m[j * 3 + k];
+                result[k] += Math.min(a, b);
+                result[k + 3] += Math.max(a, b);
+            }
+        }
+        return result;
     }
 
     // At most 4x4x4 boxes per instance. Shrink every occupied bin to its actual block bounds.

@@ -26,6 +26,8 @@ final class ObjEffects {
 
         final String label;
         final int[] outlet;
+        String source;
+        int[] images;
         final List<Integer> toggles = new ArrayList<>();
 
         Track(String label, int[] outlet) {
@@ -42,7 +44,7 @@ final class ObjEffects {
     private int on, off;
     private final List<Track> tracks = new ArrayList<>();
     private final transient List<BooleanSupplier> probes = new ArrayList<>();
-    private transient int smoke, lamps;
+    private transient int smoke, lamps, torches, signals;
     private transient long lastTick = Long.MIN_VALUE, lastTime;
 
     ObjEffects(int length) {
@@ -65,9 +67,46 @@ final class ObjEffects {
                 on = textures.sprite(Blocks.lit_redstone_lamp.getIcon(1, 0), 0xffffff);
             }
             String prefix = "DMLamp" + (++lamps) + "_";
-            tracks.add(new Track(prefix, null));
+            var lamp = new Track(prefix, null);
+            lamp.source = "lamp";
+            tracks.add(lamp);
             probes.add(() -> world.blockExists(pos.x(), pos.y(), pos.z())
                     && world.getBlock(pos.x(), pos.y(), pos.z()) == Blocks.lit_redstone_lamp);
+            return prefix + label;
+        }
+        if ((block == Blocks.redstone_torch || block == Blocks.unlit_redstone_torch) && torches < 512) {
+            String prefix = "DMTorch" + (++torches) + "_";
+            var track = new Track(prefix, null);
+            track.source = "torch";
+            track.images = new int[] {
+                textures.sprite(Blocks.unlit_redstone_torch.getIcon(1, 0), 0xffffff),
+                textures.sprite(Blocks.redstone_torch.getIcon(1, 0), 0xffffff)
+            };
+            tracks.add(track);
+            probes.add(() -> world.blockExists(pos.x(), pos.y(), pos.z())
+                    && world.getBlock(pos.x(), pos.y(), pos.z()) == Blocks.redstone_torch);
+            return prefix + label;
+        }
+        boolean repeater = block == Blocks.unpowered_repeater || block == Blocks.powered_repeater;
+        boolean comparator = block == Blocks.unpowered_comparator || block == Blocks.powered_comparator;
+        if ((repeater || comparator) && signals < 256) {
+            String prefix = "DMGate" + (++signals) + "_";
+            var track = new Track(prefix, null);
+            track.source = repeater ? "repeater" : "comparator";
+            var offBlock = repeater ? Blocks.unpowered_repeater : Blocks.unpowered_comparator;
+            var onBlock = repeater ? Blocks.powered_repeater : Blocks.powered_comparator;
+            track.images = new int[] {
+                textures.sprite(offBlock.getIcon(1, 0), 0xffffff), textures.sprite(onBlock.getIcon(1, 0), 0xffffff)
+            };
+            tracks.add(track);
+            probes.add(() -> {
+                if (!world.blockExists(pos.x(), pos.y(), pos.z())) return false;
+                var live = world.getBlock(pos.x(), pos.y(), pos.z());
+                return live == onBlock
+                        || comparator
+                                && live == offBlock
+                                && (world.getBlockMetadata(pos.x(), pos.y(), pos.z()) & 8) != 0;
+            });
             return prefix + label;
         }
         if (tile != null && smoke < 128) {
@@ -112,6 +151,7 @@ final class ObjEffects {
         tracks.add(new Track(null, new int[] {
             relative.x(), relative.y(), relative.z(), direction.offsetX, direction.offsetY, direction.offsetZ
         }));
+        tracks.get(tracks.size() - 1).source = type.getName().equals(MachineSnapshot.GT) ? "muffler" : "smoker";
         probes.add(active);
         smoke++;
     }

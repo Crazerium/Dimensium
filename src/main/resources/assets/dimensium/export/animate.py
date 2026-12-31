@@ -43,17 +43,33 @@ def surface_settings(root):
     return settings
 
 
+def connect_normal(tree, shader, folder, name):
+    socket = shader.inputs.get("Normal")
+    path = folder / (name + "_normal.png")
+    if socket is None or socket.is_linked or not path.is_file():
+        return
+    texture = tree.nodes.new("ShaderNodeTexImage")
+    texture.image = bpy.data.images.load(str(path), check_existing=True)
+    texture.image.colorspace_settings.name = 'Non-Color'
+    texture.interpolation = 'Closest'
+    texture.location = (shader.location.x - 540, shader.location.y - 480)
+    normal = tree.nodes.new("ShaderNodeNormalMap")
+    normal.location = (shader.location.x - 260, shader.location.y - 480)
+    tree.links.new(texture.outputs["Color"], normal.inputs["Color"])
+    tree.links.new(normal.outputs["Normal"], socket)
+
+
 def powered(track, tick, length):
     return (bisect_right(track["toggles"], tick % length) & 1) != 0
 
 
-def smoke_pose(outlet, tick, slot):
+def smoke_pose(outlet, tick, slot, source=None):
     # OBJ's Y-up coordinates become Z-up in the default Blender importer.
     x, y, z, dx, dy, dz = outlet
     age = (tick + slot * 6) % 30
-    distance = 0.62 + age * 0.024
+    distance = 0.62 + age * (0.044 if source == "muffler" else 0.024)
     phase = x * 2.1 + z * 1.7 + slot * 1.4 + age * 0.2
-    drift = 0.005 * age
+    drift = (0.003 if source == "smoker" else 0.005) * age
     position = (x + 0.5 + dx * distance + math.sin(phase) * drift,
                 -(z + 0.5 + dz * distance + math.cos(phase) * drift),
                 y + 0.5 + dy * distance + age * 0.042)
@@ -111,11 +127,12 @@ def setup(root):
             path = folder / f"t{index}.png"
             if path.is_file():
                 images_by_state[key == "on"] = bpy.data.images.load(str(path), check_existing=True)
+    image_pairs = {}
     lamp_nodes = []
     for material in bpy.data.materials:
         if not material.use_nodes or not material.node_tree:
             continue
-        for node in material.node_tree.nodes:
+        for node in list(material.node_tree.nodes):
             if node.type != "TEX_IMAGE" or not node.image:
                 continue
             source = Path(bpy.path.abspath(node.image.filepath)).resolve()
@@ -123,7 +140,7 @@ def setup(root):
                 continue
             node.interpolation = "Closest"
             name = node.get("dimensium_animation", source.stem)
-            for shader in material.node_tree.nodes:
+            for shader in list(material.node_tree.nodes):
                 if shader.type != "BSDF_PRINCIPLED":
                     continue
                 base = shader.inputs["Base Color"]
@@ -134,9 +151,26 @@ def setup(root):
                     label = label[:-4]
                 lamp = lamps.get(label.partition("_")[0] + "_")
                 props = settings.get(label, {}).copy()
+                if props.get("Metallic"):
+                    connect_normal(material.node_tree, shader, folder, name)
+                if label.startswith("DMFloor_") and hasattr(material, "use_backface_culling"):
+                    material.use_backface_culling = True
                 if lamp:
-                    props["Emission Strength"] = 0
-                    lamp_nodes.append((node, shader.inputs.get("Emission Strength"), lamp))
+                    states = images_by_state
+                    gate = lamp.get("source") in ("repeater", "comparator")
+                    pair = tuple(lamp.get("images") or ())
+                    if len(pair) == 2:
+                        if pair not in image_pairs:
+                            image_pairs[pair] = {}
+                            for state, index in enumerate(pair):
+                                path = folder / f"t{index}.png"
+                                if isinstance(index, int) and index > 0 and path.is_file():
+                                    image_pairs[pair][bool(state)] = bpy.data.images.load(str(path), check_existing=True)
+                        states = image_pairs[pair]
+                    # Only animate a gate's top plate. Its base and support have independent materials.
+                    if not gate or source.stem in {f"t{i}" for i in pair}:
+                        props["Emission Strength"] = 0
+                        lamp_nodes.append((node, shader.inputs.get("Emission Strength"), lamp, states))
                 for key, value in props.items():
                     socket = shader.inputs.get(key)
                     if socket is None and key == "Transmission Weight":
@@ -185,18 +219,18 @@ def setup(root):
             except ReferenceError:
                 continue
 
-        for node, strength, track in lamp_nodes:
+        for node, strength, track, states in lamp_nodes:
             try:
                 active = powered(track, ticks, length)
-                if active in images_by_state and node.image != images_by_state[active]:
-                    node.image = images_by_state[active]
+                if active in states and node.image != states[active]:
+                    node.image = states[active]
                 if strength is not None and not strength.is_linked:
-                    strength.default_value = float(active)
+                    strength.default_value = float(active) * {"torch": 7 / 15, "repeater": 0, "comparator": 0}.get(track.get("source"), 1)
             except ReferenceError:
                 continue
         for obj, track, slot in smoke:
             try:
-                obj.location, age, scale = smoke_pose(track["outlet"], ticks, slot)
+                obj.location, age, scale = smoke_pose(track["outlet"], ticks, slot, track.get("source"))
                 obj.scale = (scale if powered(track, ticks - age, length) else 0,) * 3
             except ReferenceError:
                 continue
@@ -218,7 +252,16 @@ if __name__ == "__main__":
     if not path:
         raise RuntimeError("Open the exported animate.py file in Blender's Text Editor first.")
     script = Path(bpy.path.abspath(path)).resolve()
-    if script.name == "import_selection.py":
+    save = script.name == "save_selection.py"
+    if save:
+        import sys
+        if not bpy.app.background or "--factory-startup" not in sys.argv:
+            raise RuntimeError("Use blender --background --factory-startup --python save_selection.py")
+        output = script.with_name("selection.blend")
+        if output.exists():
+            raise FileExistsError(output)
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+    if save or script.name == "import_selection.py":
         model = script.parent / "selection.obj"
         if not model.is_file():
             raise FileNotFoundError(model)
@@ -227,3 +270,6 @@ if __name__ == "__main__":
         else:
             bpy.ops.import_scene.obj(filepath=str(model))
     setup(script.parent)
+    if save:
+        bpy.ops.file.pack_all()
+        bpy.ops.wm.save_as_mainfile(filepath=str(output), check_existing=True)

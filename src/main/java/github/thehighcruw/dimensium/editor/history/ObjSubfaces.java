@@ -4,14 +4,21 @@
  */
 package github.thehighcruw.dimensium.editor.history;
 
+import github.thehighcruw.dimensium.editor.history.LittleMesh.Triangle;
+import java.awt.geom.Area;
 import java.util.List;
 import java.util.function.Predicate;
 
-/** One occupancy mask per row of the host's 16 x 16 x 16 grid. Never clip a partly visible quad. */
+/**
+ * One occupancy mask per row of the host's 16 x 16 x 16 grid. Clip opaque faces using the grid and coplanar model
+ * surfaces.
+ */
 final class ObjSubfaces {
 
     private final int[] rows = new int[256];
     private ObjMeshCoverage surfaces;
+    private boolean boxes;
+    private final java.util.Map<Integer, Area> slices = new java.util.HashMap<>();
 
     private void include(TileVisuals.Box box) {
         if (box.mesh() == null) {
@@ -23,43 +30,130 @@ final class ObjSubfaces {
         surfaces.add(box.mesh());
     }
 
-    private static LittleMesh.Vertex offset(LittleMesh.Vertex v, int direction) {
-        int step = (direction & 1) == 0 ? 1 : -1;
-        return switch (direction >> 1) {
-            case 0 -> new LittleMesh.Vertex(v.x(), v.y() + step, v.z());
-            case 1 -> new LittleMesh.Vertex(v.x(), v.y(), v.z() + step);
-            default -> new LittleMesh.Vertex(v.x() + step, v.y(), v.z());
-        };
+    private Area slice(int axis, int fixed) {
+        if (!boxes || fixed < 0 || fixed >= 16) return null;
+        return slices.computeIfAbsent(axis * 16 + fixed, ignored -> {
+            var path = new java.awt.geom.Path2D.Double();
+            for (int y = 0; y < 16; y++)
+                for (int x = 0; x < 16; ) {
+                    if (!occupied(axis, fixed, x, y)) {
+                        x++;
+                        continue;
+                    }
+                    int start = x;
+                    do {
+                        x++;
+                    } while (x < 16 && occupied(axis, fixed, x, y));
+                    path.append(
+                            new java.awt.geom.Rectangle2D.Double(start / 16d, y / 16d, (x - start) / 16d, 1 / 16d),
+                            false);
+                }
+            return new Area(path);
+        });
     }
 
-    // Use the union of opaque triangles on the opposite surface. Partial coverage is not enough.
-    private boolean covered(LittleMesh.Triangle face, LittleMesh source, int boundary, ObjSubfaces[] neighbours) {
-        if (surfaces != null && surfaces.covers(face, source)) return true;
-        int side = face.side();
-        int axis = side < 2 ? 1 : side < 4 ? 2 : 0;
-        int[] min = {16, 16, 16}, max = {0, 0, 0};
+    private static int plane(Triangle face) {
+        int side = face.side(), first = Integer.MIN_VALUE;
         for (int i = 0; i < 3; i++) {
-            var v = face.vertex(i);
-            for (int a = 0; a < 3; a++) {
-                double n = 16 * (a == 0 ? v.x() : a == 1 ? v.y() : v.z());
-                if (!Double.isFinite(n) || n < 0 || n > 16) return false;
-                min[a] = Math.min(min[a], (int) Math.floor(n));
-                max[a] = Math.max(max[a], (int) Math.ceil(n));
+            var p = face.vertex(i);
+            double n = (side < 2 ? p.y() : side < 4 ? p.z() : p.x()) * 16;
+            int pos = (int) Math.round(n);
+            if (pos < 0 || pos > 16 || Math.abs(pos - n) > 1e-7 || i != 0 && pos != first) return -1;
+            first = pos;
+        }
+        return first;
+    }
+
+    private List<Triangle> clip(Triangle face, LittleMesh source, int boundary, ObjSubfaces[] neighbours) {
+        int side = face.side(), axis = side < 2 ? 1 : side < 4 ? 2 : 0;
+        int pos = plane(face);
+        boolean minus = (side & 1) == 0;
+        boolean edge = pos == (minus ? 0 : 16);
+        if (edge && (boundary & (1 << side)) != 0) return java.util.Collections.emptyList();
+        var grid = edge ? (neighbours == null ? null : neighbours[side]) : this;
+        // A part may extend beyond its host. Its opposing surface can lie on the
+        // cell boundary even when there is no adjacent selected block.
+        var local = edge && surfaces != null ? surfaces.occluder(face, source, 0) : null;
+        if (grid == null) return ObjMeshCoverage.clip(face, local, null);
+        int offset = edge ? (minus ? 1 : -1) : 0;
+        var mesh = grid.surfaces == null ? null : grid.surfaces.occluder(face, edge ? null : source, offset);
+        var cells = pos < 0 ? null : grid.slice(axis, pos + 16 * offset - (minus ? 1 : 0));
+        if (local != null) {
+            if (mesh == null) mesh = local;
+            else {
+                mesh = new Area(mesh);
+                mesh.add(local);
             }
         }
-        if (min[axis] != max[axis]) return false;
-        if ((side & 1) == 0) max[axis]++;
-        else min[axis]--;
-        var plane = new TileVisuals.Box(min[0], min[1], min[2], max[0], max[1], max[2], "", 0, 0);
-        if (!inside(plane)) return false;
-        if ((hidden(plane, boundary) & (1 << side)) != 0) return true;
-        if (neighbours == null || neighbours[side] == null) return false;
-        var next = neighbours[side];
-        if (next.covers(side, plane)) return true;
-        if (next.surfaces == null || ((side & 1) == 0 ? min[axis] != 0 : max[axis] != 16)) return false;
-        return next.surfaces.covers(
-                new LittleMesh.Triangle(offset(face.a(), side), offset(face.b(), side), offset(face.c(), side), side),
-                null);
+        return ObjMeshCoverage.clip(face, mesh, cells);
+    }
+
+    private void cut(ObjBatch batch, TileVisuals.Box output, LittleMesh mesh, int boundary, ObjSubfaces[] neighbours) {
+        var faces = mesh.triangles();
+        var removed = new java.util.BitSet();
+        java.util.ArrayList<Triangle> pieces = null;
+        for (int i = 0; i < faces.size(); i++) {
+            var face = faces.get(i);
+            var visible = clip(face, mesh, boundary, neighbours);
+            if (visible == null) continue;
+            if (!visible.isEmpty()) {
+                if (pieces == null) pieces = new java.util.ArrayList<>();
+                pieces.addAll(visible);
+            }
+            removed.set(i);
+        }
+        if (pieces != null) {
+            for (int i = 0; i < faces.size(); i++) if (!removed.get(i)) pieces.add(faces.get(i));
+            batch.trimmed.put(output, LittleMesh.surface(pieces));
+        } else if (!removed.isEmpty()) batch.hiddenTriangles.put(output, removed);
+    }
+
+    // Preserve the game's actual quad UVs, including connected textures and per-face rotations.
+    static void cutNative(
+            ObjBatch batch, int start, github.thehighcruw.dimensium.shared.math.Vec3DInt at, ObjSubfaces[] neighbours) {
+        var polygons = batch.polygons;
+        var grid = new ObjSubfaces();
+        for (int i = polygons.size() - 1; i >= start; i--) {
+            var polygon = polygons.get(i);
+            var p = polygon.data;
+            if (p.length != 20) continue;
+            int common = 63;
+            var vertices = new LittleMesh.Vertex[4];
+            for (int j = 0; j < 4; j++) {
+                int idx = 5 * j;
+                float x = p[idx] - at.x(), y = p[idx + 1] - at.y(), z = p[idx + 2] - at.z();
+                common &= ObjBatch.boundary(x, y, z);
+                vertices[j] = new LittleMesh.Vertex(x, y, z, p[idx + 3], p[idx + 4]);
+            }
+            if (Integer.bitCount(common) != 1 || neighbours[Integer.numberOfTrailingZeros(common)] == null) continue;
+            int side = Integer.numberOfTrailingZeros(common);
+            var result = new java.util.ArrayList<Triangle>();
+            boolean changed = false;
+            for (int j = 1; j <= 2; j++) {
+                var face = Triangle.of(vertices[0], vertices[j], vertices[j + 1]);
+                if (face == null) continue;
+                var visible = grid.clip(new Triangle(face.a(), face.b(), face.c(), side), null, 0, neighbours);
+                if (visible == null) result.add(face);
+                else {
+                    changed = true;
+                    result.addAll(visible);
+                }
+            }
+            if (!changed) continue;
+            polygons.remove(i);
+            for (var face : result) {
+                var data = new float[15];
+                for (int j = 0; j < 3; j++) {
+                    var v = face.vertex(j);
+                    data[j * 5] = (float) (at.x() + v.x());
+                    data[j * 5 + 1] = (float) (at.y() + v.y());
+                    data[j * 5 + 2] = (float) (at.z() + v.z());
+                    data[j * 5 + 3] = (float) v.u(side);
+                    data[j * 5 + 4] = (float) v.v(side);
+                }
+                polygons.add(i, new ObjBatch.Polygon(polygon.object, polygon.texture, data));
+            }
+        }
     }
 
     private static int mask(TileVisuals.Box b) {
@@ -80,6 +174,7 @@ final class ObjSubfaces {
     }
 
     private void mark(TileVisuals.Box b) {
+        boxes = true;
         int bits = mask(b);
         for (int y = b.y(); y < b.maxY(); y++) for (int z = b.z(); z < b.maxZ(); z++) rows[y * 16 + z] |= bits;
     }
@@ -162,10 +257,16 @@ final class ObjSubfaces {
                     int end = v;
                     while (end < max[b] && (visible[end] & bits) == bits) visible[end++] &= ~bits;
                     quad(pieces, side, axis, fixed, u, v, u + w, end);
-                    if (pieces.size() > 192) return null;
+                    // The mask bounds the output to at most two triangles per grid cell.
                 }
         }
-        if (pieces == null) return null;
+        if (pieces == null) {
+            if (surfaces == null
+                    && (neighbours == null
+                            || java.util.Arrays.stream(neighbours).noneMatch(n -> n != null && n.surfaces != null)))
+                return null;
+            pieces = new java.util.ArrayList<>();
+        }
         for (int side = 0; side < 6; side++) {
             if ((whole & 1 << side) == 0) continue;
             int axis = side < 2 ? 1 : side < 4 ? 2 : 0, a = (axis + 1) % 3, b = (axis + 2) % 3;
@@ -223,15 +324,12 @@ final class ObjSubfaces {
             }
         }
         for (int i = opaque.nextSetBit(0); i >= 0; i = opaque.nextSetBit(i + 1)) {
+            var current = batch.boxes.get(start + i);
+            batch.trimmed.remove(current);
+            batch.hiddenTriangles.remove(current);
+            batch.hidden.remove(current);
             if (parts.get(i).mesh() != null) {
-                var faces = parts.get(i).mesh().triangles();
-                java.util.BitSet removed = null;
-                for (int j = 0; j < faces.size(); j++) {
-                    if (!grid.covered(faces.get(j), parts.get(i).mesh(), boundary, neighbours)) continue;
-                    if (removed == null) removed = new java.util.BitSet();
-                    removed.set(j);
-                }
-                if (removed != null) batch.hiddenTriangles.put(batch.boxes.get(start + i), removed);
+                grid.cut(batch, batch.boxes.get(start + i), parts.get(i).mesh(), boundary, neighbours);
                 continue;
             }
             int mask = grid.hidden(parts.get(i), boundary);
@@ -246,7 +344,14 @@ final class ObjSubfaces {
                 var trimmed = grid.trim(parts.get(i), mask, neighbours);
                 if (trimmed != null) {
                     if (trimmed.triangles().isEmpty()) mask = 63;
-                    else batch.trimmed.put(output, trimmed);
+                    else {
+                        batch.trimmed.put(output, trimmed);
+                        if (grid.surfaces != null
+                                || neighbours != null
+                                        && java.util.Arrays.stream(neighbours)
+                                                .anyMatch(n -> n != null && n.surfaces != null))
+                            grid.cut(batch, output, trimmed, boundary, neighbours);
+                    }
                 }
             }
             if (mask != 0) batch.hidden.put(output, mask);

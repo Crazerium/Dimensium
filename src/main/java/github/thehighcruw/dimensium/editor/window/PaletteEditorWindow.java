@@ -18,7 +18,6 @@ import imgui.ImGui;
 import imgui.ImVec2;
 import imgui.flag.ImGuiCond;
 import imgui.flag.ImGuiInputTextFlags;
-import imgui.flag.ImGuiWindowFlags;
 import imgui.type.ImBoolean;
 import imgui.type.ImString;
 import java.util.List;
@@ -75,10 +74,10 @@ public class PaletteEditorWindow extends ToggleableWindow {
         boolean visible = ImGui.begin(
                 I18n.format("dimensium.palette.editor.title") + "###palette_editor_window",
                 openBool,
-                ImGuiWindowFlags.None);
+                DetachedPanel.PALETTE_EDITOR.flags());
         if (!openBool.get()) close();
         else open = true;
-        captureBounds();
+        if (DetachedPanel.PALETTE_EDITOR.inMain()) captureBounds();
         if (!visible || !openBool.get() || skipFirstFrame) {
             skipFirstFrame = false;
             ImGui.end();

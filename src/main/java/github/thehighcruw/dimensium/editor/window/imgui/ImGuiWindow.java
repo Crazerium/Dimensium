@@ -21,6 +21,10 @@ public abstract class ImGuiWindow {
 
     private float minX, minY, maxX, maxY;
 
+    public final void clearBounds() {
+        minX = minY = maxX = maxY = -1;
+    }
+
     protected ImGuiWindow() {
         ImGuiWindowRegistry.INSTANCE.register(this);
     }
@@ -29,6 +33,7 @@ public abstract class ImGuiWindow {
      * Call immediately after ImGui.begin() each frame to capture the window bounds.
      */
     protected void captureBounds() {
+        EditorThemes.background(this);
         minX = ImGui.getWindowPosX();
         minY = ImGui.getWindowPosY();
         maxX = minX + ImGui.getWindowWidth();

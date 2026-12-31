@@ -52,6 +52,8 @@ public record PartAccess(
     public int color() {
         int tint = 0xffffff;
         try {
+            // GT applies MACHINE_METAL in the world even when its item has another tint.
+            if (casing()) return material.colorMultiplier(this, at.x(), at.y(), at.z()) & 0xffffff;
             tint = material.getRenderColor(meta) & 0xffffff;
             if (tint == 0xffffff) tint = material.colorMultiplier(this, at.x(), at.y(), at.z()) & 0xffffff;
         } catch (RuntimeException | LinkageError unsupported) {
@@ -60,9 +62,15 @@ public record PartAccess(
         return tint;
     }
 
+    private boolean casing() {
+        for (Class<?> type = material.getClass(); type != null; type = type.getSuperclass())
+            if (type.getName().startsWith("gregtech.common.blocks.BlockCasings")) return true;
+        return false;
+    }
+
     public IIcon icon(int side) {
         try {
-            if (material.getClass().getName().startsWith("gregtech.common.blocks.BlockCasings")) {
+            if (casing()) {
                 var casing = material.getIcon(side, meta);
                 if (casing != null && !"missingno".equals(casing.getIconName())) return casing;
             }

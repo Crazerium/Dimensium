@@ -2,9 +2,8 @@
  * Copyright (c) 2026 TheHighcruw
  * SPDX-License-Identifier: MIT
  */
-package github.thehighcruw.dimensium.editor.window;
+package io.github.crazerium.blockreel;
 
-import io.github.crazerium.blockreel.ReelSession;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.util.LinkedHashMap;
@@ -18,7 +17,7 @@ import net.minecraft.client.renderer.texture.TextureUtil;
 import org.lwjgl.opengl.GL11;
 
 /** Keep only one uploaded frame and one pending job per visible recording. */
-final class ReelThumbnails {
+public final class ReelThumbnails {
 
     private ReelThumbnails() {}
 
@@ -48,7 +47,7 @@ final class ReelThumbnails {
         }
     }
 
-    static void begin() {
+    public static void begin() {
         serial++;
         uploads = 0;
         entries.values().removeIf(e -> {
@@ -58,18 +57,18 @@ final class ReelThumbnails {
         });
     }
 
-    static void clear() {
+    public static void clear() {
         for (var e : entries.values()) e.release();
         entries.clear();
         workers.getQueue().clear();
     }
 
-    static int current(String name) {
+    public static int current(String name) {
         var entry = entries.get(name);
         return entry == null ? 0 : entry.texture;
     }
 
-    static int show(ReelSession session, String name, boolean play, int pixels, int turn) {
+    public static int show(ReelSession session, String name, boolean play, int pixels, int turn) {
         var entry = entries.get(name);
         if (entry == null) {
             if (entries.size() >= 48) {
@@ -131,7 +130,8 @@ final class ReelThumbnails {
             return e.texture;
         } catch (IOException | RuntimeException | LinkageError invalid) {
             e.failed = true;
-            github.thehighcruw.dimensium.Dimensium.logger.warn("Cannot render recording {}", name, invalid);
+            org.apache.logging.log4j.LogManager.getLogger("Block Reel")
+                    .warn("Cannot render recording {}", name, invalid);
             return -1;
         }
     }

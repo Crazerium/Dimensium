@@ -48,6 +48,24 @@ public class ServerCaptureQueue {
         final PacketCaptureRequest request;
         int captured;
         boolean borrowed;
+        boolean generatorReported;
+
+        void reportGenerator(Block block, Vec3DInt pos) {
+            if (generatorReported
+                    || !"gregtech.common.blocks.BlockMachines"
+                            .equals(block.getClass().getName())
+                    || !world.blockExists(pos.x(), pos.y(), pos.z())) return;
+            String key = DebugGenerator.rejectedKey(world, pos, block);
+            if (key == null) return;
+            generatorReported = true;
+            boolean trusted = github.thehighcruw.dimensium.DimensiumConfig.trustedTileNbt
+                    && player.capabilities.isCreativeMode
+                    && player.canCommandSenderUseCommand(2, "dimensium");
+            String reason = DebugGenerator.reason(
+                    captured >= request.remaining, request.trusted, trusted, DebugGenerator.enabled(key));
+            player.addChatMessage(
+                    new net.minecraft.util.ChatComponentTranslation("dimensium.capture.generator." + reason, key));
+        }
 
         void release() {
             if (!borrowed) return;
@@ -192,6 +210,7 @@ public class ServerCaptureQueue {
                             || !TileSnapshots.forPlayer(job.player)
                                     .captureRequested(
                                             job.world, handle, pos.x(), pos.y(), pos.z(), job.request.trusted)) {
+                        job.reportGenerator(blk, pos);
                         if (job.request.partial) {
                             // A skipped cell does not consume an archive index.
                             job.results.add(new int[] {pos.x(), pos.y(), pos.z(), id, meta, -1});

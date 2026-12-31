@@ -77,6 +77,7 @@ public final class SelectionExport {
         int[] partsCount = {0};
         var region = miex ? new MiExExport() : null;
         var coverage = new java.util.LinkedHashMap<Vec3DInt, ObjSubfaces>();
+        var adjacentGrids = new ObjSubfaces[6];
         var shapeCache = new java.util.HashMap<net.minecraft.nbt.NBTTagCompound, List<TileVisuals.Box>>();
         BlockColorCache.INSTANCE.init();
         EditorWork.startPaced(
@@ -107,18 +108,27 @@ public final class SelectionExport {
                     var tile = block.hasTileEntity(meta) ? world.getTileEntity(at.x(), at.y(), at.z()) : null;
                     boolean nativeModel = false;
                     int polygonStart = textures.batch.polygons.size();
-                    int hidden = optimise && tile == null && solid(block, meta)
-                            ? hiddenFaces(world, sel, at, coverage, null)
-                            : 0;
+                    boolean cube = optimise && tile == null && solid(block, meta);
+                    int hidden = 0;
+                    if (cube) {
+                        java.util.Arrays.fill(adjacentGrids, null);
+                        hidden = hiddenFaces(world, sel, at, coverage, adjacentGrids);
+                    }
                     if (hidden == 63 && region == null) return;
                     int type = (Block.getIdFromBlock(block) << 16) | meta;
                     String label = labels.computeIfAbsent(type, k -> materialLabel(block, meta));
                     String object =
                             optimise ? "blocks" : "block_" + relative.x() + "_" + relative.y() + "_" + relative.z();
+                    if (block.getClass().getName().equals("modernmarkings.blocks.MarkingFloor"))
+                        label = "DMFloor_" + label;
                     label = textures.effects.capture(world, at, relative, block, tile, textures, label);
                     textures.batch.begin(host(relative, object, label, metallic(metallic, block, meta), block, glass));
-                    var visual = tile == null ? null : TileVisuals.describe(tile);
-                    if (visual == null && tile != null) visual = ExportFixtures.describe(tile);
+                    boolean electric = tile != null
+                            && LampFixture.ELECTRIC.equals(tile.getClass().getName());
+                    var visual =
+                            tile == null ? null : electric ? ExportFixtures.describe(tile) : TileVisuals.describe(tile);
+                    if (visual == null && tile != null)
+                        visual = electric ? TileVisuals.describe(tile) : ExportFixtures.describe(tile);
                     int start = boxes.size();
                     if (tile != null
                             && visual != null
@@ -137,10 +147,18 @@ public final class SelectionExport {
                     // can no longer associate a captured triangle with the correct material and light level.
                     var shapeData = visual == null ? null : visual.shape();
                     boolean splitShape = shapeData != null
-                            && shapeData.hasKey("Name2", 8)
-                            && shapeCache.computeIfAbsent(shapeData, ArchitectureThumbnail::boxes).stream()
-                                    .anyMatch(part -> part.mesh() != null
-                                            && part.material().equals(shapeData.getString("Name2")));
+                            && (optimise
+                                            && !shapeCache
+                                                    .computeIfAbsent(shapeData, ArchitectureThumbnail::boxes)
+                                                    .isEmpty()
+                                            && shapeCache.get(shapeData).stream()
+                                                    .allMatch(b -> b.mesh() != null)
+                                    || shapeData.hasKey("Name2", 8)
+                                            && shapeCache
+                                                    .computeIfAbsent(shapeData, ArchitectureThumbnail::boxes)
+                                                    .stream()
+                                                    .anyMatch(part -> part.mesh() != null
+                                                            && part.material().equals(shapeData.getString("Name2"))));
                     if (!nativeModel
                             && !splitShape
                             && visual != null
@@ -148,8 +166,7 @@ public final class SelectionExport {
                             && (ObjLayers.supports(block.getClass().getName())
                                     || visual.itemMeta() >= 0
                                     || visual.shape() != null
-                                    || LampFixture.ELECTRIC.equals(
-                                            tile.getClass().getName())
+                                    || electric
                                     || MultipartTiles.isMultipart(tile.getClass()))) {
                         int host = textures.light();
                         boolean splitLight = host > 0
@@ -264,7 +281,9 @@ public final class SelectionExport {
                                     nativeTexture =
                                             textures.resource(ArcLampPreview.resource(lens ? "light" : "underoil"));
                                 }
-                                if (nativeTexture != 0) {
+                                if (electric && part == block && b.mesh() != null) {
+                                    textures.captureLamp(box, block, meta, world, at);
+                                } else if (nativeTexture != 0) {
                                     int[] faces = new int[6];
                                     java.util.Arrays.fill(faces, nativeTexture);
                                     textures.assign(box, faces, false);
@@ -296,6 +315,10 @@ public final class SelectionExport {
                     }
                     if (boxes.size() == start) {
                         if (!nativeModel) nativeModel = renderer.capture(block, at, relative, hidden);
+                        boolean partial =
+                                cube && java.util.Arrays.stream(adjacentGrids).anyMatch(java.util.Objects::nonNull);
+                        if (nativeModel && partial)
+                            ObjSubfaces.cutNative(textures.batch, polygonStart, relative, adjacentGrids);
                         if (!nativeModel && tile != null)
                             nativeModel = ObjEntities.tile(tile, relative, meta, textures);
                         if (nativeModel && region == null) return;
@@ -306,7 +329,15 @@ public final class SelectionExport {
                             boxes.add(new TileVisuals.Box(x, y, z, x + 16, y + 16, z + 16, "", 0, rgb));
                         if (!nativeModel || region != null) {
                             renderer.material(block, meta, at, boxes, start);
-                            if (hidden != 0 && boxes.size() == start + 1)
+                            if (partial && boxes.size() == start + 1)
+                                ObjSubfaces.cull(
+                                        textures.batch,
+                                        start,
+                                        java.util.Collections.singletonList(FULL),
+                                        p -> true,
+                                        hidden,
+                                        adjacentGrids);
+                            else if (hidden != 0 && boxes.size() == start + 1)
                                 textures.batch.hidden.put(boxes.get(start), hidden);
                         }
                     }
@@ -721,7 +752,7 @@ public final class SelectionExport {
                 coverage.put(p, grid);
             }
             if (neighbours != null) neighbours[side] = grid;
-            else if (grid.covers(side, FULL)) mask |= 1 << side;
+            if (grid.covers(side, FULL)) mask |= 1 << side;
         }
         return mask;
     }

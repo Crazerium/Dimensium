@@ -43,6 +43,16 @@ title: Fork updates
 | 0.34.0 | Editor input, blueprint and palette fixes, orthographic controls, lasso depth and OBJ export. |
 | 0.35.0 | Selection transforms, special block models, water transitions, image and text tools, editor themes and a Block Reel timeline. |
 | 0.36.0 | Visual motion keys, selection recording, local scene view and improved OBJ geometry. |
+| 0.37.0 | OBJ surface clipping, Block Reel frame editing and detachable panels. |
+
+## Changes in 0.37.0
+
+- **Selection to Model** trims partially hidden triangles while preserving texture coordinates. Metallic materials include a normal map derived from the texture. Record effects can capture redstone lamps, torches, repeaters, comparators, mufflers and smokers. The recording samples visible changes in the client world.
+- For a packed Blender project, run `blender --background --factory-startup --python save_selection.py` in the export directory. It requires Blender and stops if `selection.blend` exists. Run `animate.py` again after reopening the project to restore playback handlers.
+- In **Block Reel**, use the film button to rename and reorder frames or update a selection within a paused frame. Press **F** in the standalone preview to fly. See [Block Reel](block-reel.md) for controls.
+- With **Offscreen** installed, move Tools, Tool Options, Selection, Operations, Clipboard, History, Palette or Palette Editor into a native window via **Window → Detached panels**. Drag a panel title to the window edge to switch windows, or press **Esc** in the detached panel to bring it back.
+- Under **Settings**, use the theme guide for panel filenames and colour keys. An optional PNG background can cover one panel or all supported panels. Shortcut switching requires one unambiguous binding. Automatic world edits require an additional opt-in.
+- In single-player, trusted machine copying can whitelist the installed GregTech debug power generator. On a server, the operator must allow the exact machine ID. Keep a backup and check that the original capture contains the generator settings.
 
 ## Changes in 0.36.0
 
