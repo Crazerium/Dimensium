@@ -44,6 +44,14 @@ title: Fork updates
 | 0.35.0 | Selection transforms, special block models, water transitions, image and text tools, editor themes and a Block Reel timeline. |
 | 0.36.0 | Visual motion keys, selection recording, local scene view and improved OBJ geometry. |
 | 0.37.0 | OBJ surface clipping, Block Reel frame editing and detachable panels. |
+| 0.38.0 | Independent Block Reel tracks, a second world camera and redstone simulation for Blender. |
+
+## Changes in 0.38.0
+
+- Animate a selection as a part in [Block Reel](block-reel.md). Each part has its own keys, pivot and interpolation. The whole model transform applies to all parts. The standalone timeline opens its parts panel with **P**.
+- With Offscreen installed, choose **Window → Panels → Second world view** for an independent perspective on the loaded client world. Drag to look, move with **WASD** and **Space/C**, hold **Ctrl** to go faster and scroll to adjust speed. **Home** copies the main camera, **H** toggles hints and **Esc** closes the window. This runs an extra world render including entities. The selection view remains available for lighter previews.
+- In OBJ export settings, enable **Simulate vanilla redstone in Blender**. Include the wiring, power sources and supporting blocks in the selection. Run the exported `import_selection.py` in Blender. The script simulates dust, torches, repeaters, comparators and lamps on a 20-tick clock. No extra world ticks are run in Minecraft.
+- With zero recording ticks, simulation starts from the selected state for a 200-tick loop. A positive recording duration also samples input changes. In `circuit.json`, edit a source's `events` as pairs of tick and power level, for example `[[5,15],[30,0]]`. Run `animate.py` again to update the animation. Set `enabled` to false to prefer recorded tracks. The graph is limited to 4096 nodes including supports, with up to 512 sampled input sources. It models common vanilla circuits, excluding mod-specific logic, inventory comparators, torch burnout and exact server update ordering.
 
 ## Changes in 0.37.0
 

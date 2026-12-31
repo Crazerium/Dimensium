@@ -17,7 +17,7 @@ public final class ReelSupport {
         if (!Loader.isModLoaded("blockreel")) return false;
         try {
             Class.forName("io.github.crazerium.blockreel.ReelSession", false, ReelSupport.class.getClassLoader())
-                    .getMethod("frameLabel", int.class);
+                    .getMethod("partCount");
             Class.forName(
                     "io.github.crazerium.blockreel.ReelSession$Recording", false, ReelSupport.class.getClassLoader());
             Class.forName("io.github.crazerium.blockreel.ReelMotion", false, ReelSupport.class.getClassLoader());

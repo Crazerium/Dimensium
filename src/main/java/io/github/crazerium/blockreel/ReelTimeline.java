@@ -21,7 +21,8 @@ final class ReelTimeline extends GuiScreen {
     private static final String[] MODES = {"Hold", "Linear", "Ease in", "Ease out", "Ease in/out"};
     private final String source;
     private final Runnable returnToEditor;
-    private GuiTextField name, ticks;
+    private GuiTextField name, ticks, partName, corners;
+    private boolean parts;
     private String message = "";
     private float yaw = 38, pitch = 25, zoom = 1, panX, panY;
     private int mx, prevX, prevY;
@@ -63,6 +64,26 @@ final class ReelTimeline extends GuiScreen {
         ticks = new GuiTextField(fontRendererObj, x + 96, y + 54, 68, 18);
         ticks.setText(duration());
         buttonList.clear();
+        buttonList.add(new GuiButton(15, x + 224, y - 5, 66, 17, parts ? "Frames" : "Parts [P]"));
+        if (parts) {
+            String oldName = partName == null ? "" : partName.getText(),
+                    oldBox = corners == null ? "0 0 0 0 0 0" : corners.getText();
+            partName = new GuiTextField(fontRendererObj, x + 36, y + 18, 122, 18);
+            partName.setMaxStringLength(48);
+            partName.setText(oldName);
+            corners = new GuiTextField(fontRendererObj, x + 36, y + 42, 122, 18);
+            corners.setText(oldBox);
+            buttonList.add(new GuiButton(16, x + 164, y + 18, 34, 18, "<"));
+            buttonList.add(new GuiButton(17, x + 202, y + 18, 34, 18, ">"));
+            buttonList.add(new GuiButton(18, x + 240, y + 18, 50, 18, "Add"));
+            buttonList.add(new GuiButton(19, x + 164, y + 42, 66, 18, "Ungroup"));
+            buttonList.add(new GuiButton(20, x + 234, y + 42, 56, 18, "+ Key"));
+            buttonList.add(new GuiButton(21, x, y + 84, 85, 19, "Erase key"));
+            buttonList.add(new GuiButton(22, x + 89, y + 84, 85, 19, "Blend"));
+            String[] actions = {"Reverse", "Pause", "Play", "Undo", "Redo"};
+            for (int i = 0; i < 5; i++) buttonList.add(new GuiButton(9 + i, x + 59 * i, y + 140, 54, 20, actions[i]));
+            return;
+        }
         buttonList.add(new GuiButton(0, x + 218, y + 18, 72, 20, "Save copy"));
         buttonList.add(new GuiButton(1, x, y + 53, 30, 20, "<"));
         buttonList.add(new GuiButton(2, x + 34, y + 53, 30, 20, ">"));
@@ -84,6 +105,20 @@ final class ReelTimeline extends GuiScreen {
 
     @Override
     protected void keyTyped(char c, int code) {
+        if (parts && (partName.isFocused() || corners.isFocused())) {
+            if (code == Keyboard.KEY_ESCAPE || code == Keyboard.KEY_RETURN) {
+                partName.setFocused(false);
+                corners.setFocused(false);
+            } else if (!partName.textboxKeyTyped(c, code)) corners.textboxKeyTyped(c, code);
+            return;
+        }
+        if (!motion.active()
+                && !name.isFocused()
+                && !ticks.isFocused()
+                && (code == Keyboard.KEY_P || parts && code == Keyboard.KEY_ESCAPE)) {
+            if (!Keyboard.isRepeatEvent()) change(15);
+            return;
+        }
         if (motion.active() || (!name.isFocused() && !ticks.isFocused() && !isCtrlKeyDown())) {
             try {
                 if (onStrip && motion.timeKey(session, code, mark, mx, width / 2 - 145, 290)) return;
@@ -183,8 +218,13 @@ final class ReelTimeline extends GuiScreen {
             }
             return;
         }
-        name.mouseClicked(x, y, button);
-        ticks.mouseClicked(x, y, button);
+        if (parts) {
+            partName.mouseClicked(x, y, button);
+            corners.mouseClicked(x, y, button);
+        } else {
+            name.mouseClicked(x, y, button);
+            ticks.mouseClicked(x, y, button);
+        }
         int start = width / 2 - 145;
         confirmClose = false;
         if ((button == 0 || button == 1)
@@ -196,7 +236,14 @@ final class ReelTimeline extends GuiScreen {
             selecting = button == 0;
             mark = isShiftKeyDown() ? session.index() : -1;
             session.seek((int) ((long) (x - start) * session.duration() / 290));
-            if (button == 1) {
+            if (parts && session.activePart() > 0) {
+                for (int tick : session.partTicks())
+                    if (Math.abs(290L * tick / session.duration() - (x - start)) < 4) {
+                        session.seek(tick);
+                        break;
+                    }
+                if (button == 1) change(22);
+            } else if (button == 1) {
                 int key = isShiftKeyDown() ? -1 : session.index();
                 try {
                     session.interpolation(key, (session.interpolation(key) + 1) % MODES.length);
@@ -262,11 +309,31 @@ final class ReelTimeline extends GuiScreen {
                 case 9, 10, 11 -> session.play(action - 10, System.nanoTime());
                 case 12, 13 -> session.step(action == 13);
                 case 14 -> session.pasteFrames();
+                case 15 -> {
+                    if (!commit()) return;
+                    parts = !parts;
+                    initGui();
+                }
+                case 16, 17 ->
+                    session.selectPart(
+                            Math.floorMod(session.activePart() + (action == 16 ? -1 : 1), session.partCount() + 1));
+                case 18 -> {
+                    session.createPart(partName.getText(), ReelPart.box(session.model().reel, corners.getText()));
+                    partName.setText("");
+                    message = "Part added. Use G / R / S on the preview.";
+                }
+                case 19 -> session.removePart();
+                case 20 -> session.insertKey();
+                case 21 -> session.editKey(-1, session.tick());
+                case 22 -> {
+                    if (session.partMode() < 0) message = "Select a part key first";
+                    else session.editKey((session.partMode() + 1) % MODES.length, session.tick());
+                }
                 default -> {}
             }
             mark = -1;
         } catch (IOException invalid) {
-            message = "Cannot edit frame. Check recording limits";
+            message = invalid.getMessage();
         }
         ticks.setText(duration());
     }
@@ -334,7 +401,11 @@ final class ReelTimeline extends GuiScreen {
                         Math.max(1, viewport.get(3) - cut),
                         yaw,
                         pitch,
-                        my < space && !motion.active() && !ticks.isFocused() && !name.isFocused(),
+                        my < space
+                                && !motion.active()
+                                && !(parts && (partName.isFocused() || corners.isFocused()))
+                                && !ticks.isFocused()
+                                && !name.isFocused(),
                         isCtrlKeyDown());
             else {
                 GL11.glTranslated(width * .5 + panX, space * .5 + panY, 100);
@@ -342,9 +413,9 @@ final class ReelTimeline extends GuiScreen {
                 GL11.glRotatef(pitch, 1, 0, 0);
                 GL11.glRotatef(yaw, 0, 1, 0);
             }
-            ReelMotion.apply(motion.value(session));
+            ReelMotion.apply(motion.value(session, 0));
             GL11.glTranslated(0, -data.h * .5, 0);
-            thumbnails.draw(gl, data.frames.get(session.visibleFrame()));
+            thumbnails.draw(gl, data.frames.get(session.visibleFrame()), session.tick(), session, motion);
         } finally {
             GL11.glMatrixMode(GL11.GL_MODELVIEW);
             GL11.glPopMatrix();
@@ -379,12 +450,38 @@ final class ReelTimeline extends GuiScreen {
                     width / 2,
                     5,
                     0xffcf76);
-        drawString(fontRendererObj, "Block Reel    " + source, x, y, 0xffffff);
-        drawString(fontRendererObj, "Save as", x, y + 24, 0xacc5da);
-        drawString(fontRendererObj, "Ticks", x + 66, y + 59, 0xacc5da);
-        drawString(fontRendererObj, "#" + (session.index() + 1) + "/" + session.size(), x + 239, y + 59, 0xffffff);
-        name.drawTextBox();
-        ticks.drawTextBox();
+        int target = session.activePart();
+        String label = target == 0 ? "Whole model" : session.partName(target);
+        drawString(
+                fontRendererObj,
+                fontRendererObj.trimStringToWidth((parts ? "Track" : source) + "  /  " + label, 218),
+                x,
+                y,
+                0xffffff);
+        if (parts) {
+            partName.drawTextBox();
+            corners.drawTextBox();
+            drawString(fontRendererObj, "Name", x, y + 23, 0xacc5da);
+            drawString(fontRendererObj, "XYZ", x, y + 47, 0xacc5da);
+            drawString(
+                    fontRendererObj,
+                    "XYZ corners from 0 0 0 to " + (session.width() - 1)
+                            + " "
+                            + (session.height() - 1)
+                            + " "
+                            + (session.depth() - 1),
+                    x,
+                    y + 66,
+                    0xacc5da);
+            if (session.partMode() >= 0)
+                drawString(fontRendererObj, MODES[session.partMode()], x + 180, y + 89, 0xffcf76);
+        } else {
+            drawString(fontRendererObj, "Save as", x, y + 24, 0xacc5da);
+            drawString(fontRendererObj, "Ticks", x + 66, y + 59, 0xacc5da);
+            drawString(fontRendererObj, "#" + (session.index() + 1) + "/" + session.size(), x + 239, y + 59, 0xffffff);
+            name.drawTextBox();
+            ticks.drawTextBox();
+        }
         for (int i = 0; i < session.size(); i++) {
             int left = x + (int) (290L * motion.boundary(session, i) / session.duration());
             int right = x + (int) (290L * motion.boundary(session, i + 1) / session.duration());
@@ -403,6 +500,10 @@ final class ReelTimeline extends GuiScreen {
                 if (transition < right) drawRect(transition, y + 130, right, y + 134, 0xff84c97c);
             }
             if (right - left > 18) drawString(fontRendererObj, Integer.toString(i + 1), left + 3, y + 119, 0xffffff);
+        }
+        for (int tick : session.partTicks()) {
+            int pos = x + (int) (290L * tick / session.duration());
+            drawRect(pos, y + 108, pos + 3, y + 115, 0xff84e4fa);
         }
         int head = x + (int) (290L * session.tick() / session.duration());
         drawRect(head, y + 111, head + 1, y + 136, 0xffffcd65);

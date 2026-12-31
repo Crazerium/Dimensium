@@ -32,6 +32,27 @@ final class ReelPose {
         return IDENTITY.clone();
     }
 
+    // Columns of Rz * Ry * Rx * Scale rotated to the nearest route quadrant.
+    static double[] axes(float[] pose, int turn) {
+        if (pose == null) pose = identity();
+        double[] matrix = new double[9];
+        for (int col = 0; col < 3; col++) {
+            matrix[col * 3 + col] = pose[6 + col];
+            for (int axis = 0; axis < 3; axis++) {
+                int a = col * 3 + (axis + 1) % 3, b = col * 3 + (axis + 2) % 3;
+                double rad = Math.toRadians(pose[3 + axis]), x = matrix[a], y = matrix[b];
+                matrix[a] = x * Math.cos(rad) - y * Math.sin(rad);
+                matrix[b] = x * Math.sin(rad) + y * Math.cos(rad);
+            }
+            for (int j = 0; j < turn; j++) {
+                double x = matrix[col * 3];
+                matrix[col * 3] = matrix[col * 3 + 2];
+                matrix[col * 3 + 2] = -x;
+            }
+        }
+        return matrix;
+    }
+
     static double weight(int mode, double t) {
         return switch (mode) {
             case 0 -> 0;
@@ -54,14 +75,17 @@ final class ReelPose {
             }
             float[] a = f.pose, b = data.frames.get((key + 1) % data.frames.size()).pose;
             if (a == null && b == null) return null;
-            if (a == null) a = IDENTITY;
-            if (b == null) b = IDENTITY;
-            double w = weight(f.blend, t / f.ticks);
-            var result = new float[9];
-            // Keep unwrapped angles so a 0 -> 360 key produces a complete turn.
-            for (int i = 0; i < 9; i++) result[i] = (float) (a[i] + (b[i] - a[i]) * w);
-            return result;
+            return between(a, b, weight(f.blend, t / f.ticks));
         }
         return null;
+    }
+
+    static float[] between(float[] a, float[] b, double w) {
+        if (a == null) a = IDENTITY;
+        if (b == null) b = IDENTITY;
+        var result = new float[9];
+        // Unwrapped angles permit a complete turn.
+        for (int i = 0; i < 9; i++) result[i] = (float) (a[i] + (b[i] - a[i]) * w);
+        return result;
     }
 }

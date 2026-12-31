@@ -90,6 +90,7 @@ final class DistantRoutes {
         Reel.Frame frame;
         int direction;
         float[] pose;
+        float[][] partPoses;
         Object group;
         long id;
     }
@@ -165,10 +166,24 @@ final class DistantRoutes {
                 for (int i = 3; i < 6; i++) pose[i] = Math.round(pose[i] / 10) * 10;
                 for (int i = 6; i < 9; i++) pose[i] = Math.max(.01f, Math.round(pose[i] * 8) / 8f);
             }
+            var tracks = file.reel.tracks();
+            float[][] partPoses = tracks.isEmpty() ? null : new float[tracks.size()][];
+            for (int i = 0; i < tracks.size(); i++) {
+                var sample = tracks.get(i).sample(elapsed, file.reel.duration());
+                if (sample == null) continue;
+                var values = sample.clone();
+                for (int j = 0; j < 9; j++) {
+                    float step = j < 3 ? .125f : j < 6 ? 10f : .125f;
+                    values[j] = Math.round(values[j] / step) * step;
+                    if (j >= 6) values[j] = Math.max(.01f, values[j]);
+                }
+                partPoses[i] = values;
+            }
             var current = visible.get(index);
             if (current != null
                     && current.frame == frame
                     && current.direction == turn
+                    && java.util.Arrays.deepEquals(partPoses, current.partPoses)
                     && java.util.Arrays.equals(pose, current.pose)) {
                 api.origin.invoke(current.group, pos);
                 return;
@@ -180,7 +195,10 @@ final class DistantRoutes {
                 int i = cell[6];
                 var map = file.blocks[i].getMapColor(file.metadata[i] & 15);
                 Color color = new Color(map == null ? 0x888888 : map.colorValue);
-                var bounds = bounds(file.reel, cell, axes);
+                int id = cell.length > 7 ? cell[7] : 0;
+                var bounds = id == 0 || partPoses[id - 1] == null
+                        ? bounds(file.reel, cell, axes)
+                        : partBounds(file.reel, cell, axes, tracks.get(id - 1).centre(file.reel), partPoses[id - 1]);
                 boxes.add(api.box.newInstance(
                         api.vector.newInstance(bounds[0], bounds[1], bounds[2]),
                         api.vector.newInstance(bounds[3], bounds[4], bounds[5]),
@@ -191,6 +209,7 @@ final class DistantRoutes {
             var view = new View();
             view.frame = frame;
             view.pose = pose;
+            view.partPoses = partPoses;
             view.direction = turn;
             view.group = api.make.invoke(factory, name + "_" + index, pos, boxes);
             view.id = (long) api.getId.invoke(view.group);
@@ -204,25 +223,8 @@ final class DistantRoutes {
         }
     }
 
-    // Columns of Rz * Ry * Rx * Scale rotated to the nearest route quadrant.
     static double[] axes(float[] pose, int turn) {
-        if (pose == null) pose = ReelPose.identity();
-        double[] matrix = new double[9];
-        for (int col = 0; col < 3; col++) {
-            matrix[col * 3 + col] = pose[6 + col];
-            for (int axis = 0; axis < 3; axis++) {
-                int a = col * 3 + (axis + 1) % 3, b = col * 3 + (axis + 2) % 3;
-                double rad = Math.toRadians(pose[3 + axis]), x = matrix[a], y = matrix[b];
-                matrix[a] = x * Math.cos(rad) - y * Math.sin(rad);
-                matrix[b] = x * Math.sin(rad) + y * Math.cos(rad);
-            }
-            for (int j = 0; j < turn; j++) {
-                double x = matrix[col * 3];
-                matrix[col * 3] = matrix[col * 3 + 2];
-                matrix[col * 3 + 2] = -x;
-            }
-        }
-        return matrix;
+        return ReelPose.axes(pose, turn);
     }
 
     static double[] bounds(Reel data, int[] box, double[] m) {
@@ -238,17 +240,43 @@ final class DistantRoutes {
         return result;
     }
 
+    static double[] partBounds(Reel reel, int[] box, double[] parent, double[] pivot, float[] pose) {
+        var child = axes(pose, 0);
+        double[] centre = {reel.w * .5, reel.h * .5, reel.d * .5};
+        var bounds = new double[] {0, centre[1], 0, 0, centre[1], 0};
+        for (int output = 0; output < 3; output++) {
+            double lo = 0, hi = 0;
+            for (int j = 0; j < 3; j++) {
+                double shift = (pivot[j] + pose[j] - centre[j]) * parent[j * 3 + output];
+                double factor = 0;
+                for (int k = 0; k < 3; k++) factor += child[j * 3 + k] * parent[k * 3 + output];
+                double v = (box[j] - pivot[j]) * factor, w = (box[j + 3] - pivot[j]) * factor;
+                lo += shift + Math.min(v, w);
+                hi += shift + Math.max(v, w);
+            }
+            bounds[output] += lo;
+            bounds[output + 3] += hi;
+        }
+        return bounds;
+    }
+
     // At most 4x4x4 boxes per instance. Shrink every occupied bin to its actual block bounds.
     static List<int[]> coarse(Reel a, Reel.Frame frame) {
         var bins = new int[64][];
+        int groups = 1 + a.tracks().size(), size = 4;
+        while (size * size * size * groups > 64) size--;
+        int[] owners = groups == 1 ? null : ReelPart.owners(a);
         List<int[]> result = new ArrayList<>();
         for (int i = 0; i < frame.cells.length; i++) {
             if (frame.cells[i] == 0) continue;
             int x = i % a.w, y = i / (a.w * a.d), z = i / a.w % a.d;
-            int index = 4 * x / a.w + 4 * (4 * y / a.h) + 16 * (4 * z / a.d);
+            int part = owners == null ? 0 : owners[i];
+            int index = size * x / a.w + size * (size * y / a.h + size * (size * z / a.d + size * part));
             int[] b = bins[index];
             if (b == null) {
-                b = new int[] {x, y, z, x + 1, y + 1, z + 1, frame.cells[i]};
+                b = part == 0
+                        ? new int[] {x, y, z, x + 1, y + 1, z + 1, frame.cells[i]}
+                        : new int[] {x, y, z, x + 1, y + 1, z + 1, frame.cells[i], part};
                 bins[index] = b;
                 result.add(b);
             } else {

@@ -23,7 +23,8 @@ public final class ViewportTileHook {
     private ViewportTileHook() {}
 
     public static void afterProjectionSetup() {
-        if (!DimensiumEditorMode.INSTANCE.isActive()) return;
+        if (!DimensiumEditorMode.INSTANCE.isActive()
+                || github.thehighcruw.dimensium.editor.window.viewport.world.WorldViewPass.active()) return;
         // Read the original projection only for editor frames.
         PROJ_BUFFER.clear();
         GL11.glGetFloat(GL11.GL_PROJECTION_MATRIX, PROJ_BUFFER);

@@ -38,6 +38,11 @@ final class ReelArchive {
 
     static BufferedImage render(Reel reel, int[] colors, int size, int frame, int turn) {
         int pixels = Math.max(64, Math.min(512, size));
+        if (!reel.tracks().isEmpty()) {
+            int tick = 0;
+            for (int i = 0; i < frame; i++) tick += reel.frames.get(i).ticks;
+            return ReelPartCover.draw(reel, colors, pixels, tick, turn);
+        }
         int w = (turn & 1) == 0 ? reel.w : reel.d, d = (turn & 1) == 0 ? reel.d : reel.w;
         var image = new BufferedImage(pixels, pixels, BufferedImage.TYPE_INT_ARGB);
         var g = image.createGraphics();

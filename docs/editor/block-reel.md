@@ -39,6 +39,14 @@ In Dimensium, click the film icon in Tools and expand **Frames**. Drag a row to 
 
 In the standalone library, hover over a thumbnail to play it. In the preview, press **F** to switch between orbit and flight. Use **WASD** to fly, **Space/C** to rise and descend, **Ctrl** for speed and **Home** to centre the view. Return to orbit before using **S** to scale the model.
 
+### Animate individual parts
+
+Pause playback. In Dimensium, select cells inside the original frame box, enter a part name and click **Add part**. In the standalone timeline, press **P**, enter a name and two inclusive XYZ corners in local block coordinates, then click **Add**. For example, `0 0 0 1 2 0` selects a two-block-wide door panel three blocks tall. Each cell can belong to one part. Ungrouping removes the track and keeps the blocks.
+
+Select the target track, seek to a tick and use **G**, **R** or **S** over the preview. Press **Enter** to apply or **Esc** to cancel. **I** inserts a key at the current pose. A part starts with a linear key at tick zero. Its pivot is the centre of its original cell bounds. Choose **Whole model** to move every part together. Each part loops independently on the shared clock. Shortening the loop hides keys beyond the end until the duration is extended again.
+
+Use the coloured key strip to seek. In Dimensium you can edit the tick, change interpolation or remove a key. In the standalone parts view, use **<** and **>** to change the target and **Blend** to change the outgoing interpolation of a selected key. The limit is 32 parts and 256 keys per part. Save a copy to preserve all tracks. Use matching versions for visual routes. Physical world placement still uses the original block grid.
+
 ## Share recordings
 
 In Dimensium, expand **Manage recordings**. Click names to select several files and use **ZIP** to create an `animations-pack-*.zip` archive in `blockreel/exports`. Right-click an entry for **Make copy** or **PNG**. Copies get a numbered suffix.

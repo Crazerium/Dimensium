@@ -82,6 +82,7 @@ public final class MenuBar {
     private boolean openSaveAsPopup = false;
     private boolean openChanges;
     private static final String[] CHANGE_SECTIONS = {
+        "edition38",
         "edition37",
         "edition36",
         "edition35",
@@ -181,6 +182,10 @@ public final class MenuBar {
             if (ImGui.beginMenu(I18n.format("dimensium.menu.window.panels"))) {
                 if (ReelSupport.AVAILABLE) ReelPanel.menu();
                 github.thehighcruw.dimensium.editor.window.DetachedPanel.menu();
+                if (DetachedWindow.available()
+                        && ImGui.menuItem(I18n.format("dimensium.window.world"), "", DetachedWindow.WORLD.active()))
+                    DetachedWindow.WORLD.toggle(
+                            github.thehighcruw.dimensium.editor.window.viewport.world.WorldViewScreen::new);
                 if (DetachedWindow.available()
                         && ImGui.menuItem(
                                 I18n.format("dimensium.window.selection"), "", DetachedWindow.SELECTION.active())) {

@@ -13,6 +13,7 @@ import java.util.function.Supplier;
 /** Optional Offscreen bridge. Never open or destroy a native window in the middle of an ImGui draw. */
 public enum DetachedWindow {
     SELECTION,
+    WORLD,
     TIMELINE,
     SELECTION_CONTROLS,
     OPERATIONS,
@@ -48,6 +49,16 @@ public enum DetachedWindow {
             }
         }
         return open != null;
+    }
+
+    public boolean focused() {
+        if (handle == null || closing) return false;
+        try {
+            return Boolean.TRUE.equals(isFocused.invoke(handle));
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+            requestClose();
+            return false;
+        }
     }
 
     public boolean active() {

@@ -104,6 +104,7 @@ public final class SelectionExport {
                     if (coilLight > 0 && glow.computeIfAbsent(block, SelectionExport::coil))
                         textures.light(Math.max(coilLight, textures.light()));
                     var relative = at.minus(origin);
+                    textures.effects.scan(world, sel, at, relative, block, meta);
                     int x = relative.x() * 16, y = relative.y() * 16, z = relative.z() * 16;
                     var tile = block.hasTileEntity(meta) ? world.getTileEntity(at.x(), at.y(), at.z()) : null;
                     boolean nativeModel = false;

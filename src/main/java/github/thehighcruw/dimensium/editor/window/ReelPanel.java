@@ -59,7 +59,8 @@ public final class ReelPanel {
     private static float dragMouse;
     private static final String[] MODES = {"hold", "linear", "easeIn", "easeOut", "easeBoth"};
     private static final String[] UNITS = {"t", "s", "min"};
-    private static ChangeProposal preview;
+    private static ChangeProposal[] previews;
+    private static final ImString partName = new ImString(193);
     private static final int[] scrub = {0};
 
     public static void menu() {
@@ -93,8 +94,20 @@ public final class ReelPanel {
         if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.reel.tool"));
     }
 
-    public static ChangeProposal preview() {
-        return open.get() && !DetachedWindow.TIMELINE.active() && ghost ? preview : null;
+    public static int previewCount() {
+        return open.get()
+                        && !DetachedWindow.TIMELINE.active()
+                        && ghost
+                        && shown >= 0
+                        && previews != null
+                        && timeline != null
+                        && previews.length == timeline.partCount() + 1
+                ? previews.length
+                : 0;
+    }
+
+    public static ChangeProposal preview(int part) {
+        return previews[part];
     }
 
     public static void closeWorld() {
@@ -114,7 +127,7 @@ public final class ReelPanel {
         focused = false;
         dragKey = -1;
         origin = null;
-        preview = null;
+        previews = null;
         shown = -1;
         ghost = false;
         if (timeline != null) timeline.play(0, System.nanoTime());
@@ -141,7 +154,7 @@ public final class ReelPanel {
         Vec3DInt captured = sel.min();
         if (live) {
             ghost = false;
-            preview = null;
+            previews = null;
             recording = timeline.record(
                     mc.theWorld,
                     sel.min().x(),
@@ -318,7 +331,7 @@ public final class ReelPanel {
         ImGui.textDisabled(I18n.format("dimensium.reel.manageHint"));
     }
 
-    private static void patch(Minecraft mc, boolean remove) throws IOException {
+    private static boolean[] selectionMask() throws IOException {
         var sel = SelectionState.INSTANCE;
         var mask = new boolean[timeline.volume()];
         int n = 0;
@@ -333,7 +346,11 @@ public final class ReelPanel {
             }
         }
         if (n == 0) throw new IOException(I18n.format("dimensium.reel.noOverlap"));
-        timeline.patch(mc.theWorld, origin.x(), origin.y(), origin.z(), mask, remove);
+        return mask;
+    }
+
+    private static void patch(Minecraft mc, boolean remove) throws IOException {
+        timeline.patch(mc.theWorld, origin.x(), origin.y(), origin.z(), selectionMask(), remove);
         shown = mark = -1;
         ghost = true;
         message = "";
@@ -451,6 +468,11 @@ public final class ReelPanel {
         try {
             if (overStrip && dragKey < 0 && motion.timeKey(timeline, code, mark, cursor, stripLeft, stripWidth))
                 return true;
+            if (!motion.active() && code == org.lwjgl.input.Keyboard.KEY_I) {
+                timeline.insertKey();
+                shown = mark = -1;
+                return true;
+            }
             if (!motion.key(timeline, code, cursor)) return false;
             if (motion.active()) {
                 if (!motion.timing()) ghost = true;
@@ -461,15 +483,18 @@ public final class ReelPanel {
         return true;
     }
 
-    public static void applyTransform(Vec3DInt renderOrigin) {
+    public static void applyTransform(Vec3DInt renderOrigin, int part) {
         if (origin == null || timeline == null || timeline.size() == 0) return;
         var delta = origin.minus(renderOrigin);
         double x = delta.x() + timeline.width() * .5,
                 y = delta.y() + timeline.height() * .5,
                 z = delta.z() + timeline.depth() * .5;
-        org.lwjgl.opengl.GL11.glTranslated(x, y, z);
-        io.github.crazerium.blockreel.ReelMotion.apply(motion.value(timeline));
-        org.lwjgl.opengl.GL11.glTranslated(-x, -y, -z);
+        io.github.crazerium.blockreel.ReelMotion.applyAround(motion.value(timeline, 0), x, y, z);
+        if (part != 0) {
+            var p = timeline.pivot(part);
+            io.github.crazerium.blockreel.ReelMotion.applyAround(
+                    motion.value(timeline, part), delta.x() + p[0], delta.y() + p[1], delta.z() + p[2]);
+        }
     }
 
     public static boolean showBounds() {
@@ -719,6 +744,91 @@ public final class ReelPanel {
     private static final String[] ROW_BUTTONS = {"^", "v", "+", "x"};
     private static final String[] ROW_ACTIONS = {"left", "right", "copy", "delete"};
 
+    private static String trackLabel(int id) {
+        return id == 0
+                ? I18n.format("dimensium.reel.whole")
+                : id + "  " + timeline.partName(id).replace("##", "# #");
+    }
+
+    private static void tracks() throws IOException {
+        int part = timeline.activePart();
+        if (ImGui.beginCombo(I18n.format("dimensium.reel.target"), trackLabel(part))) {
+            for (int i = 0; i <= timeline.partCount(); i++) {
+                if (ImGui.selectable(trackLabel(i) + "###part" + i, part == i)) timeline.selectPart(i);
+            }
+            ImGui.endCombo();
+        }
+        if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.reel.partHint"));
+        ImGui.setNextItemWidth(ImGui.getContentRegionAvailX() * .45f);
+        ImGui.inputText("##partName", partName);
+        ImGui.sameLine();
+        ImGui.beginDisabled(origin == null || timeline.playing() || !SelectionState.INSTANCE.hasSelection());
+        boolean create = button("newPart");
+        ImGui.endDisabled();
+        if (create) {
+            timeline.createPart(partName.get(), selectionMask());
+            partName.set("");
+            ghost = true;
+            shown = -1;
+        }
+        if (timeline.activePart() == 0) return;
+        if (button("removePart")) {
+            timeline.removePart();
+            shown = -1;
+            return;
+        }
+        ImGui.sameLine();
+        if (button("insertKey")) timeline.insertKey();
+        int mode = timeline.partMode();
+        if (mode >= 0) {
+            ImGui.sameLine();
+            if (button("removeKey")) {
+                timeline.editKey(-1, timeline.tick());
+                return;
+            }
+            if (ImGui.beginCombo(
+                    I18n.format("dimensium.reel.mode") + "##part", I18n.format("dimensium.reel." + MODES[mode]))) {
+                try {
+                    for (int i = 0; i < MODES.length; i++)
+                        if (ImGui.selectable(I18n.format("dimensium.reel." + MODES[i]), mode == i))
+                            timeline.editKey(i, timeline.tick());
+                } finally {
+                    ImGui.endCombo();
+                }
+            }
+            var tick = new ImInt(timeline.tick());
+            if (ImGui.inputInt(
+                    I18n.format("dimensium.reel.keyTick"),
+                    tick,
+                    1,
+                    10,
+                    imgui.flag.ImGuiInputTextFlags.EnterReturnsTrue)) timeline.editKey(timeline.partMode(), tick.get());
+        }
+        float x = ImGui.getCursorScreenPosX(),
+                y = ImGui.getCursorScreenPosY(),
+                w = Math.max(1, ImGui.getContentRegionAvailX()),
+                h = ImGui.getFrameHeight();
+        ImGui.invisibleButton("##partKeys", w, h);
+        var draw = ImGui.getWindowDrawList();
+        draw.addRectFilled(x, y, x + w, y + h, 0xff33271f);
+        int pick = Math.max(
+                0, Math.min(timeline.duration() - 1, Math.round((ImGui.getMousePosX() - x) * timeline.duration() / w)));
+        float distance = 6;
+        for (int tick : timeline.partTicks()) {
+            float pos = x + w * tick / timeline.duration();
+            float delta = Math.abs(ImGui.getMousePosX() - pos);
+            if (delta < distance) {
+                distance = delta;
+                pick = tick;
+            }
+            draw.addRectFilled(pos, y + 2, pos + 3, y + h - 2, 0xffedc87f);
+        }
+        float cursorX = x + w * timeline.tick() / timeline.duration();
+        draw.addLine(cursorX, y, cursorX, y + h, 0xff43ceff, 2);
+        if (ImGui.isItemHovered()) ImGui.setTooltip(timecode(pick));
+        if (ImGui.isItemClicked(0)) timeline.seek(pick);
+    }
+
     private static void controls() throws IOException {
         timeline.advance(System.nanoTime());
         int frame = timeline.index();
@@ -733,6 +843,12 @@ public final class ReelPanel {
         if (ImGui.smallButton(">>")) timeline.seek(timeline.start(Math.min(frame + 1, timeline.size() - 1)));
         ImGui.sameLine();
         ImGui.text((frame + 1) + " / " + timeline.size() + "  [" + timeline.blockCount() + "]");
+        ImGui.pushID("partTracks");
+        try {
+            tracks();
+        } finally {
+            ImGui.popID();
+        }
         strip();
         frameList();
         scrub[0] = timeline.tick();
@@ -798,13 +914,19 @@ public final class ReelPanel {
         }
         int active = timeline.visibleFrame();
         if (shown == active) return;
-        List<int[]> rows = new ArrayList<>();
+        List<List<int[]>> groups = new ArrayList<>();
+        for (int id = 0; id <= timeline.partCount(); id++) groups.add(new ArrayList<>());
+        int[] owners = timeline.owners();
         int w = timeline.width(), d = timeline.depth();
         for (int i = 0; i < timeline.volume(); i++) {
             int id = Block.getIdFromBlock(timeline.block(active, i));
-            if (id > 0) rows.add(origin.plus(i % w, i / (w * d), i / w % d).toBlockOp(id, timeline.meta(active, i)));
+            if (id > 0)
+                groups.get(owners[i])
+                        .add(origin.plus(i % w, i / (w * d), i / w % d).toBlockOp(id, timeline.meta(active, i)));
         }
-        preview = ChangeProposal.fromBlockList(rows);
+        previews = new ChangeProposal[groups.size()];
+        for (int i = 0; i < previews.length; i++)
+            previews[i] = groups.get(i).isEmpty() ? null : ChangeProposal.fromBlockList(groups.get(i));
         shown = active;
     }
 

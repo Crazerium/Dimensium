@@ -118,9 +118,9 @@ public final class ReelThumbnails {
                     GL11.glBindTexture(GL11.GL_TEXTURE_2D, old);
                 }
             }
-            int frame = play ? e.cover.frame((time - e.start) / 50000000L) : 0;
+            int frame = play ? e.cover.thumbnailKey((time - e.start) / 50000000L) : 0;
             if (e.draw == null && (e.frame != frame || e.angle != turn || e.size != pixels)) {
-                e.draw = CompletableFuture.supplyAsync(() -> e.cover.picture(frame, pixels, turn), workers);
+                e.draw = CompletableFuture.supplyAsync(() -> e.cover.thumbnail(frame, pixels, turn), workers);
                 e.frame = frame;
                 e.angle = turn;
                 e.size = pixels;

@@ -116,6 +116,9 @@ public class DimensiumConfig {
     @Config.RangeInt(min = 0, max = 600)
     public static int exportEffectTicks;
 
+    @Config.Comment("Export a local vanilla redstone circuit for Blender simulation in addition to recorded effects.")
+    public static boolean exportRedstoneCircuit;
+
     public static boolean playReelPreviews;
 
     @Config.Comment("Opacity multiplier for water textures in model exports.")

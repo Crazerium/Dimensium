@@ -26,6 +26,7 @@ public final class ReelSession {
     private long epoch;
     private int origin;
     private boolean dirty;
+    private int activePart;
 
     // Published cell arrays never change. Edits replace a frame, so snapshots share only immutable data.
     private static final class State {
@@ -35,7 +36,10 @@ public final class ReelSession {
 
         final String action;
 
-        State(Reel data, int position, String action) {
+        final int part;
+
+        State(Reel data, int position, String action, int part) {
+            this.part = part;
             this.action = action;
             this.data = copy(data);
             this.position = position;
@@ -45,6 +49,7 @@ public final class ReelSession {
     private static Reel copy(Reel src) {
         var out = new Reel(src.w, src.h, src.d);
         out.defaultBlend = src.defaultBlend;
+        out.parts = src.parts;
         out.palette.clear();
         out.palette.addAll(src.palette);
         for (var frame : src.frames)
@@ -137,14 +142,30 @@ public final class ReelSession {
     public static final class Cover {
 
         private final Reel data;
+        private final boolean moving;
         private int[] colors;
 
         private Cover(Reel data) {
             this.data = data;
+            moving = !data.tracks().isEmpty()
+                    && (data.tracks().stream().anyMatch(p -> p.keys.size() > 1)
+                            || data.frames.stream().anyMatch(f -> f.pose != null));
         }
 
         public void prepare() throws IOException {
             if (colors == null) colors = colors(new ReelFiles(data));
+        }
+
+        // Static clips keep the frame cache. Independently moving parts can
+        // change between two ticks that refer to the same block frame.
+        int thumbnailKey(long ticks) {
+            return !moving ? frame(ticks) : (int) Math.floorMod(ticks, (long) data.duration());
+        }
+
+        java.awt.image.BufferedImage thumbnail(int key, int pixels, int turn) {
+            return !moving
+                    ? picture(key, pixels, turn)
+                    : ReelPartCover.draw(data, colors, Math.max(64, Math.min(512, pixels)), key, turn);
         }
 
         public int frame(long ticks) {
@@ -211,7 +232,7 @@ public final class ReelSession {
         data = value.reel;
         past.clear();
         future.clear();
-        position = speed = 0;
+        position = speed = activePart = 0;
     }
 
     public boolean dirty() {
@@ -268,9 +289,111 @@ public final class ReelSession {
         change(next, key, "retime");
     }
 
+    public int partCount() {
+        return data == null ? 0 : data.tracks().size();
+    }
+
+    public int activePart() {
+        return activePart;
+    }
+
+    public String partName(int id) {
+        return data.tracks().get(id - 1).name;
+    }
+
+    public void selectPart(int id) {
+        if (id >= 0 && id <= partCount()) activePart = id;
+    }
+
+    public int[] owners() {
+        return ReelPart.owners(data);
+    }
+
+    public double[] pivot(int id) {
+        return data.tracks().get(id - 1).centre(data);
+    }
+
+    private ReelPart current() {
+        return data.tracks().get(activePart - 1);
+    }
+
+    private void revisePart(ReelPart updated, String action, boolean create) throws IOException {
+        var next = copy(data);
+        var list = new ArrayList<>(data.tracks());
+        int head = position;
+        if (create) list.add(updated);
+        else if (updated == null) list.remove(activePart - 1);
+        else list.set(activePart - 1, updated);
+        next.parts = list.isEmpty() ? null : list;
+        change(next, index(), action);
+        if (create) activePart = list.size();
+        else if (updated == null) activePart = 0;
+        seek(head);
+    }
+
+    public void createPart(String name, boolean[] mask) throws IOException {
+        if (data == null || mask == null || mask.length != volume()) throw new IOException("Invalid part mask");
+        if (partCount() >= ReelPart.LIMIT) throw new IOException("Too many parts");
+        var owner = owners();
+        int count = 0;
+        for (int i = 0; i < mask.length; i++)
+            if (mask[i]) {
+                if (owner[i] != 0) throw new IOException("Already assigned to " + partName(owner[i]));
+                count++;
+            }
+        if (count == 0) throw new IOException("Select cells within the recording");
+        int[] cells = new int[count];
+        int n = 0;
+        for (int i = 0; i < mask.length; i++) if (mask[i]) cells[n++] = i;
+        String label = name.trim();
+        if (label.isEmpty()) label = "Part " + (partCount() + 1);
+        var part = new ReelPart(label, cells, Collections.singletonList(new ReelPart.Key(0, 1, null)));
+        revisePart(part, "newPart", true);
+    }
+
+    public void removePart() throws IOException {
+        if (activePart != 0) revisePart(null, "removePart", false);
+    }
+
+    public int[] partTicks() {
+        if (activePart == 0) return new int[0];
+        int end = duration();
+        return current().keys.stream()
+                .mapToInt(k -> k.tick)
+                .filter(t -> t < end)
+                .toArray();
+    }
+
+    public int partMode() {
+        if (activePart == 0 || !current().keyed(position)) return -1;
+        return current().keys.get(current().find(position)).mode;
+    }
+
+    public void editKey(int mode, int target) throws IOException {
+        if (partMode() < 0 || target < 0 || target >= duration() || mode >= Reel.MODES) return;
+        if (mode == partMode() && position == target) return;
+        var change = mode < 0 ? null : new ReelPart.Key(target, mode, pose());
+        revisePart(
+                current().with(position, change),
+                mode < 0 ? "removeKey" : position == target ? "mode" : "retime",
+                false);
+        seek(target);
+    }
+
+    private void putKey(float[] values, String action) throws IOException {
+        var key = new ReelPart.Key(position, partMode() < 0 ? 1 : partMode(), values);
+        revisePart(current().with(position, key), action, false);
+    }
+
+    float[] sample(int id) {
+        return id == 0
+                ? ReelPose.sample(data, position)
+                : data.tracks().get(id - 1).sample(position, duration());
+    }
+
     public float[] pose() {
-        float[] p = ReelPose.sample(data, position);
-        return p == null ? ReelPose.identity() : p;
+        float[] p = sample(activePart);
+        return p == null ? ReelPose.identity() : p.clone();
     }
 
     /** Split at the playhead if needed. Both the split and the edit are a single undo step. */
@@ -301,13 +424,22 @@ public final class ReelSession {
         int first = 0;
         while (first < before.length && before[first] == after[first]) first++;
         if (first == before.length) return;
+        String action = values == null ? "resetPose" : first < 3 ? "move" : first < 6 ? "rotate" : "scale";
+        if (activePart != 0) {
+            putKey(values, action);
+            return;
+        }
         var next = copy(data);
         int at = keyForEdit(next);
         next.frames.get(at).pose = ReelPose.stored(values);
-        change(next, at, values == null ? "resetPose" : first < 3 ? "move" : first < 6 ? "rotate" : "scale");
+        change(next, at, action);
     }
 
     public void insertKey() throws IOException {
+        if (activePart != 0) {
+            if (partMode() < 0) putKey(pose(), "insertKey");
+            return;
+        }
         if (data == null || position == start(index())) return;
         var next = copy(data);
         change(next, keyForEdit(next), "insertKey");
@@ -405,10 +537,11 @@ public final class ReelSession {
         var to = redo ? past : future;
         var state = from.getFirst();
         var restored = new ReelFiles(state.data);
-        to.push(new State(data, position, state.action));
+        to.push(new State(data, position, state.action, activePart));
         from.pop();
         model = restored;
         data = restored.reel;
+        activePart = state.part;
         seek(state.position);
         dirty = true;
     }
@@ -416,7 +549,7 @@ public final class ReelSession {
     private void change(Reel next, int frame, String action) throws IOException {
         var loaded = new ReelFiles(next);
         if (data != null) {
-            past.push(new State(data, position, action));
+            past.push(new State(data, position, action, activePart));
             if (past.size() > 64) past.removeLast();
             future.clear();
             model = loaded;
@@ -573,11 +706,28 @@ public final class ReelSession {
         var selected = copy(data);
         selected.frames.subList(last + 1, size()).clear();
         selected.frames.subList(0, first).clear();
+        if (!data.tracks().isEmpty() && (first > 0 || last + 1 < size())) {
+            int begin = start(first), end = start(last + 1);
+            selected.parts = new ArrayList<>();
+            for (var part : data.tracks()) {
+                var keys = new ArrayList<ReelPart.Key>();
+                if (!part.keyed(begin)) {
+                    int a = part.find(begin) - 1;
+                    if (a < 0) a = part.find(duration()) - 1;
+                    keys.add(new ReelPart.Key(0, a < 0 ? 1 : part.keys.get(a).mode, part.sample(begin, duration())));
+                }
+                for (var k : part.keys)
+                    if (k.tick >= begin && k.tick < end && keys.size() < ReelPart.KEYS)
+                        keys.add(new ReelPart.Key(k.tick - begin, k.mode, k.pose));
+                selected.parts.add(new ReelPart(part.name, part.cells, keys));
+            }
+        }
         clipboard = selected;
     }
 
     static Reel inserted(Reel target, int at, Reel source) throws IOException {
         var next = target == null ? new Reel(source.w, source.h, source.d) : copy(target);
+        if (target == null) next.parts = source.parts;
         if (next.w != source.w || next.h != source.h || next.d != source.d)
             throw new IOException("Frame dimensions differ");
         if (next.frames.size() + source.frames.size() > Reel.MAX_FRAMES) throw new IOException("Too many frames");

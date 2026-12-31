@@ -88,7 +88,8 @@ final class ReelBundle {
             for (var p : route.points) for (double coord : p) out.writeDouble(coord);
             for (var reel : models) {
                 require(reel.valid());
-                out.writeByte(reel.w);
+                // Width is at most 64. Leave the old stream byte-identical when no parts exist.
+                out.writeByte(reel.w | (reel.tracks().isEmpty() ? 0 : 128));
                 out.writeByte(reel.h);
                 out.writeByte(reel.d);
                 out.writeShort(reel.palette.size());
@@ -103,6 +104,7 @@ final class ReelBundle {
                     if (timed) out.writeByte(frame.blend);
                     for (int cell : frame.cells) out.writeShort(cell);
                 }
+                if (!reel.tracks().isEmpty()) ReelPart.write(out, reel);
                 if (bytes.size() > LIMIT) throw new IOException("Route exceeds 8 MiB");
             }
         }
@@ -131,7 +133,8 @@ final class ReelBundle {
     }
 
     private static Reel model(DataInputStream in) throws IOException {
-        var reel = new Reel(in.readUnsignedByte(), in.readUnsignedByte(), in.readUnsignedByte());
+        int width = in.readUnsignedByte();
+        var reel = new Reel(width & 127, in.readUnsignedByte(), in.readUnsignedByte());
         require(Reel.validSize(reel.w, reel.h, reel.d));
         int size = in.readUnsignedShort();
         require(size > 0 && size <= Reel.MAX_BLOCKS);
@@ -160,6 +163,7 @@ final class ReelBundle {
             for (int j = 0; j < cells.length; j++) cells[j] = in.readUnsignedShort();
             reel.frames.add(new Reel.Frame(ticks, cells, blend, pose));
         }
+        if ((width & 128) != 0) reel.parts = ReelPart.read(in, reel.volume());
         require(reel.valid());
         return reel;
     }

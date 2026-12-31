@@ -154,6 +154,22 @@ public class SelectionRenderer {
     @SubscribeEvent
     public void onRenderWorldLast(RenderWorldLastEvent event) {
         Minecraft client = Minecraft.getMinecraft();
+        if (WorldViewPass.active()) {
+            // The auxiliary camera is stationary within this pass. Avoid projecting
+            // handles or changing the primary viewport's mouse and selection caches.
+            if (ReelSupport.AVAILABLE && ReelPanel.previewCount() > 0) {
+                var camera = client.renderViewEntity;
+                GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
+                try {
+                    var eye = Vec3DDouble.from(camera.posX, camera.posY, camera.posZ);
+                    for (int i = 0; i < ReelPanel.previewCount(); i++)
+                        renderProposalPreview(client, eye, ReelPanel.preview(i), i);
+                } finally {
+                    GL11.glPopAttrib();
+                }
+            }
+            return;
+        }
         boolean active = DimensiumEditorMode.INSTANCE.isActive();
         MOVEMENT.retain(active ? MoveToolState.INSTANCE.preview : null);
         if (!active || ClipboardPlacementState.INSTANCE.preview == null) PASTE_WIRE.clear();
@@ -1348,18 +1364,23 @@ public class SelectionRenderer {
     private static void renderPanelPreviews(Minecraft mc, Vec3DDouble camera) {
         var sign = github.thehighcruw.dimensium.editor.window.popup.SignPopup.INSTANCE.live();
         if (sign != null) renderProposalPreview(mc, camera, sign);
-        if (ReelSupport.AVAILABLE && ReelPanel.preview() != null)
-            renderProposalPreview(mc, camera, ReelPanel.preview());
+        if (ReelSupport.AVAILABLE)
+            for (int i = 0; i < ReelPanel.previewCount(); i++)
+                renderProposalPreview(mc, camera, ReelPanel.preview(i), i);
     }
 
     private static void renderProposalPreview(Minecraft mc, Vec3DDouble camPos, ChangeProposal drag) {
+        renderProposalPreview(mc, camPos, drag, -1);
+    }
+
+    private static void renderProposalPreview(Minecraft mc, Vec3DDouble camPos, ChangeProposal drag, int part) {
         if (drag == null || drag.proposed.isEmpty()) return;
 
         ToolMask previewMask = ToolMaskRegistry.INSTANCE.getActiveMask();
         var placement = ClipboardPlacementState.INSTANCE;
         var move = MoveToolState.INSTANCE;
         boolean moving = drag == move.preview;
-        boolean reel = ReelSupport.AVAILABLE && drag == ReelPanel.preview();
+        boolean reel = part >= 0;
         if (reel) previewMask = null;
         if (moving && move.selectionOnly) previewMask = null;
         if (drag == placement.preview && previewMask != null) previewMask = previewMask.pasteDestination();
@@ -1386,7 +1407,7 @@ public class SelectionRenderer {
         Vec3DInt origin =
                 largeImport && !wire ? (moving ? move.previewOrigin() : placement.previewOrigin()) : visible.wireOrigin;
         beginProposalRender(mc, camPos, origin);
-        if (reel) ReelPanel.applyTransform(origin);
+        if (reel) ReelPanel.applyTransform(origin, part);
         Tessellator t = Tessellator.instance;
         // Outline mode only suppresses the pulse. A move may already have hidden the source blocks.
         if (!moving || !move.selectionOnly) {

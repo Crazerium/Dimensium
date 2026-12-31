@@ -15,7 +15,7 @@ public final class ReelMotion {
     private int mode, axis;
     private float start;
     private float[] before, preview;
-    private int tick;
+    private int tick, part;
     private ReelFiles original;
     private ReelTiming timing;
     private float stripX;
@@ -58,6 +58,7 @@ public final class ReelMotion {
         target = session;
         original = session.model();
         tick = session.tick();
+        part = session.activePart();
         session.seek(tick);
         start = x;
         before = session.pose();
@@ -68,7 +69,7 @@ public final class ReelMotion {
 
     public void update(float x) {
         if (target == null) return;
-        if (target.model() != original || target.tick() != tick || target.playing()) {
+        if (target.activePart() != part || target.model() != original || target.tick() != tick || target.playing()) {
             cancel();
             return;
         }
@@ -93,7 +94,10 @@ public final class ReelMotion {
     public void accept() throws IOException {
         if (target == null) return;
         try {
-            if (target.model() == original && target.tick() == tick && !target.playing()) {
+            if (target.activePart() == part
+                    && target.model() == original
+                    && target.tick() == tick
+                    && !target.playing()) {
                 if (timing != null) target.retime(timing);
                 else target.transform(preview);
             }
@@ -136,6 +140,17 @@ public final class ReelMotion {
 
     public float[] value(ReelSession session) {
         return target == session ? preview : session.pose();
+    }
+
+    public float[] value(ReelSession session, int id) {
+        return target == session && timing == null && part == id ? preview : session.sample(id);
+    }
+
+    public static void applyAround(float[] pose, double x, double y, double z) {
+        if (pose == null) return;
+        GL11.glTranslated(x, y, z);
+        apply(pose);
+        GL11.glTranslated(-x, -y, -z);
     }
 
     public static void apply(float[] p) {

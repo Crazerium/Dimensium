@@ -44,6 +44,12 @@ final class Reel {
 
     static final int MODES = 5;
     int defaultBlend;
+    List<ReelPart> parts;
+
+    List<ReelPart> tracks() {
+        return parts == null ? java.util.Collections.emptyList() : parts;
+    }
+
     int w, h, d;
     final List<String> palette = new ArrayList<>();
     final List<Frame> frames = new ArrayList<>();
@@ -112,6 +118,7 @@ final class Reel {
                 || palette.isEmpty()
                 || palette.size() > MAX_BLOCKS
                 || !"minecraft:air@0".equals(palette.get(0))) return false;
+        if (!ReelPart.valid(this)) return false;
         for (String id : palette)
             if (id == null || id.length() > 256 || !id.matches("[A-Za-z0-9._-]+:[A-Za-z0-9._/-]+@[0-9]{1,2}"))
                 return false;

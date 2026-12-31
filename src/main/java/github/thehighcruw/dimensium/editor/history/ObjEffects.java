@@ -41,6 +41,7 @@ final class ObjEffects {
     }
 
     private final int ticks;
+    private final transient ObjCircuit circuit;
     private int on, off;
     private final List<Track> tracks = new ArrayList<>();
     private final transient List<BooleanSupplier> probes = new ArrayList<>();
@@ -49,6 +50,17 @@ final class ObjEffects {
 
     ObjEffects(int length) {
         ticks = Math.max(0, Math.min(600, length));
+        circuit = github.thehighcruw.dimensium.DimensiumConfig.exportRedstoneCircuit ? new ObjCircuit(ticks) : null;
+    }
+
+    void scan(
+            World world,
+            github.thehighcruw.dimensium.shared.SelectionState selection,
+            Vec3DInt at,
+            Vec3DInt relative,
+            Block block,
+            int meta) {
+        if (circuit != null) circuit.capture(world, selection, at, relative, block, meta, ticks > 0);
     }
 
     String capture(
@@ -59,7 +71,7 @@ final class ObjEffects {
             TileEntity tile,
             ObjTextures textures,
             String label) {
-        if (ticks == 0) return label;
+        if (ticks == 0 && circuit == null) return label;
         if (block == Blocks.redstone_lamp || block == Blocks.lit_redstone_lamp) {
             if (lamps >= 512) return label;
             if (lamps == 0) {
@@ -67,6 +79,7 @@ final class ObjEffects {
                 on = textures.sprite(Blocks.lit_redstone_lamp.getIcon(1, 0), 0xffffff);
             }
             String prefix = "DMLamp" + (++lamps) + "_";
+            if (circuit != null) circuit.label(relative, prefix);
             var lamp = new Track(prefix, null);
             lamp.source = "lamp";
             tracks.add(lamp);
@@ -76,6 +89,7 @@ final class ObjEffects {
         }
         if ((block == Blocks.redstone_torch || block == Blocks.unlit_redstone_torch) && torches < 512) {
             String prefix = "DMTorch" + (++torches) + "_";
+            if (circuit != null) circuit.label(relative, prefix);
             var track = new Track(prefix, null);
             track.source = "torch";
             track.images = new int[] {
@@ -91,6 +105,7 @@ final class ObjEffects {
         boolean comparator = block == Blocks.unpowered_comparator || block == Blocks.powered_comparator;
         if ((repeater || comparator) && signals < 256) {
             String prefix = "DMGate" + (++signals) + "_";
+            if (circuit != null) circuit.label(relative, prefix);
             var track = new Track(prefix, null);
             track.source = repeater ? "repeater" : "comparator";
             var offBlock = repeater ? Blocks.unpowered_repeater : Blocks.unpowered_comparator;
@@ -109,7 +124,7 @@ final class ObjEffects {
             });
             return prefix + label;
         }
-        if (tile != null && smoke < 128) {
+        if (ticks > 0 && tile != null && smoke < 128) {
             try {
                 register(tile, relative);
             } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
@@ -170,7 +185,7 @@ final class ObjEffects {
     }
 
     void record(World world, BooleanSupplier valid, Runnable done, Runnable abort) {
-        if (tracks.isEmpty()) {
+        if (ticks == 0 || tracks.isEmpty()) {
             done.run();
             return;
         }
@@ -180,6 +195,7 @@ final class ObjEffects {
                 valid,
                 () -> ready(world),
                 index -> {
+                    if (circuit != null) circuit.sample(index);
                     for (int i = 0; i < tracks.size(); i++) {
                         boolean active = false;
                         try {
@@ -198,6 +214,7 @@ final class ObjEffects {
     }
 
     void write(Path folder) throws IOException {
+        if (circuit != null) circuit.write(folder);
         if (tracks.isEmpty()) return;
         try (var out = Files.newBufferedWriter(folder.resolve("effects.json"))) {
             new com.google.gson.Gson().toJson(this, out);

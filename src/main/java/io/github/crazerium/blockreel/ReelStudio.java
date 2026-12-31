@@ -43,7 +43,7 @@ public final class ReelStudio extends CommandBase {
     private ReelFiles[] instances;
     private int period;
     private long start;
-    private final java.util.Map<Reel.Frame, Integer> models = new java.util.LinkedHashMap<>(16, .75f, true);
+    private final java.util.Map<Reel.Frame, int[]> models = new java.util.LinkedHashMap<>(16, .75f, true);
 
     static void register() {
         var editor = new ReelStudio();
@@ -150,7 +150,7 @@ public final class ReelStudio extends CommandBase {
         distant.clear();
         curve = null;
         instances = null;
-        for (int id : models.values()) GL11.glDeleteLists(id, 1);
+        for (int[] ids : models.values()) GL11.glDeleteLists(ids[0], ids.length);
         models.clear();
     }
 
@@ -224,39 +224,63 @@ public final class ReelStudio extends CommandBase {
         }
     }
 
-    void draw(ReelFiles file, Reel.Frame frame) {
-        Integer id = models.get(frame);
-        if (id == null) {
+    void draw(ReelFiles file, Reel.Frame frame, double time, ReelSession session, ReelMotion motion) {
+        var a = file.reel;
+        int[] lists = models.get(frame);
+        if (lists == null) {
             if (models.size() >= 24) {
-                var oldest = models.keySet().iterator().next();
-                GL11.glDeleteLists(models.remove(oldest), 1);
+                var oldest = models.remove(models.keySet().iterator().next());
+                GL11.glDeleteLists(oldest[0], oldest.length);
             }
-            id = GL11.glGenLists(1);
-            if (id == 0) return;
-            GL11.glNewList(id, GL11.GL_COMPILE);
+            lists = new int[a.tracks().size() + 1];
+            int first = GL11.glGenLists(lists.length);
+            if (first == 0) return;
+            int[] owners = ReelPart.owners(a);
             try {
-                var a = file.reel;
-                for (int i = 0; i < frame.cells.length; i++) {
-                    int block = frame.cells[i];
-                    if (block == 0) continue;
-                    GL11.glPushMatrix();
+                for (int part = 0; part < lists.length; part++) {
+                    lists[part] = first + part;
+                    GL11.glNewList(lists[part], GL11.GL_COMPILE);
                     try {
-                        GL11.glTranslated(
-                                (i % a.w + .5) - a.w * .5, i / (a.w * a.d) + .5, (i / a.w % a.d + .5) - a.d * .5);
-                        if (ReelLamp.supported(file.blocks[block]))
-                            renderer.renderBlockAsItem(
-                                    net.minecraft.init.Blocks.stained_glass, file.metadata[block] & 15, 1);
-                        else renderer.renderBlockAsItem(file.blocks[block], file.metadata[block], 1);
+                        for (int i = 0; i < frame.cells.length; i++) {
+                            int block = frame.cells[i];
+                            if (block == 0 || owners[i] != part) continue;
+                            GL11.glPushMatrix();
+                            try {
+                                GL11.glTranslated(
+                                        (i % a.w + .5) - a.w * .5,
+                                        i / (a.w * a.d) + .5,
+                                        (i / a.w % a.d + .5) - a.d * .5);
+                                if (ReelLamp.supported(file.blocks[block]))
+                                    renderer.renderBlockAsItem(
+                                            net.minecraft.init.Blocks.stained_glass, file.metadata[block] & 15, 1);
+                                else renderer.renderBlockAsItem(file.blocks[block], file.metadata[block], 1);
+                            } finally {
+                                GL11.glPopMatrix();
+                            }
+                        }
                     } finally {
-                        GL11.glPopMatrix();
+                        GL11.glEndList();
                     }
                 }
-            } finally {
-                GL11.glEndList();
+                models.put(frame, lists);
+            } catch (RuntimeException | Error failure) {
+                GL11.glDeleteLists(first, lists.length);
+                throw failure;
             }
-            models.put(frame, id);
         }
-        GL11.glCallList(id);
+        GL11.glCallList(lists[0]);
+        for (int i = 1; i < lists.length; i++) {
+            var part = a.tracks().get(i - 1);
+            var p = part.centre(a);
+            GL11.glPushMatrix();
+            try {
+                var transform = motion == null ? part.sample(time, a.duration()) : motion.value(session, i);
+                ReelMotion.applyAround(transform, p[0] - a.w * .5, p[1], p[2] - a.d * .5);
+                GL11.glCallList(lists[i]);
+            } finally {
+                GL11.glPopMatrix();
+            }
+        }
     }
 
     @SubscribeEvent
@@ -302,7 +326,7 @@ public final class ReelStudio extends CommandBase {
                         ReelMotion.apply(pose);
                         GL11.glTranslated(0, -file.reel.h * .5, 0);
                     }
-                    draw(file, file.reel.frames.get(file.reel.frame((long) elapsed, false)));
+                    draw(file, file.reel.frames.get(file.reel.frame((long) elapsed, false)), elapsed, null, null);
                 } finally {
                     GL11.glPopMatrix();
                 }

@@ -1496,6 +1496,11 @@ public class SettingsModal {
                 DimensiumConfig.coilEmission = light[0];
                 saveConfig();
             }
+            if (ImGui.checkbox(I18n.format("dimensium.settings.simulate"), DimensiumConfig.exportRedstoneCircuit)) {
+                DimensiumConfig.exportRedstoneCircuit = !DimensiumConfig.exportRedstoneCircuit;
+                saveConfig();
+            }
+            if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.settings.simulateHint"));
             int[] ticks = {DimensiumConfig.exportEffectTicks};
             if (EditorSlider.sliderInt(I18n.format("dimensium.settings.effects"), ticks, 0, 600))
                 DimensiumConfig.exportEffectTicks = Math.min(600, Math.max(0, ticks[0]));
