@@ -13,8 +13,6 @@ import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec3DDouble;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import github.thehighcruw.dimensium.shared.util.RenderUtils;
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -36,9 +34,8 @@ public final class LassoComputer {
      * Compute the set of blocks inside the screen-space lasso polygon.
      *
      * Projects each candidate block's center into screen space and tests it
-     * against the polygon. Depth is counted in discrete blocks per view column
-     * (screen pixel), so lassoDepth=N always means the surface block plus N
-     * blocks behind it, regardless of the ray angle.
+     * against the polygon. Count the front block as layer one. Columns follow
+     * the viewing direction in voxel space so changing resolution cannot change depth.
      */
     public static Set<Long> compute(
             Minecraft mc, List<float[]> polygon, int lassoDepth, boolean includeNonSolid, int sw, int sh) {
@@ -98,9 +95,7 @@ public final class LassoComputer {
         int minBZ = (int) Math.floor(eyePos.z() - RAY_MAX);
         int maxBZ = (int) Math.ceil(eyePos.z() + RAY_MAX);
 
-        // Map each screen-pixel column to the sorted list of (blockKey, fwd) candidates.
-        // Column key = isx * sh + isy — a bijection for valid on-screen coords.
-        Map<Long, List<long[]>> colCandidates = new HashMap<>();
+        DepthLimit limit = new DepthLimit(lookDir, lassoDepth);
 
         for (int bx = minBX; bx <= maxBX; bx++) {
             for (int bz = minBZ; bz <= maxBZ; bz++) {
@@ -132,26 +127,55 @@ public final class LassoComputer {
 
                     if (closed ? !pointInPolygon(sx, sy, polygon) : !nearLine(sx, sy, polygon)) continue;
 
-                    long colKey = (long) isx * sh + isy;
-                    long blockKey = SelectionState.pack(Vec3DInt.from(bx, by, bz));
-
-                    colCandidates
-                            .computeIfAbsent(colKey, k -> new ArrayList<>())
-                            .add(new long[] {blockKey, Double.doubleToRawLongBits(fwd)});
+                    var pos = Vec3DInt.from(bx, by, bz);
+                    limit.add(pos);
+                    result.add(SelectionState.pack(pos));
                 }
             }
         }
+        result.removeIf(key -> !limit.includes(SelectionState.unpack(key)));
+        return result;
+    }
 
-        // Per column: sort front-to-back, keep first (lassoDepth + 1) blocks.
-        for (List<long[]> list : colCandidates.values()) {
-            list.sort(Comparator.comparingDouble(a -> Double.longBitsToDouble(a[1])));
-            int limit = Math.min(list.size(), lassoDepth + 1);
-            for (int i = 0; i < limit; i++) {
-                result.add(list.get(i)[0]);
-            }
+    /** Shear the two transverse axes onto the grid perpendicular to the dominant axis. */
+    static final class DepthLimit {
+
+        private final Map<Long, Integer> nearest = new HashMap<>();
+        private final int depth;
+        private final int axis;
+        private final int sign;
+        private final double du;
+        private final double dv;
+
+        DepthLimit(Vec3DDouble direction, int depth) {
+            this.depth = Math.max(1, depth);
+            double x = Math.abs(direction.x()), y = Math.abs(direction.y()), z = Math.abs(direction.z());
+            axis = x >= y && x >= z ? 0 : y >= z ? 1 : 2;
+            double main = axis == 0 ? direction.x() : axis == 1 ? direction.y() : direction.z();
+            sign = main < 0 ? -1 : 1;
+            du = (axis == 0 ? direction.y() : direction.x()) / main;
+            dv = (axis == 2 ? direction.y() : direction.z()) / main;
         }
 
-        return result;
+        private int layer(Vec3DInt p) {
+            return axis == 0 ? p.x() : axis == 1 ? p.y() : p.z();
+        }
+
+        private long column(Vec3DInt p, int layer) {
+            long u = (axis == 0 ? p.y() : p.x()) - Math.round(du * layer);
+            long v = (axis == 2 ? p.y() : p.z()) - Math.round(dv * layer);
+            return (u << 32) | (v & 0xffffffffL);
+        }
+
+        void add(Vec3DInt p) {
+            int layer = layer(p);
+            nearest.merge(column(p, layer), sign * layer, Math::min);
+        }
+
+        boolean includes(Vec3DInt p) {
+            int layer = layer(p);
+            return sign * layer - nearest.get(column(p, layer)) < depth;
+        }
     }
 
     static boolean nearLine(double x, double y, List<float[]> points) {

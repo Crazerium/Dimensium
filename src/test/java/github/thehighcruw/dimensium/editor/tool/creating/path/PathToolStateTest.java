@@ -22,9 +22,14 @@ public class PathToolStateTest {
         assertEquals(3, path.points.size());
         assertEquals(7, path.points.get(1).pos.x());
         path.selectedIndex = 0;
-        path.insertBefore = true;
+        path.insertAfter = false;
         path.addPoint(new PathToolState.PathPoint(Vec3DInt.from(-4, 0, 0), 4, null));
         assertEquals(-4, path.points.get(0).pos.x());
+        path.addPoint(new PathToolState.PathPoint(Vec3DInt.from(-8, 0, 0), 4, null));
+        assertEquals(-8, path.points.get(0).pos.x());
+        path.insertAfter = true;
+        path.addPoint(new PathToolState.PathPoint(Vec3DInt.from(-6, 0, 0), 4, null));
+        assertEquals(-6, path.points.get(1).pos.x());
     }
 
     @Test

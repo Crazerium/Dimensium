@@ -41,4 +41,12 @@ public final class ExportNames {
         }
         throw new IOException("No free export filename");
     }
+
+    public static String availableStem(Path staging, String prefix) throws IOException {
+        for (int i = 0; i < 100; i++) {
+            String name = stem(prefix);
+            if (Files.notExists(staging.resolveSibling(name))) return name;
+        }
+        throw new IOException("No free export folder name");
+    }
 }

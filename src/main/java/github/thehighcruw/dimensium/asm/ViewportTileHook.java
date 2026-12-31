@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.asm;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.DimensiumEditorMode;
 import github.thehighcruw.dimensium.editor.freecam.FreecamState;
 import java.nio.FloatBuffer;
@@ -41,7 +42,7 @@ public final class ViewportTileHook {
         if (fs.orthographic && fs.active) {
             double y = fs.halfHeight, x = y * displayW / displayH;
             GL11.glLoadIdentity();
-            GL11.glOrtho(-x, x, -y, y, .05, Math.max(512, mc.gameSettings.renderDistanceChunks * 32));
+            GL11.glOrtho(-x, x, -y, y, DimensiumConfig.orthoNear, DimensiumConfig.orthoFar);
         }
     }
 }

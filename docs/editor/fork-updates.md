@@ -38,7 +38,21 @@ title: Fork updates
 | 0.29.0 | Existing chunk data checks, blueprint repair, Path flips, framed wire previews and cross-block LittleTiles face removal. |
 | 0.30.0 | Same-chunk moves, Anvil size checks, per-copy conflicts in Stamp and Path, special blocks and export improvements. |
 | 0.31.0 | Accurate gap counts after delayed server replies and paired OpenSecurity doors in partial placements. |
-| 0.32.0 | Consistent fog and field of view when the editor camera crosses from water into glass. |
+| 0.32.0 | Camera fog and field of view adjustments at water boundaries. |
+| 0.33.0 | Updated fork overview, installation and support instructions. |
+| 0.34.0 | Editor input, blueprint and palette fixes, orthographic controls, lasso depth and OBJ export. |
+
+## Changes in 0.34.0
+
+- Fix an ImGui modifier mismatch when releasing Ctrl, Shift or Alt. The blueprint shelf now resolves the library folder before opening Edit Tags. It also shares sorting with the browser. Tab completes a tag and adds a comma.
+- When editing a blueprint preview, rotate the camera and save to replace its cover. Adding or removing frames keeps the explicit frame order. Recent palette entries now retain block NBT on disk.
+- Ctrl+Shift+Delete requests Force Delete. This can discard block data. Ctrl+Shift+X still cuts available blocks. Server permissions and backup checks still apply.
+- In Blender navigation, Numpad 5 toggles projection. The wheel zooms in orthographic view. Change the default 90 degree step to 15 degrees in Settings > Navigation > Numpad views. This section also contains clipping and orbit options.
+- Move and Paste retain the textured model in outline mode. Lasso includes non-solid blocks by default and counts the surface as layer one. X or Delete removes the selected 3D point or the last point. Ctrl+X, Ctrl+Delete and the Clear shortcut clear the draft.
+- Turn off Insert after selected point to extend a path backwards from the selected point. Stamp and Path can display thumbnails beside library entries. The thumbnail setting is shared between the tools.
+- Open World visibility from the viewport tab bar. Translation arrows face the camera by default. Corner and face handles keep their explicit directions.
+- OBJ export shares face vertices within a block and keeps UVs independent. Disable optimisation to export separate block objects. Pick metal blocks in the model export settings. The list is saved with registry names and metadata. MTL files set metallic to 1 and roughness to 0.5 for these materials.
+- Run the exported `import_selection.py` in Blender to import the model with nearest-neighbour texture filtering and alpha. For a model already imported from the same folder, run `animate.py` instead. The MiEx ZIP uses the export folder's suffix. Keep the separate textures folder for OBJ.
 
 ## Changes in 0.32.0
 

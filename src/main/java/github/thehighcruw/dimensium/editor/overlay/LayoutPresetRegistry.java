@@ -90,6 +90,7 @@ public final class LayoutPresetRegistry {
             if (!importing) {
                 String name = "layout-" + System.currentTimeMillis();
                 saveTo(path.resolve(name + EXT).toFile());
+                EditorFiles.exported(path);
                 return true;
             }
             boolean any = false;

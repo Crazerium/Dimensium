@@ -13,7 +13,6 @@ import java.io.File;
 import java.nio.ByteBuffer;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -46,7 +45,7 @@ public class BlueprintThumbnailCache {
     });
 
     @Desugar
-    private record DecodedImage(int w, int h, ByteBuffer buf) {}
+    private record DecodedImage(int w, int h, ByteBuffer buf, int frames) {}
 
     @Desugar
     private record Key(File file, int frame) {}
@@ -63,7 +62,14 @@ public class BlueprintThumbnailCache {
         }
     };
 
-    private final Set<Key> pending = ConcurrentHashMap.newKeySet();
+    private final Map<Key, Object> pending = new ConcurrentHashMap<>();
+    private final Map<Key, Long> retryAfter = new LinkedHashMap<Key, Long>() {
+
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<Key, Long> eldest) {
+            return size() > MAX_ENTRIES;
+        }
+    };
     private final Map<Key, DecodedImage> ready = new ConcurrentHashMap<>();
 
     /**
@@ -88,46 +94,59 @@ public class BlueprintThumbnailCache {
         Integer cached = cache.get(blueprintFile);
         if (cached != null) return cached;
 
-        DecodedImage decoded = ready.remove(blueprintFile);
-        if (decoded != null) {
-            int id = upload(decoded);
-            if (id != -1) cache.put(blueprintFile, id);
-            return id;
-        }
-
-        if (!pending.add(blueprintFile)) return -1;
-
-        DECODE_POOL.submit(() -> {
-            DecodedImage img = decode(blueprintFile);
-            if (img != null) {
-                if (ready.size() >= 32) {
-                    var oldest = ready.keySet().iterator();
-                    if (oldest.hasNext()) ready.remove(oldest.next());
-                }
-                ready.put(blueprintFile, img);
+        DecodedImage decoded;
+        synchronized (pending) {
+            decoded = ready.remove(blueprintFile);
+            if (decoded == null) {
+                if (pending.containsKey(blueprintFile)) return -1;
+                Long retry = retryAfter.get(blueprintFile);
+                if (retry != null && System.nanoTime() - retry < 0) return -1;
+                retryAfter.remove(blueprintFile);
+                Object request = new Object();
+                pending.put(blueprintFile, request);
+                DECODE_POOL.submit(() -> finish(blueprintFile, request, decode(blueprintFile)));
+                return -1;
             }
-            pending.remove(blueprintFile);
-        });
-        return -1;
+        }
+        int id = upload(decoded);
+        if (id != -1) cache.put(blueprintFile, id);
+        return id;
+    }
+
+    private void finish(Key key, Object request, DecodedImage image) {
+        synchronized (pending) {
+            // Saving a new cover can invalidate a request that is already decoding the old file.
+            if (!pending.remove(key, request)) return;
+            if (image == null) {
+                retryAfter.put(key, System.nanoTime() + 2_000_000_000L);
+                return;
+            }
+            if (image.frames > 1) counts.put(key.file(), image.frames);
+            if (ready.size() >= 32) ready.remove(ready.keySet().iterator().next());
+            ready.put(key, image);
+        }
     }
 
     /** Removes the cached texture for a single file so it can be re-loaded or skipped after deletion. */
     public void invalidate(File blueprintFile) {
-        counts.remove(blueprintFile);
+        synchronized (pending) {
+            counts.remove(blueprintFile);
+            pending.keySet().removeIf(key -> key.file().equals(blueprintFile));
+            retryAfter.keySet().removeIf(key -> key.file().equals(blueprintFile));
+            ready.keySet().removeIf(key -> key.file().equals(blueprintFile));
+        }
         cache.entrySet().removeIf(entry -> {
             if (!entry.getKey().file().equals(blueprintFile)) return false;
             GL11.glDeleteTextures(entry.getValue());
             return true;
         });
-        ready.keySet().removeIf(key -> key.file().equals(blueprintFile));
     }
 
     private DecodedImage decode(Key key) {
-        File sidecar = BlueprintIO.previewFile(key.file());
-        if (!sidecar.exists()) return null;
         try {
+            File sidecar = BlueprintIO.previewFile(key.file());
+            if (!sidecar.exists()) return null;
             var frames = BlueprintFrames.split(BlueprintIO.previewBytes(sidecar));
-            if (frames.size() > 1) counts.put(key.file(), frames.size());
             byte[] bytes = frames.get(key.frame());
             BufferedImage img = ImageIO.read(new ByteArrayInputStream(bytes));
             if (img == null) return null;
@@ -141,7 +160,7 @@ public class BlueprintThumbnailCache {
                 buf.put((byte) ((pixel >> 24) & 0xFF));
             }
             buf.flip();
-            return new DecodedImage(w, h, buf);
+            return new DecodedImage(w, h, buf, frames.size());
         } catch (Exception e) {
             return null;
         }

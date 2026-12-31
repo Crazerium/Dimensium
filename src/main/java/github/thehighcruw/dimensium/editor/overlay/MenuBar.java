@@ -79,6 +79,20 @@ public final class MenuBar {
     private boolean openSaveAsPopup = false;
     private boolean openChanges;
     private static final String[] CHANGE_SECTIONS = {
+        "edition34",
+        "edition33",
+        "edition32",
+        "edition31",
+        "edition30",
+        "edition29",
+        "edition28",
+        "edition27",
+        "edition26",
+        "edition25",
+        "edition24",
+        "edition23",
+        "edition22",
+        "edition21",
         "edition20",
         "edition19",
         "edition18",
@@ -374,8 +388,11 @@ public final class MenuBar {
         if (ImGui.menuItem(I18n.format("dimensium.image.title"))) ImageImportPopup.INSTANCE.open();
         if (ImGui.menuItem(I18n.format("dimensium.model.title"))) ImageImportPopup.INSTANCE.open(true);
         if (ImGui.menuItem(I18n.format("dimensium.obj.title"))) SelectionExport.start();
-        if (DimensiumConfig.enableMiEx && ImGui.menuItem(I18n.format("dimensium.miex.title")))
-            SelectionExport.start(true);
+        if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.obj.progressHint"));
+        if (DimensiumConfig.enableMiEx) {
+            if (ImGui.menuItem(I18n.format("dimensium.miex.title"))) SelectionExport.start(true);
+            if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.obj.progressHint"));
+        }
         if (ImGui.menuItem(I18n.format("dimensium.sign.title"))) SignPopup.INSTANCE.open();
         ImGui.endDisabled();
         SidebarAction.ANALYZE.menuItem();
@@ -559,19 +576,9 @@ public final class MenuBar {
         for (String section : CHANGE_SECTIONS) {
             String key = "dimensium.changes." + section;
             ImGui.textColored(0.55f, 0.79f, 1f, 1f, I18n.format(key));
-            String version =
-                    switch (section) {
-                        case "edition20" -> "0.20.0";
-                        case "edition19" -> "0.19.0";
-                        case "edition18" -> "0.18.0";
-                        case "edition17" -> "0.17.0";
-                        case "edition16" -> "0.16.0";
-                        case "edition15" -> "0.15.0";
-                        case "edition14" -> "0.14.0";
-                        case "edition13" -> "0.13.0";
-                        case "edition12" -> "0.12.0";
-                        case "edition11" -> "0.11.0";
-                        case "edition10" -> "0.10.0";
+            String version = section.startsWith("edition")
+                    ? "0." + section.substring(7) + ".0"
+                    : switch (section) {
                         case "issue10" -> "0.9.0";
                         case "workflow", "image", "libraries", "navigation" -> "0.8.0";
                         case "transforms", "safety" -> "0.5.0";

@@ -26,6 +26,10 @@ public abstract class ToggleableWindow extends ImGuiWindow {
         this.open = initialOpen;
     }
 
+    public void close() {
+        open = false;
+    }
+
     @Override
     public boolean isOpen() {
         return open;

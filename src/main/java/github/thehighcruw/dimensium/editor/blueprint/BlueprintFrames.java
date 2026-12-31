@@ -34,6 +34,15 @@ public final class BlueprintFrames {
         return total <= BlueprintPng.MAX_PNG;
     }
 
+    /** Saving a new cover preserves the rest of the sequence and any unsaved edits. */
+    public static byte[] withCover(List<byte[]> frames, byte[] cover) throws IOException {
+        if (cover == null) throw new IOException("Preview capture failed");
+        var copy = new ArrayList<>(frames);
+        if (copy.isEmpty()) copy.add(cover);
+        else copy.set(0, cover);
+        return join(copy);
+    }
+
     public static byte[] join(List<byte[]> frames) throws IOException {
         if (frames.isEmpty()) throw new IOException("Missing preview");
         byte[] first = frames.get(0);

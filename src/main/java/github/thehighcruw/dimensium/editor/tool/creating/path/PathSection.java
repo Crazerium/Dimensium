@@ -161,6 +161,7 @@ public class PathSection implements ToolSection {
                 state.allowPartial = !state.allowPartial;
                 state.invalidatePath();
             }
+            BlueprintBrowserPopup.stampOptions();
             String stampLabel =
                     state.stampBlueprint != null && !state.stampBlueprint.name().isEmpty()
                             ? state.stampBlueprint.name()
@@ -169,6 +170,8 @@ public class PathSection implements ToolSection {
             else
                 for (int n = 0; n <= state.otherBlueprints.size(); n++) {
                     ImGui.pushID(n + 900);
+                    BlueprintBrowserPopup.INSTANCE.miniature(
+                            n == 0 ? state.stampBlueprint : state.otherBlueprints.get(n - 1));
                     boolean remove = ImGui.smallButton("x");
                     ImGui.sameLine();
                     ImGui.textUnformatted(
@@ -322,8 +325,8 @@ public class PathSection implements ToolSection {
             SidebarAction.PATH_REMOVE.button(0);
             ImGui.popStyleColor(3);
             SidebarAction.PATH_SPLIT.button(0);
-            if (ImGui.checkbox(I18n.format("dimensium.ui.path.before"), state.insertBefore))
-                state.insertBefore = !state.insertBefore;
+            if (ImGui.checkbox(I18n.format("dimensium.ui.path.after"), state.insertAfter))
+                state.insertAfter = !state.insertAfter;
         }
     }
 }

@@ -76,14 +76,17 @@ final class ObjStream {
                                         folder.resolve("selection.mtl.part"), StandardOpenOption.APPEND);
                                 var ids = Files.newBufferedWriter(folder.resolve("block-ids.json"))) {
                             mtl.write("newmtl untextured\nKd 0.7 0.7 0.7\n");
-                            textures.write(folder, mtl);
+                            textures.write(folder, mtl, cursor);
                             new com.google.gson.Gson().toJson(names, ids);
                         }
                         entities.write(folder);
-                        if (region != null) region.write(folder);
+                        String export = region == null ? null : ExportNames.availableStem(folder, "miex");
+                        if (region != null) region.write(folder, export);
                         Files.move(folder.resolve("selection.mtl.part"), folder.resolve("selection.mtl"));
                         Files.move(folder.resolve("selection.obj.part"), folder.resolve("selection.obj"));
-                        return ExportNames.publish(folder, region == null ? "model" : "miex", "");
+                        return region == null
+                                ? ExportNames.publish(folder, "model", "")
+                                : Files.move(folder, folder.resolveSibling(export));
                     } catch (IOException e) {
                         throw new UncheckedIOException(e);
                     }

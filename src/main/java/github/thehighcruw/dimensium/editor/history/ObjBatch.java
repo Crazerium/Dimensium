@@ -4,6 +4,7 @@
  */
 package github.thehighcruw.dimensium.editor.history;
 
+import com.github.bsideup.jabel.Desugar;
 import java.io.IOException;
 import java.io.Writer;
 import java.util.ArrayList;
@@ -23,6 +24,18 @@ final class ObjBatch {
     final Map<TileVisuals.Box, Integer> hidden = new IdentityHashMap<>();
     final Map<TileVisuals.Box, java.util.BitSet> hiddenTriangles = new IdentityHashMap<>();
     final List<Polygon> polygons = new ArrayList<>();
+
+    // Index boundaries avoid retaining a second copy of every face. A block is never split between batches.
+    @Desugar
+    record Host(String object, String label, boolean metallic) {}
+
+    final Map<Integer, Host> boxOwners = new java.util.HashMap<>();
+    private final Map<Integer, Host> faceOwners = new java.util.HashMap<>();
+
+    void begin(Host host) {
+        boxOwners.put(boxes.size(), host);
+        faceOwners.put(polygons.size(), host);
+    }
 
     int face(TileVisuals.Box box, int side) {
         var sides = faces.get(box);
@@ -107,13 +120,12 @@ final class ObjBatch {
     }
 
     void polygons(Writer obj, SelectionExport.Cursor cursor) throws IOException {
+        int index = 0;
+        Host owner = null;
         for (var face : polygons) {
-            if (!cursor.object.equals(face.object)) {
-                cursor.object = face.object;
-                obj.write("o " + face.object + "\n");
-                cursor.previous = "";
-            }
-            String name = face.texture == 0 ? "untextured" : "t" + face.texture;
+            owner = faceOwners.getOrDefault(index++, owner);
+            cursor.begin(obj, owner, face.object);
+            String name = face.texture == 0 ? "untextured" : cursor.material(face.texture);
             if (!name.equals(cursor.previous)) {
                 obj.write("usemtl " + name + "\n");
                 cursor.previous = name;
@@ -121,8 +133,7 @@ final class ObjBatch {
             var indices = new StringBuilder(face.data.length == 5 ? "p" : "f");
             for (int i = 0; i < face.data.length; i += 5) {
                 var p = face.data;
-                obj.write("v " + p[i] + " " + p[i + 1] + " " + p[i + 2] + "\n");
-                indices.append(' ').append(cursor.base++);
+                indices.append(' ').append(cursor.vertex(obj, p[i], p[i + 1], p[i + 2]));
                 if (face.texture > 0) {
                     obj.write("vt " + p[i + 3] + " " + p[i + 4] + "\n");
                     indices.append('/').append(cursor.vt++);

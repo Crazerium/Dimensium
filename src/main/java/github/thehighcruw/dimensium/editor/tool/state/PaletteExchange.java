@@ -25,7 +25,7 @@ import net.minecraft.nbt.CompressedStreamTools;
 import net.minecraft.nbt.NBTSizeTracker;
 import net.minecraft.nbt.NBTTagCompound;
 
-final class PaletteExchange {
+public final class PaletteExchange {
 
     static final int MAX_TAG = TileArchive.PALETTE_BYTES + 65536;
     private static final int MAX_FILE = 64 * 1024 * 1024;
@@ -33,14 +33,14 @@ final class PaletteExchange {
 
     private PaletteExchange() {}
 
-    static String encodeTag(NBTTagCompound tag) throws IOException {
+    public static String encodeTag(NBTTagCompound tag) throws IOException {
         var bytes = new ByteArrayOutputStream();
         CompressedStreamTools.write(tag, new DataOutputStream(bytes));
         if (bytes.size() > MAX_TAG) throw new IOException("Palette item NBT too large");
         return Base64.getEncoder().encodeToString(bytes.toByteArray());
     }
 
-    static NBTTagCompound decodeTag(String value) throws IOException {
+    public static NBTTagCompound decodeTag(String value) throws IOException {
         if (value.length() > ((MAX_TAG + 2) / 3) * 4) throw new IOException("Invalid palette NBT length");
         try {
             byte[] data = Base64.getDecoder().decode(value);

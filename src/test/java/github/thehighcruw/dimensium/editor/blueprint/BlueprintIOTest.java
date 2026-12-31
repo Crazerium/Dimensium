@@ -292,6 +292,7 @@ public class BlueprintIOTest {
         assertEquals("Дом", BlueprintIO.loadHeader(moved).name());
         var copy = BlueprintPack.importDrop(root.toPath(), moved.toPath());
         var zip = BlueprintPack.export(root.toPath(), Collections.singletonList(moved));
+        assertTrue(zip.endsWith("[1].zip"));
         var pack = BlueprintPack.importDrop(
                 root.toPath(), root.toPath().resolve("export").resolve(zip));
         for (var path : Arrays.asList(copy, pack.resolve("Папка/Дом.dbp.png"))) {

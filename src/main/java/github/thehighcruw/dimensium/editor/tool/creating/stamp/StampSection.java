@@ -46,6 +46,7 @@ public class StampSection implements ToolSection {
         ImGui.text(I18n.format("dimensium.ui.section.stamp.blueprints"));
         if (ImGui.checkbox(I18n.format("dimensium.stamp.partial"), state.allowPartial))
             state.allowPartial = !state.allowPartial;
+        BlueprintBrowserPopup.stampOptions();
         ImGui.separator();
 
         int removeIdx = -1;
@@ -53,7 +54,9 @@ public class StampSection implements ToolSection {
             StampEntry entry = state.blueprints.get(i);
             ImGui.pushID(i);
 
-            ImGui.text(entry.displayName());
+            BlueprintBrowserPopup.INSTANCE.miniature(entry.blueprint);
+            ImGui.beginGroup();
+            ImGui.textUnformatted(entry.displayName());
             ImGui.sameLine();
             if (ImGui.smallButton(I18n.format("dimensium.stamp.remove") + "##rm")) removeIdx = i;
 
@@ -82,6 +85,7 @@ public class StampSection implements ToolSection {
                 entry.offsetY = entryOffY[0];
             }
 
+            ImGui.endGroup();
             ImGui.popID();
             ImGui.spacing();
         }

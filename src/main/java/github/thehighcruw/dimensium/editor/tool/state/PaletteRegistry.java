@@ -222,6 +222,7 @@ public class PaletteRegistry {
                     PaletteExchange.write(dir.resolve("palette-" + time + "-" + count + ".palette"), cat);
                     count++;
                 }
+                if (count > 0) EditorFiles.exported(dir);
             }
         } catch (IOException | RuntimeException error) {
             Dimensium.logger.warn("Palette transfer failed", error);

@@ -250,7 +250,13 @@ public class TickHandler {
                 fs.cursorY = fs.middleY;
                 applyRotate(cam, rawDX, rawDY, scale);
             } else {
-                if (!fs.orbiting) startOrbit(fs, cam, mc, fs.middleCursor);
+                if (!fs.orbiting) {
+                    if (DimensiumConfig.orbitExitsOrtho) {
+                        fs.orthographic = false;
+                        fs.fixedProjection = false;
+                    }
+                    startOrbit(fs, cam, mc, fs.middleCursor);
+                }
                 applyOrbit(fs, cam, rawDX, rawDY, scale);
             }
             return;

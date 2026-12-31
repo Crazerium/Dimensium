@@ -101,6 +101,9 @@ public class DimensiumConfig {
     @Config.Comment("Omit covered faces of selected opaque cubes and rectangular LittleTiles parts in OBJ exports.")
     public static boolean optimisedExport = true;
 
+    public static boolean openAfterExport;
+    public static String metallicBlocks = "";
+
     @Config.Comment("Opacity multiplier for water textures in model exports.")
     @Config.RangeFloat(min = 0f, max = 1f)
     public static float exportWaterOpacity = .65f;
@@ -111,8 +114,7 @@ public class DimensiumConfig {
     @Config.Comment("Build placement geometry immediately. This can stall large transforms.")
     public static boolean immediatePreviews;
 
-    public static boolean viewportWarnings = true;
-    public static boolean stickyWarnings;
+    public static boolean stickyWarnings = true;
 
     @Config.RangeFloat(min = 0.5f, max = 30f)
     public static float statusSeconds = 3f;
@@ -130,6 +132,17 @@ public class DimensiumConfig {
 
     @Config.Comment("Zoom toward the numpad view target")
     public static boolean zoomToView = true;
+
+    public static boolean arrowsFaceCamera = true;
+    public static boolean blueprintMiniatures = true;
+    public static boolean fineNumpadTurns;
+    public static boolean orbitExitsOrtho;
+
+    @Config.RangeFloat(min = -256f, max = 16f)
+    public static float orthoNear = 0.01f;
+
+    @Config.RangeInt(min = 32, max = 4096)
+    public static int orthoFar = 512;
 
     @Config.Comment("Show hovered block mod in status bar")
     public static boolean hoveredMod = false;

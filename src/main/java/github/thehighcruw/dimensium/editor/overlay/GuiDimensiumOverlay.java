@@ -837,6 +837,7 @@ public final class GuiDimensiumOverlay {
      * Used by TickHandler to suppress LMB camera rotation when a tool drag is active.
      */
     public static boolean anyGizmoDragging() {
+        if (LassoSelectToolState.INSTANCE.movingPoint()) return true;
         if (TransformPivot.editing() != null && TransformPivot.editing().arrows.isDragging()) return true;
         if (MirrorOrigin.editing() != null && MirrorOrigin.editing().arrows.isDragging()) return true;
         if (StackPlacement.INSTANCE.arrows.isDragging()) return true;

@@ -221,11 +221,6 @@ public class FreecamState {
     public float halfHeight = 16;
 
     public void zoom(float amount) {
-        if (fixedProjection && amount != 0) {
-            fixedProjection = false;
-            orthographic = false;
-            return;
-        }
         if (orthographic) {
             halfHeight = Math.max(1, Math.min(256, halfHeight * (float) Math.exp(-amount * .12)));
             return;

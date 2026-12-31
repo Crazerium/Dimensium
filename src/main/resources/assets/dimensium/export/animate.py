@@ -30,14 +30,24 @@ def setup(root):
             source = Path(bpy.path.abspath(node.image.filepath)).resolve()
             if source.parent != folder:
                 continue
+            node.interpolation = "Closest"
             name = node.get("dimensium_animation", source.stem)
-            for link in list(node.outputs["Color"].links):
-                shader = link.to_node
-                if shader.type == "BSDF_PRINCIPLED" and link.to_socket == shader.inputs["Base Color"]:
-                    if not shader.inputs["Alpha"].is_linked:
-                        material.node_tree.links.new(node.outputs["Alpha"], shader.inputs["Alpha"])
-                    if hasattr(material, "blend_method") and material.blend_method == "OPAQUE":
-                        material.blend_method = "HASHED"
+            for shader in material.node_tree.nodes:
+                if shader.type != "BSDF_PRINCIPLED":
+                    continue
+                base = shader.inputs["Base Color"]
+                if not any(link.from_node == node for link in base.links):
+                    continue
+                alpha = shader.inputs["Alpha"]
+                # Some importers create a second image node for transparency.
+                # Preserve hand-authored procedural alpha masks.
+                if alpha.is_linked:
+                    old = alpha.links[0].from_node
+                    if old.type != "TEX_IMAGE" or old.image != node.image:
+                        continue
+                material.node_tree.links.new(node.outputs["Alpha"], alpha)
+                if hasattr(material, "blend_method") and material.blend_method == "OPAQUE":
+                    material.blend_method = "HASHED"
             if name not in animations:
                 continue
             images = {}
@@ -83,7 +93,7 @@ if __name__ == "__main__":
         if not model.is_file():
             raise FileNotFoundError(model)
         if hasattr(bpy.ops.wm, "obj_import"):
-            bpy.ops.wm.obj_import(filepath=str(model))
+            bpy.ops.wm.obj_import(filepath=str(model), use_split_objects=True)
         else:
             bpy.ops.import_scene.obj(filepath=str(model))
     setup(script.parent)

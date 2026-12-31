@@ -41,7 +41,6 @@ import java.util.List;
 import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.World;
-import org.lwjgl.input.Keyboard;
 
 @SideOnly(Side.CLIENT)
 public final class EditorActions {
@@ -264,15 +263,15 @@ public final class EditorActions {
     }
 
     public static void erase() {
+        erase(DimensiumConfig.forceErase);
+    }
+
+    public static void erase(boolean force) {
         SelectionState sel = SelectionState.INSTANCE;
         if (!sel.hasSelection()) return;
         long version = sel.renderVersion;
         BlockSender.sendFiltered(
-                SelectionOps.selectionToAirOps(
-                        sel,
-                        DimensiumConfig.forceErase
-                                || Keyboard.isKeyDown(Keyboard.KEY_LSHIFT)
-                                || Keyboard.isKeyDown(Keyboard.KEY_RSHIFT)),
+                SelectionOps.selectionToAirOps(sel, force),
                 false,
                 I18n.format("dimensium.action.erase"),
                 (tx, done) -> {

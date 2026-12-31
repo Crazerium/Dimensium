@@ -109,8 +109,8 @@ public class SelectionRenderer {
     // Box-select gizmos — package-private so GuiDimensiumOverlay/OverlayRenderer can access them.
     public static final ViewPlaneGizmo boxPos1ViewPlaneGizmo = new ViewPlaneGizmo();
     public static final ViewPlaneGizmo boxPos2ViewPlaneGizmo = new ViewPlaneGizmo();
-    public static final TranslationGizmo boxPos1Gizmo = new TranslationGizmo();
-    public static final TranslationGizmo boxPos2Gizmo = new TranslationGizmo();
+    public static final TranslationGizmo boxPos1Gizmo = new TranslationGizmo(false);
+    public static final TranslationGizmo boxPos2Gizmo = new TranslationGizmo(false);
     public static final PlaneTranslationGizmo boxPos1PlaneGizmo = new PlaneTranslationGizmo();
     public static final PlaneTranslationGizmo boxPos2PlaneGizmo = new PlaneTranslationGizmo();
 
@@ -221,6 +221,7 @@ public class SelectionRenderer {
         if (!cameraMoving || _previewTool == Tool.LASSO_SELECT) {
             if (DimensiumEditorMode.INSTANCE.isActive()
                     && _previewTool != Tool.FREEHAND_SELECT
+                    && _previewTool != Tool.RULER
                     && !_anyModal
                     && _cursorOnViewport
                     && !TickHandler.INSTANCE.isPaintDragging()) {
@@ -376,7 +377,9 @@ public class SelectionRenderer {
         // Render the live selection tool last so its outline wins on overlapping edges.
         renderSelection(mc, sel, camPos);
         if (DimensiumEditorMode.INSTANCE.isActive() && !_anyModal && _cursorOnViewport) {
-            if (_previewTool == Tool.FREEHAND_SELECT && !cameraMoving && !TickHandler.INSTANCE.isPaintDragging())
+            if ((_previewTool == Tool.FREEHAND_SELECT || _previewTool == Tool.RULER)
+                    && !cameraMoving
+                    && !TickHandler.INSTANCE.isPaintDragging())
                 ToolRegistry.toolRenderer(_previewTool).renderWorldPreview(mc, camPos);
             if (_previewTool == Tool.MAGIC_SELECT)
                 renderMagicPreview(mc, camPos, BuilderToolState.INSTANCE.magicPreview);
@@ -1151,7 +1154,7 @@ public class SelectionRenderer {
         RenderUtils.unsetGhostRendering();
 
         // Wireframe pass.
-        drawProposalWireframe(preview, t, camPos, origin, pulse, subtract);
+        drawProposalWireframe(preview, t, camPos, origin, pulse, subtract, false);
 
         GL11.glPopMatrix();
     }
@@ -1359,7 +1362,8 @@ public class SelectionRenderer {
                 largeImport && !wire ? (moving ? move.previewOrigin() : placement.previewOrigin()) : visible.wireOrigin;
         beginProposalRender(mc, camPos, origin);
         Tessellator t = Tessellator.instance;
-        if (!outlineOnly) {
+        // Outline mode only suppresses the pulse. A move may already have hidden the source blocks.
+        if (!moving || !move.selectionOnly) {
             GL11.glColor4f(1, 1, 1, 1);
             var access = largeImport ? new GhostBlockAccess(proposed, origin) : null;
             boolean cached = largeImport
@@ -1394,7 +1398,7 @@ public class SelectionRenderer {
             GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
             GL11.glDepthMask(false);
 
-            if (!largeImport) {
+            if (!largeImport && !outlineOnly) {
                 // Additive orange glow over removals — exterior faces only.
                 GL11.glColor4f(1.0f, 0.30f, 0.0f, 0.05f + 0.07f * pulse);
                 GhostRenderer.drawExteriorFacesSingleColor(t, proposed, bm -> bm[0] == 0, origin);
@@ -1407,7 +1411,7 @@ public class SelectionRenderer {
         RenderUtils.unsetGhostRendering();
 
         // Pass 3: silhouette wireframe around the exterior of the proposed shape.
-        if (wire) drawProposalWireframe(visible, t, camPos, origin, pulse, false);
+        if (wire) drawProposalWireframe(visible, t, camPos, origin, outlineOnly ? 1f : pulse, false, outlineOnly);
 
         GL11.glPopMatrix();
     }
@@ -1800,16 +1804,17 @@ public class SelectionRenderer {
             Vec3DDouble camPos,
             Vec3DInt parentOrigin,
             float pulse,
-            boolean subtract) {
+            boolean subtract,
+            boolean through) {
         rebuildProposalWireIfNeeded(proposal);
         if (proposal.cachedEdgeMask == null || proposal.cachedEdgeMask.isEmpty()) return;
         GL11.glDisable(GL11.GL_TEXTURE_2D);
         if (subtract) GL11.glColor4f(1f, .39f, .03f, 1f);
         else GL11.glColor4f(1.0f, 1.0f, 0.0f, 0.70f + 0.20f * pulse);
-        // Enable depth test so inner silhouette contours behind the shape's own opaque geometry are culled.
-        // Offset -2,-2 pulls line quads slightly closer than the opaque block pass (-1,-1), so the outer
-        // silhouette passes and inner back-face contours (at greater depth) fail GL_LEQUAL.
-        GL11.glEnable(GL11.GL_DEPTH_TEST);
+        GL11.glPushAttrib(GL11.GL_DEPTH_BUFFER_BIT);
+        GL11.glDepthMask(false);
+        if (through) GL11.glDisable(GL11.GL_DEPTH_TEST);
+        else GL11.glEnable(GL11.GL_DEPTH_TEST);
         GL11.glDepthFunc(GL11.GL_LEQUAL);
         GL11.glEnable(GL11.GL_POLYGON_OFFSET_FILL);
         GL11.glPolygonOffset(-2.0f, -2.0f);
@@ -1828,7 +1833,6 @@ public class SelectionRenderer {
         GL11.glPopMatrix();
         GL11.glDisable(GL11.GL_POLYGON_OFFSET_FILL);
         GL11.glPolygonOffset(0.0f, 0.0f);
-        GL11.glDepthFunc(GL11.GL_LESS);
-        GL11.glDisable(GL11.GL_DEPTH_TEST);
+        GL11.glPopAttrib();
     }
 }

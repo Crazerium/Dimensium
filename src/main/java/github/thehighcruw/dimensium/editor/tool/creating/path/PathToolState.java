@@ -205,11 +205,8 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
             }
         }
         adjustStamp = false;
-        if (insertBefore && selectedPoint() != null) points.add(selectedIndex, point);
-        else {
-            selectedIndex = selectedPoint() == null ? points.size() : selectedIndex + 1;
-            points.add(selectedIndex, point);
-        }
+        selectedIndex = selectedPoint() == null ? points.size() : selectedIndex + (insertAfter ? 1 : 0);
+        points.add(selectedIndex, point);
         gizmo.reset();
         invalidatePath();
     }
@@ -328,7 +325,7 @@ public class PathToolState implements WithAxisTranslationGizmo, WithPlaneTransla
     /** Arc-length distance between stamp placements in blocks. */
     public float stampSpacing = 4;
 
-    public boolean insertBefore;
+    public boolean insertAfter = true;
     public final PathStampOptions options = new PathStampOptions();
     /** Rotate stamp around Y axis to align with path tangent direction. */
     public boolean orientYaw = false;

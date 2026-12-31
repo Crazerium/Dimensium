@@ -65,6 +65,9 @@ public final class ImGuiManager {
     private boolean trackedLCtrl, trackedRCtrl;
     private boolean trackedLShift, trackedRShift;
     private boolean trackedLAlt, trackedRAlt;
+    private boolean trackedLSuper, trackedRSuper;
+    private static final boolean MAC =
+            System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("mac");
 
     public boolean isInitialized() {
         return initialized;
@@ -177,7 +180,7 @@ public final class ImGuiManager {
         boolean acceptInput = !DimensiumEditorMode.INSTANCE.isInputSuspended();
         boolean lmb = acceptInput && Mouse.isButtonDown(0);
         boolean rmb = acceptInput && Mouse.isButtonDown(1);
-        boolean macosCtrlClick = trackedCtrl && rmb && !lmb;
+        boolean macosCtrlClick = MAC && trackedCtrl && rmb && !lmb;
         io.setMouseDown(0, lmb || macosCtrlClick);
         io.setMouseDown(1, rmb && !macosCtrlClick);
         // The middle button is reserved for viewport navigation, including over dock tabs.
@@ -185,6 +188,13 @@ public final class ImGuiManager {
         io.setMouseWheel(pendingWheel);
         pendingWheel = 0f;
 
+        io.setConfigWindowsMoveFromTitleBarOnly(
+                github.thehighcruw.dimensium.editor.window.popup.SettingsModal.INSTANCE.isOpen());
+        flushKeys(io);
+        ImGui.newFrame();
+    }
+
+    void flushKeys(ImGuiIO io) {
         if (suppressEscapeOnce) {
             pendingKeyEvents.removeIf(ev -> ev[0] == ImGuiKey.Escape);
             suppressEscapeOnce = false;
@@ -194,34 +204,6 @@ public final class ImGuiManager {
             if (ev[0] == ImGuiKey.None) io.addInputCharacter(ev[1]);
             else io.addKeyEvent(ev[0], ev[1] == 1);
         }
-
-        // Re-emit tracked modifier state every frame so Dear ImGui never sees a stale release.
-        // Keyboard.isKeyDown() is unreliable on macOS (LWJGL 2), so we use state tracked from
-        // key events in addKeyEvent() instead of polling.
-        boolean ctrlHeld = trackedLCtrl || trackedRCtrl;
-        io.addKeyEvent(ImGuiKey.LeftCtrl, trackedLCtrl);
-        io.addKeyEvent(ImGuiKey.RightCtrl, trackedRCtrl);
-        io.addKeyEvent(ImGuiKey.LeftShift, trackedLShift);
-        io.addKeyEvent(ImGuiKey.RightShift, trackedRShift);
-        io.addKeyEvent(ImGuiKey.LeftAlt, trackedLAlt);
-        io.addKeyEvent(ImGuiKey.RightAlt, trackedRAlt);
-
-        ImGui.newFrame();
-
-        // NewFrame() recomputes io.Key* flags from its internal queue. On macOS, the physical
-        // Ctrl key fires as LeftSuper in LWJGL 2, so NewFrame sets KeySuper=true, KeyCtrl=false.
-        // Fix: read what NewFrame computed, remap Super→Ctrl when we tracked Ctrl via key events,
-        // then write all four flags and KeyMods from one consistent value so Render()'s
-        // assertion (KeyMods == derived(KeyCtrl|KeyShift|KeyAlt|KeySuper)) always passes.
-        int mods = io.getKeyMods();
-        if (ctrlHeld) {
-            mods = (mods & ~ImGuiKey.ImGuiMod_Super) | ImGuiKey.ImGuiMod_Ctrl;
-        }
-        io.setKeyMods(mods);
-        io.setKeyCtrl((mods & ImGuiKey.ImGuiMod_Ctrl) != 0);
-        io.setKeyShift((mods & ImGuiKey.ImGuiMod_Shift) != 0);
-        io.setKeyAlt((mods & ImGuiKey.ImGuiMod_Alt) != 0);
-        io.setKeySuper((mods & ImGuiKey.ImGuiMod_Super) != 0);
     }
 
     public void endFrame() {
@@ -252,34 +234,32 @@ public final class ImGuiManager {
     public void addKeyEvent(int lwjglKey, boolean down) {
         int imguiKey = lwjglToImGui(lwjglKey);
         if (imguiKey == -1) return;
-        pendingKeyEvents.add(new int[] {imguiKey, down ? 1 : 0});
+        // Submit the combined modifiers with their physical keys, before NewFrame. Changing
+        // io.KeyMods after NewFrame disagrees with ImGui's key data and aborts Render.
         switch (lwjglKey) {
-            case Keyboard.KEY_LCONTROL:
-                trackedLCtrl = down;
-                break;
-            case Keyboard.KEY_RCONTROL:
-                trackedRCtrl = down;
-                break;
-            case Keyboard.KEY_LSHIFT:
-                trackedLShift = down;
-                break;
-            case Keyboard.KEY_RSHIFT:
-                trackedRShift = down;
-                break;
-            case Keyboard.KEY_LMENU:
-                trackedLAlt = down;
-                break;
-            case Keyboard.KEY_RMENU:
-                trackedRAlt = down;
-                break;
-            default:
-                break;
+            case Keyboard.KEY_LCONTROL -> trackedLCtrl = down;
+            case Keyboard.KEY_RCONTROL -> trackedRCtrl = down;
+            case Keyboard.KEY_LSHIFT -> trackedLShift = down;
+            case Keyboard.KEY_RSHIFT -> trackedRShift = down;
+            case Keyboard.KEY_LMENU -> trackedLAlt = down;
+            case Keyboard.KEY_RMENU -> trackedRAlt = down;
+            case Keyboard.KEY_LMETA -> trackedLSuper = down;
+            case Keyboard.KEY_RMETA -> trackedRSuper = down;
         }
-        // ImGui uses the combined modifier for Tab navigation. Without it, Alt+Tab can
-        // schedule focus on a text field for the first frame after reopening the editor.
-        if (lwjglKey == Keyboard.KEY_LMENU || lwjglKey == Keyboard.KEY_RMENU) {
-            pendingKeyEvents.add(new int[] {ImGuiKey.ImGuiMod_Alt, trackedLAlt || trackedRAlt ? 1 : 0});
+        switch (lwjglKey) {
+            case Keyboard.KEY_LCONTROL, Keyboard.KEY_RCONTROL ->
+                queueKey(ImGuiKey.ImGuiMod_Ctrl, trackedLCtrl || trackedRCtrl);
+            case Keyboard.KEY_LSHIFT, Keyboard.KEY_RSHIFT ->
+                queueKey(ImGuiKey.ImGuiMod_Shift, trackedLShift || trackedRShift);
+            case Keyboard.KEY_LMENU, Keyboard.KEY_RMENU -> queueKey(ImGuiKey.ImGuiMod_Alt, trackedLAlt || trackedRAlt);
+            case Keyboard.KEY_LMETA, Keyboard.KEY_RMETA ->
+                queueKey(ImGuiKey.ImGuiMod_Super, trackedLSuper || trackedRSuper);
         }
+        queueKey(imguiKey, down);
+    }
+
+    private void queueKey(int key, boolean down) {
+        pendingKeyEvents.add(new int[] {key, down ? 1 : 0});
     }
 
     private int lwjglToImGui(int key) {
@@ -341,6 +321,7 @@ public final class ImGuiManager {
         trackedLCtrl = trackedRCtrl = false;
         trackedLShift = trackedRShift = false;
         trackedLAlt = trackedRAlt = false;
+        trackedLSuper = trackedRSuper = false;
     }
 
     private void applyStyle() {

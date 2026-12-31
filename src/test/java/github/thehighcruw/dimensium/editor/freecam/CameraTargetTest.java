@@ -23,18 +23,38 @@ public class CameraTargetTest {
     @Test
     public void fixedViewsReverseAndTurnWhileLookingDown() {
         assertArrayEquals(
-                new float[] {90, 90}, CameraTarget.viewAngles(org.lwjgl.input.Keyboard.KEY_NUMPAD7, false, 80, 40), 0);
+                new float[] {90, 90},
+                CameraTarget.viewAngles(org.lwjgl.input.Keyboard.KEY_NUMPAD8, false, 81, 14, false),
+                0);
         assertArrayEquals(
-                new float[] {105, 90}, CameraTarget.viewAngles(org.lwjgl.input.Keyboard.KEY_NUMPAD6, false, 90, 90), 0);
+                new float[] {90, -90},
+                CameraTarget.viewAngles(org.lwjgl.input.Keyboard.KEY_NUMPAD2, false, 81, -20, false),
+                0);
         assertArrayEquals(
-                new float[] {180, 90}, CameraTarget.viewAngles(org.lwjgl.input.Keyboard.KEY_NUMPAD6, true, 90, 90), 0);
+                new float[] {180, 0},
+                CameraTarget.viewAngles(org.lwjgl.input.Keyboard.KEY_NUMPAD6, false, 82, 2, false),
+                0);
         assertArrayEquals(
-                new float[] {180, 0}, CameraTarget.viewAngles(org.lwjgl.input.Keyboard.KEY_NUMPAD1, true, 90, 90), 0);
+                new float[] {90, 90},
+                CameraTarget.viewAngles(org.lwjgl.input.Keyboard.KEY_NUMPAD7, false, 80, 40, false),
+                0);
+        assertArrayEquals(
+                new float[] {105, 90},
+                CameraTarget.viewAngles(org.lwjgl.input.Keyboard.KEY_NUMPAD6, false, 90, 90, true),
+                0);
+        assertArrayEquals(
+                new float[] {180, 90},
+                CameraTarget.viewAngles(org.lwjgl.input.Keyboard.KEY_NUMPAD6, true, 90, 90, false),
+                0);
+        assertArrayEquals(
+                new float[] {180, 0},
+                CameraTarget.viewAngles(org.lwjgl.input.Keyboard.KEY_NUMPAD1, true, 90, 90, false),
+                0);
         assertArrayEquals(
                 new float[] {217, -45},
-                CameraTarget.viewAngles(org.lwjgl.input.Keyboard.KEY_NUMPAD9, false, 37, 45),
+                CameraTarget.viewAngles(org.lwjgl.input.Keyboard.KEY_NUMPAD9, false, 37, 45, false),
                 0);
-        assertNull(CameraTarget.viewAngles(org.lwjgl.input.Keyboard.KEY_D, false, 90, 90));
+        assertNull(CameraTarget.viewAngles(org.lwjgl.input.Keyboard.KEY_D, false, 90, 90, false));
     }
 
     @Test

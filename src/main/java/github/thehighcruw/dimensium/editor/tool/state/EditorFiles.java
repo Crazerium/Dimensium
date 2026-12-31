@@ -5,6 +5,7 @@
 package github.thehighcruw.dimensium.editor.tool.state;
 
 import github.thehighcruw.dimensium.Dimensium;
+import github.thehighcruw.dimensium.DimensiumConfig;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -35,7 +36,14 @@ public final class EditorFiles {
     }
 
     public static void openLocal(String relative, boolean directory) {
-        File target = new File(Minecraft.getMinecraft().mcDataDir, relative);
+        open(new File(Minecraft.getMinecraft().mcDataDir, relative), directory);
+    }
+
+    public static void exported(Path directory) {
+        if (DimensiumConfig.openAfterExport) open(directory.toFile(), true);
+    }
+
+    private static void open(File target, boolean directory) {
         java.awt.EventQueue.invokeLater(() -> {
             try {
                 if (directory) Files.createDirectories(target.toPath());

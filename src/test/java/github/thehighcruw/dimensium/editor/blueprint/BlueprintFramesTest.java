@@ -38,6 +38,20 @@ public class BlueprintFramesTest {
     }
 
     @Test
+    public void replacingCameraViewChangesOnlyTheCoverAndLeavesCancelledEditsUntouched() throws IOException {
+        var first = frame(16, -1);
+        var second = frame(16, 0);
+        var replacement = frame(16, -65536);
+        var frames = Arrays.asList(first, second);
+        var saved = BlueprintFrames.split(BlueprintFrames.withCover(frames, replacement));
+        assertArrayEquals(replacement, saved.get(0));
+        assertArrayEquals(second, saved.get(1));
+        assertSame(first, frames.get(0));
+        assertThrows(IOException.class, () -> BlueprintFrames.withCover(frames, null));
+        assertThrows(IOException.class, () -> BlueprintFrames.withCover(frames, frame(32, 1)));
+    }
+
+    @Test
     public void unequalFramesRejected() throws Exception {
         var a = frame(16, -1);
         var b = frame(32, -1);

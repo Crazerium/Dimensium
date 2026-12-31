@@ -7,21 +7,19 @@ package github.thehighcruw.dimensium.editor.window;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import github.thehighcruw.dimensium.editor.tool.state.EditorFiles;
+import github.thehighcruw.dimensium.editor.tool.state.PaletteExchange;
 import github.thehighcruw.dimensium.shared.util.BlockUtils;
-import java.io.BufferedReader;
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStreamReader;
-import java.io.OutputStreamWriter;
-import java.io.PrintWriter;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.Collections;
 import java.util.LinkedList;
 import java.util.List;
 import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 
 /** Persisted MRU list of picked blocks. */
@@ -62,37 +60,67 @@ public class RecentBlockHistory {
         return EditorFiles.path("internals/recent_blocks.txt", "dimensium_recent_blocks.txt");
     }
 
+    // Keep the old registry:meta prefix. Existing files load without a migration.
+    static final int MAX_BYTES = 64 * 1024 * 1024;
+
+    static String encode(ItemStack stack) throws IOException {
+        String name = BlockUtils.getBlockRegistryName(stack);
+        if (name == null) return null;
+        String suffix = stack.hasTagCompound() ? "\t" + PaletteExchange.encodeTag(stack.getTagCompound()) : "";
+        return name + ":" + stack.getItemDamage() + suffix;
+    }
+
+    static ItemStack decode(String line) throws IOException {
+        int tab = line.indexOf('\t');
+        String prefix = tab < 0 ? line : line.substring(0, tab);
+        int sep = prefix.lastIndexOf(':');
+        if (sep < 1) return null;
+        int meta = Integer.parseInt(prefix.substring(sep + 1));
+        if (meta < 0 || meta > 65535) return null;
+        Block block = (Block) Block.blockRegistry.getObject(prefix.substring(0, sep));
+        if (block == null || block == Blocks.air || Item.getItemFromBlock(block) == null) return null;
+        var stack = new ItemStack(block, 1, meta);
+        if (tab >= 0) stack.setTagCompound(PaletteExchange.decodeTag(line.substring(tab + 1)));
+        return stack;
+    }
+
     private static void save() {
-        try (PrintWriter w =
-                new PrintWriter(new OutputStreamWriter(new FileOutputStream(saveFile()), StandardCharsets.UTF_8))) {
-            for (ItemStack s : history) {
-                String name = BlockUtils.getBlockRegistryName(s);
-                if (name == null) continue;
-                w.println(name + ":" + s.getItemDamage());
+        var target = saveFile().toPath();
+        var temp = target.resolveSibling(target.getFileName() + ".tmp");
+        try {
+            try (var out = Files.newBufferedWriter(temp, StandardCharsets.UTF_8)) {
+                int remaining = MAX_BYTES;
+                for (var stack : history) {
+                    String line = encode(stack);
+                    if (line == null) continue;
+                    remaining -= line.getBytes(StandardCharsets.UTF_8).length + 1;
+                    if (remaining < 0) break;
+                    out.write(line);
+                    out.write('\n');
+                }
             }
-        } catch (IOException ignored) {
+            Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException error) {
+            github.thehighcruw.dimensium.Dimensium.logger.warn("Could not save recent blocks", error);
         }
     }
 
     private static void load() {
         history.clear();
         File f = saveFile();
-        if (!f.exists()) return;
-        try (BufferedReader r =
-                new BufferedReader(new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8))) {
+        if (!f.exists() || f.length() > MAX_BYTES) return;
+        try (var reader = Files.newBufferedReader(f.toPath(), StandardCharsets.UTF_8)) {
             String line;
-            while ((line = r.readLine()) != null && history.size() < MAX) {
-                line = line.trim();
-                if (line.isEmpty()) continue;
-                int lastColon = line.lastIndexOf(':');
-                if (lastColon < 1) continue;
-                String blockName = line.substring(0, lastColon);
-                int meta = Integer.parseInt(line.substring(lastColon + 1));
-                Block b = (Block) Block.blockRegistry.getObject(blockName);
-                if (b == null || b == Blocks.air) continue;
-                history.addLast(new ItemStack(b, 1, meta));
+            while (history.size() < MAX && (line = reader.readLine()) != null) {
+                try {
+                    ItemStack stack = decode(line.trim());
+                    if (stack != null) history.addLast(stack);
+                } catch (IOException | RuntimeException invalid) {
+                    // Skip a broken entry without dropping the remaining recent blocks.
+                }
             }
-        } catch (IOException | NumberFormatException ignored) {
+        } catch (IOException error) {
+            github.thehighcruw.dimensium.Dimensium.logger.warn("Could not load recent blocks", error);
         }
     }
 }

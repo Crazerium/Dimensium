@@ -94,9 +94,9 @@ public class SelectionExportTest {
                         0,
                         854,
                         "Test");
-            export.write(temp);
-            try (var zip =
-                    new java.util.zip.ZipFile(temp.resolve("Dimensium-MiEx.zip").toFile())) {
+            export.write(temp, "miex-warm-moon");
+            try (var zip = new java.util.zip.ZipFile(
+                    temp.resolve("Dimensium-MiEx-warm-moon.zip").toFile())) {
                 assertTrue(zip.getEntry("pack.mcmeta") != null);
                 assertTrue(zip.getEntry("data/dimensium/worldgen/biome/biome_854.json") != null);
                 assertTrue(zip.getEntry("assets/dimensium/models/block/part_1.json") != null);
@@ -176,8 +176,14 @@ public class SelectionExportTest {
         try {
             var obj = new StringWriter();
             var mtl = new StringWriter();
-            textures.write(temp, mtl);
-            SelectionExport.write(java.util.Collections.singletonList(box), obj, mtl, textures);
+            var cursor = new SelectionExport.Cursor();
+            textures.batch.begin(new ObjBatch.Host("block_0", "Decorative_metal", true));
+            SelectionExport.writeBatch(java.util.Collections.singletonList(box), obj, mtl, textures.batch, cursor);
+            textures.write(temp, mtl, cursor);
+            assertTrue(obj.toString().contains("usemtl Decorative_metal\n"));
+            assertTrue(mtl.toString()
+                    .contains("newmtl Decorative_metal\nKd 1 1 1\nmap_Kd textures/t1.png\nPm 1\nPr 0.5\n"));
+            assertTrue(Files.isRegularFile(temp.resolve("import_selection.py")));
             assertTrue(mtl.toString().contains("map_Kd textures/t1.png"));
             assertTrue(!mtl.toString().contains("map_d"));
             assertTrue(!Files.exists(temp.resolve("textures/t1_alpha.png")));
@@ -195,6 +201,27 @@ public class SelectionExportTest {
                     java.nio.file.Files.deleteIfExists(path);
             }
         }
+    }
+
+    @Test
+    public void joinsNativeCornersButKeepsBlocksAndUvsIndependent() throws Exception {
+        var batch = new ObjBatch();
+        var cursor = new SelectionExport.Cursor();
+        var obj = new StringWriter();
+        for (int block = 0; block < 2; block++) {
+            batch.begin(new ObjBatch.Host("block_" + block, "Stone", false));
+            batch.polygons.add(
+                    new ObjBatch.Polygon("blocks", 1, new float[] {0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 1}));
+            batch.polygons.add(
+                    new ObjBatch.Polygon("blocks", 2, new float[] {1, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 1}));
+        }
+        batch.polygons(obj, cursor);
+        assertEquals(9, cursor.base);
+        assertEquals(13, cursor.vt);
+        assertTrue(obj.toString().contains("o block_1\n"));
+        assertTrue(obj.toString().contains("f 3/4 4/5 1/6"));
+        assertTrue(obj.toString().contains("f 7/10 8/11 5/12"));
+        assertTrue(obj.toString().contains("usemtl Stone-2\n"));
     }
 
     @Test

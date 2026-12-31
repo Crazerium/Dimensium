@@ -4,12 +4,14 @@
  */
 package github.thehighcruw.dimensium.editor.history;
 
+import com.github.bsideup.jabel.Desugar;
 import github.thehighcruw.dimensium.Dimensium;
 import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.blueprint.ArchitectureThumbnail;
 import github.thehighcruw.dimensium.editor.handler.EditorActions;
 import github.thehighcruw.dimensium.editor.handler.EditorWork;
 import github.thehighcruw.dimensium.editor.overlay.StatusBar;
+import github.thehighcruw.dimensium.editor.tool.state.EditorFiles;
 import github.thehighcruw.dimensium.shared.BlockColorCache;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.math.Vec3DInt;
@@ -63,6 +65,9 @@ public final class SelectionExport {
         var origin = sel.min();
         long revision = sel.renderVersion;
         var coords = sel.getSelectedBlocks().iterator();
+        boolean optimise = DimensiumConfig.optimisedExport;
+        var metallic = MetallicBlocks.entries();
+        var labels = new java.util.HashMap<Integer, String>();
         var textures = new ObjTextures();
         var stream = new ObjStream(mc.mcDataDir.toPath().resolve("dimensium/exports"), textures);
         var entities = new ObjEntities();
@@ -98,10 +103,18 @@ public final class SelectionExport {
                     var tile = block.hasTileEntity(meta) ? world.getTileEntity(at.x(), at.y(), at.z()) : null;
                     boolean nativeModel = false;
                     int polygonStart = textures.batch.polygons.size();
-                    int hidden = DimensiumConfig.optimisedExport && tile == null && solid(block, meta)
+                    int hidden = optimise && tile == null && solid(block, meta)
                             ? hiddenFaces(world, sel, at, coverage, null)
                             : 0;
                     if (hidden == 63 && region == null) return;
+                    int type = (Block.getIdFromBlock(block) << 16) | meta;
+                    String label = labels.computeIfAbsent(type, k -> materialLabel(block, meta));
+                    String object =
+                            optimise ? "blocks" : "block_" + relative.x() + "_" + relative.y() + "_" + relative.z();
+                    boolean metal = !metallic.isEmpty()
+                            && (metallic.contains(Block.blockRegistry.getNameForObject(block) + ":" + meta)
+                                    || metallic.contains(Block.getIdFromBlock(block) + ":" + meta));
+                    textures.batch.begin(new ObjBatch.Host(object, label, metal));
                     var visual = tile == null ? null : TileVisuals.describe(tile);
                     if (visual == null && tile != null) visual = ExportFixtures.describe(tile);
                     int start = boxes.size();
@@ -228,7 +241,7 @@ public final class SelectionExport {
                                 } else textures.capture(box, part, b.meta(), tint, access);
                             }
                         }
-                        if (DimensiumConfig.optimisedExport && !nativeModel && micro) {
+                        if (optimise && !nativeModel && micro) {
                             var neighbours = new ObjSubfaces[6];
                             int opaque = hiddenFaces(world, sel, at, coverage, neighbours);
                             ObjSubfaces.cull(
@@ -284,6 +297,7 @@ public final class SelectionExport {
                 },
                 () -> {
                     textures.light(0);
+                    textures.batch.begin(null);
                     entities.capture(world, sel, origin, textures);
                     if (stream.empty()) {
                         stream.abort();
@@ -347,6 +361,7 @@ public final class SelectionExport {
             StatusBar.INSTANCE.showMessage(
                     portable ? "dimensium.miex.ok" : "dimensium.obj.ok",
                     writing.join().getFileName().toString());
+            EditorFiles.exported(writing.join().getParent());
         } catch (java.util.concurrent.CompletionException e) {
             Dimensium.logger.warn("Selection export failed", e);
             StatusBar.INSTANCE.showMessage(portable ? "dimensium.miex.failed" : "dimensium.obj.failed");
@@ -366,25 +381,85 @@ public final class SelectionExport {
         writeBatch(boxes, obj, mtl, textures.batch, new Cursor());
     }
 
+    private static String materialLabel(Block block, int meta) {
+        String name;
+        try {
+            name = new net.minecraft.item.ItemStack(block, 1, meta).getDisplayName();
+        } catch (RuntimeException | LinkageError missingItem) {
+            name = Block.blockRegistry.getNameForObject(block);
+        }
+        if (name == null || name.trim().isEmpty()) return "Block";
+        String label = name.replaceAll("§.", "").replaceAll("[^\\p{L}\\p{N}_-]+", "_");
+        return label.isEmpty() ? "Block" : label.substring(0, Math.min(50, label.length()));
+    }
+
     static final class Cursor {
 
         int vt = 1, base = 1;
         String previous = "", object = "blocks";
         boolean header;
         final HashSet<Integer> materials = new HashSet<>();
+        private final Map<String, Integer> positions = new java.util.HashMap<>();
+        private final Map<String, Integer> counts = new java.util.HashMap<>();
+        private final HashSet<String> used = new HashSet<>();
+        private ObjBatch.Host owner;
+
+        @Desugar
+        record Label(String base, boolean metallic) {}
+
+        final Map<Integer, Map<Label, String>> names = new java.util.HashMap<>();
+
+        void begin(Writer obj, ObjBatch.Host host, String fallback) throws IOException {
+            String target = host == null ? fallback : host.object();
+            if (host != owner || !object.equals(target)) positions.clear();
+            owner = host;
+            if (!object.equals(target)) {
+                object = target;
+                obj.write("o " + target + "\n");
+                previous = "";
+            }
+        }
+
+        // UVs stay per corner. Faces within one source block share only position indices.
+        int vertex(Writer obj, double x, double y, double z) throws IOException {
+            String position = (x + 0.0) + " " + (y + 0.0) + " " + (z + 0.0);
+            if (owner != null) {
+                Integer existing = positions.putIfAbsent(position, base);
+                if (existing != null) return existing;
+            }
+            obj.write("v " + position + "\n");
+            return base++;
+        }
+
+        String material(int texture) {
+            if (owner == null) return "t" + texture;
+            var mapped = names.computeIfAbsent(texture, k -> new java.util.LinkedHashMap<>());
+            return mapped.computeIfAbsent(new Label(owner.label(), owner.metallic()), label -> {
+                String root = label.base();
+                String name;
+                do {
+                    int count = counts.merge(root, 1, Integer::sum);
+                    name = count == 1 ? root : root + "-" + count;
+                } while (name.matches("[tc][0-9]+|untextured") || !used.add(name));
+                return name;
+            });
+        }
     }
 
     static void writeBatch(List<TileVisuals.Box> boxes, Writer obj, Writer mtl, ObjBatch textures, Cursor cursor)
             throws IOException {
-        int vt = cursor.vt, base = cursor.base;
-        String previous = cursor.previous;
+        int vt = cursor.vt;
+        int boxIndex = 0;
+        ObjBatch.Host host = null;
         if (!cursor.header) {
             obj.write("mtllib selection.mtl\no blocks\n");
             cursor.header = true;
         }
         var materials = cursor.materials;
         for (var box : boxes) {
-            int hidden = textures == null ? 0 : textures.hidden.getOrDefault(box, 0);
+            host = textures.boxOwners.getOrDefault(boxIndex++, host);
+            cursor.begin(obj, host, "blocks");
+            int hidden = textures.hidden.getOrDefault(box, 0);
             if (hidden == 63) continue;
             int rgb = box.rgb();
             if (materials.add(rgb)) {
@@ -399,39 +474,38 @@ public final class SelectionExport {
             }
 
             if (box.mesh() != null && !box.mesh().triangles().isEmpty()) {
-                var removed = textures == null ? null : textures.hiddenTriangles.get(box);
+                var removed = textures.hiddenTriangles.get(box);
                 int triangle = 0;
                 for (var face : box.mesh().triangles()) {
                     if (removed != null && removed.get(triangle++)) continue;
                     int texture = textures.face(box, face.side());
-                    String material = texture == 0 ? "c" + rgb : "t" + texture;
-                    if (!previous.equals(material)) obj.write("usemtl " + material + "\n");
-                    previous = material;
+                    String material = texture == 0 ? "c" + rgb : cursor.material(texture);
+                    if (!cursor.previous.equals(material)) obj.write("usemtl " + material + "\n");
+                    cursor.previous = material;
                     StringBuilder indices = new StringBuilder("f");
                     for (int i = 0; i < 3; i++) {
                         var p = face.vertex(i);
-                        indices.append(' ').append(base + i);
+                        indices.append(' ')
+                                .append(cursor.vertex(
+                                        obj,
+                                        Math.floorDiv(box.x(), 16) + p.x(),
+                                        Math.floorDiv(box.y(), 16) + p.y(),
+                                        Math.floorDiv(box.z(), 16) + p.z()));
                         if (texture != 0) {
                             obj.write("vt " + p.u(face.side()) + " " + (1 - p.v(face.side())) + "\n");
                             indices.append('/').append(vt++);
                         }
-                        obj.write("v " + (Math.floorDiv(box.x(), 16) + p.x())
-                                + " "
-                                + (Math.floorDiv(box.y(), 16) + p.y())
-                                + " "
-                                + (Math.floorDiv(box.z(), 16) + p.z())
-                                + "\n");
                     }
                     obj.write(indices + "\n");
-                    base += 3;
                 }
                 continue;
             }
+            int[] corners = new int[8];
             for (int i = 0; i < 8; i++) {
                 double x = ((i & 1) == 0 ? box.x() : box.maxX()) / 16.0;
                 double y = ((i & 2) == 0 ? box.y() : box.maxY()) / 16.0;
                 double z = ((i & 4) == 0 ? box.z() : box.maxZ()) / 16.0;
-                obj.write("v " + x + " " + y + " " + z + "\n");
+                corners[i] = cursor.vertex(obj, x, y, z);
             }
             boolean plant = textures.plants.contains(box);
             int[][] faces = plant ? CROSSED : FACES;
@@ -439,12 +513,12 @@ public final class SelectionExport {
                 int side = plant ? 3 : SIDES[j];
                 if ((hidden & (1 << side)) != 0) continue;
                 int texture = textures.face(box, side);
-                String material = texture == 0 ? "c" + rgb : "t" + texture;
-                if (!previous.equals(material)) obj.write("usemtl " + material + "\n");
-                previous = material;
+                String material = texture == 0 ? "c" + rgb : cursor.material(texture);
+                if (!cursor.previous.equals(material)) obj.write("usemtl " + material + "\n");
+                cursor.previous = material;
                 var indices = new StringBuilder("f");
                 for (int index : faces[j]) {
-                    indices.append(' ').append(base + index);
+                    indices.append(' ').append(corners[index]);
                     if (texture == 0) continue;
                     var p = new LittleMesh.Vertex(
                             ((index & 1) == 0 ? box.x() & 15 : (box.maxX() - 1 & 15) + 1) / 16.0,
@@ -461,11 +535,8 @@ public final class SelectionExport {
                 }
                 obj.write(indices + "\n");
             }
-            base += 8;
         }
-        cursor.base = base;
         cursor.vt = vt;
-        cursor.previous = previous;
     }
 
     private static boolean solid(Block block, int meta) {

@@ -8,6 +8,7 @@ import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.blueprint.Blueprint;
 import github.thehighcruw.dimensium.editor.blueprint.BlueprintIO;
 import github.thehighcruw.dimensium.editor.blueprint.BlueprintRegistry;
+import github.thehighcruw.dimensium.editor.blueprint.BlueprintUsage;
 import github.thehighcruw.dimensium.editor.handler.EditorActions;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
@@ -39,6 +40,9 @@ public final class BlueprintShelf extends ToggleableWindow {
     private final Map<String, List<Map.Entry<File, Blueprint>>> folders = new TreeMap<>();
     private final Map<File, Blueprint> metadata = new java.util.HashMap<>();
     private String request;
+    private int sortedBy = -1;
+    private long sortedUsage = -1;
+    private boolean showActions = true;
     private long revision = -1, nextRefresh;
 
     private BlueprintShelf() {
@@ -66,11 +70,19 @@ public final class BlueprintShelf extends ToggleableWindow {
             if (ready != null && !ClipboardPlacementState.INSTANCE.active) loadDropped(ready);
             refresh();
             renderSearch();
-            BlueprintBrowserPopup.INSTANCE.prepareThumbnails();
+            var browser = BlueprintBrowserPopup.INSTANCE;
+            if (sortedBy != browser.sortMode() || sortedBy == 3 && sortedUsage != BlueprintUsage.revision()) {
+                sortedBy = browser.sortMode();
+                sortedUsage = BlueprintUsage.revision();
+                var order = browser.sortOrder();
+                for (var entries : folders.values()) entries.sort(order);
+            }
             renderTree();
             BlueprintBrowserPopup.INSTANCE.dialogs(request);
             request = null;
-            transfers.renderActions(this::load);
+            if (ImGui.smallButton((showActions ? "v " : "> ") + I18n.format("dimensium.shelf.actions")))
+                showActions = !showActions;
+            if (showActions) transfers.renderActions(this::load);
         }
         ImGui.end();
     }
@@ -83,12 +95,14 @@ public final class BlueprintShelf extends ToggleableWindow {
             registry.refresh();
             transfers.refresh();
         }
+        var root = dir.toPath().toAbsolutePath().normalize();
+        BlueprintBrowserPopup.INSTANCE.prepareShelf(root);
         if (revision == registry.revision()) return;
+        sortedBy = -1;
         revision = registry.revision();
         folders.clear();
         metadata.clear();
         cloud.clear();
-        var root = dir.toPath().toAbsolutePath().normalize();
         var entries = registry.getAll();
         Set<File> present = new LinkedHashSet<>();
         for (var entry : entries) {
@@ -132,6 +146,8 @@ public final class BlueprintShelf extends ToggleableWindow {
             }
             ImGui.endChild();
         }
+        ImGui.setNextItemWidth(-1);
+        BlueprintBrowserPopup.INSTANCE.sortControls();
         if (ImGui.smallButton(I18n.format("dimensium.shelf.expand"))) closed.clear();
         ImGui.sameLine();
         if (ImGui.smallButton(I18n.format("dimensium.shelf.collapse"))) closed.addAll(folders.keySet());
@@ -140,7 +156,8 @@ public final class BlueprintShelf extends ToggleableWindow {
     private void renderTree() {
         String search = query.get().trim().toLowerCase(Locale.ROOT);
         var terms = TagQuery.parse(tags.get());
-        ImGui.beginChild("##tree", 0, -transfers.height(), true);
+        float actions = ImGui.getFrameHeightWithSpacing() + (showActions ? transfers.height() : 0);
+        ImGui.beginChild("##tree", 0, -actions, true);
         int id = 0;
         for (var folder : folders.entrySet()) {
             String key = folder.getKey();

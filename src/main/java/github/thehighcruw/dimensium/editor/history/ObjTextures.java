@@ -372,6 +372,10 @@ final class ObjTextures implements AutoCloseable {
     }
 
     void write(Path root, java.io.Writer mtl) throws IOException {
+        write(root, mtl, new SelectionExport.Cursor());
+    }
+
+    void write(Path root, java.io.Writer mtl, SelectionExport.Cursor cursor) throws IOException {
         images.check();
         if (images.size() == 0) return;
         var dir = Files.createDirectories(root.resolve("textures"));
@@ -392,11 +396,22 @@ final class ObjTextures implements AutoCloseable {
             var image = images.get(id);
             String key = "t" + (++id);
             ImageIO.write(image, "png", dir.resolve(key + ".png").toFile());
-            mtl.write("newmtl " + key + "\nKd 1 1 1\nmap_Kd textures/" + key + ".png\n");
-            if (emissions.containsKey(id)) {
-                float light = emissions.get(id) / 15f;
-                mtl.write("Ke " + light + " " + light + " " + light + "\nmap_Ke textures/" + key + ".png\n");
+            writeMaterial(mtl, id, key, key, false);
+            var names = cursor.names.get(id);
+            if (names != null) {
+                for (var entry : names.entrySet())
+                    writeMaterial(mtl, id, key, entry.getValue(), entry.getKey().metallic());
             }
+        }
+    }
+
+    private void writeMaterial(java.io.Writer mtl, int id, String key, String name, boolean metallic)
+            throws IOException {
+        mtl.write("newmtl " + name + "\nKd 1 1 1\nmap_Kd textures/" + key + ".png\n");
+        if (metallic) mtl.write("Pm 1\nPr 0.5\n");
+        if (emissions.containsKey(id)) {
+            float light = emissions.get(id) / 15f;
+            mtl.write("Ke " + light + " " + light + " " + light + "\nmap_Ke textures/" + key + ".png\n");
         }
     }
 }

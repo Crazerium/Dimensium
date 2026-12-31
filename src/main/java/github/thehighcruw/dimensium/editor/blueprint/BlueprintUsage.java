@@ -21,6 +21,11 @@ public final class BlueprintUsage {
 
     private static final Map<String, Long> uses = new HashMap<>();
     private static boolean loaded;
+    private static long revision;
+
+    public static long revision() {
+        return revision;
+    }
 
     private BlueprintUsage() {}
 
@@ -58,6 +63,7 @@ public final class BlueprintUsage {
     private static void record(Map<String, Long> delta) {
         if (delta.isEmpty()) return;
         load();
+        revision++;
         delta.forEach((key, value) -> uses.merge(key, value, Long::sum));
         try {
             var target = file();

@@ -190,7 +190,8 @@ final class MiExExport {
         }
     }
 
-    void write(Path folder) throws IOException {
+    void write(Path folder, String export) throws IOException {
+        String archive = "Dimensium-MiEx" + export.substring("miex".length()) + ".zip";
         if (variants.size() > 61440 || regions.size() > 256)
             throw new IOException("MiEx export exceeds 61440 variants or 256 regions");
         indexBiomes();
@@ -225,7 +226,7 @@ final class MiExExport {
         }
         writePack(folder);
         var pack = folder.resolve("Dimensium-MiEx");
-        try (var zip = new java.util.zip.ZipOutputStream(Files.newOutputStream(folder.resolve("Dimensium-MiEx.zip")));
+        try (var zip = new java.util.zip.ZipOutputStream(Files.newOutputStream(folder.resolve(archive)));
                 var entries = Files.walk(pack)) {
             for (var path : entries.filter(Files::isRegularFile).sorted().toArray(Path[]::new)) {
                 zip.putNextEntry(new java.util.zip.ZipEntry(
@@ -240,7 +241,7 @@ final class MiExExport {
         Files.write(
                 folder.resolve("README-MiEx.txt"),
                 Arrays.asList(
-                        "In the MiEx resource pack installer, select Dimensium-MiEx.zip.",
+                        "In the MiEx resource pack installer, select " + archive + ".",
                         "Type a new name such as Dimensium into Install To Resource Pack.",
                         "Leaving the placeholder in this field causes Invalid resource pack name!",
                         "Enable that resource pack and open the world folder containing level.dat.",

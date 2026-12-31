@@ -40,7 +40,7 @@ import org.lwjgl.input.Keyboard;
 public final class StackPlacement {
 
     public static final StackPlacement INSTANCE = new StackPlacement();
-    public final TranslationGizmo arrows = new TranslationGizmo();
+    public final TranslationGizmo arrows = new TranslationGizmo(false);
     private List<int[]> source;
     private List<int[]> snapshot;
     private Vec3DInt layerSigns;

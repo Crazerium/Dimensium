@@ -207,18 +207,20 @@ public final class CameraTarget {
         return block.plus(Vec3DInt.from(x, y, z));
     }
 
-    static float[] viewAngles(int key, boolean reverse, float yaw, float pitch) {
+    static float[] viewAngles(int key, boolean reverse, float yaw, float pitch, boolean fine) {
+        int step = fine && !reverse ? 15 : 90;
+        float snappedYaw = Math.round(yaw / step) * step;
+        float snappedPitch = Math.round(pitch / step) * step;
         return switch (key) {
             case Keyboard.KEY_NUMPAD9 -> new float[] {yaw + 180, -pitch};
             case Keyboard.KEY_NUMPAD1 -> new float[] {reverse ? 180 : 0, 0};
             case Keyboard.KEY_NUMPAD3 -> new float[] {reverse ? -90 : 90, 0};
             case Keyboard.KEY_NUMPAD7 -> new float[] {Math.round(yaw / 90f) * 90f, reverse ? -90 : 90};
             case Keyboard.KEY_NUMPAD4, Keyboard.KEY_NUMPAD6 ->
-                new float[] {yaw + (key == Keyboard.KEY_NUMPAD4 ? -1 : 1) * (reverse ? 90 : 15), pitch};
+                new float[] {snappedYaw + (key == Keyboard.KEY_NUMPAD4 ? -step : step), snappedPitch};
             case Keyboard.KEY_NUMPAD2, Keyboard.KEY_NUMPAD8 ->
                 new float[] {
-                    yaw,
-                    Math.max(-90, Math.min(90, pitch + (key == Keyboard.KEY_NUMPAD2 ? 1 : -1) * (reverse ? 90 : 15)))
+                    snappedYaw, Math.max(-90, Math.min(90, snappedPitch + (key == Keyboard.KEY_NUMPAD2 ? -step : step)))
                 };
             default -> null;
         };
@@ -228,9 +230,17 @@ public final class CameraTarget {
         FreecamState fs = FreecamState.INSTANCE;
         FreecamEntity cam = fs.cameraEntity;
         if (cam == null) return false;
-        float[] angles = viewAngles(key, reverse, cam.rotationYaw, cam.rotationPitch);
+        if (key == Keyboard.KEY_NUMPAD5) {
+            if (!fs.orthographic) {
+                double distance = fs.focusedPivot ? fs.orbitDist : DimensiumConfig.directionalRadius;
+                fs.halfHeight = (float) Math.max(1, Math.min(256, distance * fs.projTanHY));
+            }
+            fs.fixedProjection = fs.orthographic = !fs.orthographic;
+            return true;
+        }
+        float[] angles = viewAngles(key, reverse, cam.rotationYaw, cam.rotationPitch, DimensiumConfig.fineNumpadTurns);
         if (angles == null) return false;
-        if (!fs.focusedPivot) {
+        if (!fs.focusedPivot && !fs.fixedProjection) {
             fs.orbitDist = DimensiumConfig.directionalRadius;
             fs.pivot = Vec3DDouble.from(cam.posX, cam.posY, cam.posZ)
                     .plus(FreecamUtils.cameraBasis(cam.rotationYaw, cam.rotationPitch)[0].times(fs.orbitDist));

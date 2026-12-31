@@ -14,6 +14,7 @@ import github.thehighcruw.dimensium.editor.overlay.MenuBar;
 import github.thehighcruw.dimensium.editor.overlay.ViewState;
 import github.thehighcruw.dimensium.editor.tool.Tool;
 import github.thehighcruw.dimensium.editor.tool.manipulating.smooth.SmoothBrushInput;
+import github.thehighcruw.dimensium.editor.window.WorldVisibility;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import imgui.ImGui;
 import imgui.flag.ImGuiCol;
@@ -193,6 +194,9 @@ public final class ViewportPanel {
                 pendingSelectIndex = ViewportRegistry.INSTANCE.viewports.size() - 1;
             }
 
+            if (ImGui.tabItemButton(I18n.format("dimensium.visibility.title"), ImGuiTabItemFlags.Trailing)) {
+                WorldVisibility.INSTANCE.setOpen(!WorldVisibility.INSTANCE.isOpen());
+            }
             ImGui.endTabBar();
         }
 

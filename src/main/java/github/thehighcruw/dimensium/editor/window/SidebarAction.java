@@ -15,11 +15,14 @@ import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.overlay.ViewState;
 import github.thehighcruw.dimensium.editor.tool.Tool;
 import github.thehighcruw.dimensium.editor.tool.creating.path.PathToolState;
+import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapePlacementState;
+import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
 import github.thehighcruw.dimensium.editor.tool.mask.ToolMaskRegistry;
 import github.thehighcruw.dimensium.editor.tool.selecting.BooleanOp;
 import github.thehighcruw.dimensium.editor.tool.selecting.MoveSelectionState;
 import github.thehighcruw.dimensium.editor.tool.selecting.StackPlacement;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
+import github.thehighcruw.dimensium.editor.window.imgui.ToggleableWindow;
 import github.thehighcruw.dimensium.editor.window.popup.SettingsModal;
 import github.thehighcruw.dimensium.shared.SelectionState;
 import github.thehighcruw.dimensium.shared.SelectionTransforms;
@@ -30,6 +33,7 @@ import org.lwjgl.input.Keyboard;
 /** Stable names for configurable sidebar commands, shared by buttons and keyboard dispatch. */
 public enum SidebarAction {
     STACK("dimensium.op.stack"),
+    FORCE_DELETE("dimensium.settings.keybind.forceDelete"),
     FILL_DIALOG("dimensium.op.fill"),
     NEAREST("dimensium.op.fill_nearest"),
     REPLACE("dimensium.op.replace"),
@@ -78,6 +82,13 @@ public enum SidebarAction {
                         && PathToolState.INSTANCE.selectedPoint() != null
                         && !ClipboardPlacementState.INSTANCE.active;
             case STACK, EXTEND -> StackPlacement.INSTANCE.available();
+            case FORCE_DELETE ->
+                sel.hasSelection()
+                        && !StackPlacement.INSTANCE.active()
+                        && !ClipboardPlacementState.INSTANCE.active
+                        && !ShapePlacementState.INSTANCE.active
+                        && !MoveToolState.INSTANCE.active
+                        && (!MoveSelectionState.INSTANCE.active || MoveSelectionState.INSTANCE.autoEdit);
             case CLEAR ->
                 !StackPlacement.INSTANCE.active() && !sel.pendingPos1 && (sel.hasSelection() || sel.boxConfirmed);
             case LOAD_CUT -> ClientEditHistory.INSTANCE.hasLastCut();
@@ -99,6 +110,7 @@ public enum SidebarAction {
             case PATH_SPLIT -> PathToolState.INSTANCE.splitPoint();
             case STACK -> StackPlacement.INSTANCE.start();
             case EXTEND -> StackPlacement.INSTANCE.start(true);
+            case FORCE_DELETE -> EditorActions.erase(true);
             case FILL_DIALOG -> FillSelectionWindow.INSTANCE.open();
             case NEAREST -> EditorActions.fillNearest();
             case REPLACE -> ReplaceSelectionWindow.INSTANCE.open();
@@ -191,12 +203,40 @@ public enum SidebarAction {
         return false;
     }
 
+    private boolean cancelOpenOperator() {
+        if (!DimensiumConfig.cancelOperatorShortcut) return false;
+        if (this == MOVE && MoveSelectionState.INSTANCE.active) {
+            MoveSelectionState.INSTANCE.cancel();
+            return true;
+        }
+        ToggleableWindow window =
+                switch (this) {
+                    case FILL_DIALOG -> FillSelectionWindow.INSTANCE;
+                    case REPLACE -> ReplaceSelectionWindow.INSTANCE;
+                    case TYPE_REPLACE -> TypeReplaceSelectionWindow.INSTANCE;
+                    case AUTOSHADE -> AutoshadeWindow.INSTANCE;
+                    case COLOUR -> ColourFieldWindow.INSTANCE;
+                    case ANALYZE -> AnalyzeWindow.INSTANCE;
+                    case FILTER -> FilterSelectionWindow.INSTANCE;
+                    case DISTORT -> DistortSelectionWindow.INSTANCE;
+                    case SMOOTH -> SmoothSelectionWindow.INSTANCE;
+                    default -> null;
+                };
+        if (window == null || !window.isOpen()) return false;
+        switch (this) {
+            case AUTOSHADE -> AutoshadeWindow.INSTANCE.setOpen(false);
+            case ANALYZE -> AnalyzeWindow.INSTANCE.setOpen(false);
+            default -> window.close();
+        }
+        return true;
+    }
+
     public static boolean dispatch(int key, int mods, boolean repeat) {
         if (key == Keyboard.KEY_NONE) return false;
         load();
         for (SidebarAction action : values()) {
             if (action.shortcutEnabled() && action.key == key && action.mods == mods && action.available()) {
-                if (!repeat) action.run();
+                if (!repeat && !action.cancelOpenOperator()) action.run();
                 return true;
             }
         }
@@ -221,6 +261,8 @@ public enum SidebarAction {
             action.key = 0;
             action.mods = 0;
         }
+        FORCE_DELETE.key = Keyboard.KEY_DELETE;
+        FORCE_DELETE.mods = Dimensium.MOD_CTRL | Dimensium.MOD_SHIFT;
         PATH_REMOVE.key = Keyboard.KEY_DELETE;
         CLEAR.key = Keyboard.KEY_D;
         CLEAR.mods = Dimensium.MOD_CTRL;
@@ -253,6 +295,7 @@ public enum SidebarAction {
         StringJoiner joined = new StringJoiner(",");
         for (SidebarAction action : values()) {
             if (action.key != Keyboard.KEY_NONE
+                    || action == FORCE_DELETE
                     || action == PATH_REMOVE
                     || action == CLEAR
                     || action == STACK

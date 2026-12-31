@@ -88,6 +88,26 @@ public class TranslationGizmo {
     /** Per-axis sign: 1 = arrow points in +axis direction, -1 = flipped. */
     public final float[] axisFlip = {1f, 1f, 1f};
 
+    private final boolean freeDirection;
+
+    public TranslationGizmo() {
+        this(true);
+    }
+
+    /** Corner and face handles need their explicit outward sign even when viewed from behind. */
+    public TranslationGizmo(boolean freeDirection) {
+        this.freeDirection = freeDirection;
+    }
+
+    void faceCamera(Vec3DDouble towardEye, Mat3DFloat rotation) {
+        if (!freeDirection || isDragging()) return;
+        for (int a = 0; a < 3; a++) {
+            double component = towardEye.dot(rotation.mul(AXIS_DIR[a]).toDouble());
+            if (!DimensiumConfig.arrowsFaceCamera || component > 1e-5) axisFlip[a] = 1;
+            else if (component < -1e-5) axisFlip[a] = -1;
+        }
+    }
+
     /** In a one-block layer the two corner handles coincide on this axis. */
     public int pairedAxes;
 
@@ -123,6 +143,7 @@ public class TranslationGizmo {
     }
 
     public void render(Vec3DDouble pos, Vec3DDouble camPos, Vec3DFloat rot, int onlyAxis) {
+        if (freeDirection) faceCamera(camPos.minus(pos), ShapeMath.buildRotationMatrix(rot.x(), rot.y(), rot.z()));
         RotationGizmo.beginRender(proj, pos, camPos, rot);
         Tessellator tessellator = Tessellator.instance;
 
@@ -227,6 +248,8 @@ public class TranslationGizmo {
         }
 
         Mat3DFloat R = hs.R();
+        if (freeDirection)
+            faceCamera(Vec3DDouble.from(player.posX, player.posY, player.posZ).minus(pos), R);
         Axis best = Axis.NONE;
         double bestDist = (HIT_PX * DimensiumConfig.gizmoHit);
 

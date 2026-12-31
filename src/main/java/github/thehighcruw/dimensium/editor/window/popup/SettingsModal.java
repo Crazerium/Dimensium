@@ -13,6 +13,7 @@ import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.DimensiumEditorMode;
 import github.thehighcruw.dimensium.editor.handler.InputState;
 import github.thehighcruw.dimensium.editor.history.ClientEditHistory;
+import github.thehighcruw.dimensium.editor.history.MetallicBlocks;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.overlay.LayoutPresetRegistry;
 import github.thehighcruw.dimensium.editor.overlay.OverlayRenderer;
@@ -78,6 +79,10 @@ public class SettingsModal {
     private final float[] pGizmoNear = {1f};
     private final float[] pGizmoFar = {1f};
     private final float[] pGizmoHit = {1f};
+    private final ImBoolean fineNumpadTurns = new ImBoolean();
+    private final ImBoolean orbitExitsOrtho = new ImBoolean();
+    private final float[] orthoNear = new float[1];
+    private final int[] orthoFar = new int[1];
     private final int[] pDirectionalRadius = {20};
     private final ImBoolean pStackConfirmRelease = new ImBoolean();
     private final int[] pStackPreviewCopies = {32};
@@ -440,6 +445,10 @@ public class SettingsModal {
         pGizmoNear[0] = DimensiumConfig.gizmoNear;
         pGizmoFar[0] = DimensiumConfig.gizmoFar;
         pGizmoHit[0] = DimensiumConfig.gizmoHit;
+        fineNumpadTurns.set(DimensiumConfig.fineNumpadTurns);
+        orbitExitsOrtho.set(DimensiumConfig.orbitExitsOrtho);
+        orthoNear[0] = DimensiumConfig.orthoNear;
+        orthoFar[0] = DimensiumConfig.orthoFar;
         pDirectionalRadius[0] = DimensiumConfig.directionalRadius;
         pStackConfirmRelease.set(DimensiumConfig.stackConfirmRelease);
         pStackPreviewCopies[0] = DimensiumConfig.stackPreviewCopies;
@@ -500,7 +509,7 @@ public class SettingsModal {
     }
 
     public boolean isOpen() {
-        return open;
+        return open && pickingMetals == null;
     }
 
     public void toggle() {
@@ -753,10 +762,59 @@ public class SettingsModal {
         }
     }
 
+    private java.util.Set<String> pickingMetals;
+
+    private void renderMetallicBlocks() {
+        if (!ImGui.treeNode(I18n.format("dimensium.settings.metallic"))) return;
+        var values = MetallicBlocks.entries();
+        ImGui.textWrapped(I18n.format("dimensium.settings.metallicHint"));
+        if (ImGui.button(I18n.format("dimensium.settings.addMetals"))) {
+            pickingMetals = values;
+            OverlayRenderer.picker.openPalette(stack -> MetallicBlocks.add(values, stack));
+        }
+        if (!values.isEmpty()) {
+            ImGui.sameLine();
+            if (ImGui.button(I18n.format("dimensium.library.export") + "##metals")) {
+                try {
+                    StatusBar.INSTANCE.showMessage("dimensium.settings.metalsSaved", MetallicBlocks.export(values));
+                } catch (java.io.IOException ex) {
+                    Dimensium.logger.warn("Cannot export metallic blocks", ex);
+                    StatusBar.INSTANCE.showMessage("dimensium.obj.failed");
+                }
+            }
+            for (String entry : values) {
+                if (ImGui.smallButton("X##metal_" + entry)) {
+                    values.remove(entry);
+                    DimensiumConfig.metallicBlocks = String.join(",", values);
+                    saveConfig();
+                    break;
+                }
+                ImGui.sameLine();
+                ImGui.textUnformatted(entry);
+            }
+        }
+        ImGui.treePop();
+    }
+
     private long nextLanguageScan;
     private static final String POPUP_ID = "settings_modal";
 
     public void renderImGui() {
+        // The picker owns its own modal and can temporarily return to the world for eyedropper input.
+        if (pickingMetals != null) {
+            if (OverlayRenderer.picker.isOpen()) return;
+            String updated = String.join(",", pickingMetals);
+            pickingMetals = null;
+            if (!updated.equals(DimensiumConfig.metallicBlocks)) {
+                DimensiumConfig.metallicBlocks = updated;
+                saveConfig();
+            }
+            if (pendingClose) {
+                doClose();
+                return;
+            }
+            pendingOpen = true;
+        }
         if (pendingOpen) {
             ImGui.openPopup(POPUP_ID);
             pendingOpen = false;
@@ -769,14 +827,16 @@ public class SettingsModal {
         float modalH = 400f * scale;
         float vpW = ImGui.getIO().getDisplaySizeX();
         float vpH = ImGui.getIO().getDisplaySizeY();
-        ImGui.setNextWindowPos((vpW - modalW) * 0.5f, (vpH - modalH) * 0.5f, imgui.flag.ImGuiCond.Appearing);
-        ImGui.setNextWindowSize(modalW, modalH);
+        ImGui.setNextWindowPos(vpW * .5f, vpH * .5f, imgui.flag.ImGuiCond.Appearing, .5f, .5f);
+        ImGui.setNextWindowSize(modalW, modalH, imgui.flag.ImGuiCond.FirstUseEver);
+        ImGui.setNextWindowSizeConstraints(Math.min(440 * scale, vpW), Math.min(280 * scale, vpH), vpW, vpH);
 
         ImBoolean pOpen = new ImBoolean(!pendingClose);
         if (ImGui.beginPopupModal(
                 I18n.format("dimensium.settings.title") + "###" + POPUP_ID,
                 pOpen,
-                ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse)) {
+                ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse)) {
+            modalW = ImGui.getWindowWidth();
 
             if (ImGui.isKeyPressed(ImGuiKey.Escape)) {
                 doClose();
@@ -786,7 +846,9 @@ public class SettingsModal {
             }
 
             float sidebarW = 140f * scale;
-            float contentW = modalW - sidebarW - 16f * scale;
+            float contentW = Math.max(
+                    1f,
+                    ImGui.getContentRegionAvailX() - sidebarW - ImGui.getStyle().getItemSpacingX());
             float bottomBarH = ImGui.getFrameHeight() + 8f;
             float separatorH = 1f + ImGui.getStyle().getItemSpacingY() * 2f;
             float innerH = ImGui.getContentRegionAvailY() - bottomBarH - separatorH;
@@ -940,6 +1002,7 @@ public class SettingsModal {
                 ImGui.closeCurrentPopup();
             }
 
+            if (pickingMetals != null) ImGui.closeCurrentPopup();
             ImGui.endPopup();
         }
 
@@ -954,11 +1017,6 @@ public class SettingsModal {
         if (ImGui.beginCombo(I18n.format("dimensium.settings.general.initial"), I18n.format(initialTool.label))) {
             for (Tool t : Tool.values()) if (ImGui.selectable(I18n.format(t.label), t == initialTool)) initialTool = t;
             ImGui.endCombo();
-        }
-        if (ImGui.button(I18n.format("dimensium.menu.window.reset_layout"))) {
-            LayoutPresetRegistry.INSTANCE.clearActive();
-            LayoutPresetRegistry.INSTANCE.resetToDefaults();
-            OverlayRenderer.requestResetLayout();
         }
         live("dimensium.settings.exitAtCamera", pending_exitAtCamera, value -> DimensiumConfig.exitAtCamera = value);
         live("dimensium.settings.keepSettings", pending_keepSettings, value -> DimensiumConfig.keepSettings = value);
@@ -997,19 +1055,17 @@ public class SettingsModal {
             DimensiumConfig.immediatePreviews = !DimensiumConfig.immediatePreviews;
             saveConfig();
         }
-        if (ImGui.checkbox(I18n.format("dimensium.settings.viewportWarnings"), DimensiumConfig.viewportWarnings)) {
-            DimensiumConfig.viewportWarnings = !DimensiumConfig.viewportWarnings;
-            saveConfig();
-        }
         if (ImGui.checkbox(I18n.format("dimensium.settings.stickyWarnings"), DimensiumConfig.stickyWarnings)) {
             DimensiumConfig.stickyWarnings = !DimensiumConfig.stickyWarnings;
             saveConfig();
         }
         if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.settings.stickyWarnings.hint"));
-        float[] seconds = {DimensiumConfig.statusSeconds};
-        if (EditorSlider.sliderFloat(I18n.format("dimensium.settings.statusSeconds"), seconds, .5f, 30f, "%.1f")) {
-            DimensiumConfig.statusSeconds = seconds[0];
-            saveConfig();
+        if (!DimensiumConfig.stickyWarnings) {
+            float[] seconds = {DimensiumConfig.statusSeconds};
+            if (EditorSlider.sliderFloat(I18n.format("dimensium.settings.statusSeconds"), seconds, .5f, 30f, "%.1f")) {
+                DimensiumConfig.statusSeconds = seconds[0];
+                saveConfig();
+            }
         }
         if (ImGui.checkbox(I18n.format("dimensium.settings.enableMiEx"), DimensiumConfig.enableMiEx)) {
             DimensiumConfig.enableMiEx = !DimensiumConfig.enableMiEx;
@@ -1135,6 +1191,12 @@ public class SettingsModal {
         ImGui.sameLine();
         if (ImGui.smallButton(I18n.format("dimensium.palette.open_dir") + "##language"))
             EditorFiles.openLocal("config/dimensium/lang", true);
+        ImGui.separator();
+        if (ImGui.button(I18n.format("dimensium.menu.window.reset_layout"))) {
+            LayoutPresetRegistry.INSTANCE.clearActive();
+            LayoutPresetRegistry.INSTANCE.resetToDefaults();
+            OverlayRenderer.requestResetLayout();
+        }
     }
 
     private void live(String key, ImBoolean toggle, java.util.function.Consumer<Boolean> apply) {
@@ -1184,6 +1246,9 @@ public class SettingsModal {
             ImGuiManager.INSTANCE.requestGlyphs(toolSearch.get());
         }
         ImGui.textDisabled(I18n.format("dimensium.settings.shared"));
+        if (toolSection("dimensium.settings.multipleBlueprints", "dimensium.settings.miniatures")) {
+            BlueprintBrowserPopup.miniatureSetting();
+        }
         if (toolSection(
                 "dimensium.settings.transforms",
                 "dimensium.settings.selectionTransforms",
@@ -1272,13 +1337,16 @@ public class SettingsModal {
         }
         if (toolSection(
                 "dimensium.settings.viewport",
+                "dimensium.settings.arrowsFaceCamera",
                 "dimensium.settings.general.gizmoSize",
                 "dimensium.settings.gizmoNear",
                 "dimensium.settings.gizmoFar",
                 "dimensium.settings.gizmoHit",
-                "dimensium.settings.directionalRadius",
-                "dimensium.settings.zoomToView",
                 "dimensium.settings.hoveredMod")) {
+            if (ImGui.checkbox(I18n.format("dimensium.settings.arrowsFaceCamera"), DimensiumConfig.arrowsFaceCamera)) {
+                DimensiumConfig.arrowsFaceCamera = !DimensiumConfig.arrowsFaceCamera;
+                saveConfig();
+            }
             ImGui.text(I18n.format("dimensium.settings.general.gizmoSize"));
             if (EditorSlider.sliderFloat("##gizmoSize", pendingGizmoSize, .5f, 5f, "%.2fx"))
                 DimensiumConfig.gizmoSize = pendingGizmoSize[0];
@@ -1295,11 +1363,6 @@ public class SettingsModal {
             if (EditorSlider.sliderFloat("##gizmoHit", pGizmoHit, 1f, 5f, "%.2f"))
                 DimensiumConfig.gizmoHit = pGizmoHit[0];
             if (ImGui.isItemDeactivatedAfterEdit()) saveConfig();
-            ImGui.text(I18n.format("dimensium.settings.directionalRadius"));
-            EditorSlider.sliderInt("##directionalRadius", pDirectionalRadius, 1, 10000, "%d");
-            help("directionalRadius");
-            live("dimensium.settings.zoomToView", pending_zoomToView, value -> DimensiumConfig.zoomToView = value);
-            help("zoomToView");
             live("dimensium.settings.hoveredMod", pending_hoveredMod, value -> DimensiumConfig.hoveredMod = value);
         }
         ImGui.separator();
@@ -1383,8 +1446,15 @@ public class SettingsModal {
         }
         if (toolSection(
                 "dimensium.settings.modelExport",
+                "dimensium.settings.openAfterExport",
+                "dimensium.settings.metallic",
                 "dimensium.settings.optimisedExport",
                 "dimensium.settings.exportWaterOpacity")) {
+            if (ImGui.checkbox(I18n.format("dimensium.settings.openAfterExport"), DimensiumConfig.openAfterExport)) {
+                DimensiumConfig.openAfterExport = !DimensiumConfig.openAfterExport;
+                saveConfig();
+            }
+            renderMetallicBlocks();
             if (ImGui.checkbox(I18n.format("dimensium.settings.optimisedExport"), DimensiumConfig.optimisedExport)) {
                 DimensiumConfig.optimisedExport = !DimensiumConfig.optimisedExport;
                 saveConfig();
@@ -1402,6 +1472,7 @@ public class SettingsModal {
                 "dimensium.library.usage",
                 "dimensium.library.onceStamp",
                 "dimensium.library.oncePath")) {
+            ImGui.indent();
             if (ImGui.collapsingHeader(I18n.format("dimensium.library.usage"))) {
                 if (ImGui.checkbox(I18n.format("dimensium.library.onceStamp"), DimensiumConfig.countStampOnce)) {
                     DimensiumConfig.countStampOnce = !DimensiumConfig.countStampOnce;
@@ -1413,6 +1484,7 @@ public class SettingsModal {
                 }
             }
 
+            ImGui.unindent();
             ImGui.textWrapped(I18n.format("dimensium.library.maxPreview"));
             EditorSlider.sliderInt("##bpLimit", thumbnailLimit, 5000, DimensiumConfig.blueprintPreviewMax, "%d");
         }
@@ -1436,6 +1508,30 @@ public class SettingsModal {
     }
 
     private void renderNavigationSettings(float width) {
+        if (ImGui.collapsingHeader(I18n.format("dimensium.settings.numpad"))) {
+            ImGui.text(I18n.format("dimensium.settings.directionalRadius"));
+            EditorSlider.sliderInt("##directionalRadius", pDirectionalRadius, 1, 10000, "%d");
+            help("directionalRadius");
+            live("dimensium.settings.zoomToView", pending_zoomToView, value -> DimensiumConfig.zoomToView = value);
+            help("zoomToView");
+            live(
+                    "dimensium.settings.fineNumpadTurns",
+                    fineNumpadTurns,
+                    value -> DimensiumConfig.fineNumpadTurns = value);
+            ImGui.textDisabled(I18n.format("dimensium.settings.orthographic"));
+            live(
+                    "dimensium.settings.orbitExitsOrtho",
+                    orbitExitsOrtho,
+                    value -> DimensiumConfig.orbitExitsOrtho = value);
+            ImGui.text(I18n.format("dimensium.settings.orthoNear"));
+            if (EditorSlider.sliderFloat("##orthoNear", orthoNear, -256f, 16f, "%.2f"))
+                DimensiumConfig.orthoNear = orthoNear[0];
+            if (ImGui.isItemDeactivatedAfterEdit()) saveConfig();
+            ImGui.text(I18n.format("dimensium.settings.orthoFar"));
+            if (EditorSlider.sliderInt("##orthoFar", orthoFar, 32, 4096, "%d")) DimensiumConfig.orthoFar = orthoFar[0];
+            if (ImGui.isItemDeactivatedAfterEdit()) saveConfig();
+            ImGui.separator();
+        }
         ImGui.text(I18n.format("dimensium.settings.navigation.world_scroll_speed"));
         ImGui.setNextItemWidth(width - 4f);
         EditorSlider.sliderFloat("##world_scroll_speed_slider", pendingWorldScrollSpeed, 0.1f, 10.0f, "%.1f");

@@ -112,12 +112,12 @@ public class MoveSelectionState {
     public final PlaneTranslationGizmo centerPlane = new PlaneTranslationGizmo();
 
     /** Gizmo at the min corner — only rendered/interacted when {@code isCuboid}. */
-    public final TranslationGizmo minAxis = new TranslationGizmo();
+    public final TranslationGizmo minAxis = new TranslationGizmo(false);
 
     public final PlaneTranslationGizmo minPlane = new PlaneTranslationGizmo();
 
     /** Gizmo at the max corner — only rendered/interacted when {@code isCuboid}. */
-    public final TranslationGizmo maxAxis = new TranslationGizmo();
+    public final TranslationGizmo maxAxis = new TranslationGizmo(false);
 
     public final PlaneTranslationGizmo maxPlane = new PlaneTranslationGizmo();
 

@@ -42,6 +42,7 @@ public class CreateBlueprintPopup {
     private final int[] resolution = {512};
     private final ClipboardRenderer editRenderer = new ClipboardRenderer();
     private File editing;
+    private boolean replaceCover;
     private SelectionState previewSelection;
 
     public void edit(File file) throws IOException {
@@ -58,6 +59,7 @@ public class CreateBlueprintPopup {
         }
         open(editRenderer);
         editing = file;
+        replaceCover = true;
         previewSelection = preview;
         frames.addAll(images);
         resolution[0] = size;
@@ -83,14 +85,18 @@ public class CreateBlueprintPopup {
             byte[] png = clipRenderer.getLatestPng();
             if (png != null && BlueprintFrames.fits(frames, png)) {
                 frames.add(png);
+                replaceCover = false;
                 statusMsg = null;
             } else statusMsg = I18n.format("dimensium.library.frameLimit");
         }
         if (!frames.isEmpty()) {
             ImGui.sameLine();
-            if (ImGui.button(I18n.format("dimensium.library.removeFrame"))) frames.remove(frames.size() - 1);
+            if (ImGui.button(I18n.format("dimensium.library.removeFrame"))) {
+                frames.remove(frames.size() - 1);
+                replaceCover = false;
+            }
         }
-        ImGui.textDisabled(I18n.format("dimensium.library.frameHint"));
+        ImGui.textDisabled(I18n.format(replaceCover ? "dimensium.library.coverHint" : "dimensium.library.frameHint"));
     }
 
     private final LibraryCompletion nameCompletion = new LibraryCompletion(), tagCompletion = new LibraryCompletion();
@@ -122,6 +128,7 @@ public class CreateBlueprintPopup {
         frames.clear();
         resolution[0] = 512;
         editing = null;
+        replaceCover = false;
         previewAzim = 225f;
         previewElev = 28f;
         previewZoom = 1.0f;
@@ -216,6 +223,7 @@ public class CreateBlueprintPopup {
                 previewElev = Math.max(-89f, Math.min(89f, previewElev + dy * 0.5f));
                 if (clipRenderer != null) {
                     clipRenderer.setCamera(previewAzim, previewElev, previewZoom);
+                    replaceCover = editing != null;
                 }
             }
 
@@ -225,6 +233,7 @@ public class CreateBlueprintPopup {
                     previewZoom = Math.max(0.2f, Math.min(5f, previewZoom + wheel * 0.1f));
                     if (clipRenderer != null) {
                         clipRenderer.setCamera(previewAzim, previewElev, previewZoom);
+                        replaceCover = editing != null;
                     }
                 }
             }
@@ -310,19 +319,21 @@ public class CreateBlueprintPopup {
             return;
         }
 
-        if (sel.tileCount > 0 && (sel.tileArchive == null || sel.tileArchive.length == 0)) {
+        if (editing == null && sel.tileCount > 0 && (sel.tileArchive == null || sel.tileArchive.length == 0)) {
             statusMsg = I18n.format("dimensium.blueprint.create.error.tile");
             return;
         }
         byte[] thumbnail;
         try {
-            if (frames.isEmpty()) {
+            if (frames.isEmpty() || replaceCover) {
                 clipRenderer.capturePng();
-                thumbnail = clipRenderer.getLatestPng();
+                byte[] png = clipRenderer.getLatestPng();
+                thumbnail = editing == null ? png : BlueprintFrames.withCover(frames, png);
             } else thumbnail = BlueprintFrames.join(frames);
             if (editing != null) {
                 BlueprintIO.replacePreview(editing, thumbnail);
                 BlueprintBrowserPopup.INSTANCE.refreshPreview(editing);
+                BlueprintRegistry.INSTANCE.forceReload();
                 close();
                 ImGui.closeCurrentPopup();
                 return;

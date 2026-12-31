@@ -99,7 +99,9 @@ public final class StatusBar {
     }
 
     static boolean isWarning(String key) {
-        return key.contains("unsupported")
+        return key.contains(".error")
+                || key.contains("invalid")
+                || key.contains("unsupported")
                 || key.contains("unloaded")
                 || key.contains("missing")
                 || key.contains("rejected")
@@ -149,7 +151,7 @@ public final class StatusBar {
                             "dimensium.work.force_hint",
                             chord(Dimensium.actionCopy, Dimensium.actionCopyMods),
                             chord(Dimensium.actionCut, Dimensium.actionCutMods),
-                            chord(Dimensium.actionErase, Dimensium.actionEraseMods));
+                            SettingsModal.INSTANCE.shortcut("dimensium.settings.keybind.forceDelete"));
         if (warning) heldWarning = DimensiumConfig.stickyWarnings ? message : null;
         messageUntil = System.nanoTime() + (long) (DimensiumConfig.statusSeconds * 1_000_000_000L);
     }
@@ -167,7 +169,7 @@ public final class StatusBar {
         // Size: use renderedHeight if known, else ImGui's frame height as bootstrap estimate.
         float barH = renderedHeight > 0 ? renderedHeight : ImGui.getFrameHeight();
 
-        boolean floating = warning && (DimensiumConfig.viewportWarnings || DimensiumConfig.stickyWarnings);
+        boolean floating = warning;
         if (!DimensiumConfig.stickyWarnings) heldWarning = null;
         if (heldWarning != null) warningWindow(sw, sh, barH, heldWarning);
         else if (floating && message != null && System.nanoTime() < messageUntil) warningWindow(sw, sh, barH, message);

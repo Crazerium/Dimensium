@@ -85,10 +85,13 @@ final class BlueprintTransfers {
             }
             ImGui.endDisabled();
         }
-        ImGui.beginDisabled(busy || selected.size() != 1);
-        if (ImGui.smallButton(I18n.format("dimensium.palette.use"))) use.run();
-        ImGui.endDisabled();
-        ImGui.sameLine();
+        if (selected.size() == 1) {
+            ImGui.beginDisabled(busy);
+            if (ImGui.smallButton(I18n.format("dimensium.palette.use"))) use.run();
+            if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.shelf.loadHint"));
+            ImGui.endDisabled();
+            ImGui.sameLine();
+        }
         ImGui.beginDisabled(busy || selected.isEmpty());
         if (ImGui.smallButton("ZIP (" + selected.size() + ")")) transfer(null);
         if (ImGui.isItemHovered()) ImGui.setTooltip(".minecraft/dimensium/blueprints/export");
@@ -143,6 +146,7 @@ final class BlueprintTransfers {
                                 ? ".minecraft/dimensium/blueprints/export/" + BlueprintPack.export(root, files)
                                 : BlueprintPack.unpack(root, archive.toPath());
                         if (archive != null) BlueprintRegistry.INSTANCE.forceReload();
+                        else EditorFiles.exported(root.resolve("export"));
                     } catch (Exception e) {
                         failure(e);
                     } finally {

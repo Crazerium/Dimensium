@@ -6,6 +6,7 @@ package github.thehighcruw.dimensium.editor.window.popup;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import github.thehighcruw.dimensium.DimensiumConfig;
 import github.thehighcruw.dimensium.editor.blueprint.Blueprint;
 import github.thehighcruw.dimensium.editor.blueprint.BlueprintIO;
 import github.thehighcruw.dimensium.editor.blueprint.BlueprintRegistry;
@@ -46,7 +47,7 @@ public class BlueprintBrowserPopup {
 
     private final Map<File, Long> timestamps = new HashMap<>();
 
-    private java.util.Comparator<Map.Entry<File, Blueprint>> sortOrder() {
+    java.util.Comparator<Map.Entry<File, Blueprint>> sortOrder() {
         return switch (sort.get()) {
             case 1 -> java.util.Comparator.comparing(e -> e.getValue().name(), String.CASE_INSENSITIVE_ORDER);
             case 2 ->
@@ -69,7 +70,7 @@ public class BlueprintBrowserPopup {
     private static final String POPUP_ID = "bp_browser_modal";
     private static final String DELETE_CONFIRM_POPUP_ID = "bp_delete_confirm";
     private static final String TAGS_POPUP_ID = "bp_tags";
-    private long tagRevision;
+    private long tagRevision = -1;
     private long nextRefresh;
     private ImString editTags;
     private final LibraryCompletion tagSearch = new LibraryCompletion(), tagEdit = new LibraryCompletion();
@@ -77,6 +78,9 @@ public class BlueprintBrowserPopup {
     private java.nio.file.Path library;
 
     private String folderName(File file) {
+        // The docked shelf can edit tags without ever opening the full browser.
+        if (library == null)
+            library = BlueprintIO.getBlueprintsDir().toPath().toAbsolutePath().normalize();
         return library.relativize(file.toPath().toAbsolutePath().normalize().getParent())
                 .toString()
                 .replace('\\', '/');
@@ -101,12 +105,62 @@ public class BlueprintBrowserPopup {
         return thumbCache.hover(file, ImGui.isItemHovered() ? (ImGui.getMousePosX() - x) / size : 0);
     }
 
-    void prepareThumbnails() {
+    int sortMode() {
+        return sort.get();
+    }
+
+    boolean sortControls() {
+        return ImGui.combo(I18n.format("dimensium.library.sort"), sort, new String[] {
+            I18n.format("dimensium.library.recent"),
+            I18n.format("dimensium.library.name"),
+            I18n.format("dimensium.library.size"),
+            I18n.format("dimensium.library.frequency")
+        });
+    }
+
+    void prepareShelf(java.nio.file.Path root) {
+        library = root;
+        if (!open && tagRevision != BlueprintRegistry.INSTANCE.revision()) {
+            timestamps.clear();
+            buildTagCloud();
+        }
         if (!open) generated.tick();
     }
 
     private final BlueprintThumbnails generated = new BlueprintThumbnails();
     private final BlueprintThumbnailCache thumbCache = new BlueprintThumbnailCache();
+
+    // Weak identity keys avoid hashing potentially millions of offsets or retaining closed tool drafts.
+    private final Map<Blueprint, File> toolFiles =
+            new com.google.common.collect.MapMaker().weakKeys().makeMap();
+
+    public static void miniatureSetting() {
+        if (ImGui.checkbox(I18n.format("dimensium.settings.miniatures"), DimensiumConfig.blueprintMiniatures)) {
+            DimensiumConfig.blueprintMiniatures = !DimensiumConfig.blueprintMiniatures;
+            DimensiumConfig.save();
+        }
+    }
+
+    public static void stampOptions() {
+        if (ImGui.isItemHovered()) ImGui.setTooltip(I18n.format("dimensium.stamp.partialHint"));
+        miniatureSetting();
+    }
+
+    public void miniature(Blueprint blueprint) {
+        if (!DimensiumConfig.blueprintMiniatures || blueprint == null) return;
+        File file = toolFiles.get(blueprint);
+        if (file == null) return;
+        float size = ImGui.getTextLineHeightWithSpacing() * 2.5f;
+        float x = ImGui.getCursorScreenPosX();
+        float y = ImGui.getCursorScreenPosY();
+        ImGui.dummy(size, size);
+        if (ImGui.isItemVisible()) {
+            int id = thumbCache.get(file);
+            if (id != -1) ImGui.getWindowDrawList().addImage(id, x, y, x + size, y + size);
+        }
+        ImGui.sameLine();
+    }
+
     private final List<File> staleThumbnails = new ArrayList<>();
 
     /** Tag counts computed on open, sorted by count desc. */
@@ -136,7 +190,11 @@ public class BlueprintBrowserPopup {
     private void addSelected() {
         var loaded = new ArrayList<Blueprint>();
         try {
-            for (File file : transfers.selected) loaded.add(BlueprintIO.load(file));
+            for (File file : transfers.selected) {
+                Blueprint bp = BlueprintIO.load(file);
+                toolFiles.put(bp, file);
+                loaded.add(bp);
+            }
         } catch (IOException | RuntimeException error) {
             transfers.failure(error);
             return;
@@ -239,12 +297,7 @@ public class BlueprintBrowserPopup {
         generated.tick();
         renderSearchBar();
         ImGui.setNextItemWidth(160);
-        ImGui.combo(I18n.format("dimensium.library.sort"), sort, new String[] {
-            I18n.format("dimensium.library.recent"),
-            I18n.format("dimensium.library.name"),
-            I18n.format("dimensium.library.size"),
-            I18n.format("dimensium.library.frequency")
-        });
+        sortControls();
         if (ImGui.checkbox(I18n.format("dimensium.library.groupFolders"), groupedFolders))
             groupedFolders = !groupedFolders;
         renderTagCloud();
@@ -556,7 +609,7 @@ public class BlueprintBrowserPopup {
                 BlueprintRegistry.INSTANCE.forceReload();
                 actionFile = null;
                 ImGui.closeCurrentPopup();
-            } catch (IOException ex) {
+            } catch (IOException | RuntimeException ex) {
                 LOGGER.warn("Could not save tags for {}", actionFile, ex);
                 tagsFailed = true;
             }
@@ -676,6 +729,7 @@ public class BlueprintBrowserPopup {
             if (selectionCallback != null) {
                 Consumer<Blueprint> cb = selectionCallback;
                 selectionCallback = null;
+                toolFiles.put(bp, file);
                 cb.accept(bp);
             } else if (!EditorActions.loadBlueprint(bp, preview)) return false;
             ImGui.closeCurrentPopup();

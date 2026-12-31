@@ -54,12 +54,23 @@ final class ConvexDraft {
 
     void place(Vec3DInt p) {
         if (points.contains(p) || (editing < 0 && points.size() >= MAX_POINTS)) return;
-        undo.push(new ArrayList<>(points));
-        if (undo.size() > 64) undo.removeLast();
-        redo.clear();
+        checkpoint();
         if (editing >= 0) points.set(editing, p);
         else points.add(p);
         rebuild();
+    }
+
+    void removePoint() {
+        if (points.isEmpty()) return;
+        checkpoint();
+        points.remove(editing < 0 ? points.size() - 1 : editing);
+        rebuild();
+    }
+
+    private void checkpoint() {
+        undo.push(new ArrayList<>(points));
+        if (undo.size() > 64) undo.removeLast();
+        redo.clear();
     }
 
     private void rebuild() {

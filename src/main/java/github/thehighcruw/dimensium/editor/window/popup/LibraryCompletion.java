@@ -70,11 +70,16 @@ final class LibraryCompletion extends ImGuiInputTextCallback {
         options.clear();
         if (!term.isEmpty())
             for (String option : candidates) {
-                if (option.length() > term.length() && option.regionMatches(true, 0, term, 0, term.length()))
+                if (multi && option.equalsIgnoreCase(term)) options.add(0, option);
+                else if (option.length() > term.length() && option.regionMatches(true, 0, term, 0, term.length()))
                     options.add(option);
             }
         if (index >= options.size()) index = 0;
         return start;
+    }
+
+    static String complete(String current, int start, String value, boolean tags) {
+        return current.substring(0, start) + (start == 0 ? "" : " ") + value + (tags ? ", " : "");
     }
 
     @Override
@@ -84,7 +89,7 @@ final class LibraryCompletion extends ImGuiInputTextCallback {
         int start = update(current);
         if (options.isEmpty()) return;
         if (data.getEventFlag() == ImGuiInputTextFlags.CallbackCompletion) {
-            String result = current.substring(0, start) + (start == 0 ? "" : " ") + options.get(index);
+            String result = complete(current, start, options.get(index), multi);
             if (result.getBytes(java.nio.charset.StandardCharsets.UTF_8).length >= capacity) return;
             data.deleteChars(0, data.getBufTextLen());
             data.insertChars(0, result);

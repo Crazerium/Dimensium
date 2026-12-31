@@ -12,6 +12,24 @@ import org.junit.Test;
 public class ConvexDraftTest {
 
     @Test
+    public void removePointIsSeparateFromUndoingItsMove() {
+        var hull = new ConvexDraft();
+        hull.place(Vec3DInt.ZERO);
+        var second = Vec3DInt.from(2, 1, 1);
+        hull.place(second);
+        hull.editing = 0;
+        hull.place(Vec3DInt.from(3, 1, 1));
+        hull.editing = 0;
+        hull.removePoint();
+        assertEquals(java.util.Collections.singletonList(second), hull.points);
+        hull.step(false);
+        assertEquals(Vec3DInt.from(3, 1, 1), hull.points.get(0));
+        hull.removePoint();
+        assertEquals(1, hull.points.size());
+        assertFalse(hull.points.contains(second));
+    }
+
+    @Test
     public void planarAndSolid() {
         var hull = new ConvexDraft();
         hull.place(Vec3DInt.ZERO);

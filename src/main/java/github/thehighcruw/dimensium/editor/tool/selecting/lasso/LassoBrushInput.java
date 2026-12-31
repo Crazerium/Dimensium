@@ -62,9 +62,13 @@ public class LassoBrushInput implements BrushInput {
     public boolean key(int key, boolean confirm) {
         var lasso = LassoSelectToolState.INSTANCE;
         if (!lasso.editing()) return false;
-        if (key == Keyboard.KEY_ESCAPE || (key == Keyboard.KEY_X && InputState.currentMods() == 0)) lasso.cancel();
-        else if (key == Dimensium.actionErase.getKeyCode() && InputState.currentMods() == Dimensium.actionEraseMods) {
-            lasso.step(false);
+        int mods = InputState.currentMods();
+        if (key == Keyboard.KEY_ESCAPE
+                || (mods == Dimensium.MOD_CTRL && (key == Keyboard.KEY_X || key == Keyboard.KEY_DELETE))) {
+            lasso.cancel();
+        } else if ((mods == 0 && (key == Keyboard.KEY_X || key == Keyboard.KEY_DELETE || key == Keyboard.KEY_BACK))
+                || (key == Dimensium.actionErase.getKeyCode() && mods == Dimensium.actionEraseMods)) {
+            lasso.removePoint();
         } else if (confirm) {
             if (lasso.convex) {
                 if (!lasso.hull.ready()) return true;

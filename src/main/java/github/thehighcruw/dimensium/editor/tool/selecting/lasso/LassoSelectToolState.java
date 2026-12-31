@@ -16,7 +16,7 @@ public class LassoSelectToolState {
     public static final LassoSelectToolState INSTANCE = new LassoSelectToolState();
 
     public int lassoDepth = 8;
-    public boolean lassoIncludeNonSolid = false;
+    public boolean lassoIncludeNonSolid = true;
 
     /** Screen-space polygon points [screenX, screenY] accumulated during RMB drag. */
     public final List<float[]> polygonPoints = new ArrayList<>();
@@ -59,6 +59,17 @@ public class LassoSelectToolState {
         }
         moving = null;
         return true;
+    }
+
+    public boolean movingPoint() {
+        return arrows.isDragging();
+    }
+
+    public void removePoint() {
+        if (convex) {
+            stopMoving();
+            hull.removePoint();
+        } else step(false);
     }
 
     public void stopMoving() {

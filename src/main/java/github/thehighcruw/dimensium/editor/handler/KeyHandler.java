@@ -123,6 +123,12 @@ public class KeyHandler {
                     || MoveToolState.INSTANCE.command.active()
                     || ClipboardPlacementState.INSTANCE.command.active();
         return heldShortcut != 0
+                || (DimensiumEditorMode.INSTANCE.getSelectedTool() == Tool.LASSO_SELECT
+                        && LassoSelectToolState.INSTANCE.editing()
+                        && SidebarAction.CLEAR.shortcutEnabled()
+                        && SidebarAction.CLEAR.key() > 0
+                        && Keyboard.isKeyDown(SidebarAction.CLEAR.key())
+                        && currentMods() == SidebarAction.CLEAR.mods())
                 || SidebarAction.held(currentMods())
                 || (SidebarAction.CLEAR.key() > 0
                         && pathClearEnabled()
@@ -200,6 +206,11 @@ public class KeyHandler {
                         || deleteKey
                         || (key == Dimensium.actionCut.getKeyCode() && mods == Dimensium.actionCutMods))) return true;
         if (!ClipboardPlacementState.INSTANCE.active && !ShapePlacementState.INSTANCE.active) {
+            if (clearing && tool == Tool.LASSO_SELECT && LassoSelectToolState.INSTANCE.editing()) {
+                heldShortcut = key;
+                LassoSelectToolState.INSTANCE.cancel();
+                return true;
+            }
             if (clearing && (selectionNow.hasSelection() || selectionNow.boxConfirmed)) {
                 heldShortcut = key;
                 selectionNow.boxConfirmed = false;
@@ -220,11 +231,6 @@ public class KeyHandler {
                 var model = ModellingToolState.INSTANCE;
                 if (deleteKey && model.selectedPointObj() != null) model.removeSelectedPoint();
                 else model.clearDraft();
-                return true;
-            }
-            if (clearing && tool == Tool.LASSO_SELECT && LassoSelectToolState.INSTANCE.editing()) {
-                heldShortcut = key;
-                LassoSelectToolState.INSTANCE.cancel();
                 return true;
             }
         }
@@ -687,9 +693,8 @@ public class KeyHandler {
                 return;
             }
 
-            // Erase — also accepts Backspace as an alias.
+            // Force Delete is an independent shortcut in SidebarAction.
             if (matches(key, mods, Dimensium.actionErase, Dimensium.actionEraseMods)
-                    || matches(key, mods, Dimensium.actionErase, Dimensium.actionEraseMods | Dimensium.MOD_SHIFT)
                     || (mods == 0
                             && key == Keyboard.KEY_X
                             && sel.hasSelection()
