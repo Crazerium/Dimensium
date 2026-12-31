@@ -15,8 +15,10 @@ import github.thehighcruw.dimensium.shared.math.Vec3DInt;
 import net.minecraft.block.Block;
 import net.minecraft.client.renderer.RenderBlocks;
 import net.minecraft.client.renderer.Tessellator;
+import net.minecraft.client.renderer.texture.TextureMap;
 import net.minecraft.init.Blocks;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.IIcon;
 import net.minecraft.world.IBlockAccess;
 
 /** Detached render data. Shape tiles are never attached to the live world. */
@@ -62,20 +64,56 @@ public abstract class PreviewBlockAccess implements IBlockAccess {
         Block material = Block.getBlockFromName(box.material());
         var custom = material == null || material == Blocks.air ? MicroMaterialIcons.lookup(box.material()) : null;
         if (material == null || material == Blocks.air) material = Blocks.stone;
+        var item = custom != null && custom.icon(0) == null ? custom.itemIcon(false) : null;
+        if (item == null) {
+            drawPart(rb, x, y, z, box, material, custom, null);
+            return;
+        }
+
+        // The surrounding ghost batch uses the block atlas. Item-only micro materials
+        // need their own draw before we can resume that batch.
+        var t = Tessellator.instance;
+        var textures = net.minecraft.client.Minecraft.getMinecraft().getTextureManager();
+        t.draw();
+        try {
+            textures.bindTexture(TextureMap.locationItemsTexture);
+            t.startDrawingQuads();
+            try {
+                drawPart(rb, x, y, z, box, material, custom, item);
+            } finally {
+                t.draw();
+            }
+        } finally {
+            textures.bindTexture(TextureMap.locationBlocksTexture);
+            t.startDrawingQuads();
+            t.setBrightness(0xf000f0);
+        }
+    }
+
+    private void drawPart(
+            RenderBlocks rb,
+            int x,
+            int y,
+            int z,
+            TileVisuals.Box box,
+            Block material,
+            MicroMaterialIcons custom,
+            IIcon item) {
         rb.setRenderBounds(
                 box.x() / 16d, box.y() / 16d, box.z() / 16d, box.maxX() / 16d, box.maxY() / 16d, box.maxZ() / 16d);
-        var access = new PartAccess(this, Vec3DInt.from(x, y, z), material, box.meta());
+        var access = new PartAccess(
+                this, Vec3DInt.from(x, y, z), material, box.meta(), box, p -> visual(p.x(), p.y(), p.z()));
         int color = box.rgb() < 0 || box.rgb() == 0xffffff ? access.color() : box.rgb();
         var t = Tessellator.instance;
         t.setBrightness(0xf000f0);
         box.prepare();
         if (box.mesh() != null && !box.mesh().triangles().isEmpty()) {
-            var sprites = new net.minecraft.util.IIcon[6];
+            var sprites = new IIcon[6];
             for (var face : box.mesh().triangles()) {
                 int side = face.side();
                 var icon = sprites[side];
                 if (icon == null) {
-                    icon = custom == null ? null : custom.icon(side);
+                    icon = item != null ? item : custom == null ? null : custom.icon(side);
                     if (icon == null) icon = access.icon(side);
                     if (icon == null) icon = Blocks.stone.getIcon(side, 0);
                     sprites[side] = icon;
@@ -101,7 +139,7 @@ public abstract class PreviewBlockAccess implements IBlockAccess {
             float shade = (side == 0 ? .5f : side == 1 ? 1f : side < 4 ? .8f : .6f) / 255;
             int tint = custom == null ? color : custom.color(side, this, x, y, z);
             t.setColorOpaque_F(((tint >> 16) & 255) * shade, ((tint >> 8) & 255) * shade, (tint & 255) * shade);
-            var icon = custom == null ? null : custom.icon(side);
+            var icon = item != null ? item : custom == null ? null : custom.icon(side);
             if (icon == null) icon = access.icon(side);
             if (icon == null) continue;
             switch (side) {

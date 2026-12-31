@@ -330,16 +330,7 @@ public final class TileVisuals {
     }
 
     public static net.minecraft.nbt.NBTTagList entries(byte[] archive, int count) throws IOException {
-        if (archive == null
-                || archive.length <= 32
-                || archive.length > TileArchive.MAX_BYTES
-                || count < 1
-                || count > TileArchive.MAX_TILES) throw new IOException("Invalid tile preview size");
-        var root = TileArchive.readBody(archive);
-        var entries = root.getTagList("tiles", 10);
-        if (root.getInteger("version") != 1 || entries.tagCount() != count)
-            throw new IOException("Invalid tile preview");
-        return entries;
+        return TileArchiveSet.preview(archive, count);
     }
 
     public static Map<Integer, Visual> read(byte[] archive, int count) {

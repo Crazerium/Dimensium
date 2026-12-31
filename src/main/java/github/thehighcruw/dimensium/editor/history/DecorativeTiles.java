@@ -129,6 +129,31 @@ final class DecorativeTiles {
         return name.equals("id") || name.equals("x") || name.equals("y") || name.equals("z");
     }
 
+    private static boolean visualList(
+            net.minecraft.nbt.NBTTagList list, int depth, int[] remaining, Set<String> extra) {
+        int count = list.tagCount();
+        if (count == 0 || count > 16 || (remaining[0] -= count) < 0) return false;
+        int type = list.func_150303_d();
+        if (type == 10) {
+            for (int i = 0; i < count; i++)
+                if (!visual(list.getCompoundTagAt(i), depth + 1, remaining, extra)) return false;
+            return true;
+        }
+        // Primitive palettes and UV lists are common in decorative tiles. No arbitrary nested lists.
+        if (type >= 1 && type <= 4) return true;
+        for (int i = 0; i < count; i++) {
+            boolean valid =
+                    switch (type) {
+                        case 5 -> Float.isFinite(list.func_150308_e(i));
+                        case 6 -> Double.isFinite(list.func_150309_d(i));
+                        case 8 -> list.getStringTagAt(i).length() <= 256;
+                        default -> false;
+                    };
+            if (!valid) return false;
+        }
+        return true;
+    }
+
     // Validate the entire tree before copying it. Never strip a nonvisual child silently.
     private static boolean visual(NBTTagCompound tag, int depth, int[] remaining, Set<String> extra) {
         if (depth > 4 || tag.func_150296_c().size() > 128) return false;
@@ -140,10 +165,7 @@ final class DecorativeTiles {
             if (tag.hasKey(name, 10)) {
                 if (!visual(tag.getCompoundTag(name), depth + 1, remaining, extra)) return false;
             } else if (tag.hasKey(name, 9)) {
-                var list = tag.getTagList(name, 10);
-                if (list.tagCount() == 0 || list.tagCount() > 16) return false;
-                for (int i = 0; i < list.tagCount(); i++)
-                    if (!visual(list.getCompoundTagAt(i), depth + 1, remaining, extra)) return false;
+                if (!visualList((net.minecraft.nbt.NBTTagList) tag.getTag(name), depth, remaining, extra)) return false;
             } else if (tag.hasKey(name, 11)) {
                 if (tag.getIntArray(name).length > 16) return false;
             } else if (tag.hasKey(name, 7)) {

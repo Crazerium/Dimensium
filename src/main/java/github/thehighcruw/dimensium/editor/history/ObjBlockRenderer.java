@@ -232,7 +232,6 @@ final class ObjBlockRenderer {
                         if (sprite != null) light = ObjLayers.emission(sprite.getIconName(), q.getLight(0), light);
                     }
                     int material = textures.material(texture, light);
-                    if (overlays != null && material > 0) textures.requestMask(material);
                     out.add(new ObjBatch.Polygon("blocks", material, data));
                 }
                 captured = hasTexture;

@@ -18,6 +18,11 @@ public class RulerToolStateTest {
         var rotation = Mat3DFloat.fromEulerDeg(0, 0, 90);
         var halfEdge = Vec3DFloat.from(2, 0, 0);
         var scale = Vec3DFloat.from(2, 3, 1);
+        assertEquals(3, RulerToolRenderer.edgeScale(rotation, scale, 0, true), .001);
+        assertEquals(2, RulerToolRenderer.edgeScale(rotation, scale, 0, false), .001);
+        assertEquals(-3, RulerToolRenderer.edgeScale(rotation, Vec3DFloat.from(2, -3, 1), 0, true), .001);
+        assertEquals("X 6 ×-3.00", RulerToolRenderer.edgeLabel(0, 6, 0, -3f));
+        assertEquals("Z 2.25", RulerToolRenderer.edgeLabel(2, 2.25, 0, null));
         assertEquals(
                 4,
                 RulerToolRenderer.transformedEdge(rotation, halfEdge, scale, false)

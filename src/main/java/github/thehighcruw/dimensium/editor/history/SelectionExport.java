@@ -213,6 +213,15 @@ public final class SelectionExport {
                                         textures, polygonStart, visual.parts(), values, host, x, y, z);
                             }
                         }
+                        if (optimise
+                                && nativeModel
+                                && MultipartTiles.isMultipart(tile.getClass())
+                                && !visual.parts().isEmpty()
+                                && visual.parts().stream().allMatch(SelectionExport::opaquePart)) {
+                            var neighbours = new ObjSubfaces[6];
+                            int boundary = hiddenFaces(world, sel, at, coverage, neighbours);
+                            ObjSubfaces.cutNative(textures.batch, polygonStart, relative, boundary, neighbours);
+                        }
                         if (nativeModel && region == null) return;
                     }
                     if (visual != null) {
@@ -295,16 +304,7 @@ public final class SelectionExport {
                                     textures.assign(box, faces, false);
                                 } else if (part == null || part == net.minecraft.init.Blocks.air) {
                                     var icons = MicroMaterialIcons.lookup(b.material());
-                                    if (icons != null) {
-                                        textures.light(icons.light());
-                                        int[] faces = new int[6];
-                                        for (int side = 0; side < 6; side++)
-                                            faces[side] = textures.sprite(
-                                                    icons.icon(side), icons.color(side, world, at.x(), at.y(), at.z()));
-                                        if (java.util.Arrays.stream(faces).allMatch(id -> id == 0))
-                                            java.util.Arrays.fill(faces, textures.item(icons.itemIcon(false)));
-                                        textures.assign(box, faces, false);
-                                    }
+                                    if (icons != null) textures.captureMicro(box, icons, world, at);
                                 } else textures.capture(box, part, b.meta(), tint, access);
                             }
                         }
@@ -727,8 +727,25 @@ public final class SelectionExport {
     }
 
     private static boolean opaquePart(TileVisuals.Box box) {
+        if (box.wire() != null) return false;
         Block material = Block.getBlockFromName(box.material());
-        return material != null && solid(material, box.meta());
+        if (material != null && material != net.minecraft.init.Blocks.air) return solid(material, box.meta());
+        var icons = MicroMaterialIcons.lookup(box.material());
+        return icons != null && icons.opaque();
+    }
+
+    private static List<TileVisuals.Box> multipartOccluders(List<TileVisuals.Box> parts) {
+        if (parts.stream().noneMatch(box -> box.wire() != null)) return parts;
+        var result = new ArrayList<TileVisuals.Box>();
+        for (int i = 0; i < parts.size(); i++) {
+            var part = parts.get(i);
+            if (part.wire() == null) result.add(part);
+            else {
+                result.addAll(part.wire().covers());
+                i += part.wire().boxes() - 1;
+            }
+        }
+        return result;
     }
 
     private static int hiddenFaces(
@@ -752,12 +769,15 @@ public final class SelectionExport {
             var tile = world.getTileEntity(p.x(), p.y(), p.z());
             if (tile == null
                     || !(TileSnapshots.LITTLE.equals(tile.getClass().getName())
-                            || TileSnapshots.ARCH.equals(tile.getClass().getName()))) continue;
+                            || TileSnapshots.ARCH.equals(tile.getClass().getName())
+                            || MultipartTiles.isMultipart(tile.getClass()))) continue;
             var grid = coverage.get(p);
             if (grid == null) {
                 var visual = TileVisuals.describe(tile);
                 if (visual == null) continue;
                 var neighbourParts = visual.shape() == null ? visual.parts() : TileVisuals.INSTANCE.geometry(visual);
+                // Wire bounds can include simplified arms. Use only the model's actual covers.
+                if (MultipartTiles.isMultipart(tile.getClass())) neighbourParts = multipartOccluders(neighbourParts);
                 // Collision boxes or a default block are unsafe as occluders.
                 if (visual.shape() != null && neighbourParts.stream().anyMatch(part -> part.mesh() == null)) continue;
                 grid = ObjSubfaces.occupancy(neighbourParts, SelectionExport::opaquePart);

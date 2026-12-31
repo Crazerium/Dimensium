@@ -178,7 +178,7 @@ public final class TileSnapshots {
                 return fields(tag, "powered");
 
             case ALARM:
-                return fields(tag, "alarmName", "volume", "isPlayingSound");
+                return SecurityDevices.alarm(tag);
             case DATA:
                 // The data component runs a built-in ROM. Copies must get fresh OC addresses.
                 return replacing ? fields(tag, "oc:node", "oc:fs") : new NBTTagCompound();
@@ -488,9 +488,7 @@ public final class TileSnapshots {
     public boolean importTiles(int first, int count, byte[] archive, java.util.BitSet skipped) {
         if (first <= 0 || count < 1 || first > Integer.MAX_VALUE - count || count > TileArchive.MAX_TILES) return false;
         try {
-            NBTTagCompound root = TileArchive.open(archive, TileArchive.key());
-            NBTTagList list = root.getTagList("tiles", 10);
-            if (root.getInteger("version") != 1 || list.tagCount() != count) return false;
+            NBTTagList list = TileArchiveSet.verified(archive, count, TileArchive.key());
             Map<Integer, State> incoming = new HashMap<>();
             var absent = new java.util.BitSet();
             int bytes = 0;
@@ -951,6 +949,8 @@ public final class TileSnapshots {
                 (before ? sources : destinations).add(Vec3DInt.from(op[0], op[1], op[2]), state.data, tag, code);
             } else if (code != 0) {
                 TileTransform transform = new TileTransform(code);
+                if (!before && SecurityDevices.directional(state.type))
+                    mounts.put(op, SecurityDevices.facing(state.type, state.meta, transform));
                 switch (state.type) {
                     case WOOD_SIGN, BANNER, SIGN, SKULL -> {
                         if (transform.facing(1) != 1) return false;
@@ -1074,10 +1074,14 @@ public final class TileSnapshots {
                     }
                     if (op[6] == TileMaterial.EMPTY_FIXTURE) {
                         if (op.length != 7) return null;
-                        if (op[5] != 0
-                                && LampFixture.ARC_BLOCK.equals(
-                                        target.getClass().getName()))
-                            batch.mounts.put(op, new TileTransform(op[5]).facing(op[4]));
+                        if (op[5] != 0) {
+                            String block = target.getClass().getName();
+                            var transform = new TileTransform(op[5]);
+                            String device = TileMaterial.defaultTile(block);
+                            if (LampFixture.ARC_BLOCK.equals(block)) batch.mounts.put(op, transform.facing(op[4]));
+                            else if (SecurityDevices.directional(device))
+                                batch.mounts.put(op, SecurityDevices.facing(device, op[4], transform));
+                        }
                         batch.machines.add(Vec3DInt.from(x, y, z));
                     }
                 } else if (op.length > 5 && !checkedCut) {

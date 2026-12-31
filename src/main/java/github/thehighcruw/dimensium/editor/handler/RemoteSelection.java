@@ -325,7 +325,7 @@ public final class RemoteSelection {
                 for (int ref : refs) if (ref > 0) kept++;
                 int next = kept == count ? first : kept == 0 ? 0 : PacketTileCapture.reserve(kept);
                 if (kept != count) {
-                    remap(job.blocks, job.partial, job.selection.min(), refs, first, next);
+                    remap(job.blocks, job.partial, job.selection.min(), refs, first, next, job.copyDefaults);
                     if (kept > 0) PacketTileArchive.upload(next, kept, data);
                     job.first = next;
                     job.captured = kept;
@@ -346,7 +346,8 @@ public final class RemoteSelection {
             Vec3DInt min,
             int[] refs,
             int first,
-            int next) {
+            int next,
+            boolean copyDefaults) {
         var it = blocks.entrySet().iterator();
         while (it.hasNext()) {
             var entry = it.next();
@@ -355,11 +356,15 @@ public final class RemoteSelection {
             int i = b.snapshot() - first;
             if (i < 0 || i >= refs.length) throw new IllegalArgumentException("Invalid capture reference");
             if (refs[i] == 0) {
-                report.add(
+                if (copyDefaults && TileMaterial.recoverable(b.block(), b.meta())) {
+                    entry.setValue(new SelectionState.BlockData(b.block(), b.meta(), 0));
+                    continue;
+                }
+                report.unavailable(
                         Block.blockRegistry.getNameForObject(b.block()),
                         b.meta(),
                         SelectionState.unpack(entry.getKey()).minus(min),
-                        false);
+                        copyDefaults && b.block().hasTileEntity(b.meta() & 15));
                 it.remove();
             } else entry.setValue(new SelectionState.BlockData(b.block(), b.meta(), next + refs[i] - 1));
         }
@@ -415,6 +420,31 @@ public final class RemoteSelection {
         return true;
     }
 
+    private java.util.function.BooleanSupplier stillWanted;
+
+    public static boolean busy() {
+        return pending != null && pending.current();
+    }
+
+    /** Modify may later twist the source. Never substitute a default fixture for an omitted cell. */
+    public static boolean forModify(java.util.function.BooleanSupplier current, Runnable ready) {
+        if (busy()) return false;
+        var report = new ClipboardReport();
+        if (!request(
+                false,
+                null,
+                blocks -> {
+                    copy(false, blocks);
+                    SelectionState.INSTANCE.markMissingBlocks(report);
+                    ready.run();
+                    if (report.missing() > 0)
+                        StatusBar.INSTANCE.showMessage("dimensium.move.skipped", report.missing());
+                },
+                report)) return false;
+        if (pending != null) pending.stillWanted = current;
+        return true;
+    }
+
     public static boolean copyAvailable(boolean cut) {
         var report = new ClipboardReport();
         var old = pending;
@@ -448,7 +478,8 @@ public final class RemoteSelection {
         return editor.isActive()
                 && editor.getSelectedTool() == tool
                 && world == Minecraft.getMinecraft().theWorld
-                && selection.renderVersion == version;
+                && selection.renderVersion == version
+                && (stillWanted == null || stillWanted.getAsBoolean());
     }
 
     public static boolean cancel() {
@@ -515,11 +546,11 @@ public final class RemoteSelection {
                         request.blocks.put(SelectionState.pack(p), new SelectionState.BlockData(block, row[4], 0));
                         continue;
                     }
-                    request.partial.add(
+                    request.partial.unavailable(
                             Block.blockRegistry.getNameForObject(block),
                             row[4],
                             p.minus(request.selection.min()),
-                            false);
+                            request.copyDefaults && block.hasTileEntity(row[4] & 15));
                     continue;
                 }
             }

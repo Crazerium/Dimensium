@@ -60,8 +60,20 @@ public final class CornerStretch {
     private final ViewPlaneGizmo[] handles = new ViewPlaneGizmo[12];
     private final Vec3DDouble[] verticesForMeasurement = new Vec3DDouble[8];
 
+    private static int firstVertex(int axis, int index) {
+        return (index & 1) << ((axis + 1) % 3) | (index >> 1) << ((axis + 2) % 3);
+    }
+
+    public double edgeLength(int axis, int index) {
+        int i = firstVertex(axis, index);
+        var left = verticesForMeasurement[i];
+        return left == null
+                ? 0
+                : verticesForMeasurement[i | (1 << axis)].minus(left).length();
+    }
+
     public Vec3DDouble edgeCenter(int axis, int index) {
-        int i = (index & 1) << ((axis + 1) % 3) | (index >> 1) << ((axis + 2) % 3);
+        int i = firstVertex(axis, index);
         var left = verticesForMeasurement[i];
         if (left == null) return null;
         return left.plus(verticesForMeasurement[i | (1 << axis)]).times(.5);

@@ -48,6 +48,13 @@ title: Fork updates
 
 ## Editor and export updates
 
+- **Save repaired copy** can refresh complete groups of blocks inside an existing blueprint. Keep a copy of the original build until you have checked the repaired file.
+- **Modify** respects **Force plain edits and allow partial copies and placements**. Translate Copies, Revolve and Twist stop if a destination would overwrite a skipped source. Change the offset or angle before trying again.
+- OpenSecurity readers with directional metadata turn with the build. MagReader and RFIDReader retain their feedback states. GregTech pipe support includes TecTech block data, BEC block, block laser and laser mirror pipes. Server permissions and checks for sensitive data still apply.
+- On a trusted unknown tile, a server operator can define `tileDirectionFields=example:panel=axis@vector|ports@mask|colors@sides`. The vector is a three-element integer array. The mask uses the six low bits in Forge direction order. The sides field is a six-element byte or integer array. Each rule must match the field type. These settings grant no permissions.
+- Forge Microblocks can use custom item textures in previews. Connected glass can join across several matching pieces or a cut surface. Optimised OBJ export also checks coverage against opaque multipart neighbours.
+- OBJ stores transparency in each colour PNG, including AE2 overlays. Sign lettering uses a separate transparent layer on the front of the shared board. MiEx writes available texture frames and timing into the resource pack. Oversized or incompatible animations keep the first frame. See `fallbackFaces` in `variants.json` for missing textures.
+
 - In **Settings → General**, turn off **Show warnings at the bottom of the viewport** to use the status bar. You can pin warnings and adjust the duration of temporary messages separately.
 - **Clipboard → Details** explains missing blocks, linked parts, rejected data and default settings. To [repair an old blueprint](blueprints.md#repair-from-the-original-build), copy the original area, select the file and choose **Save repaired copy**.
 - Move keeps the original block models visible while the selection is at rest. Measurements follow rotated selection edges and the current scale in local or world axes.
@@ -74,7 +81,7 @@ title: Fork updates
 
 - In **Block Reel**, record changes to a fixed selection or key the position, rotation and scale of the whole frame. Use **G**, **R** or **S** in the focused panel. Over the time strip, **G** moves keys and **S** scales the intervals around the playhead. The editor shows named undo steps while the panel has focus. Visual transforms leave physical playback in its original box.
 - With Offscreen installed, open **Window → Panels → Selection view** and press **V** to inspect a 20 × 20 × 20 area of loaded blocks. Press **Home** to centre it on the selection or the targeted point. **WASD** steps along the world axes, **Space/C** moves up or down and **Shift** increases the step. Press **V** again to return to the selection. The view refreshes in batches and does not show entities.
-- Optimised OBJ export trims partially hidden rectangular faces and removes covered triangles on opposing opaque surfaces. Exported AE2 overlays carry opacity masks. Supported Malisis trapdoors use their current opening position.
+- Optimised OBJ export trims partially hidden rectangular faces and removes covered triangles on opposing opaque surfaces. Supported Malisis trapdoors use their current opening position.
 
 ## Changes in 0.35.0
 

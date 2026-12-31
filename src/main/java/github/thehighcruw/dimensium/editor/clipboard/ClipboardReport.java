@@ -28,6 +28,12 @@ public final class ClipboardReport {
 
     private final List<ClipboardBlock> omittedTiles = new ArrayList<>();
 
+    /** Preserve an ID and coordinate for a later repair, without assigning it a live tile handle. */
+    public void unavailable(String name, int meta, Vec3DInt offset, boolean retain) {
+        add(name, meta, offset, Reason.NO_DATA);
+        if (retain) omittedTiles.add(new ClipboardBlock(offset, name, meta));
+    }
+
     public List<ClipboardBlock> omittedTiles() {
         return omittedTiles;
     }

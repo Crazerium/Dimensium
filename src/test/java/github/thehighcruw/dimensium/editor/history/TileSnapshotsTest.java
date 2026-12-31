@@ -285,7 +285,10 @@ public class TileSnapshotsTest {
     public void structuralPipesAreAnExactAllowlistAndDoNotCloneActiveState() {
         String pipe = "tectech.thing.metaTileEntity.pipe.MTEPipeLaser";
         assertTrue(GregTechParts.structuralPipe(pipe));
-        assertFalse(GregTechParts.structuralPipe(pipe + "Mirror"));
+        assertTrue(GregTechParts.structuralPipe(pipe + "Mirror"));
+        for (String extra : new String[] {"MTEPipeBlockLaser", "MTEPipeBlockData", "MTEPipeBECBlock"})
+            assertTrue(GregTechParts.structuralPipe("tectech.thing.metaTileEntity.pipe." + extra));
+        assertFalse(GregTechParts.structuralPipe(pipe + "Unknown"));
         var data = new NBTTagCompound();
         data.setShort("mID", (short) 15);
         data.setByte("mConnections", (byte) 12);
@@ -293,6 +296,27 @@ public class TileSnapshotsTest {
         var copy = TileSnapshots.pipeData(data, false);
         assertFalse(copy.hasKey("eActive"));
         assertEquals(12, copy.getByte("mConnections"));
+    }
+
+    @Test
+    public void openSecurityRotatesMountsButNotStatusValues() {
+        for (int code = 0; code < 48; code++) {
+            var t = new TileTransform(code);
+            for (int side = 0; side < 6; side++) {
+                assertEquals(
+                        t.facing(side), SecurityDevices.facing(SecurityDevices.PREFIX + "BiometricReader", side, t));
+                assertEquals(t.facing(side), SecurityDevices.facing(SecurityDevices.PREFIX + "KVM", side, t));
+                assertEquals(side, SecurityDevices.facing(SecurityDevices.PREFIX + "MagReader", side, t));
+                assertEquals(side, SecurityDevices.facing(SecurityDevices.PREFIX + "RFIDReader", side, t));
+            }
+        }
+        var alarm = new NBTTagCompound();
+        alarm.setBoolean("computerPlaying", true);
+        alarm.setString("oc:node", "server only");
+        assertTrue(TileMaterial.directionalFixture(SecurityDevices.PREFIX + "BiometricReader"));
+        assertFalse(TileMaterial.directionalFixture(SecurityDevices.PREFIX + "RFIDReader"));
+        assertTrue(SecurityDevices.alarm(alarm).getBoolean("computerPlaying"));
+        assertFalse(SecurityDevices.alarm(alarm).hasKey("oc:node"));
     }
 
     @Test

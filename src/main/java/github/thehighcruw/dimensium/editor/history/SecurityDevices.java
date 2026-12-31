@@ -26,6 +26,31 @@ final class SecurityDevices {
         return supported(type) && !DOOR.equals(type) && !type.equals(PREFIX + "EnergyTurret") ? type : null;
     }
 
+    // Only these blocks use ForgeDirection ordinals for metadata. MagReader and RFIDReader
+    // use the same values for feedback states, and doors have a separate encoding.
+    static boolean directional(String type) {
+        if (type == null) return false;
+        return switch (type) {
+            case TileSnapshots.ALARM,
+                    TileSnapshots.DATA,
+                    PREFIX + "BiometricReader",
+                    PREFIX + "CardWriter",
+                    PREFIX + "KeypadLock",
+                    PREFIX + "DisplayPanel",
+                    PREFIX + "KVM",
+                    PREFIX + "SwitchableHub" -> true;
+            default -> false;
+        };
+    }
+
+    static int facing(String type, int meta, TileTransform transform) {
+        return directional(type) && meta >= 0 && meta < 6 ? transform.facing(meta) : meta;
+    }
+
+    static NBTTagCompound alarm(NBTTagCompound source) {
+        return TileSnapshots.fields(source, "alarmName", "volume", "isPlayingSound", "computerPlaying");
+    }
+
     static boolean supported(String type) {
         return switch (type) {
             case DOOR,

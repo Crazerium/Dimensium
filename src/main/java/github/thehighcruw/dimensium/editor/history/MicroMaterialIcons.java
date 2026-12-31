@@ -16,26 +16,39 @@ public final class MicroMaterialIcons {
 
     private static final Map<String, MicroMaterialIcons> MATERIALS = new HashMap<>();
     private final Object material;
-    private final Method icon, color;
+    private final Method icon, color, getItem, light, transparent;
 
     private MicroMaterialIcons(Object material) throws ReflectiveOperationException {
         this.material = material;
         var api = Class.forName("codechicken.microblock.MicroMaterialRegistry$IMicroMaterial");
         icon = api.getMethod("getBreakingIcon", int.class);
+        getItem = api.getMethod("getItem");
+        light = api.getMethod("getLightValue");
+        transparent = api.getMethod("isTransparent");
         color = api.getMethod("getBreakingColour", int.class, IBlockAccess.class, int.class, int.class, int.class);
+    }
+
+    static Object entry(String name) throws ReflectiveOperationException {
+        try {
+            var registry = Class.forName("codechicken.microblock.MicroMaterialRegistry");
+            return registry.getMethod("getMaterial", String.class).invoke(null, name);
+        } catch (ClassNotFoundException | NoSuchMethodException scala) {
+            var registry = Class.forName("codechicken.microblock.MicroMaterialRegistry$");
+            return registry.getMethod("getMaterial", String.class)
+                    .invoke(registry.getField("MODULE$").get(null), name);
+        }
     }
 
     public static MicroMaterialIcons lookup(String name) {
         if (name.isEmpty()) return null;
         if (MATERIALS.containsKey(name)) return MATERIALS.get(name);
-        MicroMaterialIcons value = null;
+        MicroMaterialIcons value;
         try {
-            var registry = Class.forName("codechicken.microblock.MicroMaterialRegistry$");
-            var entry = registry.getMethod("getMaterial", String.class)
-                    .invoke(registry.getField("MODULE$").get(null), name);
-            if (entry != null) value = new MicroMaterialIcons(entry);
+            var entry = entry(name);
+            value = entry == null ? null : new MicroMaterialIcons(entry);
         } catch (ReflectiveOperationException | LinkageError | RuntimeException ignored) {
-            // The optional mod or its material is unavailable.
+            // The optional registry may not be ready yet.
+            return null;
         }
         if (MATERIALS.size() >= 4096) MATERIALS.clear();
         MATERIALS.put(name, value);
@@ -44,16 +57,23 @@ public final class MicroMaterialIcons {
 
     public int light() {
         try {
-            return ((Number) material.getClass().getMethod("getLightValue").invoke(material)).intValue();
+            return ((Number) light.invoke(material)).intValue();
         } catch (ReflectiveOperationException | LinkageError | RuntimeException unsupported) {
             return 0;
         }
     }
 
+    boolean opaque() {
+        try {
+            return Boolean.FALSE.equals(transparent.invoke(material));
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException unsupported) {
+            return false;
+        }
+    }
+
     private net.minecraft.item.ItemStack stack() {
         try {
-            return (net.minecraft.item.ItemStack)
-                    material.getClass().getMethod("getItem").invoke(material);
+            return (net.minecraft.item.ItemStack) getItem.invoke(material);
         } catch (ReflectiveOperationException | LinkageError | RuntimeException missing) {
             return null;
         }
@@ -63,7 +83,25 @@ public final class MicroMaterialIcons {
         try {
             var item = stack();
             if (item == null || item.getItem() == null || (item.getItemSpriteNumber() == 0) != blocks) return null;
-            return item.getItem().getIcon(item, 0);
+            var sprite = item.getItem().getIcon(item, 0);
+            return usable(sprite) ? sprite : null;
+        } catch (RuntimeException | LinkageError unavailable) {
+            return null;
+        }
+    }
+
+    private static boolean usable(IIcon icon) {
+        return icon != null && !"missingno".equals(icon.getIconName()) && !"missing".equals(icon.getIconName());
+    }
+
+    private IIcon backingIcon(int side) {
+        try {
+            var item = stack();
+            if (item == null || item.getItem() == null) return null;
+            var block = net.minecraft.block.Block.getBlockFromItem(item.getItem());
+            if (block == null || block == net.minecraft.init.Blocks.air) return null;
+            var sprite = block.getIcon(side, item.getItemDamage() & 15);
+            return usable(sprite) ? sprite : null;
         } catch (RuntimeException | LinkageError unavailable) {
             return null;
         }
@@ -72,7 +110,7 @@ public final class MicroMaterialIcons {
     private IIcon tryIcon(int side) {
         try {
             var sprite = (IIcon) icon.invoke(material, side);
-            return sprite != null && !"missingno".equals(sprite.getIconName()) ? sprite : null;
+            return usable(sprite) ? sprite : null;
         } catch (ReflectiveOperationException | LinkageError | RuntimeException unsupported) {
             return null;
         }
@@ -80,6 +118,10 @@ public final class MicroMaterialIcons {
 
     public IIcon icon(int side) {
         var sprite = tryIcon(side);
+        if (sprite != null) return sprite;
+        sprite = backingIcon(side);
+        if (sprite != null) return sprite;
+        sprite = tryIcon(side ^ 1);
         if (sprite != null) return sprite;
         for (int face = 0; face < 6; face++) {
             if (face != side && (sprite = tryIcon(face)) != null) return sprite;
@@ -109,9 +151,12 @@ public final class MicroMaterialIcons {
                 // Some atlas sprites discard CPU data after upload.
             }
         }
-        if (icon(0) instanceof TextureAtlasSprite sprite) {
+        var sprite = icon(0);
+        boolean items = sprite == null;
+        if (items) sprite = itemIcon(false);
+        if (sprite != null) {
             try {
-                var image = AtlasPixels.read(sprite, false);
+                var image = AtlasPixels.read(sprite, items);
                 if (image != null)
                     return average(image.getRGB(0, 0, image.getWidth(), image.getHeight(), null, 0, image.getWidth()));
             } catch (RuntimeException | LinkageError unsupported) {

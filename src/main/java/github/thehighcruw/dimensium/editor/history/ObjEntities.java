@@ -250,12 +250,10 @@ final class ObjEntities {
                 }
                 var sign = new net.minecraft.client.model.ModelSign();
                 sign.signStick.showModel = standing;
-                emit(
-                        sign.boxList,
-                        e,
-                        textures.sign(((net.minecraft.tileentity.TileEntitySign) tile).signText),
-                        e.yaw,
-                        textures);
+                int board = textures.resource(new ResourceLocation("textures/entity/sign.png"));
+                emit(sign.boxList, e, board, e.yaw, textures);
+                int ink = textures.signText(((net.minecraft.tileentity.TileEntitySign) tile).signText);
+                if (ink > 0) overlaySign(textures.batch.polygons, start, e.yaw, ink);
             } else if (tile.getClass() == net.minecraft.tileentity.TileEntityChest.class
                     || tile.getClass() == net.minecraft.tileentity.TileEntityEnderChest.class) {
                 String kind = tile.getClass() == net.minecraft.tileentity.TileEntityEnderChest.class
@@ -281,6 +279,30 @@ final class ObjEntities {
     private static void inspectModel(Object renderer, Description e, ObjTextures textures, ResourceLocation explicit)
             throws ReflectiveOperationException {
         new ObjModels().capture(renderer, e, textures, explicit);
+    }
+
+    static void overlaySign(List<ObjBatch.Polygon> out, int start, float yaw, int ink) {
+        // ModelSign's first box is the board. Select its front by UVs, then reuse
+        // the exact transformed quad so wall and standing signs share the mesh.
+        var normal = turn(Vec3DDouble.from(0, 0, .0005), 0, -Math.toRadians(yaw), 0);
+        for (int i = start; i < Math.min(start + 6, out.size()); i++) {
+            var base = out.get(i);
+            if (base.data.length != 20) continue;
+            float u = 0, v = 0;
+            for (int j = 0; j < 20; j += 5) {
+                u += base.data[j + 3];
+                v += base.data[j + 4];
+            }
+            if (Math.abs(u / 4 - 14f / 64) > .001 || Math.abs(v / 4 - .75) > .001) continue;
+            var face = base.data.clone();
+            for (int j = 0; j < 20; j += 5) {
+                face[j] += normal.x();
+                face[j + 1] += normal.y();
+                face[j + 2] += normal.z();
+            }
+            out.add(new ObjBatch.Polygon(base.object, ink, face));
+            return;
+        }
     }
 
     private static void emit(List<ModelRenderer> roots, Description e, int id, float yaw, ObjTextures textures) {

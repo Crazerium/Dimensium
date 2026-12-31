@@ -4,6 +4,10 @@
  */
 package github.thehighcruw.dimensium.editor.tool.manipulating.modify;
 
+import github.thehighcruw.dimensium.DimensiumConfig;
+import github.thehighcruw.dimensium.editor.clipboard.ClipboardReport;
+import github.thehighcruw.dimensium.editor.handler.RemoteSelection;
+import github.thehighcruw.dimensium.editor.overlay.StatusBar;
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapeMath;
 import github.thehighcruw.dimensium.editor.tool.gizmo.WithAxisTranslationGizmo;
 import github.thehighcruw.dimensium.editor.tool.gizmo.WithPlaneTranslationGizmo;
@@ -109,6 +113,9 @@ public class ModifyToolState implements WithAxisTranslationGizmo, WithPlaneTrans
     public List<int[]> ghostBlocks = null;
 
     // Staleness keys
+    private boolean lastPartial;
+    private boolean captured;
+    private long generation;
     private long lastSelVersion = Long.MIN_VALUE;
     private int lastClipboardVersion = -1;
     private ModifyMode lastMode = null;
@@ -148,6 +155,8 @@ public class ModifyToolState implements WithAxisTranslationGizmo, WithPlaneTrans
         revolveCenter = null;
         axisGizmo.reset();
         planeGizmo.reset();
+        generation++;
+        captured = false;
         lastSelVersion = Long.MIN_VALUE;
     }
 
@@ -174,16 +183,37 @@ public class ModifyToolState implements WithAxisTranslationGizmo, WithPlaneTrans
             return;
         }
 
-        boolean selChanged = sel.renderVersion != lastSelVersion || sel.clipboardVersion != lastClipboardVersion;
-        if (selChanged) {
-            if (sel.captureFromWorld(world) != SelectionState.CaptureResult.SUCCESS) {
-                cancel();
-                return;
-            }
+        boolean partial = DimensiumConfig.forceErase;
+        if (sel.renderVersion != lastSelVersion
+                || sel.clipboardVersion != lastClipboardVersion
+                || lastPartial != partial) {
+            invalidate();
+            if (partial && RemoteSelection.busy()) return;
+            captured = false;
             lastSelVersion = sel.renderVersion;
             lastClipboardVersion = sel.clipboardVersion;
-            invalidate();
+            lastPartial = partial;
+            long request = ++generation;
+            if (partial) {
+                if (!RemoteSelection.forModify(
+                        () -> request == generation
+                                && DimensiumConfig.forceErase
+                                && sel.clipboardVersion == lastClipboardVersion,
+                        () -> {
+                            lastClipboardVersion = sel.clipboardVersion;
+                            captured = true;
+                        })) StatusBar.INSTANCE.showMessage("dimensium.remote.failed");
+                return;
+            }
+            var result = sel.captureFromWorld(world);
+            if (result != SelectionState.CaptureResult.SUCCESS) {
+                github.thehighcruw.dimensium.editor.handler.EditorActions.reportCaptureFailure(result);
+                return;
+            }
+            lastClipboardVersion = sel.clipboardVersion;
+            captured = true;
         }
+        if (!captured) return;
 
         if (sel.clipboard == null || sel.clipboard.isEmpty()) {
             cancel();
@@ -238,6 +268,22 @@ public class ModifyToolState implements WithAxisTranslationGizmo, WithPlaneTrans
             lastOffsetType = translateCopiesOffsetType;
             rebuildPreview(sel);
         }
+        if (partial && overlapsOmissions(sel.clipboardReport(), sel.min(), ghostBlocks)) {
+            // Dropping a Twist destination alone would still erase its corresponding source.
+            ghostBlocks = null;
+            preview = null;
+            StatusBar.INSTANCE.showMessage("dimensium.modify.overlap");
+        }
+    }
+
+    static boolean overlapsOmissions(ClipboardReport report, Vec3DInt min, List<int[]> rows) {
+        if (rows == null || report.missing() == 0) return false;
+        var reserved = new java.util.HashSet<Long>();
+        for (var group : report.groups(false).values())
+            for (var pos : group) reserved.add(SelectionState.pack(min.plus(pos)));
+        for (var row : rows)
+            if (reserved.contains(SelectionState.pack(Vec3DInt.from(row[0], row[1], row[2])))) return true;
+        return false;
     }
 
     private void rebuildPreview(SelectionState sel) {

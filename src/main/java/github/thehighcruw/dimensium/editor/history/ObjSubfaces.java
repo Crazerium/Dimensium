@@ -111,25 +111,39 @@ final class ObjSubfaces {
     // Preserve the game's actual quad UVs, including connected textures and per-face rotations.
     static void cutNative(
             ObjBatch batch, int start, github.thehighcruw.dimensium.shared.math.Vec3DInt at, ObjSubfaces[] neighbours) {
+        cutNative(batch, start, at, 0, neighbours);
+    }
+
+    static void cutNative(
+            ObjBatch batch,
+            int start,
+            github.thehighcruw.dimensium.shared.math.Vec3DInt at,
+            int boundary,
+            ObjSubfaces[] neighbours) {
         var polygons = batch.polygons;
         var grid = new ObjSubfaces();
         for (int i = polygons.size() - 1; i >= start; i--) {
             var polygon = polygons.get(i);
             var p = polygon.data;
-            if (p.length != 20) continue;
+            if (p.length != 20 && p.length != 15) continue;
             int common = 63;
-            var vertices = new LittleMesh.Vertex[4];
-            for (int j = 0; j < 4; j++) {
+            var vertices = new LittleMesh.Vertex[p.length / 5];
+            for (int j = 0; j < vertices.length; j++) {
                 int idx = 5 * j;
                 float x = p[idx] - at.x(), y = p[idx + 1] - at.y(), z = p[idx + 2] - at.z();
                 common &= ObjBatch.boundary(x, y, z);
                 vertices[j] = new LittleMesh.Vertex(x, y, z, p[idx + 3], p[idx + 4]);
             }
-            if (Integer.bitCount(common) != 1 || neighbours[Integer.numberOfTrailingZeros(common)] == null) continue;
+            if (Integer.bitCount(common) != 1) continue;
+            if ((boundary & common) != 0) {
+                polygons.remove(i);
+                continue;
+            }
             int side = Integer.numberOfTrailingZeros(common);
+            if (neighbours[side] == null) continue;
             var result = new java.util.ArrayList<Triangle>();
             boolean changed = false;
-            for (int j = 1; j <= 2; j++) {
+            for (int j = 1; j < vertices.length - 1; j++) {
                 var face = Triangle.of(vertices[0], vertices[j], vertices[j + 1]);
                 if (face == null) continue;
                 var visible = grid.clip(new Triangle(face.a(), face.b(), face.c(), side), null, 0, neighbours);

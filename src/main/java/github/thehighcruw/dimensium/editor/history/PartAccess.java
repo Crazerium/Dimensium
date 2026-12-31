@@ -30,20 +30,44 @@ public record PartAccess(
 
     // A touching, coplanar piece of the same glass is a neighbour for connected-texture lookups.
     static boolean connects(TileVisuals.Box from, TileVisuals.Box to, int dx, int dy, int dz) {
-        if (from.mesh() != null
-                || to.mesh() != null
-                || !from.material().equals(to.material())
-                || from.meta() != to.meta()
-                || (from.rgb() & 0xffffff) != (to.rgb() & 0xffffff)) return false;
-        return joins(from.x(), from.maxX(), to.x(), to.maxX(), dx)
-                && joins(from.y(), from.maxY(), to.y(), to.maxY(), dy)
-                && joins(from.z(), from.maxZ(), to.z(), to.maxZ(), dz);
+        return connects(from, java.util.Collections.singletonList(to), dx, dy, dz);
+    }
+
+    private static boolean sameMaterial(TileVisuals.Box a, TileVisuals.Box b) {
+        return a.wire() == null
+                && b.wire() == null
+                && a.material().equals(b.material())
+                && a.meta() == b.meta()
+                && (a.rgb() & 0xffffff) == (b.rgb() & 0xffffff);
+    }
+
+    static boolean connects(TileVisuals.Box from, java.util.List<TileVisuals.Box> parts, int dx, int dy, int dz) {
+        boolean complex = false;
+        for (var to : parts) {
+            if (!sameMaterial(from, to)) continue;
+            if (from.mesh() == null
+                    && to.mesh() == null
+                    && joins(from.x(), from.maxX(), to.x(), to.maxX(), dx)
+                    && joins(from.y(), from.maxY(), to.y(), to.maxY(), dy)
+                    && joins(from.z(), from.maxZ(), to.z(), to.maxZ(), dz)) return true;
+            complex |= parts.size() > 1 || from.mesh() != null || to.mesh() != null;
+        }
+        if (!complex || Math.abs(dx) + Math.abs(dy) + Math.abs(dz) != 1) return false;
+        int side = dx != 0 ? (dx > 0 ? 5 : 4) : dy != 0 ? (dy > 0 ? 1 : 0) : dz > 0 ? 3 : 2;
+        var exposed = ObjMeshCoverage.boundary(from, side);
+        if (exposed.isEmpty()) return false;
+        for (var to : parts) {
+            if (!sameMaterial(from, to)) continue;
+            exposed.subtract(ObjMeshCoverage.boundary(to, side ^ 1));
+            if (exposed.isEmpty()) return true;
+        }
+        return false;
     }
 
     private static boolean joins(int a, int b, int c, int d, int offset) {
         return switch (offset) {
             case -1 -> a == 0 && d == 16;
-            case 0 -> a == c && b == d;
+            case 0 -> a >= c && b <= d;
             case 1 -> b == 16 && c == 0;
             default -> false;
         };
@@ -130,8 +154,7 @@ public record PartAccess(
             return false;
         var adjacent = neighbours.apply(Vec3DInt.from(x, y, z));
         if (adjacent == null) return false;
-        for (var other : adjacent.parts()) if (connects(part, other, dx, dy, dz)) return true;
-        return false;
+        return connects(part, adjacent.parts(), dx, dy, dz);
     }
 
     @Override

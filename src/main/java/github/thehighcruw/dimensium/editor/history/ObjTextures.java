@@ -57,44 +57,29 @@ final class ObjTextures implements AutoCloseable {
 
     int staticSprite(BufferedImage image) {
         int w = image.getWidth(), h = image.getHeight();
-        if ((long) w * h > 262144) return add(image);
-        int[] pixels = image.getRGB(0, 0, w, h, null, 0, w);
-        int hash = java.util.Arrays.hashCode(pixels);
-        var id = staticSprites.get(hash);
-        if (id != null && !animations.containsKey("t" + id)) {
-            var old = images.get(id - 1);
-            if (w == old.getWidth()
-                    && h == old.getHeight()
-                    && java.util.Arrays.equals(pixels, old.getRGB(0, 0, w, h, null, 0, w))) return id;
+        int[] row = new int[w];
+        int hash = w * 31 + h;
+        for (int y = 0; y < h; y++) {
+            image.getRGB(0, y, w, 1, row, 0, w);
+            hash = 31 * hash + java.util.Arrays.hashCode(row);
         }
+        var id = staticSprites.get(hash);
+        if (id != null && !animations.containsKey("t" + id) && identical(image, images.get(id - 1), row)) return id;
         int result = add(image);
         staticSprites.put(hash, result);
         return result;
     }
 
-    private final java.util.Set<Integer> masks = new java.util.HashSet<>();
-
-    void requestMask(int texture) {
-        masks.add(texture);
-    }
-
-    // OBJ readers can ignore the alpha component of map_Kd. Supply an explicit linear opacity map.
-    private static boolean writeMask(BufferedImage input, Path file) throws IOException {
-        if (!input.getColorModel().hasAlpha()) return false;
-        int w = input.getWidth(), h = input.getHeight();
-        BufferedImage mask = null;
-        for (int y = 0; y < h; y++)
-            for (int x = 0; x < w; x++) {
-                int alpha = input.getRGB(x, y) >>> 24;
-                if (alpha == 255) continue;
-                if (mask == null) {
-                    mask = new BufferedImage(w, h, BufferedImage.TYPE_BYTE_GRAY);
-                    java.util.Arrays.fill(
-                            ((java.awt.image.DataBufferByte) mask.getRaster().getDataBuffer()).getData(), (byte) 255);
-                }
-                mask.getRaster().setSample(x, y, 0, alpha);
-            }
-        return mask != null && ImageIO.write(mask, "png", file.toFile());
+    private static boolean identical(BufferedImage image, BufferedImage old, int[] row) {
+        int w = image.getWidth(), h = image.getHeight();
+        if (w != old.getWidth() || h != old.getHeight()) return false;
+        int[] other = new int[w];
+        for (int y = 0; y < h; y++) {
+            image.getRGB(0, y, w, 1, row, 0, w);
+            old.getRGB(0, y, w, 1, other, 0, w);
+            if (!java.util.Arrays.equals(row, other)) return false;
+        }
+        return true;
     }
 
     private final Map<Integer, Integer> emissions = new HashMap<>();
@@ -143,14 +128,38 @@ final class ObjTextures implements AutoCloseable {
         images.close();
     }
 
+    static void completeSides(int[] sides, int item) {
+        int common = 0;
+        for (int id : sides) if (id > 0) common = common == 0 || common == id ? id : -1;
+        for (int i = 0; i < sides.length; i++)
+            if (sides[i] == 0) sides[i] = sides[i ^ 1] > 0 ? sides[i ^ 1] : common > 0 ? common : item;
+    }
+
+    void captureMicro(
+            TileVisuals.Box box,
+            MicroMaterialIcons icons,
+            net.minecraft.world.IBlockAccess world,
+            github.thehighcruw.dimensium.shared.math.Vec3DInt at) {
+        light(icons.light());
+        int[] faces = new int[6];
+        for (int side = 0; side < 6; side++) {
+            int color = icons.color(side, world, at.x(), at.y(), at.z());
+            int id = sprite(icons.icon(side), color);
+            faces[side] = id != 0 ? id : tint(item(icons.itemIcon(false)), color);
+        }
+        completeSides(faces, 0);
+        assign(box, faces, false);
+    }
+
     void itemFallback(int[] sides, Block block, int meta) {
-        for (int side : sides) if (side != 0) return;
+        completeSides(sides, 0);
+        if (java.util.Arrays.stream(sides).allMatch(id -> id > 0)) return;
         try {
             var stack = new net.minecraft.item.ItemStack(block, 1, meta);
             if (stack.getItem() == null) return;
             var icon = stack.getItem().getIcon(stack, 0);
             int fallback = stack.getItemSpriteNumber() == 0 ? sprite(icon, 0xffffff) : item(icon);
-            if (fallback != 0) java.util.Arrays.fill(sides, fallback);
+            completeSides(sides, fallback);
         } catch (RuntimeException | LinkageError ignored) {
             // A tile-only block may have no inventory item.
         }
@@ -235,12 +244,13 @@ final class ObjTextures implements AutoCloseable {
         if (plant) batch.plants.add(box);
     }
 
-    int sign(String[] text) {
-        int id = resource(new ResourceLocation("textures/entity/sign.png"));
-        if (id == 0 || text == null || java.util.Arrays.stream(text).allMatch(line -> line == null || line.isEmpty()))
-            return id;
-        return sprites.computeIfAbsent(
-                "sign:" + java.util.Arrays.toString(text), key -> add(signTexture(images.get(id - 1), text)));
+    int signText(String[] text) {
+        if (text == null || java.util.Arrays.stream(text).allMatch(line -> line == null || line.isEmpty())) return 0;
+        // Length prefixes keep commas and brackets in the actual text unambiguous.
+        var key = new StringBuilder("sign:");
+        for (String line : text)
+            key.append(line == null ? -1 : line.length()).append(':').append(line);
+        return sprites.computeIfAbsent(key.toString(), k -> staticSprite(signTexture(null, text)));
     }
 
     static BufferedImage signTexture(BufferedImage original, String[] text) {
@@ -248,7 +258,7 @@ final class ObjTextures implements AutoCloseable {
         var image = new BufferedImage(512, 256, BufferedImage.TYPE_INT_ARGB);
         var graphics = image.createGraphics();
         try {
-            graphics.drawImage(original, 0, 0, 512, 256, null);
+            if (original != null) graphics.drawImage(original, 0, 0, 512, 256, null);
             graphics.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
             graphics.setColor(Color.BLACK);
             graphics.setClip(16, 16, 192, 96);
@@ -386,19 +396,26 @@ final class ObjTextures implements AutoCloseable {
     }
 
     private int load(IIcon icon, String atlas) {
+        boolean view = !(icon instanceof TextureAtlasSprite);
+        if (view) {
+            int id = atlasView(icon, atlas);
+            if (id != 0) return id;
+        }
         try {
             int id = loadFrames(icon, atlas);
             if (id != 0) return id;
         } catch (RuntimeException | LinkageError unavailable) {
             // Dynamic atlas sprites may not have a matching PNG.
         }
-        if (icon instanceof TextureAtlasSprite sprite) {
-            try {
-                var image = AtlasPixels.read(sprite, "items".equals(atlas));
-                if (image != null) return staticSprite(image);
-            } catch (RuntimeException | LinkageError unsupported) {
-                // No framebuffer support or no current GL context.
-            }
+        return view ? 0 : atlasView(icon, atlas);
+    }
+
+    private int atlasView(IIcon icon, String atlas) {
+        try {
+            var image = AtlasPixels.read(icon, "items".equals(atlas));
+            if (image != null) return staticSprite(image);
+        } catch (RuntimeException | LinkageError unsupported) {
+            // No framebuffer support or no current GL context.
         }
         return 0;
     }
@@ -463,7 +480,46 @@ final class ObjTextures implements AutoCloseable {
 
     void writeSprite(int id, Path file) throws IOException {
         images.check();
-        if (!ImageIO.write(images.get(id - 1), "png", file.toFile())) throw new IOException("PNG writer unavailable");
+        var image = images.get(id - 1);
+        var sequence = animations.get("t" + id);
+        if (sequence != null) {
+            var strip = animationStrip(image, sequence, file);
+            if (strip != null) image = strip;
+        }
+        if (!ImageIO.write(image, "png", file.toFile())) throw new IOException("PNG writer unavailable");
+    }
+
+    // MiEx uses a resource pack. Preserve frame order and timing without duplicating repeated frames.
+    private BufferedImage animationStrip(BufferedImage first, int[][] sequence, Path file) throws IOException {
+        var frames = new java.util.LinkedHashMap<Integer, Integer>();
+        var order = new com.google.gson.JsonArray();
+        for (var step : sequence) {
+            int index = frames.computeIfAbsent(step[0], id -> frames.size());
+            var entry = new com.google.gson.JsonObject();
+            entry.addProperty("index", index);
+            entry.addProperty("time", step[1]);
+            order.add(entry);
+        }
+        int w = first.getWidth(), h = first.getHeight();
+        if (frames.size() < 2 || (long) w * h * frames.size() > MAX_IMAGE_PIXELS) return null;
+        var strip = new BufferedImage(w, h * frames.size(), BufferedImage.TYPE_INT_ARGB);
+        int[] row = new int[w];
+        for (var frame : frames.entrySet()) {
+            var image = images.get(frame.getKey() - 1);
+            if (image.getWidth() != w || image.getHeight() != h) return null;
+            for (int y = 0; y < h; y++) {
+                image.getRGB(0, y, w, 1, row, 0, w);
+                strip.setRGB(0, h * frame.getValue() + y, w, 1, row, 0, w);
+            }
+        }
+        var metadata = new com.google.gson.JsonObject();
+        metadata.addProperty("width", w);
+        metadata.addProperty("height", h);
+        metadata.add("frames", order);
+        try (var out = Files.newBufferedWriter(file.resolveSibling(file.getFileName() + ".mcmeta"))) {
+            new com.google.gson.Gson().toJson(java.util.Collections.singletonMap("animation", metadata), out);
+        }
+        return strip;
     }
 
     void write(Path root, java.io.Writer mtl) throws IOException {
@@ -499,7 +555,6 @@ final class ObjTextures implements AutoCloseable {
             var image = images.get(id);
             String key = "t" + (++id);
             ImageIO.write(image, "png", dir.resolve(key + ".png").toFile());
-            if (masks.contains(id) && !writeMask(image, dir.resolve(key + "_opacity.png"))) masks.remove(id);
             // Texture filenames also identify animation frames, but only referenced materials belong in the MTL.
             if (cursor.anonymous.contains(id) || cursor.anonymous.isEmpty() && cursor.names.isEmpty())
                 writeMaterial(mtl, id, key, key, false, false);
@@ -554,7 +609,6 @@ final class ObjTextures implements AutoCloseable {
     private void writeMaterial(java.io.Writer mtl, int id, String key, String name, boolean metallic, boolean glass)
             throws IOException {
         mtl.write("newmtl " + name + "\nKd 1 1 1\nmap_Kd textures/" + key + ".png\n");
-        if (masks.contains(id)) mtl.write("map_d textures/" + key + "_opacity.png\n");
         surface(mtl, metallic, glass);
         if (metallic) mtl.write("norm textures/" + key + "_normal.png\n");
         if (emissions.containsKey(id)) {

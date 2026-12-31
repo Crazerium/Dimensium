@@ -74,6 +74,25 @@ final class ObjMeshCoverage {
         return new Area(path);
     }
 
+    static Area boundary(TileVisuals.Box part, int side) {
+        int z = axis(side), x = (z + 1) % 3, y = (z + 2) % 3, level = side & 1;
+        if (part.mesh() == null) {
+            var b = part.bounds();
+            if (b[z + 3 * level] != level * 16) return new Area();
+            return new Area(new java.awt.geom.Rectangle2D.Double(
+                    b[x] / 16d, b[y] / 16d, (b[x + 3] - b[x]) / 16d, (b[y + 3] - b[y]) / 16d));
+        }
+        part.prepare();
+        var result = new Area();
+        for (var face : part.mesh().triangles()) {
+            if (face.side() == side
+                    && Math.abs(value(face.a(), z) - level) < 1e-8
+                    && Math.abs(value(face.b(), z) - level) < 1e-8
+                    && Math.abs(value(face.c(), z) - level) < 1e-8) result.add(area(face));
+        }
+        return result;
+    }
+
     private static Area union(List<Face> faces, int lo, int hi) {
         if (hi - lo == 1) return area(faces.get(lo).face());
         int mid = (lo + hi) >>> 1;

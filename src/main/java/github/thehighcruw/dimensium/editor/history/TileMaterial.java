@@ -75,6 +75,10 @@ public final class TileMaterial {
 
     private TileMaterial() {}
 
+    static boolean directionalFixture(String type) {
+        return LampFixture.directional(type) || SecurityDevices.directional(type);
+    }
+
     public static int[] orientFixture(int[] data, int code, Block block) {
         if (code != 0 && data.length >= 4 && shapeCode(data[3]) && shape(block)) {
             int orientation = orientation(data[2], data[3]);
@@ -87,7 +91,7 @@ public final class TileMaterial {
         }
         if (code == 0
                 || block == null
-                || !LampFixture.directional(defaultTile(block.getClass().getName()))) return data;
+                || !directionalFixture(defaultTile(block.getClass().getName()))) return data;
         return new int[] {data[0], data[1], TileTransform.orthogonal(code), EMPTY_FIXTURE};
     }
 
@@ -154,7 +158,7 @@ public final class TileMaterial {
                     && (value == 0
                             || value > 0
                                     && value < 48
-                                    && LampFixture.directional(
+                                    && directionalFixture(
                                             defaultTile(block.getClass().getName())));
         if (meta != 0 || !block.hasTileEntity(0)) return false;
         if (code == RGB)

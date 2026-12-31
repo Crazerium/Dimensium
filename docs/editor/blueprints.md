@@ -42,7 +42,7 @@ The editor still reads standalone `.dblueprint` files and their optional `.dblue
 
 For an older blueprint missing required block data, check **Clipboard → Details by block, relative XYZ**. Coordinates start at the original clipboard corner. The list groups positions by registry name and metadata. A minus sign means the block is omitted. A plus sign means the server can create an empty fixture with default settings. Review the preview, then check **Allow omissions and default fixtures** to confirm. The editor leaves omitted positions alone.
 
-The default fixtures are electric and small FloodLights, Ender IO electric lights, Galacticraft arc lamps, OpenSecurity alarms, tiny potatoes and empty ArchitectureCraft sawbenches. Temporary beam blocks are omitted. A block ID cannot recover a missing little-tile shape, machine type, inventory or network state. Make a fresh copy from the source world to preserve supported data.
+Default fixtures include signs, flower pots, supported FloodLights, Ender IO electric lights, Galacticraft arc lamps, OpenSecurity readers and alarms, tiny potatoes and empty ArchitectureCraft sawbenches. Check **Clipboard → Details** for the exact substitutions. Temporary beam blocks are omitted. A block ID cannot recover a missing little-tile shape, machine type, inventory or network state. Make a fresh copy from the source world to preserve supported data.
 
 Use the same mod version on the client and server. Standard Copy, Cut and Move keep their strict checks. For selections containing unsupported blocks, choose one of the following actions.
 
@@ -66,7 +66,9 @@ An older blueprint can contain block IDs and positions without the settings for 
 2. Select the old blueprint in the browser without loading it into the clipboard. Choose **Save repaired copy**.
 3. Load the new file with the **-repaired** suffix and review **Clipboard → Details**. Any blocks without matching data still need attention.
 
-Dimensium checks the size and the position, ID and metadata of every archived block. A mismatch or an existing archive stops the repair. The original blueprint and the clipboard stay intact. The server checks the archive when you place the copy. A blueprint alone cannot recover settings that were never saved.
+Dimensium checks the size and the position, ID and metadata of every archived block. A partial repair keeps the saved data for untouched blocks. Every replacement must include the entire linked group, including both halves of a security door. A mismatch stops the repair. If the old archive cannot be read, the new copy must cover every old reference. The original blueprint and clipboard stay intact.
+
+For a partial repair, keep the client and server up to date. The server verifies each archive separately when placing the copy. All parts must have been signed with the same server key. A file can hold up to eight signed parts within the usual archive limits. Copy the complete build again to replace all parts with one. A blueprint alone cannot recover settings that were never saved.
 
 ### Review omissions and replacements
 

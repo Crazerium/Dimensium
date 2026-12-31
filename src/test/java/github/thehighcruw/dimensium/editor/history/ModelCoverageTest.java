@@ -166,7 +166,7 @@ public class ModelCoverageTest {
     }
 
     @Test
-    public void smartCableChannelLightAndControllerMask() throws Exception {
+    public void smartCableChannelLightAndEmbeddedControllerAlpha() throws Exception {
         assertEquals(15, ObjLayers.emission("appliedenergistics2:parts/cable/MECableSmart12", 0xf000f0, 0));
         assertEquals(15, ObjLayers.emission("appliedenergistics2:MECableSmart12", 0xf000f0, 0));
         assertEquals(14, ObjLayers.emission("appliedenergistics2:BlockControllerLights", 0xe000e0, 0));
@@ -177,14 +177,119 @@ public class ModelCoverageTest {
         image.setRGB(1, 0, 0x60003040);
         var textures = new ObjTextures();
         int id = textures.add(image);
-        textures.requestMask(id);
         var out = new StringWriter();
         textures.write(root, out);
         var path = "textures/t" + id + "_opacity.png";
-        assertTrue(out.toString().contains("map_d " + path));
-        var data = ImageIO.read(root.resolve(path).toFile()).getRaster();
-        assertEquals(255, data.getSample(0, 0, 0));
-        assertEquals(96, data.getSample(1, 0, 0));
-        assertEquals(0, data.getSample(2, 0, 0));
+        assertTrue(!out.toString().contains("map_d"));
+        assertTrue(!Files.exists(root.resolve(path)));
+        var data = ImageIO.read(root.resolve("textures/t" + id + ".png").toFile());
+        assertEquals(255, data.getRGB(0, 0) >>> 24);
+        assertEquals(96, data.getRGB(1, 0) >>> 24);
+        assertEquals(0, data.getRGB(2, 0) >>> 24);
+    }
+
+    @Test
+    public void nativeBoundaryCullingLeavesInteriorAndUnselectedFacesIntact() {
+        var batch = new ObjBatch();
+        for (float z : new float[] {0, .25f, 1}) {
+            float[] vertices = {0, 0, z, 0, 0, 0, 1, z, 0, 1, 1, 0, z, 1, 0};
+            batch.polygons.add(new ObjBatch.Polygon("blocks", 1, vertices));
+        }
+        ObjSubfaces.cutNative(
+                batch, 0, github.thehighcruw.dimensium.shared.math.Vec3DInt.ZERO, 1 << 2, new ObjSubfaces[6]);
+        assertEquals(2, batch.polygons.size());
+        assertEquals(.25f, batch.polygons.get(0).data[2], 0);
+        assertEquals(1, batch.polygons.get(1).data[2], 0);
+    }
+
+    @Test
+    public void resolvesAtlasSubregionsAndPreservesIndependentFaces() {
+        org.junit.Assert.assertArrayEquals(
+                new int[] {128, 64, 16, 32},
+                AtlasPixels.region(1024, 512, 128.01f / 1024, 64.01f / 512, 143.99f / 1024, 95.99f / 512));
+        assertTrue(AtlasPixels.region(64, 64, 0, 0, 1.1f, 1) == null);
+        assertTrue(AtlasPixels.region(64, 64, 0, 0, Float.NaN, 1) == null);
+        int[] ids = {1, 0, 2, 3, 0, 0};
+        ObjTextures.completeSides(ids, 4);
+        org.junit.Assert.assertArrayEquals(new int[] {1, 1, 2, 3, 4, 4}, ids);
+    }
+
+    @Test
+    public void miexPngKeepsAnimatedPixelsAndRepeatedFrames() throws Exception {
+        var root = Files.createTempDirectory("dimensium-animated");
+        var file = root.resolve("t1.png");
+        try (var textures = new ObjTextures()) {
+            var a = new java.awt.image.BufferedImage(2, 2, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            var b = new java.awt.image.BufferedImage(2, 2, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            a.setRGB(0, 0, 0x81fedcba);
+            b.setRGB(1, 1, 0xff112233);
+            int one = textures.add(a), two = textures.add(b);
+            int first = textures.animate(new int[] {one, two, one}, null);
+            textures.writeSprite(first, file);
+            var png = ImageIO.read(file.toFile());
+            assertEquals(4, png.getHeight());
+            assertEquals(0x81fedcba, png.getRGB(0, 0));
+            assertEquals(0xff112233, png.getRGB(1, 3));
+            try (var reader = Files.newBufferedReader(root.resolve("t1.png.mcmeta"))) {
+                var frames = new com.google.gson.Gson()
+                        .fromJson(reader, com.google.gson.JsonObject.class)
+                        .getAsJsonObject("animation")
+                        .getAsJsonArray("frames");
+                assertEquals(3, frames.size());
+                assertEquals(0, frames.get(2).getAsJsonObject().get("index").getAsInt());
+            }
+        }
+    }
+
+    @Test
+    public void signInkUsesTransparentFrontOnly() {
+        var textures = new ObjTextures();
+        assertEquals(0, textures.signText(new String[] {"", ""}));
+        int id = textures.signText(new String[] {"Привет", "123"});
+        assertEquals(id, textures.signText(new String[] {"Привет", "123"}));
+        var image = ObjTextures.signTexture(null, new String[] {"Привет"});
+        assertEquals(0, image.getRGB(0, 0));
+        var sign = new net.minecraft.client.model.ModelSign();
+        var e = new ObjEntities.Description(github.thehighcruw.dimensium.shared.math.Vec3DInt.ZERO, 90);
+        var out = textures.batch.polygons;
+        ObjEntities.emit(
+                Collections.singletonList(sign.signBoard),
+                e,
+                Collections.singletonMap(sign.signBoard, 9),
+                90,
+                textures);
+        assertEquals(6, out.size());
+        var original = out.get(4).data.clone();
+        ObjEntities.overlaySign(out, 0, 90, id);
+        assertEquals(7, out.size());
+        assertEquals(.0005, Math.abs(out.get(6).data[0] - original[0]), .00001);
+        assertArrayEquals(original, out.get(4).data, 0);
+        assertEquals(id, out.get(6).texture);
+    }
+
+    @Test
+    public void connectedGlassChecksTheActualCutAndMultipleNeighbours() {
+        var v0 = new LittleMesh.Vertex(1, 0, 0);
+        var v1 = new LittleMesh.Vertex(1, 1, 0);
+        var v2 = new LittleMesh.Vertex(1, 0, 1);
+        var tri = new LittleMesh.Triangle(v0, v1, v2, 5);
+        var cut = new TileVisuals.Box(
+                0, 0, 0, 16, 16, 16, "glass", 1, -1, LittleMesh.surface(java.util.Collections.singletonList(tri)));
+        var bottom = new TileVisuals.Box(0, 0, 0, 16, 8, 16, "glass", 1, -1);
+        var top = new TileVisuals.Box(0, 8, 0, 16, 16, 16, "glass", 1, -1);
+        assertTrue(!PartAccess.connects(cut, bottom, 1, 0, 0));
+        assertTrue(PartAccess.connects(cut, java.util.Arrays.asList(bottom, top), 1, 0, 0));
+        assertTrue(!PartAccess.connects(cut, java.util.Arrays.asList(bottom, top), -1, 0, 0));
+    }
+
+    @Test
+    public void reusesIdenticalHdSpritesIncludingTheirAlpha() {
+        var textures = new ObjTextures();
+        var a = new java.awt.image.BufferedImage(513, 513, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        var b = new java.awt.image.BufferedImage(513, 513, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        int id = textures.staticSprite(a);
+        assertEquals(id, textures.staticSprite(b));
+        b.setRGB(512, 512, 0x01000000);
+        assertTrue(id != textures.staticSprite(b));
     }
 }

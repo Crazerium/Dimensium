@@ -81,21 +81,29 @@ public final class TileArchive {
     }
 
     static NBTTagCompound open(byte[] data, byte[] key) throws IOException {
+        return open(data, key, new NBTSizeTracker(READ_BUDGET));
+    }
+
+    static NBTTagCompound open(byte[] data, byte[] key, NBTSizeTracker budget) throws IOException {
         int length = data.length - 32;
         if (length <= 0
                 || data.length > MAX_BYTES
                 || !MessageDigest.isEqual(
                         Arrays.copyOfRange(data, length, data.length), authenticate(key, data, length)))
             throw new IOException("Tile archive is damaged or from another server");
-        return readBody(data);
+        return readBody(data, budget);
     }
 
     /** Preview decoding is client-only. The server calls this only after signature verification. */
     static NBTTagCompound readBody(byte[] data) throws IOException {
+        return readBody(data, new NBTSizeTracker(READ_BUDGET));
+    }
+
+    static NBTTagCompound readBody(byte[] data, NBTSizeTracker budget) throws IOException {
         if (data.length <= 32 || data.length > MAX_BYTES) throw new IOException("Invalid tile archive length");
         try (var body = new DataInputStream(
                 new BufferedInputStream(new GZIPInputStream(new ByteArrayInputStream(data, 0, data.length - 32))))) {
-            return CompressedStreamTools.func_152456_a(body, new NBTSizeTracker(READ_BUDGET));
+            return CompressedStreamTools.func_152456_a(body, budget);
         }
     }
 }

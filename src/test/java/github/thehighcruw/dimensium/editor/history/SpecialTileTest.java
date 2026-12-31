@@ -344,6 +344,29 @@ public class SpecialTileTest {
     }
 
     @Test
+    public void explicitVisualRulesHandlePrimitiveListsAndTypedDirections() {
+        var tag = new NBTTagCompound();
+        var palette = new net.minecraft.nbt.NBTTagList();
+        palette.appendTag(new net.minecraft.nbt.NBTTagInt(0x123456));
+        tag.setTag("palette", palette);
+        assertEquals(tag, DecorativeTiles.extract(tag));
+        var invalid = new net.minecraft.nbt.NBTTagList();
+        invalid.appendTag(new net.minecraft.nbt.NBTTagFloat(Float.NaN));
+        tag.setTag("palette", invalid);
+        assertNull(DecorativeTiles.extract(tag));
+        tag.setLong("flags", (1L << 40) | 16L);
+        tag.setIntArray("offset", new int[] {2, 4, 6});
+        tag.setByteArray("ports", new byte[] {0, 1, 2, 3, 4, 5});
+        TileDirections.apply("mod:test=offset@vector|flags@mask|ports@sides", "mod:test", tag, new TileTransform(1));
+        assertArrayEquals(new int[] {-2, 4, 6}, tag.getIntArray("offset"));
+        assertEquals((1L << 40) | 32L, tag.getLong("flags"));
+        assertArrayEquals(new byte[] {0, 1, 2, 3, 5, 4}, tag.getByteArray("ports"));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> TileDirections.apply("mod:test=offset@sides", "mod:test", tag, new TileTransform(1)));
+    }
+
+    @Test
     public void unknownDirectionFieldsRequireExactNamesAndPreserveUnderlyingTypes() {
         var tag = new NBTTagCompound();
         tag.setString("id", "foo:decor");

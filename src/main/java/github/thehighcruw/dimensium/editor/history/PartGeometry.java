@@ -272,15 +272,13 @@ final class PartGeometry {
         String id = box.material();
         if (!Block.blockRegistry.containsKey(id)) {
             try {
-                var registry = Class.forName("codechicken.microblock.MicroMaterialRegistry$");
-                var entry = registry.getMethod("getMaterial", String.class)
-                        .invoke(registry.getField("MODULE$").get(null), id);
+                var entry = MicroMaterialIcons.entry(id);
                 if (entry != null) {
                     // Custom materials (notably ProjectRed lamp strips) can expose a different
                     // sprite and light value from their item or backing block.
                     if (!entry.getClass().getName().equals("codechicken.microblock.BlockMicroMaterial")) {
                         var custom = MicroMaterialIcons.lookup(id);
-                        if (custom != null && custom.icon(0) != null) return box;
+                        if (custom != null && (custom.icon(0) != null || custom.itemIcon(false) != null)) return box;
                     }
                     var direct = blockMaterial(entry, box);
                     if (direct != null) return direct;
@@ -303,7 +301,7 @@ final class PartGeometry {
                         }
                     }
                 }
-            } catch (ReflectiveOperationException | LinkageError ignored) {
+            } catch (ReflectiveOperationException | LinkageError | RuntimeException ignored) {
                 // Multipart is optional. Older saves also use the registry_name_meta convention.
             }
         }

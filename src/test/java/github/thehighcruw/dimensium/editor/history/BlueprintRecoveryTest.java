@@ -92,6 +92,74 @@ public class BlueprintRecoveryTest {
         assertEquals(61, donor.firstTile);
     }
 
+    private static SelectionState single(int x, int meta, String text) throws Exception {
+        var state = new SelectionState();
+        state.clipDim = SIZE;
+        state.clipboard = new HashMap<>();
+        state.clipboard.put(SelectionState.clipboardKey(x, 0, 0), new SelectionState.BlockData(null, meta, 61));
+        var root = new NBTTagCompound();
+        var tile = new NBTTagCompound();
+        tile.setString("block", "mod:tile");
+        tile.setInteger("meta", meta);
+        tile.setString("type", "example:tile");
+        tile.setIntArray("offset", new int[3]);
+        tile.setString("text", text);
+        var entries = new NBTTagList();
+        entries.appendTag(tile);
+        root.setTag("tiles", entries);
+        root.setInteger("version", 1);
+        state.beginArchive(61, 1, TileArchive.seal(root, new byte[32]));
+        return state;
+    }
+
+    @Test
+    public void independentRepairsKeepSignedRowsAndRejectDamagedComponents() throws Exception {
+        File old = oldFile();
+        String first = BlueprintRecovery.capture(single(2, 4, "first")).saveCopy(old);
+        var one = new File(folder.getRoot(), first + ".dblueprint");
+        String second = BlueprintRecovery.capture(single(0, 3, "second")).saveCopy(one);
+        var two = new File(folder.getRoot(), second + ".dblueprint");
+        var bp = BlueprintIO.load(two);
+        assertEquals(2, bp.tileCount());
+        var rows = TileArchiveSet.verified(bp.tileArchive(), 2, new byte[32]);
+        assertEquals(
+                "first",
+                rows.getCompoundTagAt(bp.offsets().get(0).snapshot() - 1).getString("text"));
+        assertEquals(
+                "second",
+                rows.getCompoundTagAt(bp.offsets().get(1).snapshot() - 1).getString("text"));
+        var refresh = BlueprintRecovery.capture(single(2, 4, "updated")).saveCopy(two);
+        var merged = BlueprintIO.load(new File(folder.getRoot(), refresh + ".dblueprint"));
+        var after = TileArchiveSet.verified(merged.tileArchive(), 2, new byte[32]);
+        assertEquals("updated", after.getCompoundTagAt(0).getString("text"));
+        assertEquals("second", after.getCompoundTagAt(1).getString("text"));
+        for (int pos : new int[] {24, bp.tileArchive().length - 1}) {
+            byte[] bad = bp.tileArchive().clone();
+            bad[pos] ^= 1;
+            try {
+                TileArchiveSet.verified(bad, 2, new byte[32]);
+                fail("Accepted damaged component");
+            } catch (java.io.IOException expected) {
+                assertNotNull(expected.getMessage());
+            }
+        }
+    }
+
+    @Test
+    public void aCompleteDonorReplacesEvenAnUnreadablePayload() throws Exception {
+        var blueprint = BlueprintIO.load(oldFile());
+        var rows = new java.util.ArrayList<>(blueprint.offsets());
+        rows.set(0, new ClipboardBlock(Vec3DInt.from(2, 0, 0), "mod:tile", 4, 1));
+        BlueprintIO.save(new Blueprint("broken", blueprint.tags(), SIZE, rows, null, new byte[64]), folder.getRoot());
+        var file = new File(folder.getRoot(), "broken.dblueprint");
+        var copy = BlueprintRecovery.capture(source("mod:tile", 3, 2)).saveCopy(file);
+        assertEquals(
+                2,
+                BlueprintIO.load(new File(folder.getRoot(), copy + ".dblueprint"))
+                        .tileCount());
+        assertArrayEquals(new byte[64], BlueprintIO.load(file).tileArchive());
+    }
+
     @Test
     public void mismatchesAndIncompleteReferencesNeverWriteFiles() throws Exception {
         var old = oldFile();
@@ -104,6 +172,20 @@ public class BlueprintRecoveryTest {
         donor.clipboard.remove(0L);
         assertNull(BlueprintRecovery.capture(donor));
         assertEquals(1, BlueprintIO.scanBlueprints(folder.getRoot()).size());
+    }
+
+    @Test
+    public void copyKeepsRepairCoordinatesWithoutGivingCutOrMoveAPhantomSource() {
+        var report = new ClipboardReport();
+        report.unavailable("example:pipe", 2, Vec3DInt.ZERO, true);
+        report.unavailable("example:device", 1, Vec3DInt.ONE, false);
+        assertEquals(2, report.missing());
+        assertEquals(1, report.omittedTiles().size());
+        var placeholder = report.omittedTiles().get(0);
+        assertEquals("example:pipe", placeholder.registryName());
+        assertEquals(2, placeholder.meta());
+        assertEquals(Vec3DInt.ZERO, placeholder.offset());
+        assertEquals(0, placeholder.snapshot());
     }
 
     @Test

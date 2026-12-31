@@ -23,6 +23,30 @@ public class TileGroupsTest {
         return tag;
     }
 
+    private static byte[] signed(NBTTagCompound... records) throws Exception {
+        var rows = new NBTTagList();
+        for (var row : records) rows.appendTag(row);
+        var root = new NBTTagCompound();
+        root.setInteger("version", 1);
+        root.setTag("tiles", rows);
+        return TileArchive.seal(root, new byte[32]);
+    }
+
+    @Test
+    public void repairCannotOverwriteHalfOfALinkedDoor() throws Exception {
+        var lower = door(0, 0, 0);
+        var upper = door(0, 1, 8);
+        var origin = github.thehighcruw.dimensium.shared.math.Vec3DInt.from(0, 0, 1);
+        var original = signed(lower, upper);
+        var donor = door(0, 0, 0);
+        donor.setString("type", "fixture");
+        var bytes = TileArchiveSet.combine(original, origin, signed(donor), origin);
+        org.junit.Assert.assertThrows(java.io.IOException.class, () -> TileArchiveSet.verified(bytes, 2, new byte[32]));
+        var full = TileArchiveSet.combine(original, origin, signed(lower, upper), origin);
+        org.junit.Assert.assertEquals(
+                2, TileArchiveSet.verified(full, 2, new byte[32]).tagCount());
+    }
+
     @Test
     public void doorsAreRetainedAsPairsAcrossOmissionsAndArchiveBudgets() {
         var entries = new NBTTagList();
@@ -102,6 +126,17 @@ public class TileGroupsTest {
         data.setTag("extra:0", link);
         tag.setTag("data", data);
         return tag;
+    }
+
+    @Test
+    public void partialRepairDoesNotCrossLinkCoincidentFrequencies() throws Exception {
+        var origin = github.thehighcruw.dimensium.shared.math.Vec3DInt.ZERO;
+        var old = signed(row(0, 7), row(1, 7));
+        var conflict = TileArchiveSet.combine(old, origin, signed(row(2, 7), row(3, 7)), origin);
+        org.junit.Assert.assertThrows(
+                java.io.IOException.class, () -> TileArchiveSet.verified(conflict, 4, new byte[32]));
+        var separate = TileArchiveSet.combine(old, origin, signed(row(2, 8), row(3, 8)), origin);
+        assertEquals(4, TileArchiveSet.verified(separate, 4, new byte[32]).tagCount());
     }
 
     @Test

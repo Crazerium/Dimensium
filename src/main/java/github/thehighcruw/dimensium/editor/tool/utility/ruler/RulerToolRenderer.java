@@ -107,6 +107,22 @@ public class RulerToolRenderer implements ToolRenderer {
         return world ? rotation.mul(local).times(scale) : rotation.mul(local.times(scale));
     }
 
+    static float edgeScale(Mat3DFloat rotation, Vec3DFloat scale, int axis, boolean world) {
+        if (!world) return axis == 0 ? scale.x() : axis == 1 ? scale.y() : scale.z();
+        var direction = rotation.mul(Vec3DInt.ZERO.withAxis(axis, 1).toFloat());
+        var edge = direction.times(scale);
+        return Math.copySign(edge.length(), edge.dot(direction));
+    }
+
+    static String edgeLabel(int axis, double length, int delta, Float scale) {
+        double rounded = Math.round(length * 100) / 100d;
+        String name = "XYZ".charAt(axis) + " "
+                + (rounded == (long) rounded ? Long.toString((long) rounded) : Double.toString(rounded));
+        if (delta != 0) name += " (" + (delta > 0 ? "+" : "") + delta + ")";
+        if (scale != null) name += String.format(java.util.Locale.ROOT, " ×%.2f", scale);
+        return name;
+    }
+
     static float labelScale(boolean ortho, float halfHeight, double distance) {
         return ortho ? halfHeight * .005f : (float) Math.max(.012, distance * .0033);
     }
@@ -149,14 +165,10 @@ public class RulerToolRenderer implements ToolRenderer {
             for (int axis = 0; axis < 3; axis++) {
                 int length = size.get(axis), delta = length - initial.get(axis);
                 if (length <= 1 && delta == 0 && factor == null) continue;
-                String name = "XYZ".substring(axis, axis + 1) + " " + length;
-                if ((editing || extending) && delta != 0) name += " (" + (delta > 0 ? "+" : "") + delta + ")";
-                if (factor != null)
-                    name += " ×"
-                            + String.format(
-                                    java.util.Locale.ROOT,
-                                    "%.2f",
-                                    axis == 0 ? factor.x() : axis == 1 ? factor.y() : factor.z());
+                Float multiplier =
+                        factor == null ? null : edgeScale(rotation, factor, axis, paste.active && paste.worldScale);
+                double actual = paste.active ? length * Math.abs(multiplier) : length;
+                String name = edgeLabel(axis, actual, delta, multiplier);
                 for (int i = 0; i < 4; i++) {
                     double[] off = {0, 0, 0};
                     off[axis] = length * .5;
@@ -165,6 +177,7 @@ public class RulerToolRenderer implements ToolRenderer {
                         if ((i & (1 << (j - 1))) != 0) off[side] = size.get(side);
                     }
                     var point = origin.toDouble().plus(Vec3DDouble.from(off[0], off[1], off[2]));
+                    String caption = name;
                     if (paste.active || editing) {
                         var local = Vec3DFloat.from((float) off[0], (float) off[1], (float) off[2])
                                 .minus(size.toFloat().times(.5f));
@@ -175,9 +188,19 @@ public class RulerToolRenderer implements ToolRenderer {
                                 : edit.centerWorldPos().plus(rotation.mul(local).toDouble());
                     } else if (move.active && !extending) {
                         var mid = move.corners.edgeCenter(axis, i);
-                        if (mid != null) point = mid;
+                        if (mid != null) {
+                            point = mid;
+                            double span = move.corners.edgeLength(axis, i);
+                            float scale = multiplier;
+                            if (move.corners.free || move.corners.deformed()) {
+                                var rot = ShapeMath.buildRotationMatrix(move.rot.x(), move.rot.y(), move.rot.z());
+                                scale = Math.copySign(
+                                        (float) (span / length), edgeScale(rot, move.scale, axis, move.worldScale));
+                            }
+                            caption = edgeLabel(axis, span, 0, scale);
+                        }
                     }
-                    label(mc, point.minus(eye), name);
+                    label(mc, point.minus(eye), caption);
                 }
             }
         } finally {

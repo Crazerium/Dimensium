@@ -45,6 +45,10 @@ final class GregTechParts {
         return switch (type) {
             case "tectech.thing.metaTileEntity.pipe.MTEPipeData",
                     "tectech.thing.metaTileEntity.pipe.MTEPipeLaser",
+                    "tectech.thing.metaTileEntity.pipe.MTEPipeBlockLaser",
+                    "tectech.thing.metaTileEntity.pipe.MTEPipeLaserMirror",
+                    "tectech.thing.metaTileEntity.pipe.MTEPipeBlockData",
+                    "tectech.thing.metaTileEntity.pipe.MTEPipeBECBlock",
                     "tectech.thing.metaTileEntity.pipe.MTEPipeBEC",
                     "gtnhlanth.common.beamline.MTEBeamlinePipe",
                     "gregtech.common.tileentities.machines.multi.nanochip.MTEVacuumConveyorPipe" -> true;
@@ -57,6 +61,7 @@ final class GregTechParts {
     static Kind classify(Class<?> type) {
         // This generator extends MTETieredMachineBlock directly. Do not opt all tiered machines in.
         if (DEBUG_POWER.equals(type.getName())) return Kind.POWER;
+        if (structuralPipe(type.getName())) return Kind.STRUCTURAL_PIPE;
         for (Class<?> c = type; c != null; c = c.getSuperclass()) {
             var kind = known(c.getName());
             if (kind != Kind.OTHER) return kind;
@@ -100,7 +105,8 @@ final class GregTechParts {
     }
 
     private static String descriptor(String tile, Class<?> machine) {
-        var kind = PIPE.equals(tile) && structuralPipe(machine.getName()) ? Kind.STRUCTURAL_PIPE : classify(machine);
+        var kind = classify(machine);
+        if (kind == Kind.STRUCTURAL_PIPE && !PIPE.equals(tile)) return null;
         if (kind == Kind.OTHER) return null;
         String name = machine.getName().toLowerCase(Locale.ROOT);
         if ((name.contains("wireless") && kind != Kind.WIRELESS)
