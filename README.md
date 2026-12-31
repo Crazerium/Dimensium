@@ -18,9 +18,9 @@ Dimensium lets you build from a free camera. Select a factory wall, turn it into
 
 ## About this fork
 
-[Crazerium](https://github.com/Crazerium) maintains this fork independently to continue development of [TheHighcruw's original Dimensium](https://github.com/thehighcruw/Dimensium), a building mod inspired by [Axiom](https://modrinth.com/mod/axiom).
+I started this fork to keep [TheHighcruw's Dimensium](https://github.com/thehighcruw/Dimensium) going for the GT New Horizons community. The original mod was inspired by [Axiom](https://modrinth.com/mod/axiom).
 
-Development happens in spare time. Player reports and feature requests guide the work, with a focus on GTNH compatibility, editing large builds and preserving data on modded blocks. Please use [this fork's issue tracker](https://github.com/Crazerium/Dimensium/issues) for feedback on these builds.
+I work on Dimensium in my spare time. Most of what I fix or add comes from [your bug reports and feature requests](https://github.com/Crazerium/Dimensium/issues). Right now I'm focused on making large builds easier to edit in GTNH and preserving block data when you copy and paste modded machines.
 
 > [!WARNING]
 > **Dimensium is in alpha.** Try it in a Creative test world first and back up any world you care about. One edit can change thousands of blocks. Undo cannot recover every change made by other mods.
