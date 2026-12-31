@@ -42,6 +42,8 @@ import github.thehighcruw.dimensium.editor.tool.state.MirrorOrigin;
 import github.thehighcruw.dimensium.editor.tool.state.TransformPivot;
 import github.thehighcruw.dimensium.editor.tool.utility.ruler.GuideManipulator;
 import github.thehighcruw.dimensium.editor.tool.utility.ruler.RulerToolState;
+import github.thehighcruw.dimensium.editor.window.ReelPanel;
+import github.thehighcruw.dimensium.editor.window.ReelSupport;
 import github.thehighcruw.dimensium.editor.window.SidebarAction;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.popup.BlueprintBrowserPopup;
@@ -328,7 +330,8 @@ public class KeyHandler {
     }
 
     static boolean isKeyboardCaptured() {
-        return ImGuiManager.INSTANCE.editingText()
+        return (ReelSupport.AVAILABLE && ReelPanel.transforming())
+                || ImGuiManager.INSTANCE.editingText()
                 || (ImGuiManager.INSTANCE.wantCaptureKeyboard()
                         && !ViewportPanel.INSTANCE.isHovered()
                         && !GuiDimensiumOverlay.anyGizmoDragging())
@@ -346,6 +349,16 @@ public class KeyHandler {
     @SubscribeEvent
     public void onKeyInput(InputEvent.KeyInputEvent event) {
         if (!DimensiumEditorMode.INSTANCE.isActive()) handleKey();
+    }
+
+    private boolean reelKey(int key, int mods) {
+        boolean repeat = Keyboard.isRepeatEvent();
+        if (ReelPanel.key(key, mods, repeat)) return true;
+        if (!ReelPanel.useHistory()) return false;
+        boolean redo = matches(key, mods, Dimensium.actionRedo, Dimensium.actionRedoMods)
+                || key == Keyboard.KEY_Z && mods == (Dimensium.MOD_CTRL | Dimensium.MOD_SHIFT);
+        if (!redo && !matches(key, mods, Dimensium.actionUndo, Dimensium.actionUndoMods)) return false;
+        return repeat || ReelPanel.history(redo);
     }
 
     private boolean handleGuideKey(int key, int mods) {
@@ -417,6 +430,14 @@ public class KeyHandler {
                                     .getKeyCode()
                     && !Keyboard.isRepeatEvent()) {
                 OverlayRenderer.requestScreenshot();
+                return;
+            }
+            if (down
+                    && ReelSupport.AVAILABLE
+                    && !ImGuiManager.INSTANCE.editingText()
+                    && !ImGuiManager.INSTANCE.anyModalOpen()
+                    && reelKey(key, currentMods())) {
+                movement.clear();
                 return;
             }
             if (isKeyboardCaptured()) {

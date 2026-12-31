@@ -219,8 +219,14 @@ final class ObjBlockRenderer {
                                     1 - (q.getTexV(i) - sprite.getMinV()) / (sprite.getMaxV() - sprite.getMinV());
                         }
                     }
-                    if (overlays != null) overlays.separate(data);
-                    out.add(new ObjBatch.Polygon("blocks", textures.material(texture), data));
+                    int light = textures.light();
+                    if (overlays != null) {
+                        overlays.separate(data);
+                        if (sprite != null) light = ObjLayers.emission(sprite.getIconName(), q.getLight(0), light);
+                    }
+                    int material = textures.material(texture, light);
+                    if (overlays != null && material > 0) textures.requestMask(material);
+                    out.add(new ObjBatch.Polygon("blocks", material, data));
                 }
                 captured = hasTexture;
                 return captured;

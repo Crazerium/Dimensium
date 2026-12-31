@@ -22,7 +22,10 @@ final class ReelTimeline extends GuiScreen {
     private final Runnable returnToEditor;
     private GuiTextField name, ticks;
     private String message = "";
-    private float yaw = 38, pitch = 25;
+    private float yaw = 38, pitch = 25, zoom = 1, panX, panY;
+    private int mx, prevX, prevY;
+    private boolean onStrip, selecting;
+    private final ReelMotion motion = new ReelMotion();
 
     ReelTimeline(Path directory, String source, Reel reel) throws IOException {
         this(source, new ReelSession(directory, reel), null);
@@ -79,6 +82,30 @@ final class ReelTimeline extends GuiScreen {
 
     @Override
     protected void keyTyped(char c, int code) {
+        if (motion.active() || (!name.isFocused() && !ticks.isFocused() && !isCtrlKeyDown())) {
+            try {
+                if (onStrip && motion.timeKey(session, code, mark, mx, width / 2 - 145, 290)) return;
+                if (motion.key(session, code, mx)) {
+                    ticks.setText(duration());
+                    return;
+                }
+                if (code == Keyboard.KEY_I) {
+                    session.insertKey();
+                    ticks.setText(duration());
+                    return;
+                }
+                if (code == Keyboard.KEY_HOME) {
+                    panX = panY = 0;
+                    zoom = 1;
+                    yaw = 38;
+                    pitch = 25;
+                    return;
+                }
+            } catch (IOException e) {
+                message = e.getMessage();
+                return;
+            }
+        }
         if (code == Keyboard.KEY_ESCAPE) {
             if (returnToEditor != null) {
                 returnToEditor.run();
@@ -114,7 +141,37 @@ final class ReelTimeline extends GuiScreen {
     }
 
     @Override
+    protected void mouseMovedOrUp(int x, int y, int button) {
+        if (button == 0) selecting = false;
+        super.mouseMovedOrUp(x, y, button);
+    }
+
+    @Override
+    protected void mouseClickMove(int x, int y, int button, long elapsed) {
+        if (selecting && button == 0 && !motion.active()) {
+            if (mark < 0) mark = session.index();
+            long pos = (long) (x - (width / 2 - 145)) * session.duration() / 290;
+            session.seek((int) Math.max(0, Math.min(session.duration() - 1, pos)));
+            ticks.setText(duration());
+        } else super.mouseClickMove(x, y, button, elapsed);
+    }
+
+    @Override
     protected void mouseClicked(int x, int y, int button) {
+        selecting = false;
+        prevX = x;
+        prevY = y;
+        if (motion.active()) {
+            try {
+                motion.update(x);
+                if (button == 0) motion.accept();
+                else if (button == 1) motion.cancel();
+                ticks.setText(duration());
+            } catch (IOException e) {
+                message = e.getMessage();
+            }
+            return;
+        }
         name.mouseClicked(x, y, button);
         ticks.mouseClicked(x, y, button);
         int start = width / 2 - 145;
@@ -125,6 +182,7 @@ final class ReelTimeline extends GuiScreen {
                 && x >= start
                 && x < start + 290
                 && commit()) {
+            selecting = button == 0;
             mark = isShiftKeyDown() ? session.index() : -1;
             session.seek((int) ((long) (x - start) * session.duration() / 290));
             if (button == 1) {
@@ -204,30 +262,60 @@ final class ReelTimeline extends GuiScreen {
 
     @Override
     public void onGuiClosed() {
+        motion.cancel();
         thumbnails.stop();
     }
+
+    @Override
+    public void handleMouseInput() {
+        super.handleMouseInput();
+        int delta = org.lwjgl.input.Mouse.getEventDWheel();
+        if (delta != 0 && !motion.active()) {
+            if (prevY < height - 187) zoom = Math.max(.1f, Math.min(12, zoom * (delta > 0 ? 1.15f : 1 / 1.15f)));
+            else {
+                session.seek(session.tick() + Integer.signum(delta));
+                ticks.setText(duration());
+            }
+        }
+    }
+
+    private final java.nio.IntBuffer viewport = org.lwjgl.BufferUtils.createIntBuffer(16);
 
     private void preview(int mx, int my) {
         int space = height - 187;
         if (space < 24) return;
-        if (my < space && org.lwjgl.input.Mouse.isButtonDown(2)) {
-            yaw = 360f * mx / width;
-            pitch = 90f * my / space;
+        motion.update(mx);
+        if (my < space && !motion.active() && org.lwjgl.input.Mouse.isButtonDown(2)) {
+            if (isShiftKeyDown()) {
+                panX += mx - prevX;
+                panY += my - prevY;
+            } else {
+                yaw += (mx - prevX) * .7f;
+                pitch = Math.max(-90, Math.min(90, pitch + (my - prevY) * .7f));
+            }
         }
+        prevX = mx;
+        prevY = my;
         var gl = session.model();
         var data = gl.reel;
         double unit = (space - 6) / Math.sqrt(data.w * data.w + data.h * data.h + data.d * data.d);
         org.lwjgl.opengl.GL11.glPushAttrib(org.lwjgl.opengl.GL11.GL_ALL_ATTRIB_BITS);
         org.lwjgl.opengl.GL11.glPushMatrix();
         try {
+            org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_VIEWPORT, viewport);
+            int cut = (int) Math.ceil(viewport.get(3) * 187.0 / height);
+            org.lwjgl.opengl.GL11.glEnable(org.lwjgl.opengl.GL11.GL_SCISSOR_TEST);
+            org.lwjgl.opengl.GL11.glScissor(
+                    viewport.get(0), viewport.get(1) + cut, viewport.get(2), viewport.get(3) - cut);
             mc.getTextureManager().bindTexture(net.minecraft.client.renderer.texture.TextureMap.locationBlocksTexture);
             org.lwjgl.opengl.GL11.glEnable(org.lwjgl.opengl.GL11.GL_DEPTH_TEST);
             org.lwjgl.opengl.GL11.glDisable(org.lwjgl.opengl.GL11.GL_LIGHTING);
             org.lwjgl.opengl.GL11.glColor4f(1, 1, 1, 1);
-            org.lwjgl.opengl.GL11.glTranslated(width * .5, space * .5, 100);
-            org.lwjgl.opengl.GL11.glScaled(unit, -unit, unit);
+            org.lwjgl.opengl.GL11.glTranslated(width * .5 + panX, space * .5 + panY, 100);
+            org.lwjgl.opengl.GL11.glScaled(unit * zoom, -unit * zoom, unit * .1);
             org.lwjgl.opengl.GL11.glRotatef(pitch, 1, 0, 0);
             org.lwjgl.opengl.GL11.glRotatef(yaw, 0, 1, 0);
+            ReelMotion.apply(motion.value(session));
             org.lwjgl.opengl.GL11.glTranslated(0, -data.h * .5, 0);
             thumbnails.draw(gl, data.frames.get(session.visibleFrame()));
         } finally {
@@ -244,7 +332,20 @@ final class ReelTimeline extends GuiScreen {
             session.advance(System.nanoTime());
             ticks.setText(duration());
         }
+        this.mx = mx;
+        onStrip = mx >= x && mx < x + 290 && my >= y + 114 && my < y + 134;
         preview(mx, my);
+        if (y > 24)
+            drawCenteredString(
+                    fontRendererObj,
+                    motion.active()
+                            ? motion.label() + (motion.timing() ? "" : "   Enter / Esc")
+                            : onStrip
+                                    ? "G Move keys   S Scale time   Drag to select"
+                                    : "G Move   R Rotate   S Scale   I Key   Home Reset view",
+                    width / 2,
+                    5,
+                    0xffcf76);
         drawString(fontRendererObj, "Block Reel    " + source, x, y, 0xffffff);
         drawString(fontRendererObj, "Save as", x, y + 24, 0xacc5da);
         drawString(fontRendererObj, "Ticks", x + 66, y + 59, 0xacc5da);
@@ -252,8 +353,8 @@ final class ReelTimeline extends GuiScreen {
         name.drawTextBox();
         ticks.drawTextBox();
         for (int i = 0; i < session.size(); i++) {
-            int left = x + (int) (290L * session.start(i) / session.duration());
-            int right = x + (int) (290L * session.start(i + 1) / session.duration());
+            int left = x + (int) (290L * motion.boundary(session, i) / session.duration());
+            int right = x + (int) (290L * motion.boundary(session, i + 1) / session.duration());
             drawRect(
                     left,
                     y + 114,
@@ -264,7 +365,7 @@ final class ReelTimeline extends GuiScreen {
                             : mark >= 0 && i >= Math.min(mark, session.index()) && i <= Math.max(mark, session.index())
                                     ? 0xff35536f
                                     : 0xff28394b);
-            if (session.interpolation(i) != 0) {
+            if (!motion.timing() && session.interpolation(i) != 0) {
                 int transition = x + (int) (290L * (session.start(i) + session.transition(i)) / session.duration());
                 if (transition < right) drawRect(transition, y + 130, right, y + 134, 0xff84c97c);
             }

@@ -152,8 +152,12 @@ def setup(root):
                 # Preserve hand-authored procedural alpha masks.
                 if alpha.is_linked:
                     old = alpha.links[0].from_node
-                    if old.type != "TEX_IMAGE" or old.image != node.image:
+                    if old.type != "TEX_IMAGE" or not old.image:
                         continue
+                    if old.image != node.image:
+                        mask_path = Path(bpy.path.abspath(old.image.filepath)).resolve()
+                        if mask_path != folder / (name + "_opacity.png"):
+                            continue
                 if not alpha.is_linked or alpha.links[0].from_node != node:
                     material.node_tree.links.new(node.outputs["Alpha"], alpha)
                 if hasattr(material, "blend_method") and material.blend_method == "OPAQUE":

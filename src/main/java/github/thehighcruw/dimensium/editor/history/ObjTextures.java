@@ -72,6 +72,31 @@ final class ObjTextures implements AutoCloseable {
         return result;
     }
 
+    private final java.util.Set<Integer> masks = new java.util.HashSet<>();
+
+    void requestMask(int texture) {
+        masks.add(texture);
+    }
+
+    // OBJ readers can ignore the alpha component of map_Kd. Supply an explicit linear opacity map.
+    private static boolean writeMask(BufferedImage input, Path file) throws IOException {
+        if (!input.getColorModel().hasAlpha()) return false;
+        int w = input.getWidth(), h = input.getHeight();
+        BufferedImage mask = null;
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) {
+                int alpha = input.getRGB(x, y) >>> 24;
+                if (alpha == 255) continue;
+                if (mask == null) {
+                    mask = new BufferedImage(w, h, BufferedImage.TYPE_BYTE_GRAY);
+                    java.util.Arrays.fill(
+                            ((java.awt.image.DataBufferByte) mask.getRaster().getDataBuffer()).getData(), (byte) 255);
+                }
+                mask.getRaster().setSample(x, y, 0, alpha);
+            }
+        return mask != null && ImageIO.write(mask, "png", file.toFile());
+    }
+
     private final Map<Integer, Integer> emissions = new HashMap<>();
     private final Map<Long, Integer> lit = new HashMap<>();
     private int emission;
@@ -433,6 +458,7 @@ final class ObjTextures implements AutoCloseable {
             var image = images.get(id);
             String key = "t" + (++id);
             ImageIO.write(image, "png", dir.resolve(key + ".png").toFile());
+            if (masks.contains(id) && !writeMask(image, dir.resolve(key + "_opacity.png"))) masks.remove(id);
             // Texture filenames also identify animation frames, but only referenced materials belong in the MTL.
             if (cursor.anonymous.contains(id) || cursor.anonymous.isEmpty() && cursor.names.isEmpty())
                 writeMaterial(mtl, id, key, key, false, false);
@@ -458,6 +484,7 @@ final class ObjTextures implements AutoCloseable {
     private void writeMaterial(java.io.Writer mtl, int id, String key, String name, boolean metallic, boolean glass)
             throws IOException {
         mtl.write("newmtl " + name + "\nKd 1 1 1\nmap_Kd textures/" + key + ".png\n");
+        if (masks.contains(id)) mtl.write("map_d textures/" + key + "_opacity.png\n");
         surface(mtl, metallic, glass);
         if (emissions.containsKey(id)) {
             float light = emissions.get(id) / 15f;

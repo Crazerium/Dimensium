@@ -20,6 +20,8 @@ import github.thehighcruw.dimensium.editor.tool.manipulating.move.MoveToolState;
 import github.thehighcruw.dimensium.editor.tool.selecting.magic.MagicSelectToolState;
 import github.thehighcruw.dimensium.editor.tool.state.ClipboardPlacementState;
 import github.thehighcruw.dimensium.editor.tool.utility.ruler.ProtractorOverlay;
+import github.thehighcruw.dimensium.editor.window.ReelPanel;
+import github.thehighcruw.dimensium.editor.window.ReelSupport;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiManager;
 import github.thehighcruw.dimensium.editor.window.imgui.ImGuiWindowRegistry;
 import github.thehighcruw.dimensium.editor.window.viewport.ViewportPanel;
@@ -67,6 +69,10 @@ public class EditorMouseHandler {
     }
 
     public boolean handle(MouseEvent event, Minecraft mc) {
+        if (ReelSupport.AVAILABLE && ReelPanel.transforming() && event.buttonstate && event.button >= 0) {
+            event.setCanceled(true);
+            return true;
+        }
         FreecamState fs = FreecamState.INSTANCE;
         int sw = RenderUtils.scaledWidth();
         int sh = RenderUtils.scaledHeight();

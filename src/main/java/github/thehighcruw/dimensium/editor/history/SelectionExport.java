@@ -35,9 +35,7 @@ public final class SelectionExport {
 
     private static final int MIEX_LIMIT = 100000;
     private static CompletableFuture<Path> writing;
-    private static final int[][] FACES = {
-        {0, 4, 6, 2}, {1, 3, 7, 5}, {0, 1, 5, 4}, {2, 6, 7, 3}, {0, 2, 3, 1}, {4, 5, 7, 6}
-    };
+    static final int[][] FACES = {{0, 4, 6, 2}, {1, 3, 7, 5}, {0, 1, 5, 4}, {2, 6, 7, 3}, {0, 2, 3, 1}, {4, 5, 7, 6}};
 
     private SelectionExport() {}
 
@@ -285,7 +283,11 @@ public final class SelectionExport {
                                 } else textures.capture(box, part, b.meta(), tint, access);
                             }
                         }
-                        if (optimise && !nativeModel && micro) {
+                        if (optimise
+                                && !nativeModel
+                                && (micro
+                                        || visual.shape() != null
+                                                && parts.stream().allMatch(b -> b.mesh() != null))) {
                             var neighbours = new ObjSubfaces[6];
                             int opaque = hiddenFaces(world, sel, at, coverage, neighbours);
                             ObjSubfaces.cull(
@@ -427,7 +429,7 @@ public final class SelectionExport {
         write(boxes, obj, mtl, new ObjTextures());
     }
 
-    private static final int[] SIDES = {4, 5, 0, 1, 2, 3};
+    static final int[] SIDES = {4, 5, 0, 1, 2, 3};
     private static final int[][] CROSSED = {{0, 5, 7, 2}, {4, 1, 3, 6}};
 
     static void write(List<TileVisuals.Box> boxes, Writer obj, Writer mtl, ObjTextures textures) throws IOException {
@@ -584,10 +586,11 @@ public final class SelectionExport {
                 if (host != null) ObjTextures.surface(mtl, host.metallic(), host.glass());
             }
 
-            if (box.mesh() != null && !box.mesh().triangles().isEmpty()) {
+            var mesh = textures.trimmed.getOrDefault(box, box.mesh());
+            if (mesh != null && !mesh.triangles().isEmpty()) {
                 var removed = textures.hiddenTriangles.get(box);
                 int triangle = 0;
-                for (var face : box.mesh().triangles()) {
+                for (var face : mesh.triangles()) {
                     if (removed != null && removed.get(triangle++)) continue;
                     int texture = textures.face(box, face.side());
                     String material = texture == 0 ? plain : cursor.material(texture);
@@ -702,12 +705,17 @@ public final class SelectionExport {
             }
             if (!adjacent.hasTileEntity(meta)) continue;
             var tile = world.getTileEntity(p.x(), p.y(), p.z());
-            if (tile == null || !TileSnapshots.LITTLE.equals(tile.getClass().getName())) continue;
+            if (tile == null
+                    || !(TileSnapshots.LITTLE.equals(tile.getClass().getName())
+                            || TileSnapshots.ARCH.equals(tile.getClass().getName()))) continue;
             var grid = coverage.get(p);
             if (grid == null) {
                 var visual = TileVisuals.describe(tile);
                 if (visual == null) continue;
-                grid = ObjSubfaces.occupancy(visual.parts(), SelectionExport::opaquePart);
+                var neighbourParts = visual.shape() == null ? visual.parts() : TileVisuals.INSTANCE.geometry(visual);
+                // Collision boxes or a default block are unsafe as occluders.
+                if (visual.shape() != null && neighbourParts.stream().anyMatch(part -> part.mesh() == null)) continue;
+                grid = ObjSubfaces.occupancy(neighbourParts, SelectionExport::opaquePart);
                 if (coverage.size() >= 1024)
                     coverage.remove(coverage.keySet().iterator().next());
                 coverage.put(p, grid);

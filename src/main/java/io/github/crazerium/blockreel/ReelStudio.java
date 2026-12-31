@@ -296,6 +296,12 @@ public final class ReelStudio extends CommandBase {
                     GL11.glRotated(Math.toDegrees(Math.atan2(d[0] - p[0], d[2] - p[2])), 0, 1, 0);
                     GL11.glRotated(
                             -Math.toDegrees(Math.atan2(d[1] - p[1], Math.hypot(d[0] - p[0], d[2] - p[2]))), 1, 0, 0);
+                    var pose = ReelPose.sample(file.reel, elapsed);
+                    if (pose != null) {
+                        GL11.glTranslated(0, file.reel.h * .5, 0);
+                        ReelMotion.apply(pose);
+                        GL11.glTranslated(0, -file.reel.h * .5, 0);
+                    }
                     draw(file, file.reel.frames.get(file.reel.frame((long) elapsed, false)));
                 } finally {
                     GL11.glPopMatrix();

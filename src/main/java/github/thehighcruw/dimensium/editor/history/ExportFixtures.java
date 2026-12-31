@@ -147,10 +147,17 @@ final class ExportFixtures {
                 Object movement = door.getMethod("getMovement").invoke(tile);
                 boolean top = (Boolean) door.getMethod("isTopBlock", int.class, int.class, int.class)
                         .invoke(tile, tile.xCoord, tile.yCoord, tile.zCoord);
+                String name = Block.blockRegistry.getNameForObject(tile.getBlockType());
+                var mesh = TrapdoorGeometry.read(tile, movement, top);
+                if (mesh != null) {
+                    // Mesh vertices are relative to the owning cell, not the panel's moving bounds.
+                    var part = new TileVisuals.Box(0, 0, 0, 16, 16, 16, name, tile.getBlockMetadata(), -1, mesh);
+                    return new TileVisuals.Visual(name, java.util.Collections.singletonList(part), null);
+                }
+                if (movement == null) return null;
                 var bounds = (net.minecraft.util.AxisAlignedBB) movement.getClass()
                         .getMethod("getBoundingBox", door, boolean.class, mode)
                         .invoke(movement, tile, top, mode.getField("RAYTRACE").get(null));
-                String name = Block.blockRegistry.getNameForObject(tile.getBlockType());
                 var panel = trapdoorBox(name, tile.getBlockMetadata(), bounds);
                 return panel == null
                         ? null

@@ -178,6 +178,8 @@ public class HistoryWindow extends ToggleableWindow {
     private static boolean renderDraft(ClientEditHistory history, ClipboardPlacementState preview) {
         var stack = StackPlacement.INSTANCE;
         Tool tool = DimensiumEditorMode.INSTANCE.getSelectedTool();
+        if (ReelSupport.AVAILABLE && ReelPanel.useHistory())
+            return steps("Block Reel", ReelPanel.historyIndex(), ReelPanel.historySize(), -1, ReelPanel::historyLabel);
         if (preview.active) {
             return steps(
                     I18n.format("dimensium.preview.history", preview.currentStep(), preview.steps()),
@@ -248,7 +250,7 @@ public class HistoryWindow extends ToggleableWindow {
     private static boolean steps(
             String title, int current, int count, long bytes, java.util.function.IntFunction<String> label) {
         ImGui.textColored(1, .8f, .2f, 1, I18n.format("dimensium.tool_history", title));
-        ImGui.textDisabled(I18n.format("dimensium.tool_memory", formatBytes(bytes)));
+        if (bytes >= 0) ImGui.textDisabled(I18n.format("dimensium.tool_memory", formatBytes(bytes)));
         ImGui.beginChild("##draft", 0, 0, false);
         for (int i = count; i > 0; i--)
             ImGui.textColored(

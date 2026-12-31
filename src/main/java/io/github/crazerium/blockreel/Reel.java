@@ -18,12 +18,18 @@ final class Reel {
         // Zero on legacy recordings. Only change the displayed frame, never the position of the key.
         int blend;
         int[] cells;
+        float[] pose;
 
         Frame(int ticks, int[] cells) {
             this(ticks, cells, 0);
         }
 
         Frame(int ticks, int[] cells, int blend) {
+            this(ticks, cells, blend, null);
+        }
+
+        Frame(int ticks, int[] cells, int blend, float[] pose) {
+            this.pose = pose;
             this.blend = blend;
             this.ticks = ticks;
             this.cells = cells;
@@ -105,6 +111,7 @@ final class Reel {
                 return false;
         for (Frame f : frames) {
             if (f == null
+                    || !ReelPose.valid(f.pose)
                     || f.blend < 0
                     || f.blend >= MODES
                     || f.ticks < 1

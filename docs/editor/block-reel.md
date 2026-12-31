@@ -21,9 +21,19 @@ Without Dimensium, press **Right Shift** in Creative to open the library. Look a
 
 In the Dimensium panel, open **Manage recordings** and right-click a recording to edit its display name, folder, tags and cover angle. Hover a card to play a low-resolution preview in map colours. **Play all visible previews** animates the visible cards. The local catalogue in `blockreels/library/index.json` keeps this information separate from recording filenames so existing routes can still find them.
 
-Drag a boundary between two keys to redistribute their ticks. The loop length stays fixed and one Undo restores the old timing. **Hold** displays the current frame for its whole interval. The other interpolation modes change the instant the preview switches to the next block arrangement. They do not deform the blocks.
+Drag a boundary between two keys to redistribute their ticks. The loop length stays fixed and one Undo restores the old timing. **Hold** displays the current frame for its whole interval. The other interpolation modes change the instant the preview switches to the next block arrangement.
 
 With Offscreen installed, select **Open timeline in Offscreen** on a loaded clip to edit it in a separate window. Press Esc there or **Return timeline** in the panel to continue in the same session. Use **Save copy** to write the changes to disk.
+
+### Animate a frame
+
+On the time strip, drag to select a range. **G** moves the selected keys in time. **S** changes the spacing around the playhead. Move toward the playhead to shorten intervals. The first key and the end of the loop stay fixed. **Enter** confirms and **Esc** cancels.
+
+To change the model, place the pointer outside the strip, over the focused panel or standalone preview. Leave any text input first. Press **G** to move, **R** to rotate or **S** to scale the whole frame. Choose **X**, **Y** or **Z**, then move the mouse horizontally. **Enter** confirms and **Esc** cancels. Editing between two keys inserts a key at the playhead. Undo removes the edit and its new key together. In the standalone preview, use **I** to insert a key, drag with the middle button to orbit, hold **Shift** to pan, scroll to zoom and press **Home** to reset the view.
+
+**Hold** keeps the starting pose. **Linear** and the easing options interpolate the pose. Changes to block types remain discrete. Transforms appear in the local preview and nearby visual routes. Use matching versions for shared routes with transforms. Physical playback stays in the original box.
+
+In Dimensium, **Record changes** watches the same selection while the panel is visible. It samples at most once per client world tick and adds a key when block IDs or metadata change. The clip can contain up to 64 frames. Press **Stop recording** and save a copy. Changes between samples or confined to tile data are skipped.
 
 ## Share recordings
 

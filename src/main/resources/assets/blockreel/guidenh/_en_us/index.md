@@ -21,6 +21,16 @@ A frame lasting 20 ticks plays for one second at normal speed. Use the timeline 
 
 Drag the boundary between keys to adjust timing while keeping the loop length. Interpolation changes when the next arrangement of blocks appears. In the Dimensium recording gallery, right-click a card to edit local tags, folder, display name and cover angle.
 
+## Animate a frame
+
+On the time strip, drag to select a range. **G** moves the selected keys in time. **S** changes the spacing around the playhead. Move toward the playhead to shorten intervals. The first key and the end of the loop stay fixed. **Enter** confirms and **Esc** cancels.
+
+To change the model, place the pointer outside the strip, over the focused panel or standalone preview. Leave any text input first. Press **G** to move, **R** to rotate or **S** to scale the whole frame. Choose **X**, **Y** or **Z**, then move the mouse horizontally. **Enter** confirms and **Esc** cancels. Editing between two keys inserts a key at the playhead. Undo removes the edit and its new key together. In the standalone preview, use **I** to insert a key, drag with the middle button to orbit, hold **Shift** to pan, scroll to zoom and press **Home** to reset the view.
+
+**Hold** keeps the starting pose. **Linear** and the easing options interpolate the pose. Changes to block types remain discrete. Transforms appear in the local preview and nearby visual routes. Use matching versions for shared routes with transforms. Physical playback stays in the original box.
+
+In Dimensium, **Record changes** watches the same selection while the panel is visible. It samples at most once per client world tick and adds a key when block IDs or metadata change. The clip can contain up to 64 frames. Press **Stop recording** and save a copy. Changes between samples or confined to tile data are skipped.
+
 ## Share recordings
 
 In Dimensium, select recordings under **Manage recordings** and click **ZIP**. Right-click a recording to duplicate it or create a portable PNG. Find exports in `blockreel/exports`. The PNG shows a first-frame preview in map colors. Copy the original `.branim.png` file into `blockreels` and refresh the library to open it. Re-encoding the image can remove the animation data.

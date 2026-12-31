@@ -26,6 +26,17 @@ final class ObjLayers {
 
     private final Map<Plane, Integer> next = new HashMap<>();
 
+    // AE2 1.0.20 sets full block/sky light on smart stripes, and 14/14 on the powered controller pass.
+    static int emission(String sprite, int packed, int fallback) {
+        if (sprite == null) return fallback;
+        String name = sprite.substring(sprite.indexOf(':') + 1).toLowerCase(java.util.Locale.ROOT);
+        if (name.startsWith("mecablesmart") || name.startsWith("mecabledense")) return packed == 0xf000f0 ? 15 : 0;
+        if (name.contains("controller")
+                && (name.contains("light") || name.contains("conflict") || name.contains("powered")))
+            return packed == 0xe000e0 || packed == 0xf000f0 ? 14 : fallback;
+        return fallback;
+    }
+
     void separate(float[] face) {
         for (int axis = 0; axis < 3; axis++) {
             if (face[axis] != face[5 + axis] || face[axis] != face[10 + axis] || face[axis] != face[15 + axis])

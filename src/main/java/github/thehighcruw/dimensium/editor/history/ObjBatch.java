@@ -23,6 +23,7 @@ final class ObjBatch {
     final Set<TileVisuals.Box> plants = Collections.newSetFromMap(new IdentityHashMap<>());
     final Map<TileVisuals.Box, ExportFixtures.Panel> panels = new IdentityHashMap<>();
     final Map<TileVisuals.Box, Integer> hidden = new IdentityHashMap<>();
+    final Map<TileVisuals.Box, LittleMesh> trimmed = new IdentityHashMap<>();
     final Map<TileVisuals.Box, java.util.BitSet> hiddenTriangles = new IdentityHashMap<>();
     final List<Polygon> polygons = new ArrayList<>();
 

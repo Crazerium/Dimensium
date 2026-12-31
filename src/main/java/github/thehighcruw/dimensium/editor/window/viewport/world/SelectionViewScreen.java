@@ -5,6 +5,7 @@
 package github.thehighcruw.dimensium.editor.window.viewport.world;
 
 import github.thehighcruw.dimensium.Dimensium;
+import github.thehighcruw.dimensium.editor.freecam.CameraTarget;
 import github.thehighcruw.dimensium.editor.history.TileVisuals;
 import github.thehighcruw.dimensium.editor.overlay.I18n;
 import github.thehighcruw.dimensium.editor.tool.creating.shape.ShapePlacementState;
@@ -21,6 +22,7 @@ import net.minecraft.block.Block;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.renderer.texture.TextureMap;
+import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
 import org.lwjgl.opengl.GL11;
 
@@ -37,6 +39,16 @@ public final class SelectionViewScreen extends GuiScreen {
     private int startX, startY;
     private String message = "";
     private boolean refresh = true;
+    private LocalScene scene;
+
+    private void focusScene() {
+        var sel = SelectionState.INSTANCE;
+        Vec3DInt center = sel.hasSelection()
+                ? sel.min().plus(sel.width() / 2, sel.height() / 2, sel.depth() / 2)
+                : CameraTarget.pastePosition(new Vec3DInt(1, 1, 1));
+        scene.center(center);
+        refresh = true;
+    }
 
     @Override
     public boolean doesGuiPauseGame() {
@@ -87,8 +99,20 @@ public final class SelectionViewScreen extends GuiScreen {
     private void update() {
         var selection = SelectionState.INSTANCE;
         var preview = current();
-        int size = preview == null ? selection.size() : preview.proposed.size();
-        if (!refresh
+        if (scene != null) {
+            if (mc.theWorld == null) {
+                discard();
+                return;
+            }
+            if (refresh) {
+                scene.reset();
+                refresh = false;
+            }
+            if (!scene.advance(mc.theWorld, preview, System.nanoTime())) return;
+        }
+        int size = scene != null ? scene.occupied.size() : preview == null ? selection.size() : preview.proposed.size();
+        if (scene == null
+                && !refresh
                 && displayed == preview
                 && count == size
                 && revision == selection.renderVersion
@@ -110,17 +134,24 @@ public final class SelectionViewScreen extends GuiScreen {
         var points = new ArrayList<Vec3DInt>();
         int loX = Integer.MAX_VALUE, loY = Integer.MAX_VALUE, loZ = Integer.MAX_VALUE;
         int hiX = Integer.MIN_VALUE, hiY = Integer.MIN_VALUE, hiZ = Integer.MIN_VALUE;
-        for (long key : preview == null ? selection.getSelectedBlocks() : preview.proposed.keySet()) {
-            var p = preview == null ? SelectionState.unpack(key) : ChangeProposal.unpackKey(key);
+        Iterable<Long> keys = scene != null
+                ? scene.occupied.keySet()
+                : preview == null ? selection.getSelectedBlocks() : preview.proposed.keySet();
+        for (long key : keys) {
+            var p = scene == null && preview == null ? SelectionState.unpack(key) : ChangeProposal.unpackKey(key);
             int x = p.x(), y = p.y(), z = p.z();
-            int[] data;
-            if (preview != null) data = preview.proposed.get(key);
-            else {
-                if (!mc.theWorld.blockExists(x, y, z)) continue;
-                Block block = mc.theWorld.getBlock(x, y, z);
-                int meta = mc.theWorld.getBlockMetadata(x, y, z);
-                data = new int[] {Block.getIdFromBlock(block), meta};
-                if (block.hasTileEntity(meta)) {
+            int[] data = preview == null ? null : preview.proposed.get(key);
+            if (data == null) {
+                Block block;
+                if (scene != null) {
+                    data = scene.occupied.get(key);
+                    block = Block.getBlockById(data[0]);
+                } else {
+                    if (!mc.theWorld.blockExists(x, y, z)) continue;
+                    block = mc.theWorld.getBlock(x, y, z);
+                    data = new int[] {Block.getIdFromBlock(block), mc.theWorld.getBlockMetadata(x, y, z)};
+                }
+                if (block != null && block.hasTileEntity(data[1]) && mc.theWorld.blockExists(x, y, z)) {
                     var tile = mc.theWorld.getTileEntity(x, y, z);
                     if (tile != null) access.live.put(ChangeProposal.packKey(p), TileVisuals.describe(tile));
                 }
@@ -136,6 +167,14 @@ public final class SelectionViewScreen extends GuiScreen {
             hiZ = Math.max(hiZ, z);
         }
         if (points.isEmpty()) return;
+        if (scene != null) {
+            loX = scene.corner().x();
+            loY = scene.corner().y();
+            loZ = scene.corner().z();
+            hiX = loX + LocalScene.SIDE - 1;
+            hiY = loY + LocalScene.SIDE - 1;
+            hiZ = loZ + LocalScene.SIDE - 1;
+        }
         double w = hiX - loX + 1, h = hiY - loY + 1, d = hiZ - loZ + 1;
         radius = Math.sqrt(w * w + h * h + d * d);
         list = GL11.glGenLists(1);
@@ -190,12 +229,39 @@ public final class SelectionViewScreen extends GuiScreen {
             GL11.glPopAttrib();
         }
         if (!message.isEmpty()) drawCenteredString(fontRendererObj, message, width / 2, height / 2, 0xffcb77);
+        drawCenteredString(
+                fontRendererObj,
+                I18n.format(scene == null ? "dimensium.window.scene" : "dimensium.window.sceneKeys"),
+                width / 2,
+                5,
+                0xffcb77);
         drawCenteredString(fontRendererObj, I18n.format("dimensium.window.controls"), width / 2, height - 14, 0xdddddd);
     }
 
     @Override
     protected void keyTyped(char ch, int key) {
-        if (key == org.lwjgl.input.Keyboard.KEY_ESCAPE)
+        if (key == Keyboard.KEY_V) {
+            if (scene == null) {
+                scene = new LocalScene();
+                focusScene();
+            } else scene = null;
+            refresh = true;
+            return;
+        }
+        if (scene != null) {
+            int step = isShiftKeyDown() ? 8 : 2;
+            switch (key) {
+                case Keyboard.KEY_HOME -> focusScene();
+                case Keyboard.KEY_W -> scene.move(0, 0, -step);
+                case Keyboard.KEY_S -> scene.move(0, 0, step);
+                case Keyboard.KEY_D -> scene.move(step, 0, 0);
+                case Keyboard.KEY_A -> scene.move(-step, 0, 0);
+                case Keyboard.KEY_SPACE -> scene.move(0, step, 0);
+                case Keyboard.KEY_C -> scene.move(0, -step, 0);
+                default -> {}
+            }
+        }
+        if (key == Keyboard.KEY_ESCAPE)
             github.thehighcruw.dimensium.editor.window.DetachedWindow.SELECTION.requestClose();
     }
 

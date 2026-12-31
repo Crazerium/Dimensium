@@ -1359,6 +1359,8 @@ public class SelectionRenderer {
         var placement = ClipboardPlacementState.INSTANCE;
         var move = MoveToolState.INSTANCE;
         boolean moving = drag == move.preview;
+        boolean reel = ReelSupport.AVAILABLE && drag == ReelPanel.preview();
+        if (reel) previewMask = null;
         if (moving && move.selectionOnly) previewMask = null;
         if (drag == placement.preview && previewMask != null) previewMask = previewMask.pasteDestination();
         var cache = drag == placement.preview ? PLACEMENT : moving ? MOVEMENT : null;
@@ -1377,11 +1379,14 @@ public class SelectionRenderer {
         boolean outlineOnly = drag == placement.preview
                 ? placement.outlineOnly
                 : moving && (move.selectionOnly || ViewState.INSTANCE.outlineOnly);
-        boolean wire = (!largeImport || outlineOnly) && (!moving || ViewState.INSTANCE.showSelection);
+        boolean wire = (!largeImport || outlineOnly)
+                && (!moving || ViewState.INSTANCE.showSelection)
+                && (!reel || ReelPanel.showBounds());
         if (wire || !largeImport) rebuildProposalWireIfNeeded(visible);
         Vec3DInt origin =
                 largeImport && !wire ? (moving ? move.previewOrigin() : placement.previewOrigin()) : visible.wireOrigin;
         beginProposalRender(mc, camPos, origin);
+        if (reel) ReelPanel.applyTransform(origin);
         Tessellator t = Tessellator.instance;
         // Outline mode only suppresses the pulse. A move may already have hidden the source blocks.
         if (!moving || !move.selectionOnly) {

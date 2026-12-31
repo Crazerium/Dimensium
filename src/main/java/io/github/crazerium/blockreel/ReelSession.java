@@ -33,7 +33,10 @@ public final class ReelSession {
         final Reel data;
         final int position;
 
-        State(Reel data, int position) {
+        final String action;
+
+        State(Reel data, int position, String action) {
+            this.action = action;
             this.data = copy(data);
             this.position = position;
         }
@@ -44,7 +47,7 @@ public final class ReelSession {
         out.defaultBlend = src.defaultBlend;
         out.palette.clear();
         out.palette.addAll(src.palette);
-        for (var frame : src.frames) out.frames.add(new Reel.Frame(frame.ticks, frame.cells, frame.blend));
+        for (var frame : src.frames) out.frames.add(new Reel.Frame(frame.ticks, frame.cells, frame.blend, frame.pose));
         return out;
     }
 
@@ -235,7 +238,7 @@ public final class ReelSession {
         if (frame < 0) next.defaultBlend = mode;
         else next.frames.get(frame).blend = mode;
         int time = position;
-        change(next, index());
+        change(next, index(), "mode");
         seek(time);
     }
 
@@ -249,7 +252,52 @@ public final class ReelSession {
         var next = copy(data);
         next.frames.get(key - 1).ticks = clamped - begin;
         next.frames.get(key).ticks = end - clamped;
-        change(next, key);
+        change(next, key, "retime");
+    }
+
+    public float[] pose() {
+        float[] p = ReelPose.sample(data, position);
+        return p == null ? ReelPose.identity() : p;
+    }
+
+    /** Split at the playhead if needed. Both the split and the edit are a single undo step. */
+    private int keyForEdit(Reel next) throws IOException {
+        int key = index(), elapsed = position - start(key);
+        if (elapsed == 0) return key;
+        if (next.frames.size() == Reel.MAX_FRAMES) throw new IOException("Frame limit reached");
+        var old = next.frames.get(key);
+        var inserted = new Reel.Frame(
+                old.ticks - elapsed, next.frames.get(visibleFrame()).cells, old.blend, ReelPose.sample(data, position));
+        old.ticks = elapsed;
+        next.frames.add(key + 1, inserted);
+        return key + 1;
+    }
+
+    void retime(ReelTiming timing) throws IOException {
+        if (java.util.Arrays.equals(timing.ticks, timing.base)) return;
+        int saved = position;
+        var next = copy(data);
+        for (int i = 0; i < size(); i++) next.frames.get(i).ticks = timing.ticks[i + 1] - timing.ticks[i];
+        change(next, index(), timing.scale ? "scaleKeys" : "moveKeys");
+        seek(saved);
+    }
+
+    public void transform(float[] values) throws IOException {
+        if (data == null || !ReelPose.valid(values)) throw new IOException("Invalid frame transform");
+        float[] before = pose(), after = values == null ? ReelPose.identity() : values;
+        int first = 0;
+        while (first < before.length && before[first] == after[first]) first++;
+        if (first == before.length) return;
+        var next = copy(data);
+        int at = keyForEdit(next);
+        next.frames.get(at).pose = ReelPose.stored(values);
+        change(next, at, values == null ? "resetPose" : first < 3 ? "move" : first < 6 ? "rotate" : "scale");
+    }
+
+    public void insertKey() throws IOException {
+        if (data == null || position == start(index())) return;
+        var next = copy(data);
+        change(next, keyForEdit(next), "insertKey");
     }
 
     public int tick() {
@@ -322,13 +370,29 @@ public final class ReelSession {
         return !(redo ? future : past).isEmpty();
     }
 
+    public int historyIndex() {
+        return past.size();
+    }
+
+    public int historySize() {
+        return past.size() + future.size();
+    }
+
+    public String historyAction(int step) {
+        if (step < 1 || step > historySize()) return null;
+        boolean redo = step > past.size();
+        int offset = redo ? step - past.size() - 1 : past.size() - step;
+        for (var state : redo ? future : past) if (offset-- == 0) return state.action;
+        return null;
+    }
+
     public void step(boolean redo) throws IOException {
         if (!canStep(redo)) return;
         var from = redo ? future : past;
         var to = redo ? past : future;
         var state = from.getFirst();
         var restored = new ReelFiles(state.data);
-        to.push(new State(data, position));
+        to.push(new State(data, position, state.action));
         from.pop();
         model = restored;
         data = restored.reel;
@@ -336,10 +400,10 @@ public final class ReelSession {
         dirty = true;
     }
 
-    private void change(Reel next, int frame) throws IOException {
+    private void change(Reel next, int frame, String action) throws IOException {
         var loaded = new ReelFiles(next);
         if (data != null) {
-            past.push(new State(data, position));
+            past.push(new State(data, position, action));
             if (past.size() > 64) past.removeLast();
             future.clear();
             model = loaded;
@@ -357,15 +421,69 @@ public final class ReelSession {
         int at = size() == 0 ? 0 : index() + (replace ? 0 : 1);
         int length = 10;
         int mode = next.defaultBlend;
+        float[] transform = null;
         if (size() > 0 && replace) {
             var old = next.frames.remove(at);
             length = old.ticks;
             mode = old.blend;
+            transform = old.pose;
         }
         ReelFiles.append(world, next, x, y, z, length, selection);
         next.frames.add(at, next.frames.remove(next.frames.size() - 1));
         next.frames.get(at).blend = mode;
-        change(next, at);
+        next.frames.get(at).pose = transform;
+        change(next, at, replace ? "replace" : "capture");
+    }
+
+    // A recording owns a fixed, masked volume. A change creates a key, idle ticks extend the last key.
+    public final class Recording {
+
+        private final int x, y, z;
+        private final boolean[] selection;
+        private final World source;
+        private long sampleTime, keyTime;
+        private Reel current;
+        private int key;
+
+        private Recording(World world, int x, int y, int z, boolean[] mask) {
+            source = world;
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            selection = mask.clone();
+            sampleTime = keyTime = world.getTotalWorldTime();
+            current = data;
+            key = index();
+        }
+
+        public boolean sample(World world, boolean stop) throws IOException {
+            if (world == null || source != world || data != current || key != index() || playing())
+                throw new IOException("Recording interrupted");
+            long now = world.getTotalWorldTime();
+            if (now == sampleTime && !stop) return false;
+            sampleTime = now;
+            int ticks = (int) Math.max(1, Math.min(Reel.MAX_TICKS, now - keyTime));
+            var next = copy(current);
+            if (!stop) {
+                if (next.frames.size() >= Reel.MAX_FRAMES) throw new IOException("Frame limit reached");
+                ReelFiles.append(world, next, x, y, z, 1, selection);
+                var added = next.frames.remove(next.frames.size() - 1);
+                if (java.util.Arrays.equals(added.cells, next.frames.get(key).cells)) return false;
+                added.blend = next.defaultBlend;
+                next.frames.add(key + 1, added);
+            }
+            next.frames.get(key).ticks = ticks;
+            change(next, stop ? key : key + 1, "record");
+            current = data;
+            key = index();
+            keyTime = now;
+            return true;
+        }
+    }
+
+    public Recording record(World world, int x, int y, int z, int w, int h, int d, boolean[] mask) throws IOException {
+        capture(world, x, y, z, w, h, d, mask, false);
+        return new Recording(world, x, y, z, mask);
     }
 
     // Clipboard holds validated local frames only. Palette indices have meaning only within their source reel.
@@ -407,7 +525,7 @@ public final class ReelSession {
                 }
                 cells[i] = remap[old];
             }
-            next.frames.add(at++, new Reel.Frame(frame.ticks, cells, frame.blend));
+            next.frames.add(at++, new Reel.Frame(frame.ticks, cells, frame.blend, frame.pose));
         }
         return next;
     }
@@ -415,7 +533,7 @@ public final class ReelSession {
     public void pasteFrames() throws IOException {
         if (clipboard == null) return;
         int at = data == null ? 0 : index() + 1;
-        change(inserted(data, at, clipboard), at);
+        change(inserted(data, at, clipboard), at, "paste");
     }
 
     public void range(int first, int last, int delta) throws IOException {
@@ -427,7 +545,7 @@ public final class ReelSession {
         var selected = new ArrayList<>(next.frames.subList(first, last + 1));
         next.frames.subList(first, last + 1).clear();
         if (delta != 0) next.frames.addAll(to, selected);
-        change(next, Math.min(to, next.frames.size() - 1));
+        change(next, Math.min(to, next.frames.size() - 1), delta < 0 ? "left" : delta > 0 ? "right" : "delete");
     }
 
     public void edit(String command, int ticks) throws IOException {
@@ -441,7 +559,8 @@ public final class ReelSession {
                 if (value == frame.ticks) return;
                 frame.ticks = value;
             }
-            case "copy" -> next.frames.add(++at, new Reel.Frame(frame.ticks, frame.cells, next.defaultBlend));
+            case "copy" ->
+                next.frames.add(++at, new Reel.Frame(frame.ticks, frame.cells, next.defaultBlend, frame.pose));
             case "delete" -> {
                 if (size() <= 1) return;
                 next.frames.remove(at);
@@ -455,6 +574,6 @@ public final class ReelSession {
             }
             default -> throw new IOException("Unknown frame operation");
         }
-        change(next, at);
+        change(next, at, "ticks".equals(command) ? "duration" : command);
     }
 }

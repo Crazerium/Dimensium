@@ -11,7 +11,7 @@ import java.util.function.Predicate;
 final class ObjSubfaces {
 
     private final int[] rows = new int[256];
-    private java.util.Set<LittleMesh.Triangle> surfaces;
+    private ObjMeshCoverage surfaces;
 
     private void include(TileVisuals.Box box) {
         if (box.mesh() == null) {
@@ -19,8 +19,8 @@ final class ObjSubfaces {
             return;
         }
         box.prepare();
-        if (surfaces == null) surfaces = new java.util.HashSet<>();
-        surfaces.addAll(box.mesh().triangles());
+        if (surfaces == null) surfaces = new ObjMeshCoverage();
+        surfaces.add(box.mesh());
     }
 
     private static LittleMesh.Vertex offset(LittleMesh.Vertex v, int direction) {
@@ -32,21 +32,9 @@ final class ObjSubfaces {
         };
     }
 
-    private boolean opposite(LittleMesh.Triangle face, boolean adjacent) {
-        if (surfaces == null) return false;
-        int side = face.side();
-        var a = adjacent ? offset(face.a(), side) : face.a();
-        var b = adjacent ? offset(face.b(), side) : face.b();
-        var c = adjacent ? offset(face.c(), side) : face.c();
-        return surfaces.contains(new LittleMesh.Triangle(a, c, b, side ^ 1))
-                || surfaces.contains(new LittleMesh.Triangle(c, b, a, side ^ 1))
-                || surfaces.contains(new LittleMesh.Triangle(b, a, c, side ^ 1));
-    }
-
-    // A triangle's dominant normal alone does not establish coverage. Only exact opposite
-    // surfaces or a completely backed, axis-aligned footprint can disappear.
-    private boolean covered(LittleMesh.Triangle face, int boundary, ObjSubfaces[] neighbours) {
-        if (opposite(face, false)) return true;
+    // Use the union of opaque triangles on the opposite surface. Partial coverage is not enough.
+    private boolean covered(LittleMesh.Triangle face, LittleMesh source, int boundary, ObjSubfaces[] neighbours) {
+        if (surfaces != null && surfaces.covers(face, source)) return true;
         int side = face.side();
         int axis = side < 2 ? 1 : side < 4 ? 2 : 0;
         int[] min = {16, 16, 16}, max = {0, 0, 0};
@@ -67,8 +55,11 @@ final class ObjSubfaces {
         if ((hidden(plane, boundary) & (1 << side)) != 0) return true;
         if (neighbours == null || neighbours[side] == null) return false;
         var next = neighbours[side];
-        return next.covers(side, plane)
-                || ((side & 1) == 0 ? min[axis] == 0 : max[axis] == 16) && next.opposite(face, true);
+        if (next.covers(side, plane)) return true;
+        if (next.surfaces == null || ((side & 1) == 0 ? min[axis] != 0 : max[axis] != 16)) return false;
+        return next.surfaces.covers(
+                new LittleMesh.Triangle(offset(face.a(), side), offset(face.b(), side), offset(face.c(), side), side),
+                null);
     }
 
     private static int mask(TileVisuals.Box b) {
@@ -118,6 +109,85 @@ final class ObjSubfaces {
         };
     }
 
+    private boolean occupied(int axis, int fixed, int a, int b) {
+        int x = axis == 0 ? fixed : axis == 1 ? b : a;
+        int y = axis == 1 ? fixed : axis == 2 ? b : a;
+        int z = axis == 2 ? fixed : axis == 0 ? b : a;
+        return (rows[16 * y + z] & (1 << x)) != 0;
+    }
+
+    private static LittleMesh.Vertex vertex(int axis, int fixed, int a, int b) {
+        return switch (axis) {
+            case 0 -> new LittleMesh.Vertex(fixed / 16d, a / 16d, b / 16d);
+            case 1 -> new LittleMesh.Vertex(b / 16d, fixed / 16d, a / 16d);
+            default -> new LittleMesh.Vertex(a / 16d, b / 16d, fixed / 16d);
+        };
+    }
+
+    // Split only faces with an actual partial overlap. A fragment keeps the original block UVs.
+    private LittleMesh trim(TileVisuals.Box box, int hidden, ObjSubfaces[] neighbours) {
+        int[] min = {box.x(), box.y(), box.z()}, max = {box.maxX(), box.maxY(), box.maxZ()};
+        int[] visible = new int[16];
+        java.util.ArrayList<LittleMesh.Triangle> pieces = null;
+        int whole = 0;
+        for (int side = 0; side < 6; side++) {
+            if ((hidden & 1 << side) != 0) continue;
+            int axis = side < 2 ? 1 : side < 4 ? 2 : 0, a = (axis + 1) % 3, b = (axis + 2) % 3;
+            int fixed = (side & 1) == 0 ? min[axis] : max[axis];
+            int other = (side & 1) == 0 ? fixed - 1 : fixed;
+            var grid = other >= 0 && other < 16 ? this : neighbours == null ? null : neighbours[side];
+            if (grid == null) {
+                whole |= 1 << side;
+                continue;
+            }
+            int count = 0;
+            for (int v = min[b]; v < max[b]; v++) {
+                int bits = 0;
+                for (int u = min[a]; u < max[a]; u++) {
+                    if (!grid.occupied(axis, other & 15, u, v)) bits |= 1 << u;
+                    else count++;
+                }
+                visible[v] = bits;
+            }
+            if (count == 0) {
+                whole |= 1 << side;
+                continue;
+            }
+            if (pieces == null) pieces = new java.util.ArrayList<>();
+            for (int v = min[b]; v < max[b]; v++)
+                while (visible[v] != 0) {
+                    int u = Integer.numberOfTrailingZeros(visible[v]);
+                    int w = Integer.numberOfTrailingZeros(~(visible[v] >>> u));
+                    int bits = ((1 << w) - 1) << u;
+                    int end = v;
+                    while (end < max[b] && (visible[end] & bits) == bits) visible[end++] &= ~bits;
+                    quad(pieces, side, axis, fixed, u, v, u + w, end);
+                    if (pieces.size() > 192) return null;
+                }
+        }
+        if (pieces == null) return null;
+        for (int side = 0; side < 6; side++) {
+            if ((whole & 1 << side) == 0) continue;
+            int axis = side < 2 ? 1 : side < 4 ? 2 : 0, a = (axis + 1) % 3, b = (axis + 2) % 3;
+            quad(pieces, side, axis, (side & 1) == 0 ? min[axis] : max[axis], min[a], min[b], max[a], max[b]);
+        }
+        return LittleMesh.surface(pieces);
+    }
+
+    private static void quad(List<LittleMesh.Triangle> out, int side, int axis, int plane, int x, int y, int u, int v) {
+        var p = vertex(axis, plane, x, y);
+        var q = vertex(axis, plane, u, y);
+        var r = vertex(axis, plane, u, v);
+        var s = vertex(axis, plane, x, v);
+        if ((side & 1) == 0) {
+            var tmp = q;
+            q = s;
+            s = tmp;
+        }
+        out.add(new LittleMesh.Triangle(p, q, r, side));
+        out.add(new LittleMesh.Triangle(p, r, s, side));
+    }
+
     private int hidden(TileVisuals.Box b, int boundary) {
         int x = b.x(), y = b.y(), z = b.z(), u = b.maxX(), v = b.maxY(), w = b.maxZ();
         int bits = mask(b), hidden = 0;
@@ -157,7 +227,7 @@ final class ObjSubfaces {
                 var faces = parts.get(i).mesh().triangles();
                 java.util.BitSet removed = null;
                 for (int j = 0; j < faces.size(); j++) {
-                    if (!grid.covered(faces.get(j), boundary, neighbours)) continue;
+                    if (!grid.covered(faces.get(j), parts.get(i).mesh(), boundary, neighbours)) continue;
                     if (removed == null) removed = new java.util.BitSet();
                     removed.set(j);
                 }
@@ -171,7 +241,15 @@ final class ObjSubfaces {
                     if (other != null && other.covers(side, parts.get(i))) mask |= 1 << side;
                 }
             }
-            if (mask != 0) batch.hidden.put(batch.boxes.get(start + i), mask);
+            var output = batch.boxes.get(start + i);
+            if (mask != 63) {
+                var trimmed = grid.trim(parts.get(i), mask, neighbours);
+                if (trimmed != null) {
+                    if (trimmed.triangles().isEmpty()) mask = 63;
+                    else batch.trimmed.put(output, trimmed);
+                }
+            }
+            if (mask != 0) batch.hidden.put(output, mask);
         }
     }
 }

@@ -97,7 +97,9 @@ final class ReelBundle {
                 boolean timed = reel.frames.stream().anyMatch(f -> f.blend != 0);
                 out.writeByte(reel.frames.size() | (timed ? 128 : 0));
                 for (var frame : reel.frames) {
-                    out.writeInt(frame.ticks);
+                    // The sign bit was invalid in old durations. Untouched frames retain their exact wire format.
+                    out.writeInt(frame.pose == null ? frame.ticks : frame.ticks | Integer.MIN_VALUE);
+                    if (frame.pose != null) for (float v : frame.pose) out.writeFloat(v);
                     if (timed) out.writeByte(frame.blend);
                     for (int cell : frame.cells) out.writeShort(cell);
                 }
@@ -145,11 +147,18 @@ final class ReelBundle {
         require(count > 0 && count <= Reel.MAX_FRAMES);
         for (int i = 0; i < count; i++) {
             int ticks = in.readInt();
+            float[] pose = null;
+            if (ticks < 0) {
+                ticks &= Integer.MAX_VALUE;
+                pose = new float[9];
+                for (int j = 0; j < 9; j++) pose[j] = in.readFloat();
+                require(ReelPose.valid(pose));
+            }
             int blend = timed ? in.readUnsignedByte() : 0;
             require(blend < Reel.MODES);
             int[] cells = new int[reel.volume()];
             for (int j = 0; j < cells.length; j++) cells[j] = in.readUnsignedShort();
-            reel.frames.add(new Reel.Frame(ticks, cells, blend));
+            reel.frames.add(new Reel.Frame(ticks, cells, blend, pose));
         }
         require(reel.valid());
         return reel;

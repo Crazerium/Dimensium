@@ -42,6 +42,13 @@ title: Fork updates
 | 0.33.0 | Updated fork overview, installation and support instructions. |
 | 0.34.0 | Editor input, blueprint and palette fixes, orthographic controls, lasso depth and OBJ export. |
 | 0.35.0 | Selection transforms, special block models, water transitions, image and text tools, editor themes and a Block Reel timeline. |
+| 0.36.0 | Visual motion keys, selection recording, local scene view and improved OBJ geometry. |
+
+## Changes in 0.36.0
+
+- In **Block Reel**, record changes to a fixed selection or key the position, rotation and scale of the whole frame. Use **G**, **R** or **S** in the focused panel. Over the time strip, **G** moves keys and **S** scales the intervals around the playhead. The editor shows named undo steps while the panel has focus. Visual transforms leave physical playback in its original box.
+- With Offscreen installed, open **Window → Panels → Selection view** and press **V** to inspect a 20 × 20 × 20 area of loaded blocks. Press **Home** to centre it on the selection or the targeted point. **WASD** steps along the world axes, **Space/C** moves up or down and **Shift** increases the step. Press **V** again to return to the selection. The view refreshes in batches and does not show entities.
+- Optimised OBJ export trims partially hidden rectangular faces and removes covered triangles on opposing opaque surfaces. Exported AE2 overlays carry opacity masks. Supported Malisis trapdoors use their current opening position.
 
 ## Changes in 0.35.0
 

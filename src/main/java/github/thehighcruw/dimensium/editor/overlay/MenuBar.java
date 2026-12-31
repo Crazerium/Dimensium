@@ -82,6 +82,7 @@ public final class MenuBar {
     private boolean openSaveAsPopup = false;
     private boolean openChanges;
     private static final String[] CHANGE_SECTIONS = {
+        "edition36",
         "edition35",
         "edition34",
         "edition33",

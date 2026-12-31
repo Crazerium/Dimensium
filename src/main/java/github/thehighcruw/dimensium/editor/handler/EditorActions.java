@@ -55,6 +55,10 @@ public final class EditorActions {
     }
 
     public static String stepName(boolean forward) {
+        if (github.thehighcruw.dimensium.editor.window.ReelSupport.AVAILABLE
+                && github.thehighcruw.dimensium.editor.window.ReelPanel.useHistory())
+            return github.thehighcruw.dimensium.editor.window.ReelPanel.historyLabel(
+                    github.thehighcruw.dimensium.editor.window.ReelPanel.historyIndex() + (forward ? 1 : 0));
         StackPlacement stack = StackPlacement.INSTANCE;
         if (stack.active() && (stack.hasStep(forward) || !stack.canReplay()))
             return stack.hasStep(forward)

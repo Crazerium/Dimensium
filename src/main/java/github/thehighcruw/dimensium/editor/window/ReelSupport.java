@@ -18,6 +18,9 @@ public final class ReelSupport {
         try {
             Class.forName("io.github.crazerium.blockreel.ReelSession", false, ReelSupport.class.getClassLoader())
                     .getMethod("timelineScreen", String.class, Runnable.class);
+            Class.forName(
+                    "io.github.crazerium.blockreel.ReelSession$Recording", false, ReelSupport.class.getClassLoader());
+            Class.forName("io.github.crazerium.blockreel.ReelMotion", false, ReelSupport.class.getClassLoader());
             return true;
         } catch (ReflectiveOperationException | LinkageError oldVersion) {
             return false;
